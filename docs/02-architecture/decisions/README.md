@@ -1,0 +1,29 @@
+# Architecture Decision Records — Index
+
+> **Purpose:** Pointer index of every ADR; the reasoning lives in the ADRs themselves.
+> **Class:** Derived · **Status:** Active
+> **Up:** [Index](../../INDEX.md) · **Related:** [Decision Log](../../07-tracking/decision-log.md) · [ADR Template](../../00-meta/templates/template-adr.md)
+
+Rules: ADRs are numbered sequentially and immutable once Accepted — supersede, never edit. Every ADR also gets a line in the [Decision Log](../../07-tracking/decision-log.md). New ADRs start from the [template](../../00-meta/templates/template-adr.md) and are added here.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [ADR-0001](ADR-0001-docs-as-code-development-os.md) | Development OS lives in-repo as Markdown, including all tracking | Accepted |
+| [ADR-0002](ADR-0002-monorepo.md) | Single repository for app, AI service, and docs | Accepted |
+| [ADR-0003](ADR-0003-flutter.md) | Flutter for the mobile app (dev/test workflow amended by [ADR-0017](ADR-0017-ios-first-testing.md)) | Accepted |
+| [ADR-0004](ADR-0004-firebase-backend.md) | Firebase as the entire backend; no Cloud Functions in V1 | Accepted |
+| [ADR-0005](ADR-0005-standalone-ai-service.md) | Standalone Python/FastAPI AI service | Accepted |
+| [ADR-0006](ADR-0006-pretrained-models-only.md) | Pretrained models only — no custom training in V1 | Accepted |
+| [ADR-0007](ADR-0007-faiss-firestore-canonical.md) | FAISS in-process; Firestore is the canonical embedding store | Accepted |
+| [ADR-0008](ADR-0008-soft-candidate-filtering.md) | Breed & coarse location are soft ranking signals, never hard filters | Accepted |
+| [ADR-0009](ADR-0009-nose-print-capture-now.md) | Nose prints: capture and store now, match later | Accepted |
+| [ADR-0010](ADR-0010-confidence-bands.md) | Three confidence bands decide scan UX; service owns the policy | Accepted |
+| [ADR-0011](ADR-0011-curated-breed-knowledge.md) | Breed knowledge is curated static content — no RAG in V1 | Accepted |
+| [ADR-0012](ADR-0012-public-read-dog-profiles.md) | Dog profiles public-read; registrants minimally exposed | Accepted |
+| [ADR-0013](ADR-0013-cloud-run-hosting.md) | AI service on Cloud Run (CPU, scale-to-zero) | Accepted |
+| [ADR-0014](ADR-0014-client-side-image-compression.md) | Images resized/compressed/EXIF-stripped on-device before upload | Accepted |
+| [ADR-0015](ADR-0015-versioning-scheme.md) | Versioning: app semver · API /v1 · model registry IDs · milestone tags | Accepted |
+| [ADR-0016](ADR-0016-riverpod-state-management.md) | Flutter state management: Riverpod | **Proposed** (decide in M0, [Q-001](../../07-tracking/open-questions.md)) |
+| [ADR-0017](ADR-0017-ios-first-testing.md) | iOS-first development testing, built on a Mac (dev on Windows); amends ADR-0003 workflow | Accepted |
+
+Next available number: **ADR-0018**.

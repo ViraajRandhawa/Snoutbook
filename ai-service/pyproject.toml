@@ -1,0 +1,34 @@
+# Tooling configuration for the PawID AI service.
+# Dependency pins live in requirements.txt (docs/04-engineering/dependencies.md);
+# this file holds only ruff / mypy / pytest config (Coding Standards).
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+# errors, pyflakes, isort, pyupgrade, bugbear, simplify, annotations.
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]  # test functions don't need full annotations
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]  # so `app.*` sorts as a first-party group everywhere
+
+[tool.mypy]
+# Basic mode (not strict), per Coding Standards. The pydantic plugin teaches mypy
+# about model constructors (aliases + populate_by_name) — needed once, helps every model.
+plugins = ["pydantic.mypy"]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "slow: marks slow tests (deselect with -m 'not slow')",
+]

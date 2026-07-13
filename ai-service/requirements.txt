@@ -1,0 +1,20 @@
+# PawID AI service — pinned dependencies (docs/04-engineering/dependencies.md).
+# Exact pins (==); upgrades are deliberate chore commits reviewed against changelogs.
+# Python 3.11.  Install:  pip install -r requirements.txt
+#
+# Walking skeleton (F001-T5): only the web layer is here. torch/torchvision/timm/
+# faiss-cpu/firebase-admin/Pillow join at M2/F-007 (CPU wheel index) with the
+# pipeline. Dev tooling stays in this file until the Dockerfile (F-007) makes
+# prod/dev separation matter, at which point it splits into requirements-dev.txt.
+
+# --- Runtime ---
+fastapi==0.139.0
+uvicorn[standard]==0.51.0
+pydantic==2.13.4
+pydantic-settings==2.14.2
+
+# --- Dev / test tooling ---
+ruff==0.15.21
+mypy==2.3.0
+pytest==9.1.1
+httpx==0.28.1

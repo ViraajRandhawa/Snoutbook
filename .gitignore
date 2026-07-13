@@ -1,0 +1,56 @@
+# --- OS ---
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# --- IDEs ---
+.idea/
+.vscode/
+*.iml
+
+# --- Flutter / Dart (app/) ---
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+app/android/local.properties
+app/android/key.properties
+app/android/app/google-services.json
+app/ios/Runner/GoogleService-Info.plist
+app/ios/Pods/
+app/ios/.symlinks/
+
+# --- Python (ai-service/) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# --- Secrets & environment ---
+.env
+.env.*
+!.env.example
+**/serviceAccountKey*.json
+**/*-service-account*.json
+
+# --- Firebase local artifacts ---
+.firebase/
+firebase-debug.log
+firestore-debug.log
+storage-debug.log
+ui-debug.log
+
+# --- ML artifacts (never commit model weights or indexes) ---
+*.pt
+*.pth
+*.onnx
+*.faiss
+ai-service/models/
+
+# --- Logs ---
+*.log

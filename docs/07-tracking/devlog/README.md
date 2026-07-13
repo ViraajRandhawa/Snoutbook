@@ -1,0 +1,12 @@
+# Devlog Index
+
+> **Purpose:** Reverse-chronological index of every development session; the entries are the project's permanent history.
+> **Class:** Derived · **Status:** Active
+> **Up:** [Index](../../INDEX.md) · **Related:** [Devlog template](../../00-meta/templates/template-devlog.md) · [Session Workflow](../../00-meta/session-workflow.md)
+
+One entry per session, no exceptions (failed sessions especially). Entries are Permanent-class: append-only once the session ends. New entry: copy the [template](../../00-meta/templates/template-devlog.md), name it `YYYY-MM-DD-NNN-slug.md` (NNN restarts at 001 daily), add a row here.
+
+| Date | # | Session | Objective in one line |
+|---|---|---|---|
+| 2026-07-13 | 002 | [Scaffolding + iOS-first pivot](2026-07-13-002-scaffolding-and-ios-pivot.md) | Install the toolchain, build the F-001 walking skeleton, pivot docs to iOS-first testing |
+| 2026-07-13 | 001 | [Development OS established](2026-07-13-001-development-os-established.md) | Design and build the complete PawID Development Operating System |

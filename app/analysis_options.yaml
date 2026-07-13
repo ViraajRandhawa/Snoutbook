@@ -1,0 +1,22 @@
+# PawID Flutter analyzer configuration.
+# flutter_lints base + project strictness. `flutter analyze` must be clean —
+# warnings are treated as errors at commit time (docs/04-engineering/coding-standards.md).
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    # An un-tagged TODO is a convention error (Coding Standards): TODOs carry an ID,
+    # e.g. `// TODO(F011-T4): ...`. Kept as info so it never blocks; grep-audited.
+    todo: ignore
+
+linter:
+  rules:
+    - always_declare_return_types
+    - prefer_const_constructors
+    - prefer_const_constructors_in_immutables
+    - prefer_final_locals
+    - unawaited_futures # async surfaced to UI flows through AsyncValue; no fire-and-forget

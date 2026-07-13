@@ -1,0 +1,25 @@
+# Open Questions
+
+> **Purpose:** Registry of decisions we know we haven't made — each with an owner-milestone and what answering it unblocks.
+> **Class:** Living · **Status:** Active
+> **Up:** [Index](../INDEX.md) · **Related:** [Decision Log](decision-log.md) · [Documentation Architecture § placement](../00-meta/documentation-architecture.md#6-placement-table--where-does-x-go)
+
+Add a row the moment "we'll figure that out later" is said out loud — the row *is* the later. Answered questions move to the bottom table with a pointer to where the answer lives (usually an ADR or decision-log line). A question past its needed-by milestone is a blocker and belongs on the [dashboard](dashboard.md).
+
+## Open
+
+| ID | Question | Needed by | What it unblocks / notes |
+|---|---|---|---|
+| **Q-001** | Confirm Riverpod as state management ([ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) is Proposed) — do its [confirmation criteria](../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0) pass in the real scaffold? | **M0** (during F-001) | All app feature code patterns; deciding late = rewrite tax |
+| **Q-002** | Final product name — is "PawID" the release name, or a working title? (Check trademark/Play availability before M5 listing work.) | **M5** (store listing) | Store listing, app icon/branding; a rename is cheap until screenshots exist |
+| **Q-003** | Which embedder wins the bake-off — `megadesc-t-v1` or `dinov2-s-v1` (or neither at target)? | **M2** (F-010-T2) | The entire matching stack; also resolves risk R-004 by measurement |
+| **Q-004** | Which breed classifier source — Stanford-Dogs fine-tune or ImageNet-dog-classes — behaves best under the Indie mapping? | **M2** (F-009-T4) | Breed display + soft signal quality; content label-space sync |
+| **Q-005** | Dog deletion/dispute semantics: what happens when someone demands a dog profile's removal (wrong info, contested "ownership", deceased dog)? V1 has archive-only + us as manual moderators — is that enough for the pilot? | **M5** (before strangers use it) | Deletion policy copy, moderation stance; likely a small ADR |
+| **Q-006** | Scan-photo retention consent wording: how exactly do we tell users their scan/registration photos may improve recognition models ([AI Roadmap § dataset strategy](../03-ai/ai-roadmap.md#dataset-strategy-the-quiet-foundation))? | **M5** (privacy note + data-safety form) | Honest data-safety declarations; future training legitimacy |
+| **Q-007** | Release/market platform sequencing now that dev testing is iOS-first ([ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)): does V1 release iOS-first, Android-first (the India target market is Android-heavy), or both together? | **M5** (store work) | Store accounts (Apple Developer vs. Play), M5 distribution track, [F-014](../05-planning/features/F-014-account-management.md) deletion on both stores, known-limitations framing |
+
+## Answered
+
+| ID | Question | Answer |
+|---|---|---|
+| *(none yet — Q-rows move here with a link to their ADR/decision-log line)* | | |

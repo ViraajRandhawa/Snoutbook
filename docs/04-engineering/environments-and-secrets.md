@@ -1,0 +1,59 @@
+# Environments & Secrets
+
+> **Purpose:** Defines the dev/prod environment split, every configuration value, and the rules for handling secrets.
+> **Class:** Stable (rules) / Living (tables) · **Status:** Active
+> **Up:** [Index](../INDEX.md) · **Related:** [Architecture Overview § Environments](../02-architecture/overview.md#environments) · [Security](../02-architecture/security.md) · [Deployment](../06-operations/deployment.md)
+
+## Environments
+
+| | **dev** | **prod** |
+|---|---|---|
+| Firebase project | `pawid-dev` | `pawid-prod` |
+| Data | Disposable; wipe freely | Real from M3 pilot onward; never wiped |
+| AI service | Local `uvicorn` (default) or `pawid-ai-dev` Cloud Run | `pawid-ai` Cloud Run, `asia-south1` |
+| App flavor | `dev` (points at dev project + local/dev service URL) | `prod` |
+| Rules/indexes | Deployed from repo first | Deployed from repo only after dev verification |
+
+Two real Firebase projects — not one project with name prefixes — so quota, rules, and data isolation are structural ([Backend](../02-architecture/backend.md#environments)). Flutter flavors (`--dart-define=ENV=dev|prod`) select Firebase options + AI base URL at build time; the wiring is an F-001 task using `flutterfire configure` per project.
+
+## Configuration inventory
+
+### Flutter app (dart-define / generated options)
+
+| Key | dev | prod |
+|---|---|---|
+| `ENV` | `dev` | `prod` |
+| Firebase options | `firebase_options_dev.dart` | `firebase_options_prod.dart` |
+| `AI_BASE_URL` | physical iPhone → `http://<dev-box-LAN-IP>:8000` · Android emulator → `http://10.0.2.2:8000` · or dev Cloud Run URL | prod Cloud Run URL |
+
+### AI service (env vars; full defaults in `ai-service/.env.example`)
+
+| Var | Purpose | Notes |
+|---|---|---|
+| `ENV` | `dev` \| `prod` | gates log verbosity |
+| `GOOGLE_APPLICATION_CREDENTIALS` | local dev only — path to dev service-account key | **absent on Cloud Run** (ambient identity) |
+| `FIREBASE_PROJECT_ID` | which project Admin SDK targets | must match the token audience it verifies |
+| `ACTIVE_EMBEDDER` / `ACTIVE_DETECTOR` / `ACTIVE_BREED` | modelIds ([Model Registry](../03-ai/model-registry.md)) | changing = pipelineVersion bump |
+| `BAND_HIGH` / `BAND_MID` / `MARGIN_MIN` / `W_BREED` / `W_GEO` | [band policy + soft weights](../03-ai/confidence-and-matching.md) | changes require decision-log line |
+| `GATE_*` | quality-gate thresholds | ditto |
+| `RATE_LIMIT_PER_UID` | per-user analyze calls/min | abuse valve ([Security](../02-architecture/security.md#abuse-cases-considered-v1-answers)) |
+
+`config.py` reads env with sane dev defaults; **prod values live in the Cloud Run service definition** (set at deploy — [Deployment](../06-operations/deployment.md)), so prod config is inspectable via `gcloud`, not scattered.
+
+## Secrets rules
+
+1. **Inventory is deliberately tiny:** the only true secret is the **dev service-account key** for local runs. Cloud Run uses ambient identity (no key exists for prod); the app contains no secrets (Firebase client config is public-by-design; abuse is contained by security rules + App Check later if needed).
+2. Secrets never enter git — `.gitignore` blocks `.env` and `*service-account*.json` patterns; `.env.example` documents shape with dummy values.
+3. Secrets never appear in logs, error messages, or docs. A leaked key = rotate immediately (IAM console), then decision-log the incident.
+4. New secret ⇒ row in the table above + `.env.example` entry + storage decision (env var vs. Secret Manager — Secret Manager becomes mandatory at the first *third-party* API key).
+
+## Local development matrix (Windows dev + Mac for iOS)
+
+| Task | Needs |
+|---|---|
+| App UI work | **Primary:** Mac + Xcode → physical iPhone, dev flavor ([ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)). **Secondary:** Android emulator smoke from Windows. Live `pawid-dev` is fine (disposable) |
+| Rules testing | Firebase emulator suite (`firebase emulators:start`) on Windows — required for rules tests ([Testing Strategy](testing-strategy.md#firebase-security-rules)) |
+| AI service work | Python venv + `uvicorn app.main:app --reload` on Windows; dev key via `GOOGLE_APPLICATION_CREDENTIALS`; models download on first run to a local cache dir (from M2) |
+| End-to-end scan (app→service→Firebase) | All of the above; the iPhone reaches the Windows-hosted service by its LAN IP (same network, port 8000 open), the Android emulator via `10.0.2.2` |
+
+Setup steps live in [Onboarding](onboarding.md).

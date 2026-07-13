@@ -1,0 +1,45 @@
+# M0: Foundation
+
+> **Purpose:** Defines milestone M0 — everything runs, everything is wired, the Dev OS is operating.
+> **Class:** Living · **Status:** **Active**
+> **Up:** [Roadmap](../roadmap.md) · **Related:** [M1](M1-registration.md) · [Onboarding](../../04-engineering/onboarding.md)
+
+## Goal
+
+Turn the empty repo into a running machine: Flutter app boots on a device, FastAPI service answers locally, Firebase projects exist and are wired, toolchain gates (`analyze`/`ruff`/`pytest`) enforce standards, and the Development OS session loop is actually being followed. M0 proves *the workshop*, not the product.
+
+## Implementation phases
+
+1. **Phase 1 — Dev OS live:** this documentation system committed and operating (done 2026-07-13).
+2. **Phase 2 — Scaffolding:** [F-001](../features/F-001-project-scaffolding.md) end to end (started 2026-07-13: T1 Flutter scaffold + T5 ai-service skeleton done; T2/T4 await Firebase projects).
+3. **Phase 3 — Decisions due:** confirm/reject [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md) (Riverpod, Q-001) against the scaffolded app.
+
+## Features
+
+| ID | Feature | Priority | Status |
+|---|---|---|---|
+| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold) + T5 (ai-service skeleton) done; T2/T4 blocked on Firebase projects, T3 (ADR-0016) next |
+
+## Milestone-level work
+
+- [x] Development OS designed, written, committed (2026-07-13)
+- [ ] GitHub private remote created; first push
+- [ ] Firebase projects `pawid-dev` + `pawid-prod` created (prod left empty), region `asia-south1`
+- [ ] ADR-0016 confirmed or flipped (its [confirmation criteria](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0)); Q-001 closed
+
+## Exit criteria
+
+- [ ] `flutter run` (dev flavor) boots to a placeholder auth gate on a **physical iPhone (via Mac build)** — the primary target ([ADR-0017](../../02-architecture/decisions/ADR-0017-ios-first-testing.md)) — and on the Android emulator (Windows smoke)
+- [ ] `uvicorn app.main:app` serves `/v1/healthz` → `ok` locally
+- [ ] App (dev flavor) performs one authenticated Firestore round-trip against `pawid-dev`
+- [ ] `flutter analyze`, `flutter test`, `ruff check`, `pytest` all green
+- [ ] ADR-0016 resolved; decision-log updated
+- [ ] Devlog + dashboard current; tag `v0.0.1`
+
+## Risks specific to this milestone
+
+Windows/Android toolchain friction eating sessions (mitigation: [Onboarding](../../04-engineering/onboarding.md) snag table, update it as snags appear) · scaffold over-engineering (mitigation: F-001's scope is a walking skeleton, not architecture cosplay).
+
+## Out of scope for this milestone
+
+Any real screen beyond the auth-gate placeholder (M1) · any model code (M2) · CI (TD-001, target M2).

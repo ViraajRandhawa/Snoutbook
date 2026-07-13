@@ -1,0 +1,61 @@
+# Testing Strategy
+
+> **Purpose:** Defines what gets tested at which level in each component, how acceptance criteria become tests, and the manual/AI evaluation protocols.
+> **Class:** Stable · **Status:** Active
+> **Up:** [Index](../INDEX.md) · **Related:** [Coding Standards](coding-standards.md) · [Feature template](../00-meta/templates/template-feature.md) · [Release Checklist](../06-operations/release-checklist.md)
+
+Posture for V1: **test the seams and the safety-critical logic hard; don't chase coverage numbers.** The riskiest defects live at: the API contract, the band policy, security rules, and the image pipeline. Those get tests first. UI pixel-perfection does not.
+
+## The pyramid, per component
+
+### Flutter app (`app/test/`)
+
+| Level | Scope | Tools |
+|---|---|---|
+| Unit | domain models, mappers, controllers/notifiers with faked repositories | `flutter_test`, Riverpod overrides |
+| Widget | each screen's loading/empty/error/success states ([Screens](../01-product/screens.md) mandates the states; tests enforce them) | `flutter_test` + fake providers ([ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) makes this cheap) |
+| Integration (thin) | auth gate redirect logic; registration wizard draft state machine; scan flow state machine against a stubbed AI client | `integration_test` on emulator, added at M3 |
+
+Repositories against real Firebase are covered by emulator-backed tests (below), not mocked-SDK unit tests — mocking Firestore teaches nothing.
+
+### AI service (`ai-service/tests/`)
+
+| Level | Scope | Tools |
+|---|---|---|
+| Unit | quality-gate math, label mapping (incl. **Indie heuristic cases**), soft-signal formula bounds, band policy edge cases (margin rule! empty index!), ID-map bookkeeping | `pytest`; pipeline models faked with tiny stubs |
+| API | every endpoint × every [error-envelope case](../02-architecture/api-spec.md#error-envelope-all-non-2xx); auth dependency (missing/expired token); response schema = spec | `pytest` + FastAPI `TestClient`; Firebase Admin faked |
+| Pipeline smoke | real models over 3–4 fixture images (dog / no-dog / blurry / two-dogs): asserts *plumbing*, not accuracy | `pytest -m slow`, run before deploys, not every commit |
+
+**Band policy and gate thresholds are pure functions by construction** (config in, verdict out) — the safety-critical logic is trivially and exhaustively unit-tested.
+
+### Firebase security rules
+
+Emulator-based rules tests (M1 task, F-002/F-003): assert the entire [access table](../02-architecture/security.md#authorization-firestore--storage-rules) — each row's allowed and (crucially) denied cases, including "client tries to write `embedding`/`breedEstimate`" ⇒ denied. Rules changes without accompanying test changes don't merge.
+
+## Acceptance criteria → tests
+
+Feature ACs ([template](../00-meta/templates/template-feature.md)) are written to be testable; each AC maps to at least one automated test **or** a scripted manual check. The feature's Definition of Done requires the mapping to exist; the [Release Checklist](../06-operations/release-checklist.md) re-runs the P1 features' ACs end-to-end.
+
+## AI evaluation
+
+*(the protocol behind [Model Registry](../03-ai/model-registry.md) numbers and [Q-003](../07-tracking/open-questions.md)/[Q-004](../07-tracking/open-questions.md))*
+
+Model *accuracy* is not unit-testable — it's measured, on `field-v1` (built in M2: ~20 dogs × 3–5 photos, ≥ 60% Indies, multi-day):
+
+1. **Embedder:** leave-one-photo-out top-1 accuracy; same-dog vs. different-dog cosine histograms; hard-pair table (5 most similar dog pairs — the R-004 gate).
+2. **Breed:** top-1 on display space; Indie recall ≥ 0.8 bar; confusion table kept.
+3. **Gate:** no-dog rejection rate on non-dog photos ≥ 95%.
+
+Manual for V1 by design; automation is the [AI Roadmap's](../03-ai/ai-roadmap.md#horizon-1--planned-next-post-v1-triggers-defined) first horizon. Numbers land in the registry with their set id — including for rejected models.
+
+## Manual field protocol (M3+, the "Meet Bruno" gate)
+
+Two physical iPhones (the primary test platform — [ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)), real street conditions: register on A (full wizard incl. nose print), scan on B same-day and different-day; scan an *unregistered* lookalike; scan in poor light. Outcomes logged against the [M3 exit criteria](../05-planning/milestones/M3-scan-and-identify.md). Every release-checklist run repeats an abbreviated version.
+
+## What we deliberately don't test in V1
+
+Golden-image UI tests (churn > value at this stage), load testing (pilot scale), Firestore emulator for *app* unit tests (repositories are thin; rules tests cover the contract). Revisit as [tech debt](../07-tracking/tech-debt.md) when triggers hit (TD-005 tracks the integration-test gap until M3).
+
+## When tests run
+
+Locally: unit+API suites before every merge to `main` (`flutter analyze && flutter test` · `ruff check && pytest`); smoke suite + rules tests before any deploy. CI automation is TD-001 (target: M2) — until then the [session workflow](../00-meta/session-workflow.md) end protocol is the enforcement.
