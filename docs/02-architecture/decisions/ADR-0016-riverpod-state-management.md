@@ -1,10 +1,10 @@
 # ADR-0016: Flutter state management — Riverpod
 
 > **Purpose:** Records the (proposed) choice of Riverpod as the app's state management and dependency injection layer.
-> **Class:** Permanent · **Status:** **Proposed** — confirm or reject during M0 (F-001); tracked as [Q-001](../../07-tracking/open-questions.md)
+> **Class:** Permanent · **Status:** **Accepted** — confirmed at M0 (F001-T3, 2026-07-13); [Q-001](../../07-tracking/open-questions.md) closed
 > **Up:** [ADR Index](README.md) · **Related:** [Frontend Architecture](../frontend.md) · [Testing Strategy](../../04-engineering/testing-strategy.md)
 
-*This ADR is deliberately left Proposed: it should be confirmed against real code during M0 scaffolding, demonstrating the ADR lifecycle. Acceptance criteria for confirming it are at the bottom.*
+*This ADR was deliberately left Proposed to be confirmed against real code during M0 scaffolding, demonstrating the ADR lifecycle. It was confirmed at F001-T3 (2026-07-13) — see the confirmation outcome at the bottom.*
 
 ## Decision (proposed)
 
@@ -49,6 +49,8 @@ The decisive requirement is cheap fakes at the repository boundary ([Testing Str
 
 ## Confirmation criteria (to flip Proposed → Accepted at M0)
 
-- [ ] Auth gate + one async flow (fake scan) built cleanly with providers + `AsyncNotifier`
-- [ ] Widget test overriding a repository provider with a fake passes without Firebase
-- [ ] No blocker found in `camera` plugin interop
+- [x] Auth gate + one async flow (fake scan) built cleanly with providers + `AsyncNotifier`
+- [x] Widget test overriding a repository provider with a fake passes without Firebase
+- [x] No blocker found in `camera` plugin interop
+
+**Confirmation outcome (F001-T3, 2026-07-13 — session 003):** Confirmed. The auth gate is a single `go_router` redirect driven by an `AsyncNotifier` (`AuthController`) over an `AuthRepository` abstraction; three widget tests exercise the whole gate by overriding `authRepositoryProvider` with a fake — no Firebase, all green — alongside a clean `flutter analyze`. Riverpod resolved to 3.3.2 (one API rename handled: `valueOrNull` → `value`). Criterion 3 is cleared by construction: Riverpod is a pure-Dart DI/state library with no platform channels, so it has no interop surface with the native `camera` plugin; the provider-managed camera-controller lifecycle gets its on-device check at F-004/M1. Status flipped Proposed → Accepted; Q-001 closed ([decision-log](../../07-tracking/decision-log.md)).

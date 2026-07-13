@@ -24,7 +24,7 @@ Data           repositories wrapping Firebase SDKs & the AI service client
 
 ## State management
 
-**Riverpod** — proposed in [ADR-0016](decisions/ADR-0016-riverpod-state-management.md) (status: Proposed; confirm during M0, tracked as Q-001):
+**Riverpod** — [ADR-0016](decisions/ADR-0016-riverpod-state-management.md) (Accepted, confirmed at M0 / F001-T3):
 
 - providers for repositories (constructor-injected, trivially fakeable in tests)
 - `AsyncNotifier` per feature flow; UI consumes `AsyncValue` so loading/error states are impossible to forget — which [Screens](../01-product/screens.md) mandates anyway.

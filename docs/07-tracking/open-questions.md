@@ -10,7 +10,6 @@ Add a row the moment "we'll figure that out later" is said out loud — the row 
 
 | ID | Question | Needed by | What it unblocks / notes |
 |---|---|---|---|
-| **Q-001** | Confirm Riverpod as state management ([ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) is Proposed) — do its [confirmation criteria](../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0) pass in the real scaffold? | **M0** (during F-001) | All app feature code patterns; deciding late = rewrite tax |
 | **Q-002** | Final product name — is "PawID" the release name, or a working title? (Check trademark/Play availability before M5 listing work.) | **M5** (store listing) | Store listing, app icon/branding; a rename is cheap until screenshots exist |
 | **Q-003** | Which embedder wins the bake-off — `megadesc-t-v1` or `dinov2-s-v1` (or neither at target)? | **M2** (F-010-T2) | The entire matching stack; also resolves risk R-004 by measurement |
 | **Q-004** | Which breed classifier source — Stanford-Dogs fine-tune or ImageNet-dog-classes — behaves best under the Indie mapping? | **M2** (F-009-T4) | Breed display + soft signal quality; content label-space sync |
@@ -22,4 +21,4 @@ Add a row the moment "we'll figure that out later" is said out loud — the row 
 
 | ID | Question | Answer |
 |---|---|---|
-| *(none yet — Q-rows move here with a link to their ADR/decision-log line)* | | |
+| **Q-001** | Confirm Riverpod as state management | **Yes — confirmed at F001-T3 (2026-07-13).** All three [ADR-0016 confirmation criteria](../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0) met; ADR-0016 flipped to Accepted; [decision-log](decision-log.md) line recorded |

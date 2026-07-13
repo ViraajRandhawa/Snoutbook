@@ -1,36 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/router/app_router.dart';
+import 'data/auth/auth_repository.dart';
 
 void main() {
-  runApp(const PawIdApp());
+  runApp(
+    ProviderScope(
+      overrides: [
+        // M0 skeleton uses an in-memory fake; F001-T2 swaps in the real
+        // FirebaseAuthRepository here (nothing else changes).
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      ],
+      child: const PawIdApp(),
+    ),
+  );
 }
 
-/// Root of the PawID app.
-///
-/// M0 placeholder shell (F001-T1). The real Riverpod `ProviderScope`, the
-/// `go_router` auth-gate, and theming arrive in F001-T3 — the slice that
-/// confirms ADR-0016 (see docs/02-architecture/frontend.md).
-class PawIdApp extends StatelessWidget {
+/// Root of the PawID app. Renders the `go_router` config, whose redirect is the
+/// auth gate (frontend.md). Riverpod `ProviderScope` supplies all dependencies.
+class PawIdApp extends ConsumerWidget {
   const PawIdApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(routerProvider);
+    return MaterialApp.router(
       title: 'PawID',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      home: const _PlaceholderGate(),
-    );
-  }
-}
-
-/// Stand-in for the auth gate (S-01) until F001-T3 wires routing + auth state.
-class _PlaceholderGate extends StatelessWidget {
-  const _PlaceholderGate();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: Text('PawID')),
+      routerConfig: router,
     );
   }
 }

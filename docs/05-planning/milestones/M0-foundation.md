@@ -12,20 +12,20 @@ Turn the empty repo into a running machine: Flutter app boots on a device, FastA
 
 1. **Phase 1 — Dev OS live:** this documentation system committed and operating (done 2026-07-13).
 2. **Phase 2 — Scaffolding:** [F-001](../features/F-001-project-scaffolding.md) end to end (started 2026-07-13: T1 Flutter scaffold + T5 ai-service skeleton done; T2/T4 await Firebase projects).
-3. **Phase 3 — Decisions due:** confirm/reject [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md) (Riverpod, Q-001) against the scaffolded app.
+3. **Phase 3 — Decisions due:** [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md) (Riverpod, Q-001) confirmed → **Accepted** against the scaffolded app (done 2026-07-13, F001-T3).
 
 ## Features
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold) + T5 (ai-service skeleton) done; T2/T4 blocked on Firebase projects, T3 (ADR-0016) next |
+| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold), T3 (Riverpod/ADR-0016), T5 (ai-service skeleton) done; T2/T4 blocked on Firebase projects; T6 partial |
 
 ## Milestone-level work
 
 - [x] Development OS designed, written, committed (2026-07-13)
 - [ ] GitHub private remote created; first push
 - [ ] Firebase projects `pawid-dev` + `pawid-prod` created (prod left empty), region `asia-south1`
-- [ ] ADR-0016 confirmed or flipped (its [confirmation criteria](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0)); Q-001 closed
+- [x] ADR-0016 confirmed (its [confirmation criteria](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0)) → **Accepted**; Q-001 closed — done 2026-07-13 (F001-T3)
 
 ## Exit criteria
 
@@ -33,7 +33,7 @@ Turn the empty repo into a running machine: Flutter app boots on a device, FastA
 - [ ] `uvicorn app.main:app` serves `/v1/healthz` → `ok` locally
 - [ ] App (dev flavor) performs one authenticated Firestore round-trip against `pawid-dev`
 - [ ] `flutter analyze`, `flutter test`, `ruff check`, `pytest` all green
-- [ ] ADR-0016 resolved; decision-log updated
+- [x] ADR-0016 resolved (Accepted); decision-log updated — done 2026-07-13 (F001-T3)
 - [ ] Devlog + dashboard current; tag `v0.0.1`
 
 ## Risks specific to this milestone

@@ -23,7 +23,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0013](ADR-0013-cloud-run-hosting.md) | AI service on Cloud Run (CPU, scale-to-zero) | Accepted |
 | [ADR-0014](ADR-0014-client-side-image-compression.md) | Images resized/compressed/EXIF-stripped on-device before upload | Accepted |
 | [ADR-0015](ADR-0015-versioning-scheme.md) | Versioning: app semver · API /v1 · model registry IDs · milestone tags | Accepted |
-| [ADR-0016](ADR-0016-riverpod-state-management.md) | Flutter state management: Riverpod | **Proposed** (decide in M0, [Q-001](../../07-tracking/open-questions.md)) |
+| [ADR-0016](ADR-0016-riverpod-state-management.md) | Flutter state management: Riverpod | Accepted (confirmed at M0, F001-T3) |
 | [ADR-0017](ADR-0017-ios-first-testing.md) | iOS-first development testing, built on a Mac (dev on Windows); amends ADR-0003 workflow | Accepted |
 
 Next available number: **ADR-0018**.

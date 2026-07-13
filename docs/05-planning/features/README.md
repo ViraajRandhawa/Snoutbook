@@ -8,7 +8,7 @@ Status column is updated by the session-end protocol; detailed progress (task ch
 
 | ID | Feature | Milestone | Type | Priority | Status |
 |---|---|---|---|---|---|
-| [F-001](F-001-project-scaffolding.md) | Project scaffolding | [M0](../milestones/M0-foundation.md) | technical | P1 | Active (T1, T5 done) |
+| [F-001](F-001-project-scaffolding.md) | Project scaffolding | [M0](../milestones/M0-foundation.md) | technical | P1 | Active (T1, T3, T5 done) |
 | [F-002](F-002-accounts-and-auth.md) | Accounts & authentication | [M1](../milestones/M1-registration.md) | product | P1 | Planned |
 | [F-003](F-003-dog-registration.md) | Dog registration flow | [M1](../milestones/M1-registration.md) | product | P1 | Planned |
 | [F-004](F-004-photo-capture-upload.md) | Photo capture & upload pipeline | [M1](../milestones/M1-registration.md) | technical | P1 | Planned |

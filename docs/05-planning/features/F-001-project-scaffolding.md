@@ -31,7 +31,7 @@ None (placeholder UI only).
 
 - [x] **F001-T1** — `flutter create` in `app/` (iOS+Android platforms); [folder plan](../../02-architecture/frontend.md#folder-plan-inside-applib) skeleton (`core/`,`data/`,`data/ai_client/`,`features/`); `analysis_options.yaml` per [Coding Standards](../../04-engineering/coding-standards.md); `flutter analyze` clean + placeholder smoke test passes *(M)* — done 2026-07-13 (session 002)
 - [ ] **F001-T2** — Flavors + Firebase wiring: `flutterfire configure` against `pawid-dev` and `pawid-prod`; `--dart-define=ENV` switch; `firebase_options_{dev,prod}.dart` *(M)*
-- [ ] **F001-T3** — Riverpod + go_router skeleton: provider scope, router with `/` auth-gate placeholder redirecting on Firebase auth state; one fake async flow proving `AsyncNotifier` + provider-override widget test — **this is ADR-0016's confirmation evidence** *(M)*
+- [x] **F001-T3** — Riverpod + go_router skeleton: `ProviderScope`, router with `/` auth-gate redirecting on auth state (via an `AuthRepository` abstraction, fake now); `AuthController` `AsyncNotifier` + 3 provider-override widget tests — **ADR-0016's confirmation evidence** *(M)* — done 2026-07-13 (session 003); analyze + tests green
 - [ ] **F001-T4** — One authenticated Firestore round-trip (anonymous or throwaway email account writes/reads a doc in `pawid-dev`) *(S)*
 - [x] **F001-T5** — `ai-service/` skeleton per [planned shape](../../04-engineering/repository-structure.md#ai-service-planned-shape): FastAPI factory, `config.py`, `/v1/healthz`, `ruff`/`mypy`/`pytest` configured, two trivial tests *(M)* — done 2026-07-13 (session 002); real `uvicorn` → `/v1/healthz` 200 verified
 - [ ] **F001-T6** — `.env.example` complete; [Onboarding](../../04-engineering/onboarding.md) §4–6 walked start-to-finish on this machine; snag table updated with reality *(S)*
@@ -47,7 +47,7 @@ None (placeholder UI only).
 ## Definition of Done
 
 - [ ] All tasks checked; all ACs demonstrably pass
-- [ ] [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md) flipped (Accepted or Rejected+successor) with evidence from F001-T3; Q-001 closed; decision-log line
+- [x] [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md) flipped (Accepted) with evidence from F001-T3; Q-001 closed; decision-log line — done 2026-07-13
 - [ ] [Frontend](../../02-architecture/frontend.md) / [Repository Structure](../../04-engineering/repository-structure.md) updated where scaffold reality diverged from the blueprint
 - [ ] Pushed to remote; feature index + M0 doc updated
 
