@@ -8,7 +8,7 @@
 
 | | **dev** | **prod** |
 |---|---|---|
-| Firebase project | `pawid-dev` | `pawid-prod` |
+| Firebase project | `pawid-app-dev` | `pawid-app-prod` |
 | Data | Disposable; wipe freely | Real from M3 pilot onward; never wiped |
 | AI service | Local `uvicorn` (default) or `pawid-ai-dev` Cloud Run | `pawid-ai` Cloud Run, `asia-south1` |
 | App flavor | `dev` (points at dev project + local/dev service URL) | `prod` |
@@ -51,7 +51,7 @@ Two real Firebase projects — not one project with name prefixes — so quota, 
 
 | Task | Needs |
 |---|---|
-| App UI work | **Primary:** Mac + Xcode → physical iPhone, dev flavor ([ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)). **Secondary:** Android emulator smoke from Windows. Live `pawid-dev` is fine (disposable) |
+| App UI work | **Primary:** Mac + Xcode → physical iPhone, dev flavor ([ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)). **Secondary:** Android emulator smoke from Windows. Live `pawid-app-dev` is fine (disposable) |
 | Rules testing | Firebase emulator suite (`firebase emulators:start`) on Windows — required for rules tests ([Testing Strategy](testing-strategy.md#firebase-security-rules)) |
 | AI service work | Python venv + `uvicorn app.main:app --reload` on Windows; dev key via `GOOGLE_APPLICATION_CREDENTIALS`; models download on first run to a local cache dir (from M2) |
 | End-to-end scan (app→service→Firebase) | All of the above; the iPhone reaches the Windows-hosted service by its LAN IP (same network, port 8000 open), the Android emulator via `10.0.2.2` |

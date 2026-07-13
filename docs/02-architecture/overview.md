@@ -68,8 +68,8 @@ Design consequences worth knowing before reading deeper:
 
 | Environment | Firebase project | AI service | Purpose |
 |---|---|---|---|
-| **dev** | `pawid-dev` | local (`uvicorn`) or dev Cloud Run | Daily development; safe to wipe |
-| **prod** | `pawid-prod` | Cloud Run (`asia-south1`, Mumbai) | Pilot users; treat data as real from M3 on |
+| **dev** | `pawid-app-dev` | local (`uvicorn`) or dev Cloud Run | Daily development; safe to wipe |
+| **prod** | `pawid-app-prod` | Cloud Run (`asia-south1`, Mumbai) | Pilot users; treat data as real from M3 on |
 
 Two projects, not one with prefixes — hard isolation for data, rules, and quotas. Wiring and secrets: [Environments & Secrets](../04-engineering/environments-and-secrets.md); deploy paths: [Deployment](../06-operations/deployment.md).
 

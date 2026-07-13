@@ -11,9 +11,9 @@ Three independently deployable things, three cadences: **Firebase config** (rule
 Rules and indexes live in the repo (`firebase/` directory: `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `firebase.json`) and deploy via CLI — the console is for *reading*, never writing config (console-made changes are undocumented drift):
 
 ```powershell
-firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid-dev
+firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid-app-dev
 # verify on dev (emulator tests + manual), then:
-firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid-prod
+firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid-app-prod
 ```
 
 **Rollback:** rules are versioned in git — redeploy the previous commit's files. **Order rule:** rules deploy *before* any app build that depends on them.
@@ -25,7 +25,7 @@ firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid
 gcloud builds submit --tag asia-south1-docker.pkg.dev/<project>/pawid/ai-service:<gitsha>
 gcloud run deploy pawid-ai-dev --image ...:<gitsha> --region asia-south1 `
   --memory 4Gi --cpu 2 --concurrency 4 --min-instances 0 `
-  --set-env-vars ENV=dev,FIREBASE_PROJECT_ID=pawid-dev,ACTIVE_EMBEDDER=...  # full set: environments-and-secrets.md
+  --set-env-vars ENV=dev,FIREBASE_PROJECT_ID=pawid-app-dev,ACTIVE_EMBEDDER=...  # full set: environments-and-secrets.md
 ```
 
 - Images tagged with the **git SHA** — a running revision is always traceable to a commit; `pipelineVersion` in responses confirms it end-to-end.
@@ -50,7 +50,7 @@ gcloud run deploy pawid-ai-dev --image ...:<gitsha> --region asia-south1 `
 
 ## Breed content
 
-`python scripts/seed_breeds.py --project pawid-dev` → in-app review → `--project pawid-prod` ([Breed Knowledge Base § seeding](../03-ai/breed-knowledge-base.md#seeding-pipeline-f-012-task)). Idempotent; content rollback = git revert + reseed.
+`python scripts/seed_breeds.py --project pawid-app-dev` → in-app review → `--project pawid-app-prod` ([Breed Knowledge Base § seeding](../03-ai/breed-knowledge-base.md#seeding-pipeline-f-012-task)). Idempotent; content rollback = git revert + reseed.
 
 ## Deploy log
 
