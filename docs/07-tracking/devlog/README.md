@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-13 | 004 | [F001-T2 env/flavor switch seam](2026-07-13-004-env-switch-seam.md) | Build the Firebase-free half of F001-T2 (the `--dart-define=ENV` switch); flag the owner logins as the real unblock |
 | 2026-07-13 | 003 | [Auth-gate skeleton + ADR-0016 confirmed](2026-07-13-003-auth-gate-adr0016.md) | Build the F001-T3 Riverpod + go_router auth gate; confirm ADR-0016 (Q-001) |
 | 2026-07-13 | 002 | [Scaffolding + iOS-first pivot](2026-07-13-002-scaffolding-and-ios-pivot.md) | Install the toolchain, build the F-001 walking skeleton, pivot docs to iOS-first testing |
 | 2026-07-13 | 001 | [Development OS established](2026-07-13-001-development-os-established.md) | Design and build the complete PawID Development Operating System |

@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-07-13 | Env switch (F001-T2): a single `--dart-define=ENV` selects the environment; unknown/empty ENV **fails safe to `dev`, never `prod`** (unrecognised builds hit the disposable project). `AI_BASE_URL` is a per-device dart-define with no default (varies by how the device reaches the dev box). Env config lives in `app/lib/core/env/` behind `envConfigProvider` | [F-001](../05-planning/features/F-001-project-scaffolding.md) |
 | 2026-07-13 | Riverpod **confirmed** as state management (ADR-0016 Proposed→Accepted) — F001-T3 evidence: `go_router` auth gate + `AsyncNotifier` + 3 Firebase-free provider-override tests, all green. Q-001 closed | [ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) |
 | 2026-07-13 | Dev/test platform: **iOS-first**, run on a physical iPhone via Mac builds; code + gates stay on Windows; Android now secondary in the dev loop. Amends ADR-0003 workflow; release/market sequencing → Q-007 | [ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md) |
 | 2026-07-13 | Initial confidence thresholds set as placeholders (high ≥ 0.80 + margin ≥ 0.05; mid ≥ 0.60) pending M3 calibration | [Confidence & Matching](../03-ai/confidence-and-matching.md#band-policy) |

@@ -18,7 +18,7 @@ Turn the empty repo into a running machine: Flutter app boots on a device, FastA
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold), T3 (Riverpod/ADR-0016), T5 (ai-service skeleton) done; T2/T4 blocked on Firebase projects; T6 partial |
+| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold), T3 (Riverpod/ADR-0016), T5 (ai-service skeleton) done; T2 env-switch seam done (Firebase half blocked); T4 blocked on Firebase projects; T6 partial |
 
 ## Milestone-level work
 
