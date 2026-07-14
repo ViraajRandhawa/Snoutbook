@@ -61,4 +61,4 @@ Design notes:
 
 ## Environments
 
-`pawid-dev` and `pawid-prod` are separate Firebase projects with identical structure; rules and indexes are deployed from the repo via the Firebase CLI so both stay in sync ([Deployment](../06-operations/deployment.md), [Environments & Secrets](../04-engineering/environments-and-secrets.md)).
+`pawid-app-dev` and `pawid-app-prod` are separate Firebase projects with identical structure; rules and indexes are deployed from the repo via the Firebase CLI so both stay in sync ([Deployment](../06-operations/deployment.md), [Environments & Secrets](../04-engineering/environments-and-secrets.md)).

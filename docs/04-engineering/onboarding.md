@@ -29,7 +29,7 @@ Read in order: [Vision](../01-product/vision.md) → [Scope V1](../01-product/sc
 git clone <repo-url> PawID ; cd PawID
 ```
 
-Access you need granted (ask the project owner): Firebase `pawid-dev` project (Editor), and — for local AI-service runs — a `pawid-dev` service-account key JSON. Save it **outside the repo** (e.g. `%USERPROFILE%\keys\pawid-dev.json`); it must never be committed ([Environments & Secrets](environments-and-secrets.md#secrets-rules)).
+Access you need granted (ask the project owner): Firebase `pawid-app-dev` project (Editor), and — for local AI-service runs — a `pawid-app-dev` service-account key JSON. Save it **outside the repo** (e.g. `%USERPROFILE%\keys\pawid-app-dev.json`); it must never be committed ([Environments & Secrets](environments-and-secrets.md#secrets-rules)).
 
 ## 4. Run the app (once `app/` exists — F-001)
 
@@ -50,7 +50,7 @@ flutter pub get
 flutter run --dart-define=ENV=dev        # Android emulator or USB device
 ```
 
-Expected (either path): app boots to sign-in against `pawid-dev`; create a throwaway account (dev data is disposable). A physical iPhone reaches a locally-run AI service over the LAN by the Windows box's IP (not `localhost`, not the Android-emulator `10.0.2.2`) — see [Environments & Secrets](environments-and-secrets.md#configuration-inventory).
+Expected (either path): app boots to sign-in against `pawid-app-dev`; create a throwaway account (dev data is disposable). A physical iPhone reaches a locally-run AI service over the LAN by the Windows box's IP (not `localhost`, not the Android-emulator `10.0.2.2`) — see [Environments & Secrets](environments-and-secrets.md#configuration-inventory).
 
 ## 5. Run the AI service (once `ai-service/` exists — F-001/F-007)
 
