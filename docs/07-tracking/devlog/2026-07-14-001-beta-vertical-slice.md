@@ -42,6 +42,7 @@
 - **Anonymous auth couldn't be enabled headlessly.** → Admin API returns `CONFIGURATION_NOT_FOUND` (Firebase Auth never initialized on the project); enabling Identity Platform is `PERMISSION_DENIED` (org/terms gate); browser extension not connected. Owner chose demo auth + open dev create rule over doing the console click. ([TD-BETA-AUTH](../tech-debt.md))
 - **Cloud Storage provisioning risk** (Blaze/billing on new projects). → Sidestepped entirely: photos stored inline as downscaled base64 in the Firestore doc for the beta. ([TD-BETA-PHOTO](../tech-debt.md))
 - **`flutter build web` no-op'd** ("not configured for the web"). → The app was `flutter create`'d iOS+Android only; ran `flutter create . --platforms web` (non-destructive), then the web build succeeded.
+- **Android SDK `cmdline-tools` missing / licenses unaccepted** (`flutter doctor`). → `yes | flutter build apk --debug` auto-accepted licenses and installed the missing SDK/CMake components; APK built. (Snag for the onboarding table at F001-T6.)
 
 ## Architectural decisions
 
@@ -60,7 +61,7 @@
 ## Current blockers
 
 - **iOS device build needs a Mac** (ADR-0017) — verified on this Windows box via the web build instead.
-- **Android debug APK** was building (Gradle first-run) at session doc-time; result to be confirmed — the toolchain was missing `cmdline-tools` per `flutter doctor`.
+- Android: **none** — `app-debug.apk` built successfully (155 MB debug). `flutter doctor` reported missing `cmdline-tools`, but piping `yes` into `flutter build apk` auto-accepted the SDK/CMake licenses and installed the missing components; first build ~12 min.
 
 ## Next recommended actions
 

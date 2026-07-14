@@ -28,7 +28,7 @@
 
 ## Top blockers
 
-- **iOS build needs a Mac.** The beta is iOS-ready (Firebase iOS config, camera Info.plist keys, iOS 13 target) but a `.ipa`/device run can only be produced on macOS (ADR-0017). This machine verified it via the web build instead.
+- **iOS build needs a Mac.** The beta is iOS-ready (Firebase iOS config, camera Info.plist keys, iOS 13 target) but a `.ipa`/device run can only be produced on macOS (ADR-0017). Verified via the web build + a working Android `app-debug.apk` instead.
 - **Real auth is console-gated.** Enabling any Firebase Auth provider needs Identity Platform init (a human console click that couldn't be automated); the beta runs on demo auth + open create rule ([TD-BETA-AUTH](tech-debt.md)).
 
 ## Next 3 actions
