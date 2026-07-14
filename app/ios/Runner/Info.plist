@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>PawID uses the camera to photograph a dog so it can be registered or identified.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>PawID lets you choose a dog photo from your library to register or identify a dog.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

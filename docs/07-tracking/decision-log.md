@@ -8,6 +8,10 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-07-14 | Built a **beta vertical-slice demo** (welcome → register dog → community list → scan → mock match) that jumps ahead of the M1/M2/M3 sequence to produce a showable build. This is demo/prototype code, not the milestone features — those will formalize/replace it. Owner-approved (session objective) | [devlog 2026-07-14-001](devlog/2026-07-14-001-beta-vertical-slice.md) |
+| 2026-07-14 | Beta backend brought live on `pawid-app-dev`: Firestore DB (`asia-south1`) + rules/indexes deployed; **demo auth + open create rule** stand in for real Firebase Auth (Identity Platform init is console-gated) | [TD-BETA-AUTH](tech-debt.md) |
+| 2026-07-14 | Beta shortcuts, all logged as debt: inline base64 photos (not Storage), client-side **mock recognition** (no real AI, labelled in UI), dev-only Firebase wiring (no flavors) | [tech-debt.md](tech-debt.md) |
+| 2026-07-14 | Firebase Flutter deps pinned to the **2024 stable generation** (core 3.x / auth 5.x / firestore 5.x / storage 12.x) — the 6.x/13.x line is a broken combo (`FirebasePlugin` missing from core_platform_interface 7.x) | [TD-BETA-DEPS](tech-debt.md) |
 | 2026-07-13 | Riverpod **confirmed** as state management (ADR-0016 Proposed→Accepted) — F001-T3 evidence: `go_router` auth gate + `AsyncNotifier` + 3 Firebase-free provider-override tests, all green. Q-001 closed | [ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) |
 | 2026-07-13 | Dev/test platform: **iOS-first**, run on a physical iPhone via Mac builds; code + gates stay on Windows; Android now secondary in the dev loop. Amends ADR-0003 workflow; release/market sequencing → Q-007 | [ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md) |
 | 2026-07-13 | Initial confidence thresholds set as placeholders (high ≥ 0.80 + margin ≥ 0.05; mid ≥ 0.60) pending M3 calibration | [Confidence & Matching](../03-ai/confidence-and-matching.md#band-policy) |

@@ -4,37 +4,38 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-07-13-003](devlog/2026-07-13-003-auth-gate-adr0016.md)*
+*Last session: [2026-07-14-001](devlog/2026-07-14-001-beta-vertical-slice.md)*
 
 ## Where we are
 
 | | |
 |---|---|
-| **Phase** | M0 engineering underway — walking skeleton up on both sides; state management confirmed |
-| **Active milestone** | [M0 Foundation](../05-planning/milestones/M0-foundation.md) — Dev OS + F-001 (T1, T3, T5) done; ADR-0016 resolved |
-| **Active features** | [F-001 Project scaffolding](../05-planning/features/F-001-project-scaffolding.md) — T1, T3, T5 done; **T2/T4 blocked on Firebase**; T6 partial |
+| **Phase** | M0 all but complete; a **beta vertical-slice demo** built ahead of the milestone sequence (owner-requested showable build) |
+| **Active milestone** | [M0 Foundation](../05-planning/milestones/M0-foundation.md) — Dev OS + F-001 (T1, T3, T4, T5) done; T2 partial (dev wired, prod/flavors deferred); ADR-0016 resolved |
+| **Active features** | [F-001 Project scaffolding](../05-planning/features/F-001-project-scaffolding.md) — T1/T3/T4/T5 done, T2 partial, T6 partial. **Beta demo** (register + community + mock scan) live on `pawid-app-dev` |
 | **Milestones done** | 0 / 6 |
-| **This week's focus** | Create Firebase projects → finish F-001 (T2 Firebase wiring, T4 Firestore round-trip) |
+| **This week's focus** | Build the beta on a Mac (iOS); decide how much of the demo code becomes the real M1 registration feature; enable real auth ([TD-BETA-AUTH](tech-debt.md)) |
 
 ## Health
 
 | Signal | State |
 |---|---|
 | Open S1/S2 bugs | 0 ([bugs](bugs.md)) |
-| Toolchain | Flutter 3.44.6, gh, firebase-tools 15.23.0, flutterfire 1.4.0, gcloud, Python 3.11 — installed. `app` (analyze + 3 widget tests) and `ai-service` (ruff/mypy/pytest) gates green |
-| Top risks | [R-004](risks.md) Indie separability (resolves at M2 bake-off) · [R-001](risks.md) false-match safety (design controls in place, calibration at M3) |
+| Toolchain | Flutter 3.44.6, gh, firebase-tools, flutterfire, gcloud (all logged in), Python 3.11. `app` gates green (`flutter analyze` clean + 3 widget tests); **web build green** (`app/build/web`). Firebase deps pinned to 2024 gen ([TD-BETA-DEPS](tech-debt.md)) |
+| Top risks | [R-004](risks.md) Indie separability (resolves at M2 bake-off) · [R-001](risks.md) false-match safety — note beta scan is a **labelled mock** ([TD-BETA-AI](tech-debt.md)), no real matching yet |
 | Overdue questions | none — Q-001 closed (Riverpod confirmed); Q-007 (M5, release platform) open |
-| Budget | $0/mo (nothing deployed) — [Costs](../06-operations/costs.md) |
+| Budget | $0/mo (Firestore free tier; nothing else deployed) — [Costs](../06-operations/costs.md) |
 
 ## Top blockers
 
-- **F-001 can't finish without the Firebase projects.** Creating `pawid-dev` + `pawid-prod` needs an interactive `firebase login` + project creation (owner action). It gates F001-T2 (flavors + `flutterfire configure`), F001-T4 (Firestore round-trip), and the F001-T6 onboarding walkthrough. CLIs (`firebase`, `flutterfire`) are installed and ready.
+- **iOS build needs a Mac.** The beta is iOS-ready (Firebase iOS config, camera Info.plist keys, iOS 13 target) but a `.ipa`/device run can only be produced on macOS (ADR-0017). This machine verified it via the web build instead.
+- **Real auth is console-gated.** Enabling any Firebase Auth provider needs Identity Platform init (a human console click that couldn't be automated); the beta runs on demo auth + open create rule ([TD-BETA-AUTH](tech-debt.md)).
 
 ## Next 3 actions
 
-1. **Create Firebase projects** `pawid-dev` + `pawid-prod` (region `asia-south1`) — owner action (`firebase login`). Unblocks the rest of F-001.
-2. **F001-T2** — `flutterfire configure` against dev + prod; flavors + `--dart-define=ENV` switch; swap the `FakeAuthRepository` override in `main()` for the real `FirebaseAuthRepository` (the auth-gate seam is already in place from T3).
-3. **F001-T4** — one authenticated Firestore round-trip against `pawid-dev`; then F001-T6 (onboarding walkthrough) and answer **Q-007** (release/market platform).
+1. **Run the beta on a Mac** (`flutter run --dart-define=ENV=dev`, iOS) — confirm the full flow on a physical iPhone; this is the last M0 exit-criterion needing macOS.
+2. **Decide the M1 boundary** — how much of the demo's register/community code (`lib/data/dogs`, `lib/features/register|my_dogs|dog_profile`) is promoted into the real M1 registration feature vs. rewritten (photos → Storage per [TD-BETA-PHOTO](tech-debt.md)).
+3. **Make auth real** — enable Anonymous in the console, swap `FakeAuthRepository`→`FirebaseAuthRepository` in `main.dart`, restore the authed create rule ([TD-BETA-AUTH](tech-debt.md)).
 
 ## Standing reminders
 
