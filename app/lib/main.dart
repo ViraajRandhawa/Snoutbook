@@ -1,15 +1,26 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
+import 'core/theme/app_theme.dart';
 import 'data/auth/auth_repository.dart';
+import 'firebase_options.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Firestore still needs a real Firebase app; only the sign-in method is faked.
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   runApp(
     ProviderScope(
       overrides: [
-        // M0 skeleton uses an in-memory fake; F001-T2 swaps in the real
-        // FirebaseAuthRepository here (nothing else changes).
+        // BETA DEMO MODE: a local demo identity stands in for real sign-in, so
+        // the flow works without enabling a Firebase Auth provider. The real
+        // FirebaseAuthRepository (data/auth/firebase_auth_repository.dart) is
+        // ready to drop in here once anonymous auth is enabled on the project.
+        // TODO(TD-BETA-AUTH): swap FakeAuthRepository → FirebaseAuthRepository.
         authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
       ],
       child: const PawIdApp(),
@@ -28,7 +39,7 @@ class PawIdApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'PawID',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: buildAppTheme(),
       routerConfig: router,
     );
   }

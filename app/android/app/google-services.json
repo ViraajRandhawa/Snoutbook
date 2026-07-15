@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "796511637696",
+    "project_id": "pawid-app-dev",
+    "storage_bucket": "pawid-app-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:796511637696:android:cff152b5cac323727b5d25",
+        "android_client_info": {
+          "package_name": "com.pawid.pawid"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDFW2bT2C0srDTLbfV-MF7Z0L9nFJWea28"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
