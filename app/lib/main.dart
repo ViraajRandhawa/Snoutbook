@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,23 +6,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'data/auth/auth_repository.dart';
+import 'data/auth/firebase_auth_repository.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Firestore still needs a real Firebase app; only the sign-in method is faked.
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   runApp(
     ProviderScope(
       overrides: [
-        // BETA DEMO MODE: a local demo identity stands in for real sign-in, so
-        // the flow works without enabling a Firebase Auth provider. The real
-        // FirebaseAuthRepository (data/auth/firebase_auth_repository.dart) is
-        // ready to drop in here once anonymous auth is enabled on the project.
-        // TODO(TD-BETA-AUTH): swap FakeAuthRepository → FirebaseAuthRepository.
-        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        // REAL AUTH (2026-07-15, ADR-0018). Paw Pack Chats is a user-generated
+        // content surface: messages must be attributable to a real, stable uid,
+        // and `firestore.rules` enforces `authorId == request.auth.uid`. A demo
+        // identity cannot satisfy that, so `FakeAuthRepository` is gone from the
+        // app and survives only in tests.
+        //
+        // !! THIS REQUIRES A HUMAN CONSOLE ACTION (TD-BETA-AUTH) !!
+        // Until Anonymous sign-in is enabled on the Firebase project, sign-in
+        // fails and the app holds at the sign-in screen — by design: failing
+        // visibly beats a fake identity writing to a chat room.
+        //
+        //   Firebase console → pawid-app-dev → Build → Authentication
+        //   → Get started → Sign-in method → Anonymous → Enable → Save
+        //
+        // See docs/07-tracking/tech-debt.md (TD-BETA-AUTH) and
+        // docs/05-planning/features/F-015-paw-pack-chats.md (F015-T8).
+        authRepositoryProvider.overrideWithValue(
+          FirebaseAuthRepository(FirebaseAuth.instance),
+        ),
       ],
       child: const PawIdApp(),
     ),

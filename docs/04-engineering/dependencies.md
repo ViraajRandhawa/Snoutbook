@@ -31,8 +31,9 @@
 | `firebase_core/auth/cloud_firestore/firebase_storage` | First-party FlutterFire — the [ADR-0004](../02-architecture/decisions/ADR-0004-firebase-backend.md) bet made concrete |
 | `flutter_riverpod` | [ADR-0016](../02-architecture/decisions/ADR-0016-riverpod-state-management.md) (Proposed) — DI + state + test seams |
 | `go_router` | Declarative routing + auth redirects; Flutter-team maintained |
-| `camera` | Viewfinder control needed for scan + nose macro (image_picker alone can't) |
+| `camera` | Viewfinder control needed for scan + nose macro (image_picker alone can't). Also supplies the frame stream the scan reticle's stillness auto-capture reads ([TD-BETA-NOSE](../07-tracking/tech-debt.md)) |
 | `image_picker` | Gallery path |
+| `google_fonts` | Rounded type (Quicksand/Nunito) for the cozy identity; Apache-2.0, Material-maintained. **Trade-off accepted:** fonts are fetched once at first launch and cached, so a cold offline start falls back to the system font — degraded, never broken. Bundling the `.ttf`s instead is the fix if that ever matters |
 | `flutter_image_compress` | Native-speed resize/JPEG for [ADR-0014](../02-architecture/decisions/ADR-0014-client-side-image-compression.md); EXIF drop verified in F-004 tests |
 | `freezed` + `json_serializable` | Immutable models without hand-written boilerplate ([Coding Standards](coding-standards.md#dart--flutter-app)) |
 

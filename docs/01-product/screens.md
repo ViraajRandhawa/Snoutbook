@@ -33,15 +33,17 @@ Eleven screens total. Flows between them are owned by [User Flows](user-flows.md
 ## S-04 · HOME
 
 - **Job:** Put scanning one tap away; everything else secondary.
-- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Register a dog"; tertiary entries My Dogs, Scan History, Settings; first-run hint overlay (once).
+- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Register a dog"; tertiary entries Paw Pack Chats, My Dogs, Scan History, Settings; first-run hint overlay (once).
 - **States:** none (static hub); offline banner if no connectivity.
-- **Nav:** → S-05 / S-08 / S-09 / S-10 / S-11.
+- **Nav:** → S-05 / S-08 / S-09 / S-10 / S-11 / S-12.
+- **Note:** chats sit *below* the scan hero, never above it — [Principle 3](product-principles.md#3-the-scan-is-the-product) ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)).
 
 ## S-05 · SCAN-CAMERA
 
 - **Job:** One good photo of one dog, fast.
-- **Contents:** Full-screen viewfinder; capture button; gallery-pick alternative; framing guide ("one dog, fill the frame"); flash toggle.
-- **States:** camera permission denied (explainer + settings deep-link).
+- **Contents:** Full-screen viewfinder; **dog-nose alignment reticle** (nose outline + nostril/philtrum hints) with a steadiness ring; capture button; gallery-pick alternative; framing guide.
+- **Auto-capture:** when the scene holds still inside the reticle, the ring fills and the frame freezes itself, then scans. The trigger is **frame-to-frame stillness, not nose detection** — no on-device detector exists yet (F-008/M2 · [TD-BETA-NOSE](../07-tracking/tech-debt.md)). Copy says "hold steady", **never** "nose detected"; that wording is a correctness requirement, not a style choice ([Principle 5](product-principles.md#5-honest-machine-humble-claims)). Nose *matching* stays out of V1 regardless ([ADR-0009](../02-architecture/decisions/ADR-0009-nose-print-capture-now.md)).
+- **States:** camera permission denied (explainer + gallery fallback); no camera; camera failed (retry + gallery). The manual shutter is always available — auto-capture is an assist, never a cage.
 - **Nav:** capture → S-06 (analyzing).
 
 ## S-06 · SCAN-RESULT
@@ -86,4 +88,28 @@ Steps share a progress header (1 Photos · 2 Nose · 3 Details) and a persistent
 ## S-11 · SETTINGS
 
 - **Job:** Account control, honest and boring.
-- **Contents:** display name edit; signed-in identity; sign out; **Delete account** (confirm by typing DELETE; explains that dog profiles persist unattributed — per [F-014](../05-planning/features/F-014-account-management.md)); app version; links: safety disclaimer, privacy note.
+- **Contents:** display name edit; signed-in identity; sign out; **Delete account** (confirm by typing DELETE; explains that dog profiles persist unattributed **and that chat messages persist de-attributed** — per [F-014](../05-planning/features/F-014-account-management.md) / [Security § Data deletion](../02-architecture/security.md#data-deletion)); app version; links: safety disclaimer, privacy note, house rules (S-14).
+
+## S-12 · PAW-PACK-CHATS (room list)
+
+Added by [ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) ([F-015](../05-planning/features/F-015-paw-pack-chats.md)). Replaced the beta's browse-all "Community dogs" directory.
+
+- **Job:** Find the room for your kind of dog.
+- **Contents:** the seeded room set (emoji, name, one-line description) in fixed `sortOrder`; a house-rules note; app-bar link to S-14.
+- **States:** loading; error ("Couldn't fetch the packs"); empty ("No packs yet" — rooms are maintainer-seeded).
+- **Nav:** room → S-13 · house rules → S-14.
+- **Forbidden here:** member counts, "active now", unread badges, ranked/most-active ordering — all engagement mechanics ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) invariants 1 & 4).
+
+## S-13 · PAW-PACK-ROOM
+
+- **Job:** Talk to people looking after the same kind of dog.
+- **Contents:** chronological messages (oldest → newest); author name on the first of a run; own messages right-aligned; composer with "Posting as <name>"; long-press actions.
+- **Actions:** own message → **delete** (tombstone). Someone else's → **report** (reason sheet) · **block** (client-side mute, silent to the blocked person).
+- **States:** loading; error; empty ("Nobody's said anything yet"); signed-out (composer replaced by an explainer — chat needs a real identity, [TD-BETA-AUTH](../07-tracking/tech-debt.md)); tombstone renders "message deleted", never the old body.
+- **Forbidden here:** reactions/likes, reply threads, read receipts, message editing, tappable author → profile, any DM entry point ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) invariants 1–3). A dog profile never gets a comment box (invariant 5).
+
+## S-14 · HOUSE-RULES (code of conduct)
+
+- **Job:** Say how we talk here, before someone gets hurt.
+- **Contents:** five plain-language rules — be kind; **never call a dog safe for someone else** ([Principle 2](product-principles.md#2-safety-before-delight): the product refuses to make that claim, so users must not make it *for* it); vets over guesses; keep private things private; no harassment/hate/spam. Plus how report/block work and that a human reads reports.
+- **Reachable from:** every chat surface (S-12, S-13) and Settings. Required by both app stores for a UGC surface.

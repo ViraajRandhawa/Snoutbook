@@ -45,6 +45,14 @@ dependencies:
   cloud_firestore: ">=5.4.0 <6.0.0"
   firebase_storage: ">=12.3.0 <13.0.0"
   image_picker: ^1.2.3
+  # Live viewfinder for the scan screen's nose-alignment overlay. Sanctioned in
+  # docs/04-engineering/dependencies.md ("image_picker alone can't"); image_picker
+  # stays for the gallery path.
+  camera: ^0.11.0
+  # Rounded, friendly type for the cozy visual identity (ADR-0018 session).
+  # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
+  # falls back to the system font (degraded, never broken).
+  google_fonts: ^6.2.1
 
 dev_dependencies:
   flutter_test:

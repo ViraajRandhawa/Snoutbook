@@ -4,6 +4,9 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/chat/presentation/chat_room_screen.dart';
+import '../../features/chat/presentation/house_rules_screen.dart';
+import '../../features/chat/presentation/paw_pack_chats_screen.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
@@ -18,8 +21,16 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
     redirect: (context, state) {
-      // While auth is resolving (or errored), hold on the splash gate.
-      if (auth.isLoading || auth.hasError) return null;
+      // While auth is resolving, hold wherever we are (the splash gate).
+      if (auth.isLoading) return null;
+      // An auth *error* must land on the sign-in screen, which is the only
+      // place that can explain it and offer a retry. Returning null here used
+      // to strand the user on the splash spinner forever — invisible failure,
+      // which is the worst kind. `FakeAuthRepository` never errored, so this
+      // only surfaced once real auth was wired (TD-BETA-AUTH).
+      if (auth.hasError) {
+        return state.matchedLocation == '/signin' ? null : '/signin';
+      }
       final signedIn = auth.value != null;
       final atSignIn = state.matchedLocation == '/signin';
       if (!signedIn) return atSignIn ? null : '/signin';
@@ -38,6 +49,21 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/my-dogs',
         builder: (context, state) => const MyDogsScreen(),
+      ),
+      GoRoute(
+        path: '/chats',
+        builder: (context, state) => const PawPackChatsScreen(),
+      ),
+      // Declared before '/chats/:roomId' — go_router matches in order, and
+      // 'house-rules' must not be read as a room slug.
+      GoRoute(
+        path: '/chats/house-rules',
+        builder: (context, state) => const HouseRulesScreen(),
+      ),
+      GoRoute(
+        path: '/chats/:roomId',
+        builder: (context, state) =>
+            ChatRoomScreen(roomId: state.pathParameters['roomId']!),
       ),
       GoRoute(
         path: '/dog/:dogId',
