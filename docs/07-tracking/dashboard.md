@@ -28,14 +28,15 @@
 
 ## Top blockers
 
-- 🔴 **THE APP IS DARK UNTIL ONE CONSOLE CLICK.** `main.dart` now uses `FirebaseAuthRepository` (chat is UGC — messages must be attributable, so a fake identity can't back it). Anonymous sign-in is **not enabled** on `pawid-app-dev`, so sign-in fails and *nothing past the sign-in screen is reachable* — register, scan, and chat included. Verified against the live backend: `accounts:signUp` → 400 `CONFIGURATION_NOT_FOUND` (Identity Platform never initialized). The app now says this on screen with a retry. **Fix:** console → `pawid-app-dev` → Authentication → **Get started** → Sign-in method → Anonymous → Enable ([TD-BETA-AUTH](tech-debt.md), F015-T8).
-- **Chat rules are reasoned, not emulator-tested** ([TD-CHAT-RULES](tech-debt.md), S1). A rules bug on a UGC surface is a privacy incident, not a bug. No tester should touch chat before F015-T9.
+- ✅ **CLEARED 2026-07-15 — the app is live again.** Anonymous auth **enabled** by the owner (repays the auth half of [TD-BETA-AUTH](tech-debt.md)); chat rules **deployed**; 5 rooms **seeded**; first real message posted end-to-end on web. `main.dart` runs the real `FirebaseAuthRepository`.
+- ✅ **Chat rules probed against the deployed project** — `node tools/probe_chat_rules.js` drives two real anonymous users: **22/22**, incl. AC3 (nobody can read `reports/`, not even the reporter) and AC5 (no author spoofing, no editing, no cross-user delete). [TD-CHAT-RULES](tech-debt.md) downgraded **S1 → S2**; a hermetic emulator suite (F015-T9, needs a JDK) is still owed for regression cover.
+- **The nose overlay has never run on real hardware.** Web has no camera image stream, so hold-steady auto-capture is unexercised — only the stillness *rule* is unit-tested. Needs an Android device/emulator or a Mac + iPhone.
 - **iOS build needs a Mac.** The beta is iOS-ready (Firebase iOS config, camera Info.plist keys, iOS 13 target) but a `.ipa`/device run can only be produced on macOS (ADR-0017). Verified via the web build + a working Android `app-debug.apk` instead.
 
 ## Next 3 actions
 
-1. **Enable Anonymous auth in the console** (one click) — unblocks the whole app; then `node tools/seed_chat_rooms.js` and verify chat end-to-end (post → delete → report → block).
-2. **Emulator-test the chat rules** ([TD-CHAT-RULES](tech-debt.md)) — F015-T9. Reasoned ≠ verified; AC3 (reports unreadable at every uid) and AC5 (`authorId == uid`) are the two that must not be wrong.
+1. **Test chat with two humans** — two browser profiles = two uids. Post → delete-own → report → block. The empty-room risk ([F-015](../05-planning/features/F-015-paw-pack-chats.md#risks--mitigations)) is the thing to feel, not just the mechanics.
+2. **Run the nose overlay on a real camera** (Android) — does hold-steady auto-capture fire, or does the dog leave first? F015-T10 / [TD-BETA-NOSE](tech-debt.md).
 3. **Decide the M1 boundary** — how much of the demo's register code (`lib/data/dogs`, `lib/features/register|my_dogs|dog_profile`) is promoted into the real M1 registration feature vs. rewritten (photos → Storage per [TD-BETA-PHOTO](tech-debt.md)).
 
 ## Standing reminders

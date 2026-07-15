@@ -54,3 +54,6 @@ ai-service/models/
 
 # --- Logs ---
 *.log
+
+# Node deps for tools/ scripts (Admin-SDK seeding) — never committed
+node_modules/

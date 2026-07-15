@@ -42,8 +42,8 @@ S-12 (room list) · S-13 (room) · S-14 (code of conduct) — [screens.md](../..
 - [x] **F015-T5** — Firestore rules: room read-signed-in, message create `authorId == uid` + length caps, update denied, delete author-only, `reports` write-only, `blocks` owner-only *(M)*
 - [x] **F015-T6** — Seed script + room set (`tools/seed_chat_rooms.js`) *(S)*
 - [x] **F015-T7** — Tests: repository fakes via provider override, tombstone + blocked-filter rendering, `authorId == uid` enforcement *(M)*
-- [ ] **F015-T8** — **Enable Anonymous auth in the Firebase console**, swap `FakeAuthRepository` → `FirebaseAuthRepository`, verify end-to-end on a device *(S — human console action; the only thing between this feature and live)*
-- [ ] **F015-T9** — Rules tested against the Firebase emulator (currently reasoned, not executed) *(M)*
+- [x] **F015-T8** — **Anonymous auth enabled in the console** (2026-07-15, owner) + `FirebaseAuthRepository` wired. Rules deployed, rooms seeded, first real message posted end-to-end on web *(S)*
+- [ ] **F015-T9** — Rules tested against the Firebase **emulator**. *Partially discharged:* the deployed rules were probed live with two real anonymous users (`tools/probe_chat_rules.js` — 22/22, incl. AC3 reports-unreadable and AC5 no-spoofing). Still owed: a hermetic, repeatable suite wired into the gates (needs a JDK) *(M)*
 - [ ] **F015-T10** — Field test: does anyone actually post? Empty rooms are the likeliest failure mode *(M)*
 
 ## Acceptance criteria
