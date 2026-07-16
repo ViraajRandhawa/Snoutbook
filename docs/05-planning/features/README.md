@@ -8,7 +8,7 @@ Status column is updated by the session-end protocol; detailed progress (task ch
 
 | ID | Feature | Milestone | Type | Priority | Status |
 |---|---|---|---|---|---|
-| [F-001](F-001-project-scaffolding.md) | Project scaffolding | [M0](../milestones/M0-foundation.md) | technical | P1 | Active (T1, T3, T5 done) |
+| [F-001](F-001-project-scaffolding.md) | Project scaffolding | [M0](../milestones/M0-foundation.md) | technical | P1 | Active (T1/T3/T4/T5 done; T2/T6 partial) |
 | [F-002](F-002-accounts-and-auth.md) | Accounts & authentication | [M1](../milestones/M1-registration.md) | product | P1 | Planned |
 | [F-003](F-003-dog-registration.md) | Dog registration flow | [M1](../milestones/M1-registration.md) | product | P1 | Planned |
 | [F-004](F-004-photo-capture-upload.md) | Photo capture & upload pipeline | [M1](../milestones/M1-registration.md) | technical | P1 | Planned |
@@ -22,6 +22,6 @@ Status column is updated by the session-end protocol; detailed progress (task ch
 | [F-012](F-012-breed-knowledge.md) | Breed knowledge & interaction advice | [M4](../milestones/M4-knowledge-and-history.md) | product | P1 | Planned |
 | [F-013](F-013-my-dogs-and-history.md) | My Dogs & scan history | [M4](../milestones/M4-knowledge-and-history.md) | product | P2 | Planned |
 | [F-014](F-014-account-management.md) | Account management & deletion | [M5](../milestones/M5-hardening-and-beta.md) | product | P1 | Planned |
-| [F-015](F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | [M1](../milestones/M1-registration.md) | product | P1 | Active (T1–T7 done; **dark** until real auth — T8) |
+| [F-015](F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | [M1](../milestones/M1-registration.md) | product | P1 | Active (**live** — T1–T8 done, AC1 verified; T9/T10 open) |
 
 Next available ID: **F-016**.
