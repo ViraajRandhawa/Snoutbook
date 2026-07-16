@@ -48,7 +48,9 @@ const ROOMS = [
     id: 'labrador',
     name: 'Labrador Lounge',
     description: 'Labs, and the people who feed them too much.',
-    emoji: '🦴',
+    // 🐶 not 🦴: the bone glyph is missing from Flutter web's bundled Noto
+    // emoji subset and renders as a tofu box in browsers (2026-07-16).
+    emoji: '🐶',
     breedId: 'labrador-retriever',
     sortOrder: 2,
   },
