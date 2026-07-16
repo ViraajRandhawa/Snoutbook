@@ -30,3 +30,10 @@ class AuthController extends AsyncNotifier<AppUser?> {
 
 final authControllerProvider =
     AsyncNotifierProvider<AuthController, AppUser?>(AuthController.new);
+
+/// The signed-in user, or null while signed out/loading. The one place features
+/// ask "who am I" — so ownership checks (My Dogs, chat attribution) can't drift
+/// apart by each reading auth state their own way.
+final currentUserProvider = Provider<AppUser?>(
+  (ref) => ref.watch(authControllerProvider).value,
+);

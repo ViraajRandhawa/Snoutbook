@@ -14,6 +14,7 @@ Deliver the write half of the product: a stranger with a phone gives a street do
 2. **Phase 2 — Capture:** [F-004](../features/F-004-photo-capture-upload.md) (photo pipeline) → [F-005](../features/F-005-nose-print-capture.md) (nose capture, builds on F-004's pipeline)
 3. **Phase 3 — The wizard:** [F-003](../features/F-003-dog-registration.md) (registration flow composing capture + details)
 4. **Phase 4 — The payoff:** [F-006](../features/F-006-dog-profile.md) (profile screen rendering what was registered)
+5. **Phase 5 — The pack:** [F-015](../features/F-015-paw-pack-chats.md) (breed chat rooms — added to M1 by [ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md); lands here because it shares F-002's identity and nothing else depends on it)
 
 ## Features
 
@@ -24,6 +25,7 @@ Deliver the write half of the product: a stranger with a phone gives a street do
 | [F-005](../features/F-005-nose-print-capture.md) | Nose print capture | P1 | Planned |
 | [F-003](../features/F-003-dog-registration.md) | Dog registration flow | P1 | Planned |
 | [F-006](../features/F-006-dog-profile.md) | Dog profile screen | P1 | Planned |
+| [F-015](../features/F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | P1 | Active — T1–T7 built 2026-07-15; **dark** until Anonymous auth is enabled (T8) |
 
 ## Milestone-level work
 

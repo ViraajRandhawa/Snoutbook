@@ -10,6 +10,8 @@ When two options both seem reasonable, the option that better satisfies an earli
 
 PawID gives dogs identities; it does not give humans an audience. No feeds, likes, comments, followers, or engagement mechanics — in V1 or in any feature that quietly reintroduces them. A dog's profile is about the dog.
 
+> **Amended 2026-07-15 by [ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)** (the non-quiet path this principle demands). Breed-scoped chat rooms (Paw Pack Chats) are in V1: humans get a *place to talk*, still not an *audience*. The amendment is bounded by six invariants — no likes/reactions/counts, no user profiles, no DMs, no feed or ranking, **no comments on dog profiles ever**, and rooms are seeded not user-created. The clause that still binds absolutely: **a dog's profile is about the dog.** Anything beyond those bounds needs its own ADR.
+
 ## 2. Safety before delight
 
 A wrong or overconfident answer about a street dog can get someone bitten. Therefore:

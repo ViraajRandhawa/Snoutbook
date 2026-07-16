@@ -1,0 +1,13 @@
+{
+  "name": "pawid-tools",
+  "private": true,
+  "description": "Dev/ops scripts. Admin-SDK jobs that firestore.rules deliberately forbids clients from doing — currently just chat-room seeding (ADR-0018 invariant 6: rooms are a curated constant).",
+  "scripts": {
+    "seed:chats": "node seed_chat_rooms.js",
+    "seed:chats:dry": "node seed_chat_rooms.js --dry-run"
+  },
+  "dependencies": {
+    "firebase": "^12.16.0",
+    "firebase-admin": "^13.0.0"
+  }
+}

@@ -20,6 +20,7 @@ Every item maps to features in the [Feature Index](../05-planning/features/READM
 | Display breed information and safe-interaction advice (India-first, safety-first) | F-012 |
 | Offer registration when a scanned dog is unknown | F-011 → F-003 |
 | Minimal lists: My Dogs (registered by me) and Scan History (my scans) | F-013 |
+| Paw Pack Chats: breed-scoped chat rooms for caretakers, with report/block/delete-own moderation ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)) | F-015 |
 
 **Platform scope:** Code is developed on Windows; the app is primarily built and device-tested on **iOS via a Mac** ([ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)). Android stays a fully supported target of the single Flutter codebase (secondary in the dev loop). V1 **release/market** sequencing — iOS-first, Android-first (the market is Android-heavy), or both — is open as [Q-007](../07-tracking/open-questions.md). **Language:** English UI.
 
@@ -27,7 +28,8 @@ Every item maps to features in the [Feature Index](../05-planning/features/READM
 
 These are excluded from V1 regardless of how easy they seem in the moment. Each lives in [Future Ideas](future-ideas.md) with any context worth keeping.
 
-- Social feeds, community posts, comments, messaging, forums
+- Social feeds, community posts, comments on dog profiles, direct messages, user-created rooms — **narrowed** by [ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md): breed-scoped chat rooms (Paw Pack Chats, F-015) are **in**; everything else in this line stays out, including per-dog comments and DMs
+- Browse-all directory of registered dogs — **explicitly out** ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)); the beta's "Community dogs" screen was drift from the "My Dogs = mine" line above
 - Adoption marketplace · lost-pet system · NGO dashboards
 - Medical history · vaccination tracking (beyond the ear-notch observation field)
 - Push notifications · gamification · reputation systems · donations
@@ -47,6 +49,8 @@ Recorded here when a scope question is settled, so it never gets re-argued:
 | Ear-notch field | **In** | One boolean with outsized safety/welfare value in India |
 | Account deletion | **In** | Google Play policy requires it; also right ([F-014](../05-planning/features/F-014-account-management.md)) |
 | Photo EXIF/GPS stripping | **In** | Privacy floor, not a feature ([ADR-0012](../02-architecture/decisions/ADR-0012-public-read-dog-profiles.md)) |
+| Breed chat rooms (Paw Pack Chats) | **In** ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)) | Owner decision 2026-07-15; amends [Principle 1](product-principles.md#1-identity-not-social) on the record. Bounded by six invariants (no likes/profiles/DMs/feed/dog-comments/user-created rooms) |
+| Community dog directory | **Out** ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)) | Never scoped; removing it restores this document's intent. Note: dog profiles stay public-read per [ADR-0012](../02-architecture/decisions/ADR-0012-public-read-dog-profiles.md) — removal deletes a browse surface, not an access grant |
 
 ## Changing this document
 

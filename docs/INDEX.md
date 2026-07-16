@@ -35,7 +35,7 @@
 | [goals-and-metrics.md](01-product/goals-and-metrics.md) | V1 goals, validation questions, success numbers |
 | [scope-v1.md](01-product/scope-v1.md) | Binding in/out list + boundary rulings + change control |
 | [user-flows.md](01-product/user-flows.md) | Every journey: onboarding, register, scan, meet, lists, account |
-| [screens.md](01-product/screens.md) | All 11 screens: job, contents, states, navigation |
+| [screens.md](01-product/screens.md) | All 14 screens: job, contents, states, navigation |
 | [future-ideas.md](01-product/future-ideas.md) | The parking lot (non-binding) + explicitly rejected ideas |
 
 ## 02-architecture — how it's built
@@ -48,7 +48,7 @@
 | [data-model.md](02-architecture/data-model.md) | **Authoritative** schemas: users, dogs, photos, scans, breeds, storage |
 | [api-spec.md](02-architecture/api-spec.md) | **Authoritative** app↔AI contract: endpoints, errors, versioning |
 | [security.md](02-architecture/security.md) | AuthN/Z, rules, trust boundary, privacy commitments, deletion |
-| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **17 ADRs**, the *why* behind everything above |
+| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **18 ADRs**, the *why* behind everything above |
 
 ## 03-ai — the intelligence
 
@@ -83,7 +83,7 @@
 | [README.md](05-planning/README.md) | The planning system: hierarchy, statuses, estimation, cadence |
 | [roadmap.md](05-planning/roadmap.md) | M0→M5 sequence + current position + sequencing logic |
 | milestones/ — [M0](05-planning/milestones/M0-foundation.md) · [M1](05-planning/milestones/M1-registration.md) · [M2](05-planning/milestones/M2-ai-core.md) · [M3](05-planning/milestones/M3-scan-and-identify.md) · [M4](05-planning/milestones/M4-knowledge-and-history.md) · [M5](05-planning/milestones/M5-hardening-and-beta.md) | Each: goal, phases, features, exit criteria |
-| [features/README.md](05-planning/features/README.md) | Feature index — **F-001…F-014** with milestone/priority/status |
+| [features/README.md](05-planning/features/README.md) | Feature index — **F-001…F-015** with milestone/priority/status |
 
 ## 06-operations — shipping and running
 

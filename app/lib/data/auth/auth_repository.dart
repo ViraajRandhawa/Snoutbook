@@ -2,6 +2,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_user.dart';
 
+/// Why sign-in failed, in the app's own vocabulary — never a
+/// `FirebaseAuthException` (data layer returns domain types, per frontend.md).
+enum AuthFailureKind {
+  /// No sign-in provider is enabled on the Firebase project. This is the
+  /// expected state until TD-BETA-AUTH is repaid (a human console click), and
+  /// it must be *shown*, not swallowed into a spinner.
+  signInDisabled,
+
+  /// Offline or the request couldn't reach Firebase.
+  network,
+
+  unknown,
+}
+
+class AuthFailure implements Exception {
+  const AuthFailure(this.kind);
+
+  final AuthFailureKind kind;
+
+  @override
+  String toString() => 'AuthFailure($kind)';
+}
+
 /// The app's view of authentication. The real implementation wraps
 /// `firebase_auth` (F001-T2); the app and its tests depend only on this
 /// interface, so the whole app is exercisable without Firebase (ADR-0016).
@@ -28,7 +51,8 @@ class FakeAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser> signIn() async {
-    final user = const AppUser(uid: 'fake-uid');
+    const uid = 'fake-uid';
+    final user = AppUser(uid: uid, displayName: pseudonymFor(uid));
     _user = user;
     return user;
   }

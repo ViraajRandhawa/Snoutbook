@@ -6,13 +6,22 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/images/image_capture.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../data/scan/scan_result.dart';
 import '../application/scan_controller.dart';
+import 'nose_camera_view.dart';
 
-/// SCAN (S-05/S-06). Capture a dog, run recognition, show the result — the
-/// product's reason to exist. In the beta the recognition is a labelled MOCK
-/// (real embeddings land in M2); the flow, states, and UI are the real thing.
+/// SCAN (S-05/S-06). Aim at a dog's nose, hold steady, and the frame freezes
+/// itself and scans — the product's reason to exist.
+///
+/// Two honesty notes that outrank any UI polish here:
+///  1. The freeze is triggered by **stillness**, not nose detection — nothing
+///     on-device can recognise a nose yet (F-008, M2 · TD-BETA-NOSE).
+///  2. The recognition is a labelled **mock** in the beta (TD-BETA-AI); nose
+///     prints are captured but never matched in V1 (ADR-0009). Every result on
+///     this screen says so.
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -23,11 +32,16 @@ class ScanScreen extends ConsumerStatefulWidget {
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
 
-  Future<void> _capture(ImageSource source) async {
-    final bytes = await captureImage(source);
-    if (bytes == null || !mounted) return;
+  Future<void> _onCaptured(Uint8List bytes) async {
+    if (!mounted) return;
     setState(() => _photo = bytes);
     await ref.read(scanControllerProvider.notifier).analyze();
+  }
+
+  Future<void> _pickFromGallery() async {
+    final bytes = await captureImage(ImageSource.gallery);
+    if (bytes == null) return;
+    await _onCaptured(bytes);
   }
 
   void _reset() {
@@ -43,14 +57,18 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       appBar: AppBar(title: const Text('Scan a dog')),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.l),
           child: Column(
             children: [
               const _MockBanner(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Expanded(
                 child: _photo == null
-                    ? _CapturePrompt(onCapture: _capture)
+                    ? NoseCameraView(
+                        onCaptured: _onCaptured,
+                        onPickGallery: _pickFromGallery,
+                      )
                     : _ScanBody(photo: _photo!, state: state, onReset: _reset),
               ),
             ],
@@ -61,71 +79,34 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 }
 
+/// TD-BETA-AI: the scan is a labelled demo. This banner is not decoration —
+/// it's the thing standing between a demo and a lie about identifying a dog.
 class _MockBanner extends StatelessWidget {
   const _MockBanner();
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: scheme.tertiaryContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.blushSoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Row(
         children: [
-          Icon(Icons.science_outlined, size: 20, color: scheme.onTertiaryContainer),
+          const Text('🧪', style: TextStyle(fontSize: 16)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Demo recognition — matches are simulated, not real AI yet.',
-              style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 12.5),
+              'Demo recognition — matches are made up, not real AI yet.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: AppColors.cocoa),
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _CapturePrompt extends StatelessWidget {
-  const _CapturePrompt({required this.onCapture});
-
-  final void Function(ImageSource) onCapture;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.center_focus_strong, size: 72, color: scheme.primary),
-        const SizedBox(height: 16),
-        Text('Met a dog?', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 6),
-        Text(
-          'Take a clear photo and we’ll tell you who they are.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 28),
-        FilledButton.icon(
-          onPressed: () => onCapture(ImageSource.camera),
-          icon: const Icon(Icons.photo_camera),
-          label: const Text('Open camera'),
-          style: FilledButton.styleFrom(minimumSize: const Size(220, 52)),
-        ),
-        const SizedBox(height: 12),
-        TextButton.icon(
-          onPressed: () => onCapture(ImageSource.gallery),
-          icon: const Icon(Icons.photo_library_outlined),
-          label: const Text('Choose from gallery'),
-        ),
-      ],
     );
   }
 }
@@ -146,18 +127,18 @@ class _ScanBody extends StatelessWidget {
     return Column(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppRadius.card),
           child: AspectRatio(
             aspectRatio: 4 / 3,
             child: Image.memory(photo, fit: BoxFit.cover),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpace.l),
         Expanded(
           child: state.when(
             loading: () => const _Analyzing(),
             error: (_, _) => _ResultMessage(
-              icon: Icons.error_outline,
+              emoji: '😵',
               title: 'Something went wrong',
               subtitle: 'Please try scanning again.',
               onReset: onReset,
@@ -180,9 +161,11 @@ class _Analyzing extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
+        const Text('🐕', style: TextStyle(fontSize: 44)),
+        const SizedBox(height: 14),
         const CircularProgressIndicator(),
-        const SizedBox(height: 16),
-        Text('Analyzing…', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 14),
+        Text('Having a look…', style: Theme.of(context).textTheme.titleMedium),
       ],
     );
   }
@@ -200,13 +183,13 @@ class _ScanResultView extends StatelessWidget {
 
     if (result.outcome == ScanOutcome.noMatch || result.matchedDog == null) {
       return _ResultMessage(
-        icon: Icons.help_outline,
+        emoji: '🤔',
         title: 'No match found',
-        subtitle: "We don't recognise this dog yet. Want to register them?",
+        subtitle: "We don't know this one yet. Want to introduce them?",
         onReset: onReset,
-        extraAction: FilledButton.tonalIcon(
+        extraAction: FilledButton.icon(
           onPressed: () => context.pushReplacement('/register'),
-          icon: const Icon(Icons.add_a_photo_outlined),
+          icon: const Icon(Icons.favorite_rounded),
           label: const Text('Register this dog'),
         ),
       );
@@ -220,61 +203,65 @@ class _ScanResultView extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(
-              confident ? Icons.check_circle : Icons.info_outline,
-              color: confident ? Colors.green : theme.colorScheme.tertiary,
-            ),
+            Text(confident ? '🎉' : '🤔', style: const TextStyle(fontSize: 20)),
             const SizedBox(width: 8),
             Text(
               confident ? 'Match found' : 'Possible match',
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: confident ? AppColors.clover : AppColors.cocoa,
+              ),
             ),
           ],
         ),
         const SizedBox(height: 4),
         Text(
           confident
-              ? "We think this is a dog you can meet again."
-              : "This might be someone we know — take a closer look.",
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ? 'We think this is a dog you can meet again.'
+              : 'This might be someone we know — take a closer look.',
+          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
         ),
-        const SizedBox(height: 16),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          elevation: 0,
-          color: theme.colorScheme.surfaceContainerHighest,
-          child: InkWell(
-            onTap: () => context.push('/dog/${dog.id}'),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  DogPhoto(dog: dog, size: 72, borderRadius: 14),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(dog.name, style: theme.textTheme.titleLarge),
-                        const SizedBox(height: 2),
-                        Text('$pct% match (simulated)',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            )),
-                      ],
+        const SizedBox(height: AppSpace.m),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: kCozyShadow,
+          ),
+          child: Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push('/dog/${dog.id}'),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    DogPhoto(dog: dog, size: 72, borderRadius: 20),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(dog.name, style: theme.textTheme.titleLarge),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$pct% match (simulated)',
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: AppColors.mocha),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
+                    const Icon(Icons.chevron_right_rounded,
+                        color: AppColors.mocha),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpace.l),
         OutlinedButton.icon(
           onPressed: onReset,
-          icon: const Icon(Icons.refresh),
+          icon: const Icon(Icons.refresh_rounded),
           label: const Text('Scan another'),
         ),
       ],
@@ -284,14 +271,14 @@ class _ScanResultView extends StatelessWidget {
 
 class _ResultMessage extends StatelessWidget {
   const _ResultMessage({
-    required this.icon,
+    required this.emoji,
     required this.title,
     required this.subtitle,
     required this.onReset,
     this.extraAction,
   });
 
-  final IconData icon;
+  final String emoji;
   final String title;
   final String subtitle;
   final VoidCallback onReset;
@@ -303,21 +290,20 @@ class _ResultMessage extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, size: 48, color: theme.colorScheme.outline),
+        Text(emoji, style: const TextStyle(fontSize: 44)),
         const SizedBox(height: 12),
         Text(title, style: theme.textTheme.titleLarge),
         const SizedBox(height: 6),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha),
         ),
-        const SizedBox(height: 20),
-        if (extraAction != null) ...[extraAction!, const SizedBox(height: 12)],
+        const SizedBox(height: AppSpace.l),
+        if (extraAction != null) ...[extraAction!, const SizedBox(height: 10)],
         OutlinedButton.icon(
           onPressed: onReset,
-          icon: const Icon(Icons.refresh),
+          icon: const Icon(Icons.refresh_rounded),
           label: const Text('Try again'),
         ),
       ],
