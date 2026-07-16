@@ -91,6 +91,7 @@
 |---|---|
 | [deployment.md](06-operations/deployment.md) | Ship paths per component + rollback |
 | [release-checklist.md](06-operations/release-checklist.md) | The V1 gate, executed into a devlog entry |
+| [beta-testing.md](06-operations/beta-testing.md) | Tester-facing guide: install, what to test, what's real vs. demo, reporting |
 | [costs.md](06-operations/costs.md) | Cost model, budget ($15/mo), alarms, cost smells |
 
 ## 07-tracking — the living state

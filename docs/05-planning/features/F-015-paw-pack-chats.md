@@ -1,7 +1,7 @@
 # F-015: Paw Pack Chats
 
 > **Purpose:** Specifies breed-scoped chat rooms — the one place in PawID where people talk to people — and the moderation floor that is inseparable from them.
-> **Class:** Living · **Status:** Active (built 2026-07-15; ships dark until real auth is enabled)
+> **Class:** Living · **Status:** Active (built 2026-07-15; **live** since 2026-07-16 — auth on, rooms seeded, verified end-to-end)
 > **Milestone:** [M1](../milestones/M1-registration.md) · **Priority:** P1 · **Complexity:** L · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) · [Security § UGC](../../02-architecture/security.md#user-generated-content-paw-pack-chats) · [Data Model](../../02-architecture/data-model.md#chatroomsroomid) · [F-002](F-002-accounts-and-auth.md)
 
@@ -48,7 +48,7 @@ S-12 (room list) · S-13 (room) · S-14 (code of conduct) — [screens.md](../..
 
 ## Acceptance criteria
 
-- [ ] AC1: Signed-in user opens Paw Pack Chats → sees seeded rooms → opens one → sees messages oldest→newest → posts → their message appears with their display name.
+- [x] AC1: Signed-in user opens Paw Pack Chats → sees seeded rooms → opens one → sees messages oldest→newest → posts → their message appears with their display name. *(Verified live in Chrome against `pawid-app-dev`, 2026-07-16.)*
 - [ ] AC2: Author deletes own message → renders "message deleted" for everyone; body is gone from Firestore; the row and any report trail survive.
 - [ ] AC3: User reports a message → `reports/` doc written with a body snapshot → **the reporter cannot read `reports/` back** (rules deny at every uid).
 - [ ] AC4: User blocks an author → that author's messages disappear from the blocker's view only; no signal reaches the blocked user; unblock restores.
