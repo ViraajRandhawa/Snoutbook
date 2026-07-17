@@ -1,17 +1,37 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../../core/images/image_pipeline.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/users/user_repository.dart';
+import '../../auth/application/auth_controller.dart';
+import '../application/identity_line.dart';
 
-/// Loads a single dog by id.
+/// Loads a single dog by id. Invalidated after registrant edits so the profile
+/// re-renders what was actually persisted (F-006 AC4).
 final dogByIdProvider = FutureProvider.family<Dog?, String>(
   (ref, id) => ref.watch(dogRepositoryProvider).getDog(id),
 );
 
-/// DOG PROFILE (S-08). A dog's public page — reached from the community list or
-/// straight after registering.
+/// "Registered by …" attribution. Null resolves to a fallback in the UI;
+/// signed-out readers can't read `users/` (rules) and simply get the fallback.
+final registrantNameProvider = FutureProvider.family<String?, String>(
+  (ref, uid) =>
+      uid.isEmpty ? Future.value(null) : ref.watch(userRepositoryProvider).displayNameOf(uid),
+);
+
+/// DOG PROFILE (S-08, F-006). The "Meet" in See → Scan → Meet: everything
+/// registration captured, presented as someone worth meeting — plus the
+/// registrant's editing surface, invisible to everyone else.
 class DogProfileScreen extends ConsumerWidget {
   const DogProfileScreen({super.key, required this.dogId});
 
@@ -25,40 +45,334 @@ class DogProfileScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Dog profile')),
       body: dog.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => const Center(child: Text("Couldn't load this dog.")),
+        error: (_, _) => const _NotFound(
+          message: 'Couldn’t load this dog right now. '
+              'Check your connection and try again.',
+        ),
         data: (d) => d == null
-            ? const Center(child: Text('This dog no longer exists.'))
+            ? const _NotFound(
+                message:
+                    'We couldn’t find this dog. The link may be old, or the '
+                    'profile was archived.',
+              )
             : _Profile(dog: d),
       ),
     );
   }
 }
 
-class _Profile extends StatelessWidget {
+/// Designed not-found/error state (F006-T5): a dead link lands somewhere
+/// friendly, never on a stack trace.
+class _NotFound extends StatelessWidget {
+  const _NotFound({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.pets, size: 56, color: AppColors.mocha),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge
+                  ?.copyWith(color: AppColors.mocha, height: 1.4),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Profile extends ConsumerWidget {
   const _Profile({required this.dog});
 
   final Dog dog;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final AppUser? me = ref.watch(currentUserProvider);
+    final isRegistrant =
+        me != null && dog.registeredBy.isNotEmpty && me.uid == dog.registeredBy;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        Center(
-          child: DogPhoto(dog: dog, size: 220, borderRadius: 24),
-        ),
+        _Gallery(dog: dog),
         const SizedBox(height: 20),
-        Text(dog.name, style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(dog.name,
+                            style: theme.textTheme.headlineMedium),
+                      ),
+                      if (dog.isArchived) ...[
+                        const SizedBox(width: 8),
+                        const Chip(
+                          label: Text('Archived'),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (identityLine(dog).isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      identityLine(dog),
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: AppColors.mocha),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (isRegistrant)
+              IconButton(
+                tooltip: 'Edit details',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => _EditSheet.show(context, ref, dog),
+              ),
+          ],
+        ),
+        // Safety before delight (Principle 2): the caution banner outranks
+        // every content element below the name (F006-T3 / AC2).
+        if (dog.hasAvoidTag) ...[
+          const SizedBox(height: AppSpace.m),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('⚠️', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Neighbours marked this dog as one to keep your distance '
+                    'from. Admire from afar — don’t approach or feed by hand.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onErrorContainer,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (dog.temperamentTags.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.m),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final tag in dog.temperamentTags)
+                Chip(
+                  label: Text(_tagLabel(tag)),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppSpace.m),
         _Facts(dog: dog),
         if (dog.notes != null && dog.notes!.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.m),
           Text('Notes', style: theme.textTheme.titleMedium),
           const SizedBox(height: 6),
-          Text(dog.notes!, style: theme.textTheme.bodyMedium),
+          Text(dog.notes!,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
+        ],
+        // Nose nudge (F-005 T4): registrant-only, and only while un-captured.
+        if (isRegistrant && dog.nosePrintStatus != 'captured') ...[
+          const SizedBox(height: AppSpace.m),
+          _NoseNudge(dog: dog),
+        ],
+        const SizedBox(height: AppSpace.l),
+        _Attribution(dog: dog),
+      ],
+    );
+  }
+
+  static String _tagLabel(String tag) => switch (tag) {
+        'food-loving' => 'Food-loving',
+        'keeps-distance' => 'Keeps distance',
+        'avoid' => 'Avoid ⚠️',
+        _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
+      };
+}
+
+/// Swipeable photo gallery from the photo docs, falling back to the inline
+/// hero (older dogs) and then a placeholder (F006-T2/T5). Registrants get an
+/// add-photo affordance (F006-T4, composing F-004).
+class _Gallery extends ConsumerWidget {
+  const _Gallery({required this.dog});
+
+  final Dog dog;
+
+  Future<void> _addPhoto(
+      BuildContext context, WidgetRef ref, ImageSource source) async {
+    final me = ref.read(currentUserProvider);
+    if (me == null) return;
+    final bytes = await ref.read(imageCaptureProvider)(source);
+    if (bytes == null) return;
+    await ref
+        .read(dogRepositoryProvider)
+        .addBodyPhotos(dog.id, [bytes], uploadedBy: me.uid);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final me = ref.watch(currentUserProvider);
+    final isRegistrant =
+        me != null && dog.registeredBy.isNotEmpty && me.uid == dog.registeredBy;
+    final photos = ref.watch(dogPhotosProvider(dog.id));
+
+    final bodyPhotos = photos.maybeWhen(
+      data: (docs) => [
+        for (final doc in docs)
+          if (doc.type != 'nose' && doc.inlineData != null) doc.inlineData!,
+      ],
+      orElse: () => const <String>[],
+    );
+
+    Widget gallery;
+    if (bodyPhotos.isEmpty) {
+      // Pre-wizard dogs carry only the inline hero; DogPhoto handles the
+      // no-photo placeholder too.
+      gallery = Center(child: DogPhoto(dog: dog, size: 240, borderRadius: 24));
+    } else {
+      gallery = SizedBox(
+        height: 260,
+        child: PageView(
+          children: [
+            for (final encoded in bodyPhotos)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Image.memory(
+                    base64Decode(encoded),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const ColoredBox(
+                      color: AppColors.honeySoft,
+                      child: Center(child: Icon(Icons.broken_image_outlined)),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        gallery,
+        if (isRegistrant) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _addPhoto(context, ref, ImageSource.gallery),
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+              label: const Text('Add photo'),
+            ),
+          ),
         ],
       ],
+    );
+  }
+}
+
+class _NoseNudge extends ConsumerWidget {
+  const _NoseNudge({required this.dog});
+
+  final Dog dog;
+
+  Future<void> _capture(WidgetRef ref) async {
+    final me = ref.read(currentUserProvider);
+    if (me == null) return;
+    final bytes =
+        await ref.read(imageCaptureProvider)(ImageSource.camera);
+    if (bytes == null) return;
+    await ref
+        .read(dogRepositoryProvider)
+        .addNosePhotos(dog.id, [bytes], uploadedBy: me.uid);
+    ref.invalidate(dogByIdProvider(dog.id));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.honeySoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Row(
+        children: [
+          const Text('👃', style: TextStyle(fontSize: 20)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'No nose print yet. Catch a calm moment and add one — it helps '
+              'future identification.',
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _capture(ref),
+            child: const Text('Capture'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Attribution extends ConsumerWidget {
+  const _Attribution({required this.dog});
+
+  final Dog dog;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    // Deleted accounts leave registeredBy empty → "a neighbor" (AC5); a
+    // missing/unreadable profile doc gets the same warm fallback.
+    final name = dog.registeredBy.isEmpty
+        ? null
+        : ref.watch(registrantNameProvider(dog.registeredBy)).value;
+
+    final when = dog.createdAt == null
+        ? ''
+        : ' · ${dog.createdAt!.day}/${dog.createdAt!.month}/${dog.createdAt!.year}';
+
+    return Text(
+      'Registered by ${name ?? 'a neighbour'}$when',
+      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
     );
   }
 }
@@ -74,6 +388,7 @@ class _Facts extends StatelessWidget {
       (Icons.wc, 'Sex', _cap(dog.sex)),
       (Icons.cake_outlined, 'Age', _cap(dog.ageBand)),
       (Icons.content_cut, 'Ear notch', _cap(dog.earNotch)),
+      (Icons.circle_outlined, 'Collar', _cap(dog.collar)),
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty)
         (Icons.place_outlined, 'Area', dog.areaLabel!),
     ];
@@ -104,4 +419,190 @@ class _Facts extends StatelessWidget {
 
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+}
+
+/// Registrant edit sheet (F006-T4): the wizard's field widgets over the
+/// existing values; Save persists via the repository and the profile
+/// re-renders from what Firestore actually stored.
+class _EditSheet extends ConsumerStatefulWidget {
+  const _EditSheet({required this.dog});
+
+  final Dog dog;
+
+  static Future<void> show(BuildContext context, WidgetRef ref, Dog dog) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: _EditSheet(dog: dog),
+      ),
+    );
+  }
+
+  @override
+  ConsumerState<_EditSheet> createState() => _EditSheetState();
+}
+
+class _EditSheetState extends ConsumerState<_EditSheet> {
+  late String _name = widget.dog.name;
+  late String _sex = widget.dog.sex;
+  late String _ageBand = widget.dog.ageBand;
+  late String _earNotch = widget.dog.earNotch;
+  late String _collar = widget.dog.collar;
+  late final List<String> _tags = [...widget.dog.temperamentTags];
+  late String _notes = widget.dog.notes ?? '';
+  late String _area = widget.dog.areaLabel ?? '';
+  bool _saving = false;
+
+  bool get _valid =>
+      _name.trim().isNotEmpty &&
+      _name.trim().length <= 40 &&
+      _notes.trim().length <= 280;
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(dogRepositoryProvider).updateDetails(
+            widget.dog.id,
+            DogDetails(
+              name: _name.trim(),
+              sex: _sex,
+              ageBand: _ageBand,
+              earNotch: _earNotch,
+              collar: _collar,
+              temperamentTags: _tags,
+              notes: _notes.trim().isEmpty ? null : _notes.trim(),
+              areaLabel: _area.trim().isEmpty ? null : _area.trim(),
+            ),
+          );
+      // Re-render from persisted truth, not local optimism (AC4).
+      ref.invalidate(dogByIdProvider(widget.dog.id));
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Couldn’t save — check your connection.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.85,
+      builder: (context, scrollController) => ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Edit ${widget.dog.name}',
+                    style: theme.textTheme.titleLarge),
+              ),
+              FilledButton(
+                onPressed: _saving || !_valid ? null : _save,
+                child: Text(_saving ? 'Saving…' : 'Save'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.m),
+          TextFormField(
+            initialValue: _name,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 40,
+            decoration: const InputDecoration(
+              labelText: 'Name *',
+              border: OutlineInputBorder(),
+              counterText: '',
+            ),
+            onChanged: (v) => setState(() => _name = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          ChoiceField(
+            label: 'Sex',
+            value: _sex,
+            options: const {
+              'male': 'Male',
+              'female': 'Female',
+              'unknown': 'Unknown',
+            },
+            onChanged: (v) => setState(() => _sex = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          ChoiceField(
+            label: 'Age',
+            value: _ageBand,
+            options: const {
+              'puppy': 'Puppy',
+              'adult': 'Adult',
+              'senior': 'Senior',
+              'unknown': 'Unknown',
+            },
+            onChanged: (v) => setState(() => _ageBand = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          ChoiceField(
+            label: 'Ear notch (sterilised marker)',
+            value: _earNotch,
+            options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
+            onChanged: (v) => setState(() => _earNotch = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          ChoiceField(
+            label: 'Collar',
+            value: _collar,
+            options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
+            onChanged: (v) => setState(() => _collar = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          Text('Temperament', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final tag in kTemperamentVocab)
+                FilterChip(
+                  label: Text(_Profile._tagLabel(tag)),
+                  selected: _tags.contains(tag),
+                  onSelected: (_) => setState(() {
+                    _tags.contains(tag) ? _tags.remove(tag) : _tags.add(tag);
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.m),
+          TextFormField(
+            initialValue: _area,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Area / locality',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) => setState(() => _area = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          TextFormField(
+            initialValue: _notes,
+            maxLength: 280,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Notes',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) => setState(() => _notes = v),
+          ),
+        ],
+      ),
+    );
+  }
 }

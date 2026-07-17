@@ -2,13 +2,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_user.dart';
 
-/// Why sign-in failed, in the app's own vocabulary — never a
-/// `FirebaseAuthException` (data layer returns domain types, per frontend.md).
+/// Why an auth operation failed, in the app's own vocabulary — never a
+/// `FirebaseAuthException` (data layer returns domain types, per frontend.md;
+/// mapping table in errors-and-logging.md).
 enum AuthFailureKind {
-  /// No sign-in provider is enabled on the Firebase project. This is the
-  /// expected state until TD-BETA-AUTH is repaid (a human console click), and
-  /// it must be *shown*, not swallowed into a spinner.
+  /// The attempted sign-in provider is not enabled on the Firebase project
+  /// (a console action). Must be *shown*, not swallowed into a spinner.
   signInDisabled,
+
+  /// Email/password didn't match an account. Firebase deliberately no longer
+  /// distinguishes wrong-password from no-such-user (enumeration protection),
+  /// so neither do we.
+  invalidCredentials,
+
+  /// Account creation with an email that already has an account.
+  emailInUse,
+
+  /// The password doesn't meet policy (Firebase default + our 8-char minimum,
+  /// security.md § authentication).
+  weakPassword,
+
+  /// Malformed email address.
+  invalidEmail,
+
+  /// The person backed out (closed the Google popup, cancelled the flow).
+  /// Not an error to show — the UI returns to idle.
+  cancelled,
 
   /// Offline or the request couldn't reach Firebase.
   network,
@@ -25,36 +44,92 @@ class AuthFailure implements Exception {
   String toString() => 'AuthFailure($kind)';
 }
 
-/// The app's view of authentication. The real implementation wraps
-/// `firebase_auth` (F001-T2); the app and its tests depend only on this
-/// interface, so the whole app is exercisable without Firebase (ADR-0016).
+/// The app's view of authentication (F-002). The real implementation wraps
+/// `firebase_auth`; the app and its tests depend only on this interface, so the
+/// whole app is exercisable without Firebase (ADR-0016).
 abstract class AuthRepository {
   /// The current user, or `null` when signed out.
   Future<AppUser?> currentUser();
 
-  /// Signs in. Skeleton stand-in for F-002's real Google/email flows.
-  Future<AppUser> signIn();
+  /// Email + password sign-in (S-02).
+  Future<AppUser> signInWithEmail(String email, String password);
+
+  /// Account creation with a display name (S-03). The display name is set on
+  /// the Auth profile; the `users/{uid}` doc is the caller's job
+  /// (UserRepository) so this layer stays Firestore-free.
+  Future<AppUser> createAccount({
+    required String displayName,
+    required String email,
+    required String password,
+  });
+
+  /// Google sign-in (S-02, the first-placed button).
+  Future<AppUser> signInWithGoogle();
+
+  /// Anonymous guest session — the beta's zero-friction path, kept alongside
+  /// F-002's named accounts so a stranger can still try PawID in seconds.
+  Future<AppUser> signInAsGuest();
+
+  /// Fires Firebase's standard password-reset email. Completes normally even
+  /// for unknown addresses where the backend says so (no account enumeration).
+  Future<void> sendPasswordReset(String email);
 
   /// Signs out.
   Future<void> signOut();
 }
 
-/// In-memory fake used by the M0 skeleton and by widget tests. Replaced by a
-/// `FirebaseAuthRepository` in F001-T2 — after which it survives only in tests.
+/// In-memory fake used by widget tests (and only tests — `main()` wires the
+/// real `FirebaseAuthRepository`).
 class FakeAuthRepository implements AuthRepository {
   FakeAuthRepository({AppUser? initialUser}) : _user = initialUser;
 
   AppUser? _user;
 
+  /// Accounts known to [signInWithEmail]: email → (password, displayName).
+  final Map<String, (String, String)> accounts = {};
+
+  /// Emails [sendPasswordReset] was called with, for assertions.
+  final List<String> resetEmails = [];
+
   @override
   Future<AppUser?> currentUser() async => _user;
 
   @override
-  Future<AppUser> signIn() async {
+  Future<AppUser> signInWithEmail(String email, String password) async {
+    final account = accounts[email];
+    if (account == null || account.$1 != password) {
+      throw const AuthFailure(AuthFailureKind.invalidCredentials);
+    }
+    return _user = AppUser(uid: 'uid-$email', displayName: account.$2);
+  }
+
+  @override
+  Future<AppUser> createAccount({
+    required String displayName,
+    required String email,
+    required String password,
+  }) async {
+    if (accounts.containsKey(email)) {
+      throw const AuthFailure(AuthFailureKind.emailInUse);
+    }
+    accounts[email] = (password, displayName);
+    return _user = AppUser(uid: 'uid-$email', displayName: displayName);
+  }
+
+  @override
+  Future<AppUser> signInWithGoogle() async {
+    return _user = const AppUser(uid: 'google-uid', displayName: 'Google User');
+  }
+
+  @override
+  Future<AppUser> signInAsGuest() async {
     const uid = 'fake-uid';
-    final user = AppUser(uid: uid, displayName: pseudonymFor(uid));
-    _user = user;
-    return user;
+    return _user = AppUser(uid: uid, displayName: pseudonymFor(uid));
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    resetEmails.add(email);
   }
 
   @override
@@ -63,11 +138,11 @@ class FakeAuthRepository implements AuthRepository {
   }
 }
 
-/// Must be overridden in a `ProviderScope`: the fake in `main()` and tests for
-/// the M0 skeleton, the real `FirebaseAuthRepository` from F001-T2.
+/// Must be overridden in a `ProviderScope`: the real `FirebaseAuthRepository`
+/// in `main()`, fakes in tests.
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   throw UnimplementedError(
-    'authRepositoryProvider must be overridden (FakeAuthRepository in the '
-    'skeleton; FirebaseAuthRepository from F001-T2).',
+    'authRepositoryProvider must be overridden (FakeAuthRepository in tests; '
+    'FirebaseAuthRepository in main()).',
   );
 });

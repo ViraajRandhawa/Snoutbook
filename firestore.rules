@@ -7,9 +7,8 @@ rules_version = '2';
 // against a modified app speaking raw Firestore protocol, so every check here is
 // the real enforcement — never a mirror of a UI guard.
 //
-// !! TD-CHAT-RULES: the chat rules below are REASONED, NOT EMULATOR-TESTED
-// (F015-T9). A rules bug on a UGC surface is a privacy incident, not a bug.
-// Test before any tester touches chat.
+// Tested hermetically against the Firebase emulator: tools/rules_suite.js
+// (run `npm run test:rules` in tools/) — part of the standard gates (F015-T9).
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -21,24 +20,168 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // An optional field either is absent or passes the given check. Rules have
+    // no generics, so each optional field gets its own line at the call site;
+    // these helpers keep the vocab in one place.
+    function optStr(d, k, max) {
+      return !(k in d) || (d[k] is string && d[k].size() <= max);
+    }
+
     // --- Dogs ------------------------------------------------------------
     // Public read is deliberate and load-bearing (ADR-0012): a stranger must be
     // able to meet a dog they scanned. Removing the community directory from the
     // UI did NOT change this, and was never meant to.
     match /dogs/{dogId} {
+
+      // Shape checks shared by create and update — validates the doc as it will
+      // exist AFTER the write (request.resource.data is the merged result).
+      // Rules validate shape, not truth (security.md).
+      function validDogShape(d) {
+        return d.name is string
+               && d.name.size() >= 1
+               && d.name.size() <= 40
+               && d.sex in ['male', 'female', 'unknown']
+               && d.ageBand in ['puppy', 'adult', 'senior', 'unknown']
+               && d.earNotch in ['yes', 'no', 'unsure']
+               && (!('collar' in d) || d.collar in ['yes', 'no', 'unsure'])
+               && (!('temperamentTags' in d)
+                   || (d.temperamentTags is list
+                       && d.temperamentTags.size() <= 6
+                       && d.temperamentTags.hasOnly(
+                            ['friendly', 'shy', 'playful', 'food-loving',
+                             'keeps-distance', 'avoid'])))
+               && optStr(d, 'notes', 280)
+               && optStr(d, 'areaLabel', 60)
+               // TD-BETA-PHOTO: inline hero image until Cloud Storage is
+               // provisioned. Capped well under the 1 MiB document limit.
+               && optStr(d, 'photoBase64', 900000)
+               && (!('nosePrintStatus' in d)
+                   || d.nosePrintStatus in ['captured', 'skipped'])
+               && optStr(d, 'primaryPhotoId', 128);
+      }
+
       allow read: if true;
-      // Restored 2026-07-15 now that real auth is wired (repays the beta's open
-      // `create: if true`; see TD-BETA-AUTH). A dog is attributed to its
-      // registrant or it isn't created.
+
+      // A dog is attributed to its registrant or it isn't created. breedEstimate
+      // is deliberately NOT in the allowlist: only the AI service writes it
+      // (Admin SDK bypasses rules — security.md trust boundary).
       allow create: if signedIn()
-                    && request.resource.data.registeredBy == request.auth.uid;
-      allow update, delete: if false;
+                    && request.resource.data.registeredBy == request.auth.uid
+                    && request.resource.data.keys().hasOnly(
+                         ['name', 'status', 'sex', 'ageBand', 'earNotch',
+                          'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'registeredBy', 'createdAt'])
+                    && request.resource.data.status == 'active'
+                    && request.resource.data.createdAt == request.time
+                    && validDogShape(request.resource.data);
+
+      // Registrant-only edits. Attribution and history are immutable; archiving
+      // is the only status change (no hard deletes of identities in V1 —
+      // data-model.md § deletion semantics). breedEstimate must survive the
+      // update byte-identical: clients can neither forge nor erase AI output.
+      allow update: if signedIn()
+                    && resource.data.registeredBy == request.auth.uid
+                    && request.resource.data.registeredBy == resource.data.registeredBy
+                    && request.resource.data.createdAt == resource.data.createdAt
+                    && request.resource.data.status in ['active', 'archived']
+                    && request.resource.data.updatedAt == request.time
+                    && ('breedEstimate' in resource.data
+                          ? ('breedEstimate' in request.resource.data
+                             && request.resource.data.breedEstimate
+                                  == resource.data.breedEstimate)
+                          : !('breedEstimate' in request.resource.data))
+                    && request.resource.data.keys().hasOnly(
+                         ['name', 'status', 'sex', 'ageBand', 'earNotch',
+                          'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'registeredBy', 'createdAt', 'updatedAt',
+                          'breedEstimate'])
+                    && validDogShape(request.resource.data);
+
+      allow delete: if false;
+
+      // --- Photos (dogs/{dogId}/photos/{photoId}) ------------------------
+      // Public read like the dog itself — nose photos included: they are dog
+      // biometrics, not user data (data-model.md).
+      match /photos/{photoId} {
+        allow read: if true;
+
+        // Only the dog's registrant adds photos. getAfter(), not get(): the
+        // registration wizard commits the dog doc and its photo docs in ONE
+        // batch (atomic completion, F003-T5), so the dog doc may not exist
+        // until this same batch lands.
+        //
+        // `embedding`, `embeddingModelId`, `quality` are absent from the
+        // allowlist: AI-service-only fields (Admin SDK).
+        allow create: if signedIn()
+                      && getAfter(/databases/$(database)/documents/dogs/$(dogId))
+                           .data.registeredBy == request.auth.uid
+                      && request.resource.data.keys().hasOnly(
+                           ['type', 'uploadedBy', 'createdAt', 'inlineData',
+                            'storagePath'])
+                      && request.resource.data.type in ['body', 'face', 'nose']
+                      && request.resource.data.uploadedBy == request.auth.uid
+                      && request.resource.data.createdAt == request.time
+                      // TD-BETA-PHOTO: exactly one image reference — inline
+                      // base64 today, a Storage path once provisioned.
+                      && (('inlineData' in request.resource.data)
+                            != ('storagePath' in request.resource.data))
+                      && optStr(request.resource.data, 'inlineData', 900000)
+                      && optStr(request.resource.data, 'storagePath', 256);
+
+        // Photos are immutable to clients: embeddings/quality land via Admin.
+        allow update: if false;
+
+        // Registrant may remove a photo (retake from the profile's edit mode).
+        allow delete: if signedIn()
+                      && get(/databases/$(database)/documents/dogs/$(dogId))
+                           .data.registeredBy == request.auth.uid;
+      }
+    }
+
+    // --- Scans -----------------------------------------------------------
+    // Private to the scanner (data-model.md): scan history is nobody else's
+    // business. Shape stays loose until F-011 (M3) writes real records; the
+    // ownership boundary is what matters now.
+    match /scans/{scanId} {
+      allow read, delete: if signedIn()
+                          && resource.data.scannedBy == request.auth.uid;
+      allow create: if signedIn()
+                    && request.resource.data.scannedBy == request.auth.uid
+                    && request.resource.data.createdAt == request.time;
+      allow update: if signedIn()
+                    && resource.data.scannedBy == request.auth.uid
+                    && request.resource.data.scannedBy == resource.data.scannedBy;
+    }
+
+    // --- Breeds ----------------------------------------------------------
+    // Curated content, seeded via Admin SDK only (data-model.md).
+    match /breeds/{breedId} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // --- Users -----------------------------------------------------------
+    // Email/provider identities live in Firebase Auth only; this doc is just
+    // the public-facing display name (data-model.md § users).
     match /users/{userId} {
+      function validUserShape(d) {
+        return d.keys().hasOnly(['displayName', 'createdAt'])
+               && d.displayName is string
+               && d.displayName.size() >= 1
+               && d.displayName.size() <= 40;
+      }
+
       allow read: if signedIn();
-      allow write: if isUser(userId);
+      allow create: if isUser(userId)
+                    && validUserShape(request.resource.data)
+                    && request.resource.data.createdAt == request.time;
+      allow update: if isUser(userId)
+                    && validUserShape(request.resource.data)
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      // Account deletion (F-014) removes the profile doc client-side.
+      allow delete: if isUser(userId);
 
       // Block list: a private, client-side mute (ADR-0018 invariant 3). Nobody
       // but the owner may read it — a blocked person must never be able to
@@ -66,7 +209,9 @@ service cloud.firestore {
                  && d.authorName is string
                  && d.authorName.size() >= 1
                  && d.authorName.size() <= 60
-                 && d.createdAt == request.time;     // no backdating
+                 && d.createdAt == request.time      // no backdating
+                 // Rooms are a curated constant — no posting into ghost rooms.
+                 && exists(/databases/$(database)/documents/chatRooms/$(roomId));
         }
 
         // A tombstone is the ONLY permitted update: body cleared, deletedAt
