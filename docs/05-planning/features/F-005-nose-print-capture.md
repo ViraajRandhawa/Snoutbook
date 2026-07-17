@@ -1,7 +1,7 @@
 # F-005: Nose Print Capture
 
 > **Purpose:** Specifies the guided macro capture of dog nose prints — the biometric archive V1 stores but does not yet match.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** Active — wizard step + skip/nudge/re-capture done 2026-07-17; field test (T5) is the remaining deliverable
 > **Milestone:** [M1](../milestones/M1-registration.md) · **Priority:** P1 · **Complexity:** M · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [ADR-0009](../../02-architecture/decisions/ADR-0009-nose-print-capture-now.md) · [F-004](F-004-photo-capture-upload.md) · [S-07b](../../01-product/screens.md#s-07--registration-wizard-three-steps-one-route)
 
@@ -29,9 +29,9 @@ As someone registering a dog, I want clear guidance to photograph its nose up cl
 
 ## Tasks
 
-- [ ] **F005-T1** — Guided capture screen: F-004 viewfinder + circle-fill overlay, focus tap, capture-tips carousel (first use) *(M)*
-- [ ] **F005-T2** — Shot review: zoomed preview (ridges visible?), accept/retake, up to 3 accepted shots *(S)*
-- [ ] **F005-T3** — Persistence: `dogs/{id}/nose/` storage path, `type: nose` photo docs, `nosePrintStatus: captured|skipped` per [Data Model](../../02-architecture/data-model.md#dogsdogidphotosphotoid) *(S)*
+- [x] **F005-T1** — Guided capture step (S-07b): capture-tips card (daylight / ~10 cm / steady / calm) always visible + F-004 pipeline capture; the scan screen's nose-reticle viewfinder remains the live-overlay surface (device-camera work continues there) *(M)* — done 2026-07-17
+- [x] **F005-T2** — Shot review: tap-to-zoom preview (`InteractiveViewer`, "ridges visible?"), remove/retake, up to 3 accepted shots *(S)* — done 2026-07-17
+- [x] **F005-T3** — Persistence: `type: nose` photo docs (inline data pending Storage — TD-BETA-PHOTO) + `nosePrintStatus: captured|skipped`, committed in the wizard's atomic batch *(S)* — done 2026-07-17
 - [ ] **F005-T4** — Skip path: warning copy (honest: "helps future identification"), profile nudge state, re-capture entry from profile (registrant only) *(S)*
 - [ ] **F005-T5** — Field test: nose-capture attempts on ≥ 5 real street dogs; success/skip/quality notes recorded in the devlog → seeds M2's review *(M)*
 

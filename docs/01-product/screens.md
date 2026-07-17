@@ -11,6 +11,15 @@ Eleven screens total. Flows between them are owned by [User Flows](user-flows.md
 - Navigation is a shallow stack from HOME; no bottom tab bar in V1 (three destinations don't justify one — revisit if V2 adds surface area).
 - All copy uses the humble-machine voice ([Principle 5](product-principles.md#5-honest-machine-humble-claims)): "Looks mostly Indie," never "Breed: Indie."
 
+## Visual identity (settled 2026-07-15)
+
+The M1 visual-identity minimum, as shipped (decision-log 2026-07-15 "cozy/cute"; recorded here 2026-07-17). Source of truth in code: `app/lib/core/theme/` — nothing outside it hardcodes a color.
+
+- **Palette (warm, light-only in V1):** primary *honey* amber on *cream* ground; secondary *sage* green; tertiary *blush* terracotta; text *cocoa* on cream, *mocha* for secondary text; each accent has a `…Soft` container tint. Error pair is Material's warm red on `#FFDAD5`.
+- **Type scale:** Material 3 defaults with **Quicksand** for display/headline/title (friendly, rounded) and **Nunito** for body/label; fetched via `google_fonts` with graceful system-font fallback.
+- **Geometry:** generous radii (cards 26, fields 22, buttons 20, chips fully round); soft warm shadow (`kCozyShadow`) instead of Material grey elevation; spacing steps 6/10/16/22/30.
+- **Voice in visuals:** emoji as room/hint glyphs (no icon fonts for personality surfaces); playful but honest copy per Principle 5.
+
 ## S-01 · SPLASH-AUTH-GATE
 
 - **Job:** Route by auth state; brand moment ≤ 1s.

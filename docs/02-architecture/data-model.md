@@ -33,7 +33,7 @@ Document ID: auto. A dog's public identity.
 | `notes` | string? | ≤ 280 chars, registrant-written |
 | `primaryPhotoId` | string | photoId used as the profile hero |
 | `breedEstimate` | map? | written by AI service after first photo is indexed — see below |
-| `approxLocation` | map? | `{ geohash: string (precision 5, ≈ 4.9 km cell), areaLabel: string }` — deliberately coarse; a disambiguation signal, never a tracker ([ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md), [ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)) |
+| `approxLocation` | map? | `{ geohash: string (precision 5, ≈ 4.9 km cell), areaLabel: string }` — deliberately coarse; a disambiguation signal, never a tracker ([ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md), [ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)). **M1 reality:** the app writes a flat `areaLabel` string only — no geohash is captured at registration (no location permission in M1; decision-log 2026-07-17). The map form lands with a deliberate location capability |
 | `nosePrintStatus` | string | `captured` \| `skipped` — drives profile nudge to re-capture |
 | `registeredBy` | string? | userId; **removed** on account deletion (attribution becomes "a neighbor") |
 | `createdAt` / `updatedAt` | timestamp | server-set |
@@ -51,7 +51,7 @@ One document per body/face **or** nose photo.
 | Field | Type | Notes |
 |---|---|---|
 | `type` | string | `body` \| `face` \| `nose` |
-| `storagePath` | string | e.g. `dogs/{dogId}/photos/{photoId}.jpg` (nose: `dogs/{dogId}/nose/…`) |
+| `storagePath` | string | e.g. `dogs/{dogId}/photos/{photoId}.jpg` (nose: `dogs/{dogId}/nose/…`). **TD-BETA-PHOTO:** until Cloud Storage is provisioned (billing-gated), docs instead carry `inlineData` (base64 JPEG ≤ 900 KB, F-004-normalized) — rules require exactly one of the two |
 | `uploadedBy` | string | userId |
 | `createdAt` | timestamp | server-set |
 | `embedding` | array\<number\>? | L2-normalized vector; **only** on `body`/`face` after indexing; dimension per `embeddingModelId` |

@@ -44,7 +44,7 @@ Rules live in the repo (`firebase/` config deployed via CLI — [Deployment](../
 
 Chat rules are **signed-in read, never public** — deliberately stricter than dogs. A dog is a community identity ([ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)); a person's sentence is not.
 
-Rules validate **shape**, not truth: length limits, enum membership, type checks, size caps. They are tested with the Firebase emulator ([Testing Strategy](../04-engineering/testing-strategy.md)) and audited as an M5 exit criterion.
+Rules validate **shape**, not truth: length limits, enum membership, type checks, size caps. They are tested hermetically against the Firebase emulator — `tools/rules_suite.js`, 75 checks in the standard gates ([Testing Strategy](../04-engineering/testing-strategy.md#firebase-security-rules)) — and audited as an M5 exit criterion.
 
 ## Privacy commitments
 

@@ -1,7 +1,7 @@
 # F-004: Photo Capture & Upload Pipeline
 
 > **Purpose:** Specifies the shared image pipeline — capture/pick, normalize (resize · compress · EXIF-strip), upload — used by registration, nose prints, and scans.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** Active — pipeline + privacy test done 2026-07-17; Storage upload deferred with TD-BETA-PHOTO
 > **Milestone:** [M1](../milestones/M1-registration.md) · **Priority:** P1 · **Complexity:** M · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [ADR-0014](../../02-architecture/decisions/ADR-0014-client-side-image-compression.md) · [Frontend § camera](../../02-architecture/frontend.md#camera--images) · [Data Model § storage](../../02-architecture/data-model.md#cloud-storage-layout)
 
@@ -29,11 +29,11 @@ Capture surfaces are owned by consumer screens; this feature owns the permission
 
 ## Tasks
 
-- [ ] **F004-T1** — Capture module: `camera` viewfinder widget (reusable, parameterized overlay slot) + `image_picker` gallery path behind one interface *(M)*
-- [ ] **F004-T2** — Normalization: `flutter_image_compress` resize/quality per ADR-0014 constants (app config); **verify EXIF+GPS absent from output bytes** — this is the privacy test *(M)*
-- [ ] **F004-T3** — Upload module: Storage path per [layout](../../02-architecture/data-model.md#cloud-storage-layout), progress stream, bounded retry, cancellation on flow abandon *(M)*
-- [ ] **F004-T4** — Permissions: camera/photos request flow, denied → explainer + settings deep-link *(S)*
-- [ ] **F004-T5** — Tests: normalization unit tests on fixture images (dimensions, quality band, **EXIF-absent assertion** incl. a GPS-tagged fixture); upload retry logic with fake backend *(M)*
+- [x] **F004-T1** — Capture behind one interface: `imageCaptureProvider` → `captureAndPrepare()` (camera + gallery via `image_picker`; the scan screen's `camera` viewfinder remains the live-preview surface) *(M)* — done 2026-07-17
+- [x] **F004-T2** — Normalization per ADR-0014 constants (1280 px / q80) in **pure Dart** (`package:image`, decision-log 2026-07-17 — chosen over the `flutter_image_compress` plugin so the privacy assertion runs in the VM test gates on any machine); **EXIF+GPS verified absent from output bytes** *(M)* — done 2026-07-17
+- [~] **F004-T3** — Upload: photo *documents* land atomically in the wizard's batch with `inlineData` (base64) in place of `storagePath` — Cloud Storage needs billing/console provisioning ([TD-BETA-PHOTO](../../07-tracking/tech-debt.md)). The doc shape already carries `storagePath` as the alternate (rules accept exactly one), so the Storage adapter slots in without schema change. Progress/retry arrive with real uploads *(M)*
+- [ ] **F004-T4** — Permissions: camera/photos request flow, denied → explainer + settings deep-link *(S)* — needs a physical device to verify; `image_picker` drives the OS prompts today
+- [x] **F004-T5** — Tests: normalization units on a synthetic GPS+device-tagged fixture — dimensions (landscape/portrait/no-upscale), size reduction, **EXIF-absent assertion (GPS/image/exif IFDs all empty)**, garbage-bytes failure. In the standard gates *(M)* — done 2026-07-17 (upload-retry tests follow the Storage adapter)
 
 ## Acceptance criteria
 

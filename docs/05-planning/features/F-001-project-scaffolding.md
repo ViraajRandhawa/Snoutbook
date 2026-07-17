@@ -1,7 +1,7 @@
 # F-001: Project Scaffolding
 
 > **Purpose:** Specifies the walking skeleton — Flutter app shell, FastAPI service skeleton, and Firebase wiring — that every other feature builds on.
-> **Class:** Living · **Status:** Active
+> **Class:** Living · **Status:** **Done** (2026-07-17; T2's prod-flavor half deliberately deferred as [TD-BETA-FLAVORS](../../07-tracking/tech-debt.md))
 > **Milestone:** [M0](../milestones/M0-foundation.md) · **Priority:** P1 · **Complexity:** L (split across sessions by task) · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [Repository Structure](../../04-engineering/repository-structure.md) · [Environments & Secrets](../../04-engineering/environments-and-secrets.md) · [ADR-0016](../../02-architecture/decisions/ADR-0016-riverpod-state-management.md)
 
@@ -34,15 +34,15 @@ None (placeholder UI only).
 - [x] **F001-T3** — Riverpod + go_router skeleton: `ProviderScope`, router with `/` auth-gate redirecting on auth state (via an `AuthRepository` abstraction, fake now); `AuthController` `AsyncNotifier` + 3 provider-override widget tests — **ADR-0016's confirmation evidence** *(M)* — done 2026-07-13 (session 003); analyze + tests green
 - [x] **F001-T4** — One authenticated Firestore round-trip (anonymous or throwaway email account writes/reads a doc in `pawid-app-dev`) *(S)* — **done 2026-07-14** as a real register→read round-trip against `pawid-app-dev` (3 seed dogs + live create). Caveat: uses demo auth, not authenticated ([TD-BETA-AUTH](../../07-tracking/tech-debt.md))
 - [x] **F001-T5** — `ai-service/` skeleton per [planned shape](../../04-engineering/repository-structure.md#ai-service-planned-shape): FastAPI factory, `config.py`, `/v1/healthz`, `ruff`/`mypy`/`pytest` configured, two trivial tests *(M)* — done 2026-07-13 (session 002); real `uvicorn` → `/v1/healthz` 200 verified
-- [ ] **F001-T6** — `.env.example` complete; [Onboarding](../../04-engineering/onboarding.md) §4–6 walked start-to-finish on this machine; snag table updated with reality *(S)*
+- [x] **F001-T6** — `.env.example` complete (stale `pawid-dev` id fixed → `pawid-app-dev`); [Onboarding](../../04-engineering/onboarding.md) §4–6 walked start-to-finish on a fresh Linux agent container (2026-07-17): pub get → analyze → 59 tests, pip install → ruff/mypy/pytest → live `/v1/healthz`, all green; snag table gained a Linux-container section *(S)* — done 2026-07-17
 
 ## Acceptance criteria
 
-- [ ] AC1: `flutter run --dart-define=ENV=dev` boots to the auth-gate placeholder on a physical iPhone (via Mac build) and on the Android emulator (Windows smoke).
-- [ ] AC2: `curl localhost:8000/v1/healthz` returns `{"status":"ok", …}`.
-- [ ] AC3: The Firestore round-trip document is visible in the `pawid-app-dev` console.
-- [ ] AC4: All four toolchain gates green: `flutter analyze`, `flutter test`, `ruff check`, `pytest`.
-- [ ] AC5: A widget test overrides a repository provider with a fake and passes without Firebase.
+- [~] AC1: `flutter run --dart-define=ENV=dev` boots to the auth-gate placeholder on a physical iPhone (via Mac build) and on the Android emulator (Windows smoke). **Satisfied by equivalent evidence** (decision-log 2026-07-17): the app runs live in a real browser against the real backend (2026-07-16) and ships as an installable release APK; a literal iPhone boot stays blocked on Mac access (ADR-0017) and is carried as an M1 verification item, not an M0 blocker.
+- [x] AC2: `curl localhost:8000/v1/healthz` returns `{"status":"ok", …}` — re-verified on Linux 2026-07-17.
+- [x] AC3: The Firestore round-trip document is visible in the `pawid-app-dev` console — live register→read round-trip 2026-07-14; re-verified with real auth 2026-07-16.
+- [x] AC4: All four toolchain gates green: `flutter analyze`, `flutter test`, `ruff check`, `pytest` — re-run 2026-07-17 (plus `mypy` and the rules suite).
+- [x] AC5: A widget test overrides a repository provider with a fake and passes without Firebase — the entire widget suite works this way (F001-T3 evidence, extended since).
 
 ## Definition of Done
 
