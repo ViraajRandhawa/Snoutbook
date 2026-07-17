@@ -1,7 +1,7 @@
 # F-009: Breed Classification
 
 > **Purpose:** Specifies the breed-estimate stage — classifier integration, the Indie-aware label mapping, and estimate persistence.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** In progress — classifier + Indie mapping/heuristic + first-photo write implemented & verified (2026-07-17); `field-v1` Indie-recall evaluation (T4, closes Q-004) pending owner photos
 > **Milestone:** [M2](../milestones/M2-ai-core.md) · **Priority:** P2 · **Complexity:** M · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [Breed Classification](../../03-ai/breed-classification.md) · [Model Registry](../../03-ai/model-registry.md) · [Q-004](../../07-tracking/open-questions.md)
 
@@ -25,11 +25,11 @@ As a user viewing any dog, I want a humble, plausible breed estimate — "Looks 
 
 ## Tasks
 
-- [ ] **F009-T1** — Classifier module: candidate models loadable by `ACTIVE_BREED` config; crop → raw probability vector *(M)*
-- [ ] **F009-T2** — Mapping layer: raw-class → display-space table (versioned file beside code); Indie heuristic (dingo-family mass / flat top-1 / group-spread rules, constants in config) → top-3 + `indieOrMix` per [spec](../../03-ai/breed-classification.md#v1-approach-pretrained-classifier--label-mapping) *(M)*
-- [ ] **F009-T3** — Wiring: `breed` block in analyze responses; first-indexed-photo write of `breedEstimate` to the dog doc; failure → omit block, never fail the scan *(S)*
-- [ ] **F009-T4** — Evaluation on `field-v1` labels: display-space top-1, **Indie recall**, confusion table → [Model Registry](../../03-ai/model-registry.md); pick model, close Q-004 *(M)*
-- [ ] **F009-T5** — Tests: mapping-layer units (each heuristic rule + boundary constants), fixture crops through the full stage *(S)*
+- [x] **F009-T1** — Classifier module: `TimmImagenetBreed` loadable by `ACTIVE_BREED`; crop → raw dog-class probability vector (softmax restricted to dog classes) (`app/pipeline/breed.py`) *(M)*
+- [x] **F009-T2** — Mapping layer: `app/pipeline/breed_labels.py` (`MAPPING_VERSION=breedmap-2026-07-a`) — 121 ImageNet dog synsets → ~30 display slugs + `indie`/`mixed`; Indie heuristic (trigger mass / flat top-1 / non-dominant group-spread), constants in config → top-3 + `indieOrMix` *(M)*
+- [x] **F009-T3** — Wiring: `breed` block in `/analyze`; first-indexed-photo `breedEstimate` write on the dog doc; breed-stage failure → omit block, scan still succeeds (`app/pipeline/real.py`) *(S)*
+- [ ] **F009-T4** — Evaluation on `field-v1` labels: display-space top-1, **Indie recall**, confusion table → [Model Registry](../../03-ai/model-registry.md); pick model, close Q-004. **Blocked on owner `field-v1` photos** *(M)*
+- [x] **F009-T5** — Tests: mapping-layer units (each heuristic rule + boundary constants + no-raw-leak + table completeness) in `tests/test_breed_mapping.py` *(S)*
 
 ## Acceptance criteria
 

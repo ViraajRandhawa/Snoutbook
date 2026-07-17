@@ -1,7 +1,7 @@
 # F-007: AI Service Foundation & Deployment
 
 > **Purpose:** Specifies the production-shaped AI service shell — auth, contract skeleton, container, Cloud Run — that the pipeline features plug into.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** In progress — auth, full contract, error envelope, structured logging, admin layer, Dockerfile all implemented & gate-green (2026-07-17); the **Cloud Run deploy (T6) is blocked on GCP credentials**
 > **Milestone:** [M2](../milestones/M2-ai-core.md) · **Priority:** P1 · **Complexity:** M · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [API Spec](../../02-architecture/api-spec.md) · [ADR-0013](../../02-architecture/decisions/ADR-0013-cloud-run-hosting.md) · [Environments & Secrets](../../04-engineering/environments-and-secrets.md)
 
@@ -29,13 +29,13 @@ None (service-side). Contract: [API Spec](../../02-architecture/api-spec.md).
 
 ## Tasks
 
-- [ ] **F007-T1** — Auth dependency: Firebase ID-token verification (`UNAUTHENTICATED` envelope on failure); dev-mode toggle for local testing documented in `.env.example` *(M)*
-- [ ] **F007-T2** — Contract skeleton: `/v1/analyze`, `/v1/dogs/…/index` (POST/DELETE), `/healthz` — full Pydantic request/response models mirroring the spec; stub implementations returning shaped fakes behind a `STUB_PIPELINE` flag *(M)*
-- [ ] **F007-T3** — Error architecture: typed exceptions → envelope handler; catch-all with requestId; structured JSON logging per [Errors & Logging](../../04-engineering/errors-and-logging.md#ai-service-logging) *(S)*
-- [ ] **F007-T4** — Firebase admin layer: Storage fetch, Firestore photo-doc writes, collection-group embedding query (used by F-010's rebuild) *(M)*
-- [ ] **F007-T5** — Dockerfile: python-slim, CPU torch index, weights-download build stage (cache-friendly layers); image runs locally via `docker run` *(M)*
-- [ ] **F007-T6** — Cloud Run deploy (dev): service account, env config, health check on `/healthz`; deploy steps recorded in [Deployment](../../06-operations/deployment.md) as they're proven *(M)*
-- [ ] **F007-T7** — API tests: every endpoint × auth failure × envelope shape, against stubs ([Testing Strategy](../../04-engineering/testing-strategy.md#ai-service-ai-servicetests)) *(M)*
+- [x] **F007-T1** — Auth dependency: Firebase ID-token verification (`UNAUTHENTICATED` envelope on failure) + `AUTH_ENABLED` dev bypass, documented in `.env.example` (`app/deps.py`) *(M)*
+- [x] **F007-T2** — Contract skeleton: `/v1/analyze`, `/v1/dogs/…/index` (POST/DELETE), `/healthz` — full Pydantic models mirroring the spec (`app/api/schemas.py`); `StubPipeline` returns shaped fakes behind `STUB_PIPELINE` *(M)*
+- [x] **F007-T3** — Error architecture: typed exceptions → one envelope handler; catch-all with requestId; structured JSON request-summary logging (`app/errors.py`, `app/logging_config.py`) *(S)*
+- [x] **F007-T4** — Firebase admin layer: Storage fetch, Firestore photo/dog writes, collection-group embedding query (`app/admin/firebase.py`); `InMemoryAdminStore` fake for offline runs/tests. Code-complete; exercised against real Firestore at deploy *(M)*
+- [x] **F007-T5** — Dockerfile: python-slim, CPU torch wheel index, weights-bake build stage, cache-friendly layers (`ai-service/Dockerfile`). **`docker build`/`run` not executed this session** (no Docker daemon) — build proof owed *(M)*
+- [ ] **F007-T6** — Cloud Run deploy (dev): service account, env config, `/healthz` check; steps → [Deployment](../../06-operations/deployment.md). **Blocked on GCP credentials** *(M)*
+- [x] **F007-T7** — API tests: every endpoint × auth failure × envelope shape, against the stub (`tests/test_analyze_contract.py`, `test_index_contract.py`) *(M)*
 
 ## Acceptance criteria
 

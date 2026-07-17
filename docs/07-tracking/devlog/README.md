@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-17 | 001 | [M2 AI pipeline built and verified on real models](2026-07-17-001-m2-ai-pipeline.md) | Build the whole CV pipeline (F-007/008/009/010) behind the API contract; verify detect→embed→breed→search→band end-to-end on real models; flag the bake-off + deploy as owner-blocked |
 | 2026-07-16 | 001 | [Single-branch main, app live, beta-ready](2026-07-16-001-merge-cleanup-beta-ready.md) | Land F-015 in `main` (verified first), delete every other branch/worktree; verify the now-live app end-to-end; build the release APK + tester guide |
 | 2026-07-15 | 001 | [Paw Pack Chats, cozy redesign, nose-alignment scan](2026-07-15-001-paw-pack-chats-cozy-ui.md) | Replace the community directory with breed chat rooms (ADR-0018, scope change on the record); redesign cozy; add a nose-alignment viewfinder |
 | 2026-07-14 | 001 | [Beta vertical-slice demo](2026-07-14-001-beta-vertical-slice.md) | Finish Firebase wiring; build a showable register → community → mock-scan slice, iOS-ready |

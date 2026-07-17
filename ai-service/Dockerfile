@@ -1,0 +1,48 @@
+# PawID AI service image (F007-T5). CPU-only, Cloud Run target (ADR-0013).
+# Layers are ordered cheapest-changing first so rebuilds hit the cache: torch,
+# then deps, then app code, then the model-weights bake. Weights are pulled at
+# build time and baked in (Model Registry) so cold start loads them from disk.
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+# libgomp1: OpenMP runtime needed by faiss-cpu / torch on slim.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /srv
+
+# 1) CPU torch — the largest, least-frequently-changing layer.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu \
+    torch==2.5.1 torchvision==0.20.1
+
+# 2) The rest of the runtime deps (torch-free + ML).
+COPY requirements.txt requirements-ml.txt ./
+RUN pip install -r requirements.txt -r requirements-ml.txt
+
+# 3) Application code.
+COPY app ./app
+COPY scripts ./scripts
+
+# 4) Bake the active model weights into the image (no cold-start download).
+#    ACTIVE_* here select what to prefetch; override at deploy after the bake-off.
+ENV ACTIVE_DETECTOR=ssdlite-mnv3-v1 \
+    ACTIVE_EMBEDDER=dinov2-s-v1 \
+    ACTIVE_BREED=breed-imagenet-dogclasses-v1
+RUN python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
+build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
+
+# 5) Runtime configuration. STUB_PIPELINE=false loads real models; AUTH_ENABLED
+#    verifies Firebase tokens. PIPELINE_VERSION bumps when any ACTIVE_* changes.
+ENV ENV=prod \
+    STUB_PIPELINE=false \
+    AUTH_ENABLED=true \
+    PIPELINE_VERSION=2026-07-a \
+    PORT=8080
+
+EXPOSE 8080
+# Cloud Run injects $PORT; single worker (one model set per instance, ADR-0013).
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

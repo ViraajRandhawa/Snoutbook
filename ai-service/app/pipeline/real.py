@@ -1,0 +1,163 @@
+"""RealPipeline — composes the stages into the two entry points (F-010-T4/T5).
+
+    analyze:  decode -> detect -> gate/crop -> embed -> (breed) -> search -> rank -> band
+    index:    fetch -> decode -> detect -> gate/crop -> embed -> write -> add -> first-photo breed
+
+Breed is degraded gracefully: a breed-stage exception omits the breed block (scan)
+or skips the breedEstimate write (index) and logs ERROR — it never fails identity
+(docs/03-ai/identification-pipeline.md#failure--edge-behavior-normative).
+"""
+
+from __future__ import annotations
+
+import logging
+
+from app.admin.store import AdminStore
+from app.api.schemas import AnalyzeResponse, Breed, DeleteResponse, Detection, IndexResponse
+from app.config import Settings
+from app.logging_config import StageTimer, log_request_summary
+from app.pipeline.base import ModelIds, decode_image
+from app.pipeline.breed import BreedClassifier, estimate_breed
+from app.pipeline.detection import Detector
+from app.pipeline.embedding import Embedder
+from app.pipeline.gate import gate
+from app.pipeline.ranking import BreedGuess, DogMeta, aggregate, build_match
+from app.search.index import Neighbor, VectorIndex
+
+logger = logging.getLogger("pawid")
+
+
+class RealPipeline:
+    """The production pipeline: real models + a live FAISS index."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        detector: Detector,
+        embedder: Embedder,
+        breed: BreedClassifier,
+        index: VectorIndex,
+        store: AdminStore,
+    ) -> None:
+        self._settings = settings
+        self._detector = detector
+        self._embedder = embedder
+        self._breed = breed
+        self._index = index
+        self._store = store
+
+    @property
+    def index_size(self) -> int:
+        return self._index.size
+
+    @property
+    def model_ids(self) -> ModelIds:
+        return ModelIds(self._detector.model_id, self._embedder.model_id, self._breed.model_id)
+
+    def rebuild_index(self) -> None:
+        """Boot-recovery: rebuild the index from every active-model vector."""
+        self._index.rebuild(self._store.iter_active_embeddings(self._embedder.model_id))
+
+    # -- entry points ---------------------------------------------------------
+
+    def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse:
+        timer = StageTimer()
+        image = decode_image(image_bytes)
+        with timer("detect"):
+            detections = self._detector.detect(image)
+        crop, quality, primary = gate(image, detections, self._settings)  # may raise typed 422
+
+        with timer("embed"):
+            vector = self._embedder.embed(crop)
+        breed_block = self._safe_breed(crop, timer)
+
+        with timer("search"):
+            neighbors = self._index.search(vector.tolist(), self._settings.search_top_k)
+        with timer("rank"):
+            match = build_match(
+                aggregate(
+                    neighbors,
+                    self._settings,
+                    scan_breed=_scan_breed(breed_block),
+                    scan_geohash=geohash,
+                    dog_meta=self._maybe_dog_meta(neighbors),
+                ),
+                self._settings,
+            )
+
+        detection = Detection(found=True, bbox=list(primary.bbox), quality=quality)
+        top_score = match.candidates[0].score if match.candidates else 0.0
+        margin = top_score - (match.candidates[1].score if len(match.candidates) > 1 else 0.0)
+        log_request_summary(
+            route="/v1/analyze",
+            elapsedMs=timer.elapsed_ms,
+            stages=timer.stages,
+            gate="pass",
+            band=match.band,
+            topScore=round(top_score, 4),
+            margin=round(margin, 4),
+            breed="omitted" if breed_block is None else "ok",
+            pipelineVersion=self._settings.pipeline_version,
+        )
+        return AnalyzeResponse(
+            detection=detection,
+            breed=breed_block,
+            match=match,
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
+    def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse:
+        image = decode_image(self._store.fetch_image(storage_path))
+        detections = self._detector.detect(image)
+        crop, quality, _primary = gate(image, detections, self._settings)  # may raise typed 422
+
+        vector = self._embedder.embed(crop)
+        # Firestore write is canonical (ADR-0007): persist before touching the index.
+        self._store.write_photo_embedding(
+            dog_id,
+            photo_id,
+            embedding=vector.tolist(),
+            embedding_model_id=self._embedder.model_id,
+            quality=quality,
+        )
+        self._index.add(photo_id, dog_id, vector.tolist())
+
+        breed_written = False
+        if not self._store.has_other_indexed_photo(dog_id, photo_id):
+            breed_block = self._safe_breed(crop, None)
+            if breed_block is not None:
+                self._store.write_dog_breed_estimate(dog_id, breed_block.model_dump(by_alias=True))
+                breed_written = True
+        return IndexResponse(indexed=True, quality=quality, breedWritten=breed_written)
+
+    def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
+        # Missing vectors still return removed=True — the index converges on rebuild.
+        self._index.remove(photo_id)
+        return DeleteResponse(removed=True)
+
+    # -- helpers --------------------------------------------------------------
+
+    def _safe_breed(self, crop: object, timer: StageTimer | None) -> Breed | None:
+        """Run the breed stage; on any failure log ERROR and return None."""
+        try:
+            if timer is not None:
+                with timer("breed"):
+                    raw = self._breed.raw_probs(crop)  # type: ignore[arg-type]
+            else:
+                raw = self._breed.raw_probs(crop)  # type: ignore[arg-type]
+            return estimate_breed(raw, self._settings, self._breed.model_id)
+        except Exception:  # breed is never load-bearing for identity
+            logger.exception("breed stage failed; continuing without a breed estimate")
+            return None
+
+    def _maybe_dog_meta(self, neighbors: list[Neighbor]) -> dict[str, DogMeta]:
+        # Skip the per-dog metadata reads entirely while soft weights are 0 (M2).
+        if self._settings.soft_weight_sum <= 0.0:
+            return {}
+        return self._store.get_dog_meta(list({n.dog_id for n in neighbors}))
+
+
+def _scan_breed(breed_block: Breed | None) -> list[BreedGuess]:
+    if breed_block is None:
+        return []
+    return [BreedGuess(label=g.label, confidence=g.confidence) for g in breed_block.top]
