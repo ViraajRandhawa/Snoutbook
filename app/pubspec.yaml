@@ -53,6 +53,14 @@ dependencies:
   # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
   # falls back to the system font (degraded, never broken).
   google_fonts: ^6.2.1
+  # One-time local flags (F002-T4 first-run hint). Key-value only — anything
+  # that matters lives in Firestore, never here.
+  shared_preferences: ^2.3.0
+  # Pure-Dart image decode/re-encode for F-004's normalization (resize, JPEG
+  # re-encode, EXIF strip). Chosen over the flutter_image_compress plugin so the
+  # ADR-0014 privacy assertion is unit-testable in the VM with no device — the
+  # re-encode drops metadata by construction (decision-log 2026-07-17).
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:

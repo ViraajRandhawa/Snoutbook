@@ -1,7 +1,7 @@
 # F-002: Accounts & Authentication
 
 > **Purpose:** Specifies account creation, sign-in/out, and the auth gate — the identity layer every write path requires.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** Active — code complete 2026-07-17; awaiting console provider enablement + on-device ACs
 > **Milestone:** [M1](../milestones/M1-registration.md) · **Priority:** P1 · **Complexity:** M · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [Flow A](../../01-product/user-flows.md#flow-a--first-run--account) · [Screens S-01–S-03](../../01-product/screens.md) · [Security](../../02-architecture/security.md#authentication)
 
@@ -29,19 +29,19 @@ As a new user, I want to get into the app in under a minute with an account I al
 
 ## Tasks
 
-- [ ] **F002-T1** — Auth repository: sign-in (email, Google), create account, sign-out, auth-state stream; SDK errors mapped to app errors ([Errors & Logging](../../04-engineering/errors-and-logging.md#app-error-taxonomy-dart)) *(M)*
-- [ ] **F002-T2** — `users/{uid}` lifecycle: created on first sign-in with displayName (Google name or form field), per [Data Model](../../02-architecture/data-model.md#usersuserid) *(S)*
-- [ ] **F002-T3** — Screens S-01/S-02/S-03 with all states (submitting, inline auth errors, no-network); router redirects on auth state (upgrade F-001's placeholder) *(M)*
-- [ ] **F002-T4** — First-run hint overlay on HOME (one-time flag, local storage) *(S)*
-- [ ] **F002-T5** — Rules slice: `users` collection rules + emulator tests (owner write, signed-in read) *(S)*
-- [ ] **F002-T6** — Tests: controller unit tests with fake auth repo; widget tests for S-02 error states *(M)*
+- [x] **F002-T1** — Auth repository: sign-in (email, Google via `signInWithProvider`/`signInWithPopup` — no extra sign-in package), create account, sign-out; SDK errors mapped to the app's `AuthFailureKind` vocabulary ([Errors & Logging](../../04-engineering/errors-and-logging.md#app-error-taxonomy-dart)). Guest (anonymous) path retained for beta continuity *(M)* — done 2026-07-17
+- [x] **F002-T2** — `users/{uid}` lifecycle: `UserRepository.ensureProfile` creates on first sign-in (any method) and self-heals on every app start, per [Data Model](../../02-architecture/data-model.md#usersuserid) *(S)* — done 2026-07-17
+- [x] **F002-T3** — Screens S-01/S-02/S-03 with all states (submitting, inline auth errors incl. wrong-password/email-in-use/weak-password, no-network); router redirect extended with `/signup` *(M)* — done 2026-07-17
+- [x] **F002-T4** — First-run hint overlay on HOME (one-time flag via `shared_preferences`) *(S)* — done 2026-07-17
+- [x] **F002-T5** — Rules slice: `users` rules with shape validation (displayName 1–40, no extra fields — no email mirroring) + hermetic emulator tests in `tools/rules_suite.js` *(S)* — done 2026-07-17
+- [x] **F002-T6** — Tests: controller unit tests (incl. Google-cancel → idle, profile-write failure never blocks sign-in); widget tests for S-02/S-03 flows and error states *(M)* — done 2026-07-17
 
 ## Acceptance criteria
 
 - [ ] AC1: Fresh install → Google sign-in → lands on HOME with `users/{uid}` created; kill + relaunch skips sign-in.
 - [ ] AC2: Email path: create account (name, email, ≥ 8-char password) → HOME; sign-out → S-02; sign back in works.
 - [ ] AC3: Wrong password shows an inline human message (no code, no dialog wall); airplane mode shows the no-connection state with retry.
-- [ ] AC4: Rules tests prove: user A cannot write `users/{B}`; unauthenticated cannot read `users`.
+- [x] AC4: Rules tests prove: user A cannot write `users/{B}`; unauthenticated cannot read `users` — emulator suite, 2026-07-17.
 - [ ] AC5: Password-reset email flow completes round-trip on a real inbox.
 
 ## Definition of Done
@@ -55,3 +55,9 @@ Google sign-in native config friction (iOS URL scheme / reversed client ID — t
 ## Expected outcome
 
 Any stranger with a phone gets from install to an authenticated HOME in under a minute, and every subsequent write in the system has an owner.
+
+## Remaining to Done (owner/console/device — code is complete)
+
+- **Console:** enable **Email/Password** and **Google** providers on `pawid-app-dev` (Authentication → Sign-in method). Until then both paths surface the honest `signInDisabled` state; guest sign-in keeps the app usable.
+- AC1/AC2 end-to-end on a device with the providers enabled (Google demo on physical iPhone per DoD).
+- AC5 password-reset round-trip on a real inbox.

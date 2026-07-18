@@ -43,16 +43,16 @@ S-12 (room list) · S-13 (room) · S-14 (code of conduct) — [screens.md](../..
 - [x] **F015-T6** — Seed script + room set (`tools/seed_chat_rooms.js`) *(S)*
 - [x] **F015-T7** — Tests: repository fakes via provider override, tombstone + blocked-filter rendering, `authorId == uid` enforcement *(M)*
 - [x] **F015-T8** — **Anonymous auth enabled in the console** (2026-07-15, owner) + `FirebaseAuthRepository` wired. Rules deployed, rooms seeded, first real message posted end-to-end on web *(S)*
-- [ ] **F015-T9** — Rules tested against the Firebase **emulator**. *Partially discharged:* the deployed rules were probed live with two real anonymous users (`tools/probe_chat_rules.js` — 22/22, incl. AC3 reports-unreadable and AC5 no-spoofing). Still owed: a hermetic, repeatable suite wired into the gates (needs a JDK) *(M)*
+- [x] **F015-T9** — Rules tested against the Firebase **emulator**: `tools/rules_suite.js` (`npm run test:rules` in `tools/`, via `firebase emulators:exec`) — 75 hermetic checks covering the whole access table, chat incl. AC3/AC5 plus new cases the live probe couldn't try (ghost-room posts, tombstone re-delete, report amend/retract). In the gates; repays [TD-CHAT-RULES](../../07-tracking/tech-debt.md) *(M)* — done 2026-07-17
 - [ ] **F015-T10** — Field test: does anyone actually post? Empty rooms are the likeliest failure mode *(M)*
 
 ## Acceptance criteria
 
 - [x] AC1: Signed-in user opens Paw Pack Chats → sees seeded rooms → opens one → sees messages oldest→newest → posts → their message appears with their display name. *(Verified live in Chrome against `pawid-app-dev`, 2026-07-16.)*
 - [ ] AC2: Author deletes own message → renders "message deleted" for everyone; body is gone from Firestore; the row and any report trail survive.
-- [ ] AC3: User reports a message → `reports/` doc written with a body snapshot → **the reporter cannot read `reports/` back** (rules deny at every uid).
+- [x] AC3: User reports a message → `reports/` doc written with a body snapshot → **the reporter cannot read `reports/` back** — verified live (2026-07-16) *and* against the emulator (2026-07-17).
 - [ ] AC4: User blocks an author → that author's messages disappear from the blocker's view only; no signal reaches the blocked user; unblock restores.
-- [ ] AC5: A modified client cannot post as another uid (`authorId == uid` enforced in rules, not just UI), cannot post > 1000 chars, cannot edit any message, and cannot delete someone else's.
+- [x] AC5: A modified client cannot post as another uid, cannot post > 1000 chars, cannot edit any message, and cannot delete someone else's — verified live (2026-07-16) *and* against the emulator (2026-07-17).
 - [ ] AC6: Code of conduct is reachable from every room and stated before the first post.
 - [ ] AC7: **Invariant test** — no reaction, like, count, follower, user-profile link, or DM entry point exists on any chat surface ([ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) invariants).
 - [ ] AC8: Signed-out/offline → honest state with retry, never a crash or an empty room that looks like silence.

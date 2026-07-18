@@ -4,14 +4,14 @@
 > **Class:** Living · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Planning System](README.md) · [Goals & Metrics](../01-product/goals-and-metrics.md) · [Dashboard](../07-tracking/dashboard.md)
 
-**Current position: ▶ M0** (Dev OS established 2026-07-13; engineering work not yet started). Live detail always in the [Dashboard](../07-tracking/dashboard.md).
+**Current position: ▶ M1** (M0 done 2026-07-17, tag `v0.0.1`; M1 code scope complete same day — field/device/console items remain). Live detail always in the [Dashboard](../07-tracking/dashboard.md).
 
 ## The sequence
 
 | # | Milestone | Proves | Status | Tag on exit |
 |---|---|---|---|---|
-| ▶ M0 | [Foundation](milestones/M0-foundation.md) | The machine runs: both toolchains, Firebase wired, Dev OS operating | **Active** | `v0.0.1` |
-| M1 | [Registration](milestones/M1-registration.md) | A dog can be given a durable identity by a stranger's phone | Planned | `v0.1.0` |
+| ✅ M0 | [Foundation](milestones/M0-foundation.md) | The machine runs: both toolchains, Firebase wired, Dev OS operating | **Done** (2026-07-17) | `v0.0.1` |
+| ▶ M1 | [Registration](milestones/M1-registration.md) | A dog can be given a durable identity by a stranger's phone | **Active** (code done; field work remains) | `v0.1.0` |
 | M2 | [AI Core](milestones/M2-ai-core.md) | Embeddings can tell individual Indian street dogs apart (the technical bet — VQ1) | Planned | `v0.2.0` |
 | M3 | [Scan & Identify](milestones/M3-scan-and-identify.md) | **The "Meet Bruno" moment** — the product's reason to exist, end-to-end on two phones | Planned | `v0.3.0` |
 | M4 | [Knowledge & History](milestones/M4-knowledge-and-history.md) | Meeting a dog is *worth something*: breed info, safety advice, memory of encounters | Planned | `v0.4.0` |

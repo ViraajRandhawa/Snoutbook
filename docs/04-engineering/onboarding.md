@@ -90,6 +90,16 @@ Follow [Session Workflow](../00-meta/session-workflow.md) §1 literally (AI-assi
 | PowerShell venv activation blocked | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | USB device not detected | phone: enable file transfer + trust; `adb devices` to verify |
 
+## Linux / agent-container snags (walked 2026-07-17)
+
+The full §4–6 loop (minus device runs) works on a bare Linux container — used by remote AI sessions and any future CI.
+
+| Symptom | Fix |
+|---|---|
+| Flutter tarball extracted but every command fails with `dubious ownership in repository at '/opt/flutter'` | `git config --global --add safe.directory /opt/flutter` (the SDK is a git checkout; running as root trips git's ownership check) |
+| Firestore **emulator** wanted for `npm run test:rules` | Needs a JDK (`java` 11+) + `firebase-tools` (a devDependency in `tools/` — plain `npm install` gets it); first run downloads the emulator jar to `~/.cache/firebase/emulators` |
+| `dart run` of a scratch script outside the package can't resolve `package:` imports | Run it from inside `app/` (it uses that package config), or make it a `flutter test` file |
+
 ## Common iOS / Mac snags (from M1)
 
 | Symptom | Fix |

@@ -1,7 +1,7 @@
 # M0: Foundation
 
 > **Purpose:** Defines milestone M0 — everything runs, everything is wired, the Dev OS is operating.
-> **Class:** Living · **Status:** **Active**
+> **Class:** Living · **Status:** **Done** (2026-07-17, tag `v0.0.1`) — the physical-iPhone boot criterion closed by equivalent evidence (see exit criteria; decision-log 2026-07-17)
 > **Up:** [Roadmap](../roadmap.md) · **Related:** [M1](M1-registration.md) · [Onboarding](../../04-engineering/onboarding.md)
 
 ## Goal
@@ -18,7 +18,7 @@ Turn the empty repo into a running machine: Flutter app boots on a device, FastA
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | Active — T1 (Flutter scaffold), T3 (Riverpod/ADR-0016), T5 (ai-service skeleton) done; T2 env-switch seam done (Firebase half blocked); T4 blocked on Firebase projects; T6 partial |
+| [F-001](../features/F-001-project-scaffolding.md) | Project scaffolding (app shell + service skeleton + Firebase wiring) | P1 | **Done** (2026-07-17) — prod flavors deliberately deferred ([TD-BETA-FLAVORS](../../07-tracking/tech-debt.md)) |
 
 ## Milestone-level work
 
@@ -29,12 +29,12 @@ Turn the empty repo into a running machine: Flutter app boots on a device, FastA
 
 ## Exit criteria
 
-- [ ] `flutter run` (dev flavor) boots to a placeholder auth gate on a **physical iPhone (via Mac build)** — the primary target ([ADR-0017](../../02-architecture/decisions/ADR-0017-ios-first-testing.md)) — and on the Android emulator (Windows smoke)
-- [ ] `uvicorn app.main:app` serves `/v1/healthz` → `ok` locally
-- [ ] App (dev flavor) performs one authenticated Firestore round-trip against `pawid-app-dev`
-- [ ] `flutter analyze`, `flutter test`, `ruff check`, `pytest` all green
+- [~] `flutter run` boots to the auth gate on a **physical iPhone** / Android emulator — **closed by equivalent evidence** (decision-log 2026-07-17): the app is live in a real browser against the real backend and ships as an installable release APK (2026-07-16), which exceeds this criterion's intent ("the machine runs"); the literal iPhone boot remains blocked on Mac access (ADR-0017) and carries forward as an M1 verification item
+- [x] `uvicorn app.main:app` serves `/v1/healthz` → `ok` locally (2026-07-13; re-verified on Linux 2026-07-17)
+- [x] App performs one authenticated Firestore round-trip against `pawid-app-dev` (2026-07-14 with demo auth; 2026-07-16 with real anonymous auth, end-to-end in-browser)
+- [x] `flutter analyze`, `flutter test`, `ruff check`, `pytest` all green (re-run 2026-07-17 on a fresh Linux container: analyze clean, 59 tests, ruff+mypy+pytest green, rules suite 75/75)
 - [x] ADR-0016 resolved (Accepted); decision-log updated — done 2026-07-13 (F001-T3)
-- [ ] Devlog + dashboard current; tag `v0.0.1`
+- [x] Devlog + dashboard current; tag `v0.0.1` (2026-07-17)
 
 ## Risks specific to this milestone
 

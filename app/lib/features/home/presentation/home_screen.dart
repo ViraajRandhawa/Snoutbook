@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -13,11 +14,37 @@ import '../../my_dogs/application/my_dogs_providers.dart';
 /// [Principle 3](docs/01-product/product-principles.md) governs this screen —
 /// the scan is the product, so it gets the hero and everything else is a peer
 /// below it. Chat is deliberately *not* the first thing you see (ADR-0018).
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static const _hintKey = 'hintSeen.home';
+
+  /// First-run hint (F002-T4): shown until dismissed once, tracked locally —
+  /// it's a nicety, not state worth a Firestore field.
+  bool _showHint = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted && !(prefs.getBool(_hintKey) ?? false)) {
+        setState(() => _showHint = true);
+      }
+    });
+  }
+
+  Future<void> _dismissHint() async {
+    setState(() => _showHint = false);
+    await (await SharedPreferences.getInstance()).setBool(_hintKey, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final myDogCount = ref.watch(myDogsProvider).maybeWhen(
           data: (dogs) => dogs.length,
@@ -48,6 +75,10 @@ class HomeScreen extends ConsumerWidget {
               style: theme.textTheme.bodyMedium
                   ?.copyWith(color: AppColors.mocha, height: 1.4),
             ),
+            if (_showHint) ...[
+              const SizedBox(height: AppSpace.m),
+              _FirstRunHint(onDismiss: _dismissHint),
+            ],
             const SizedBox(height: AppSpace.l),
             const _ScanHero(),
             const SizedBox(height: 14),
@@ -83,6 +114,46 @@ class HomeScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One-time welcome (F002-T4): tells a brand-new person what the two big
+/// actions mean, then gets out of the way forever.
+class _FirstRunHint extends StatelessWidget {
+  const _FirstRunHint({required this.onDismiss});
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: AppColors.sageSoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('👋', style: TextStyle(fontSize: 18)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'New here? Met a dog — scan them to see if we know who they '
+              'are. Know a dog well? Register them so everyone else can '
+              'meet them too.',
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Got it',
+            icon: const Icon(Icons.close_rounded, size: 18),
+            onPressed: onDismiss,
+          ),
+        ],
       ),
     );
   }

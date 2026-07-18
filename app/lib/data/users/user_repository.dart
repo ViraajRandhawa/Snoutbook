@@ -1,0 +1,54 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../auth/app_user.dart';
+import '../dogs/dog_repository.dart' show firestoreProvider;
+
+/// The `users/{uid}` document lifecycle (F002-T2, data-model.md § users).
+/// Deliberately tiny: the doc carries only the public-facing display name —
+/// email and provider identities live in Firebase Auth and are never mirrored
+/// into Firestore (and `firestore.rules` rejects extra fields).
+abstract class UserRepository {
+  /// Creates `users/{uid}` on first sign-in; repairs it if missing. Idempotent
+  /// and cheap (one read; a write only when absent), so callers run it on
+  /// every session start.
+  Future<void> ensureProfile(AppUser user);
+
+  /// The display name behind "Registered by …" attribution, or null when the
+  /// profile doc doesn't exist (or the reader isn't signed in — `users` reads
+  /// require auth, unlike the dog itself).
+  Future<String?> displayNameOf(String uid);
+}
+
+class FirestoreUserRepository implements UserRepository {
+  FirestoreUserRepository(this._db);
+
+  final FirebaseFirestore _db;
+
+  @override
+  Future<void> ensureProfile(AppUser user) async {
+    final ref = _db.collection('users').doc(user.uid);
+    if ((await ref.get()).exists) return;
+    await ref.set({
+      'displayName': user.displayName,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Future<String?> displayNameOf(String uid) async {
+    try {
+      final doc = await _db.collection('users').doc(uid).get();
+      return doc.data()?['displayName'] as String?;
+    } catch (_) {
+      // Signed-out readers are rules-denied here; attribution falls back.
+      return null;
+    }
+  }
+}
+
+/// Real repo by default (same pattern as `dogRepositoryProvider`); tests
+/// override with a fake so no widget test touches Firestore.
+final userRepositoryProvider = Provider<UserRepository>(
+  (ref) => FirestoreUserRepository(ref.watch(firestoreProvider)),
+);

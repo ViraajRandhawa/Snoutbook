@@ -30,7 +30,7 @@ Repositories against real Firebase are covered by emulator-backed tests (below),
 
 ### Firebase security rules
 
-Emulator-based rules tests (M1 task, F-002/F-003): assert the entire [access table](../02-architecture/security.md#authorization-firestore--storage-rules) — each row's allowed and (crucially) denied cases, including "client tries to write `embedding`/`breedEstimate`" ⇒ denied. Rules changes without accompanying test changes don't merge.
+**Implemented (2026-07-17): `tools/rules_suite.js`** — run `npm run test:rules` in `tools/` (wraps `firebase emulators:exec --only firestore`). 75 hermetic checks assert the entire [access table](../02-architecture/security.md#authorization-firestore--storage-rules) — each row's allowed and (crucially) denied cases, including "client tries to write `embedding`/`breedEstimate`" ⇒ denied (at create *and* by tamper-on-update), and the wizard's atomic dog+photos batch (`getAfter`). Rules changes without accompanying suite changes don't merge. `tools/probe_chat_rules.js` remains as an occasional smoke test that the *deployed* rules match the repo.
 
 ## Acceptance criteria → tests
 

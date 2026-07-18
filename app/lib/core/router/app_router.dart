@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/chat/presentation/chat_room_screen.dart';
@@ -32,14 +33,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         return state.matchedLocation == '/signin' ? null : '/signin';
       }
       final signedIn = auth.value != null;
-      final atSignIn = state.matchedLocation == '/signin';
-      if (!signedIn) return atSignIn ? null : '/signin';
-      if (atSignIn || state.matchedLocation == '/') return '/home';
+      // The two screens a signed-out person may see (S-02 sign-in, S-03
+      // create account).
+      final atAuthScreen = state.matchedLocation == '/signin' ||
+          state.matchedLocation == '/signup';
+      if (!signedIn) return atAuthScreen ? null : '/signin';
+      if (atAuthScreen || state.matchedLocation == '/') return '/home';
       return null;
     },
     routes: [
       GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/signin', builder: (context, state) => const SignInScreen()),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const CreateAccountScreen(),
+      ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
       GoRoute(path: '/scan', builder: (context, state) => const ScanScreen()),
       GoRoute(

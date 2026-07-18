@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
+import '../application/auth_controller.dart';
+import 'sign_in_screen.dart' show AuthErrorCard;
+
+/// CREATE ACCOUNT (S-03, F-002). Name + email + password (≥ 8 chars,
+/// security.md § authentication). On success the router's auth redirect lands
+/// on HOME — no navigation code here.
+class CreateAccountScreen extends ConsumerStatefulWidget {
+  const CreateAccountScreen({super.key});
+
+  @override
+  ConsumerState<CreateAccountScreen> createState() =>
+      _CreateAccountScreenState();
+}
+
+class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    await ref.read(authControllerProvider.notifier).createAccount(
+          displayName: _name.text.trim(),
+          email: _email.text,
+          password: _password.text,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final auth = ref.watch(authControllerProvider);
+    final busy = auth.isLoading;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Create account')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 32, vertical: AppSpace.l),
+                children: [
+                  Text(
+                    'Your name is how neighbours see you — “Registered by …” '
+                    'on the dogs you give a home in PawID.',
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: AppColors.mocha, height: 1.4),
+                  ),
+                  const SizedBox(height: AppSpace.l),
+                  if (auth.hasError) ...[
+                    AuthErrorCard(error: auth.error),
+                    const SizedBox(height: AppSpace.m),
+                  ],
+                  TextFormField(
+                    controller: _name,
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 40,
+                    autofillHints: const [AutofillHints.name],
+                    decoration: const InputDecoration(
+                      labelText: 'Your name',
+                      border: OutlineInputBorder(),
+                      counterText: '',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'A name is required'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final email = v?.trim() ?? '';
+                      if (email.isEmpty) return 'Enter your email';
+                      if (!email.contains('@')) {
+                        return 'That doesn’t look like an email address';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _password,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.newPassword],
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      helperText: 'At least 8 characters',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.length < 8)
+                        ? 'Passwords need at least 8 characters'
+                        : null,
+                    onFieldSubmitted: (_) => busy ? null : _submit(),
+                  ),
+                  const SizedBox(height: AppSpace.l),
+                  FilledButton(
+                    onPressed: busy ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    child: busy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Create account'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

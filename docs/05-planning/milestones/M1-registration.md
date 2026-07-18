@@ -1,7 +1,7 @@
 # M1: Registration
 
 > **Purpose:** Defines milestone M1 — accounts exist and a dog can be registered with photos, nose print, and details, visible from any device.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** **Active** (code scope completed 2026-07-17; field/device/console items remain)
 > **Up:** [Roadmap](../roadmap.md) · **Related:** [M0](M0-foundation.md) · [M2](M2-ai-core.md) · [Flow B](../../01-product/user-flows.md#flow-b--register-a-dog-deliberate)
 
 ## Goal
@@ -20,25 +20,25 @@ Deliver the write half of the product: a stranger with a phone gives a street do
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-002](../features/F-002-accounts-and-auth.md) | Accounts & authentication | P1 | Planned |
-| [F-004](../features/F-004-photo-capture-upload.md) | Photo capture & upload pipeline | P1 | Planned |
-| [F-005](../features/F-005-nose-print-capture.md) | Nose print capture | P1 | Planned |
-| [F-003](../features/F-003-dog-registration.md) | Dog registration flow | P1 | Planned |
-| [F-006](../features/F-006-dog-profile.md) | Dog profile screen | P1 | Planned |
-| [F-015](../features/F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | P1 | Active — T1–T7 built 2026-07-15; **dark** until Anonymous auth is enabled (T8) |
+| [F-002](../features/F-002-accounts-and-auth.md) | Accounts & authentication | P1 | Active — code done 2026-07-17; console provider enablement + device ACs remain |
+| [F-004](../features/F-004-photo-capture-upload.md) | Photo capture & upload pipeline | P1 | Active — normalize/EXIF-strip pipeline + privacy test done 2026-07-17; Storage upload deferred (TD-BETA-PHOTO) |
+| [F-005](../features/F-005-nose-print-capture.md) | Nose print capture | P1 | Active — wizard step/skip/nudge done 2026-07-17; field test (T5) remains |
+| [F-003](../features/F-003-dog-registration.md) | Dog registration flow | P1 | Active — 4-step wizard + atomic completion done 2026-07-17; real-dog registrations remain |
+| [F-006](../features/F-006-dog-profile.md) | Dog profile screen | P1 | Active — code done 2026-07-17; on-device check remains |
+| [F-015](../features/F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | P1 | Active — **live** since 2026-07-16; T9 emulator suite done 2026-07-17; T10 field test remains |
 
 ## Milestone-level work
 
-- [ ] Firestore + Storage security rules v1 written from the [access table](../../02-architecture/security.md#authorization-firestore--storage-rules), with emulator tests ([Testing Strategy](../../04-engineering/testing-strategy.md#firebase-security-rules))
-- [ ] Visual identity minimum decided (theme colors, type scale) and recorded in [Screens](../../01-product/screens.md)
+- [~] Firestore rules v1 written from the [access table](../../02-architecture/security.md#authorization-firestore--storage-rules) with emulator tests (`tools/rules_suite.js`, 75 checks — 2026-07-17). **Not yet deployed** (needs owner `firebase deploy --only firestore:rules`); Storage rules follow Storage provisioning (TD-BETA-PHOTO)
+- [x] Visual identity minimum decided (cozy identity, 2026-07-15) and recorded in [Screens § visual identity](../../01-product/screens.md#visual-identity-settled-2026-07-15) — 2026-07-17
 - [ ] Register 5+ real street dogs (dev project) — dogfooding *and* the start of `field-v1`
 
 ## Exit criteria
 
 - [ ] Fresh install → create account → register a real dog (photos + nose print + details incl. ear-notch) → **profile visible on a second device** signed in as a different user
 - [ ] Registration completes in ≤ 3 min including captures; abandonment leaves no partial public data
-- [ ] Duplicate-guard hook point exists in the wizard (inert until M2/M3 wire it)
-- [ ] Rules tests pass: non-registrant cannot modify a dog; client cannot write `embedding`/`breedEstimate`
+- [x] Duplicate-guard hook point exists in the wizard (inert behind `kDuplicateGuardEnabled` until M3) — 2026-07-17
+- [x] Rules tests pass: non-registrant cannot modify a dog; client cannot write `embedding`/`breedEstimate` (create *and* tamper-on-update) — emulator suite 2026-07-17
 - [ ] All P1 features Done; devlog + dashboard current; tag `v0.1.0`
 
 ## Risks specific to this milestone

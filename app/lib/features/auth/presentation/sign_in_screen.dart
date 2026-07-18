@@ -1,77 +1,223 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../application/auth_controller.dart';
 
-/// SIGN-IN / WELCOME (S-02). The beta uses anonymous sign-in so a stranger can
-/// start immediately; named Google/email accounts arrive with F-002.
-class SignInScreen extends ConsumerWidget {
+/// SIGN-IN / WELCOME (S-02, F-002). Google first (least friction), then email,
+/// then the beta's guest path. Every failure renders inline as a human sentence
+/// — no dialog walls, no error codes (errors-and-logging.md).
+class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends ConsumerState<SignInScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signInWithEmail() async {
+    if (!_formKey.currentState!.validate()) return;
+    await ref
+        .read(authControllerProvider.notifier)
+        .signInWithEmail(_email.text, _password.text);
+  }
+
+  Future<void> _resetPassword() async {
+    final email = _email.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter your email above first, then tap reset.'),
+        ),
+      );
+      return;
+    }
+    try {
+      await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
+    } catch (_) {
+      // Deliberately the same message either way: reset must not reveal which
+      // addresses have accounts (security.md — no enumeration).
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'If that address has an account, a reset email is on its way.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
+    final busy = auth.isLoading;
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            children: [
-              const Spacer(flex: 3),
-              Container(
-                width: 96,
-                height: 96,
-                decoration: const BoxDecoration(
-                  color: AppColors.honeySoft,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.pets_rounded,
-                    size: 46, color: AppColors.honey),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 32, vertical: AppSpace.l),
+                children: [
+                  const SizedBox(height: AppSpace.l),
+                  Center(
+                    child: Container(
+                      width: 88,
+                      height: 88,
+                      decoration: const BoxDecoration(
+                        color: AppColors.honeySoft,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.pets_rounded,
+                          size: 42, color: AppColors.honey),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Center(
+                    child: Text('PawID', style: theme.textTheme.displaySmall),
+                  ),
+                  const SizedBox(height: 6),
+                  Center(
+                    child: Text(
+                      'A lasting identity for every community dog.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(color: AppColors.mocha),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.l),
+                  if (auth.hasError) ...[
+                    AuthErrorCard(error: auth.error),
+                    const SizedBox(height: AppSpace.m),
+                  ],
+                  // Google leads: the account most people already have (F-002
+                  // risk note — email forms are where sign-ups go to die).
+                  OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () => ref
+                            .read(authControllerProvider.notifier)
+                            .signInWithGoogle(),
+                    icon: const Text('G',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w700)),
+                    label: const Text('Continue with Google'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider()),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text('or',
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: AppColors.mocha)),
+                      ),
+                      const Expanded(child: Divider()),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  TextFormField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final email = v?.trim() ?? '';
+                      if (email.isEmpty) return 'Enter your email';
+                      if (!email.contains('@')) {
+                        return 'That doesn’t look like an email address';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _password,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.isEmpty) ? 'Enter your password' : null,
+                    onFieldSubmitted: (_) => busy ? null : _signInWithEmail(),
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  FilledButton(
+                    onPressed: busy ? null : _signInWithEmail,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    child: busy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Sign in'),
+                  ),
+                  const SizedBox(height: 4),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: busy ? null : _resetPassword,
+                        child: const Text('Forgot password?'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : () => context.push('/signup'),
+                        child: const Text('Create account'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.m),
+                  // The beta's zero-friction path survives F-002: trying PawID
+                  // must never require a form first.
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => ref
+                            .read(authControllerProvider.notifier)
+                            .signInAsGuest(),
+                    child: Text(
+                      auth.hasError
+                          ? 'Try again as a guest'
+                          : 'Continue without an account',
+                      style: const TextStyle(color: AppColors.mocha),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 24),
-              Text('PawID', style: theme.textTheme.displaySmall),
-              const SizedBox(height: 8),
-              Text(
-                'A lasting identity for every community dog.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyLarge
-                    ?.copyWith(color: AppColors.mocha),
-              ),
-              const Spacer(flex: 3),
-              if (auth.hasError) ...[
-                _AuthError(error: auth.error),
-                const SizedBox(height: AppSpace.m),
-              ],
-              const Spacer(),
-              FilledButton(
-                onPressed: auth.isLoading
-                    ? null
-                    : () => ref.read(authControllerProvider.notifier).signIn(),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(54),
-                ),
-                child: auth.isLoading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : Text(auth.hasError ? 'Try again' : 'Get started'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'No account needed to try the beta.',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppColors.mocha),
-              ),
-              const Spacer(flex: 2),
-            ],
+            ),
           ),
         ),
       ),
@@ -79,10 +225,11 @@ class SignInScreen extends ConsumerWidget {
   }
 }
 
-/// Says what actually went wrong. Sign-in failure used to vanish into the
-/// splash spinner; a stuck user with no message is a bug report we never get.
-class _AuthError extends StatelessWidget {
-  const _AuthError({required this.error});
+/// Says what actually went wrong, in one human sentence. Sign-in failure used
+/// to vanish into the splash spinner; a stuck user with no message is a bug
+/// report we never get. Shared with the create-account screen (S-03).
+class AuthErrorCard extends StatelessWidget {
+  const AuthErrorCard({super.key, required this.error});
 
   final Object? error;
 
@@ -94,15 +241,35 @@ class _AuthError extends StatelessWidget {
         : AuthFailureKind.unknown;
 
     final (emoji, message) = switch (kind) {
-      // The expected state until TD-BETA-AUTH is repaid. Named precisely,
-      // because the person reading it is almost certainly the one who can fix
-      // it — and a generic "something went wrong" would waste their afternoon.
+      // Named precisely, because the person reading it is almost certainly the
+      // one who can fix it — a generic "something went wrong" would waste
+      // their afternoon.
       AuthFailureKind.signInDisabled => (
           '🔌',
-          'Sign-in isn’t switched on for this project yet. In the Firebase '
-              'console: Authentication → Get started → Sign-in method → '
-              'Anonymous → Enable. Then try again.',
+          'That sign-in method isn’t switched on for this project yet. In the '
+              'Firebase console: Authentication → Sign-in method → enable it '
+              '(Anonymous, Email/Password, or Google). Then try again.',
         ),
+      AuthFailureKind.invalidCredentials => (
+          '🔑',
+          'That email and password don’t match. Try again, or reset your '
+              'password below.',
+        ),
+      AuthFailureKind.emailInUse => (
+          '👋',
+          'There’s already an account with that email — sign in instead.',
+        ),
+      AuthFailureKind.weakPassword => (
+          '🔒',
+          'Passwords need at least 8 characters.',
+        ),
+      AuthFailureKind.invalidEmail => (
+          '✉️',
+          'That doesn’t look like an email address — check it and try again.',
+        ),
+      // Cancelled never reaches state (controller resets), but the switch is
+      // total so a future path can't fall through to a lie.
+      AuthFailureKind.cancelled => ('🐾', 'Sign-in was cancelled.'),
       AuthFailureKind.network => (
           '📡',
           'Couldn’t reach PawID. Check your connection and try again.',
