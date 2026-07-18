@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-18 | 001 | [F-007 AI-service shell](2026-07-18-001-f007-service-shell.md) | M1's remainder is owner/field/device work, so build the next code frontier — M2's F-007 shell: all `/v1` routes + spec-exact models, token auth, error envelope + JSON logging, lazy Firebase admin layer, Dockerfile, 47 tests |
 | 2026-07-17 | 001 | [M0 closed (v0.0.1); M1 code complete](2026-07-17-001-m0-closed-m1-code-complete.md) | Review whatever's left in M0 and M1 and complete it all: F-002 auth, wizard (F-003/4/5), profile (F-006), rules v1 + emulator suite |
 | 2026-07-16 | 001 | [Single-branch main, app live, beta-ready](2026-07-16-001-merge-cleanup-beta-ready.md) | Land F-015 in `main` (verified first), delete every other branch/worktree; verify the now-live app end-to-end; build the release APK + tester guide |
 | 2026-07-15 | 001 | [Paw Pack Chats, cozy redesign, nose-alignment scan](2026-07-15-001-paw-pack-chats-cozy-ui.md) | Replace the community directory with breed chat rooms (ADR-0018, scope change on the record); redesign cozy; add a nose-alignment viewfinder |

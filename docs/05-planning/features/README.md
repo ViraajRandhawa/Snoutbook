@@ -14,7 +14,7 @@ Status column is updated by the session-end protocol; detailed progress (task ch
 | [F-004](F-004-photo-capture-upload.md) | Photo capture & upload pipeline | [M1](../milestones/M1-registration.md) | technical | P1 | Active (pipeline + privacy test done 2026-07-17; Storage upload → TD-BETA-PHOTO) |
 | [F-005](F-005-nose-print-capture.md) | Nose print capture | [M1](../milestones/M1-registration.md) | product | P1 | Active (capture/skip/nudge done 2026-07-17; field test T5 remains) |
 | [F-006](F-006-dog-profile.md) | Dog profile screen | [M1](../milestones/M1-registration.md) | product | P1 | Active (code done 2026-07-17; device check remains) |
-| [F-007](F-007-ai-service-foundation.md) | AI service foundation & deployment | [M2](../milestones/M2-ai-core.md) | technical | P1 | Planned |
+| [F-007](F-007-ai-service-foundation.md) | AI service foundation & deployment | [M2](../milestones/M2-ai-core.md) | technical | P1 | Active (shell code-complete; deploy remains) |
 | [F-008](F-008-dog-detection.md) | Dog detection & quality gate | [M2](../milestones/M2-ai-core.md) | technical | P1 | Planned |
 | [F-009](F-009-breed-classification.md) | Breed classification | [M2](../milestones/M2-ai-core.md) | technical | P2 | Planned |
 | [F-010](F-010-embedding-and-search.md) | Visual embedding & vector search | [M2](../milestones/M2-ai-core.md) | technical | P1 | Planned |

@@ -1,20 +1,22 @@
-# PawID AI service — pinned dependencies (docs/04-engineering/dependencies.md).
+# PawID AI service — pinned RUNTIME dependencies (docs/04-engineering/dependencies.md).
 # Exact pins (==); upgrades are deliberate chore commits reviewed against changelogs.
-# Python 3.11.  Install:  pip install -r requirements.txt
+# Python 3.11.  Install (runtime only):  pip install -r requirements.txt
+# Dev/test tooling lives in requirements-dev.txt (split at F-007 when the
+# Dockerfile made prod/dev separation matter — it installs only this file).
 #
-# Walking skeleton (F001-T5): only the web layer is here. torch/torchvision/timm/
-# faiss-cpu/firebase-admin/Pillow join at M2/F-007 (CPU wheel index) with the
-# pipeline. Dev tooling stays in this file until the Dockerfile (F-007) makes
-# prod/dev separation matter, at which point it splits into requirements-dev.txt.
+# The heavy model stack (torch/torchvision/timm/faiss-cpu/Pillow) joins with the
+# pipeline itself at F-008/F-010 via the Dockerfile's CPU-wheel index — it is not
+# an F-007 dependency (the shell serves stubs).
 
-# --- Runtime ---
+# --- Web layer ---
 fastapi==0.139.0
 uvicorn[standard]==0.51.0
 pydantic==2.13.4
 pydantic-settings==2.14.2
+# Multipart form parsing for the /v1/analyze image upload.
+python-multipart==0.0.20
 
-# --- Dev / test tooling ---
-ruff==0.15.21
-mypy==2.3.0
-pytest==9.1.1
-httpx==0.28.1
+# --- Firebase Admin (server-side identity + Firestore/Storage; F-007 T4) ---
+# Lazy-imported by app/firebase/admin.py, so the stub/dev service and its tests
+# run without it; the real auth/index path and the container need it installed.
+firebase-admin==6.5.0

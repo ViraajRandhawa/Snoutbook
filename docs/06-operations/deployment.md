@@ -20,12 +20,14 @@ firebase deploy --only firestore:rules,storage,firestore:indexes --project pawid
 
 ## AI service (Cloud Run)
 
+The container is defined by `ai-service/Dockerfile` (+ `.dockerignore`) as of F-007 (2026-07-18): python-slim, runtime deps from `requirements.txt`, CPU torch wheel index pre-wired for the F-008/F-010 model stack, a documented weights-bake seam, non-root, `$PORT`-bound. The commands below remain **unproven blueprints** — the first real `gcloud builds submit` / `gcloud run deploy` (F007-T6, owner credentials) replaces them with the exact working invocation and confirms AC1–AC3.
+
 ```powershell
 # from ai-service/ — build + deploy dev
 gcloud builds submit --tag asia-south1-docker.pkg.dev/<project>/pawid/ai-service:<gitsha>
 gcloud run deploy pawid-ai-dev --image ...:<gitsha> --region asia-south1 `
   --memory 4Gi --cpu 2 --concurrency 4 --min-instances 0 `
-  --set-env-vars ENV=dev,FIREBASE_PROJECT_ID=pawid-app-dev,ACTIVE_EMBEDDER=...  # full set: environments-and-secrets.md
+  --set-env-vars ENV=dev,FIREBASE_PROJECT_ID=pawid-app-dev,STUB_PIPELINE=true,ACTIVE_EMBEDDER=...  # full set: environments-and-secrets.md
 ```
 
 - Images tagged with the **git SHA** — a running revision is always traceable to a commit; `pipelineVersion` in responses confirms it end-to-end.

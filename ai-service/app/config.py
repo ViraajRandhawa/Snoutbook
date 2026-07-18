@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # Local dev only — absolute path to the dev service-account key JSON, kept
     # outside the repo. Absent on Cloud Run, which uses ambient identity.
     google_application_credentials: str = ""
+    # Cloud Storage bucket the admin layer fetches registration photos from.
+    # Empty ⇒ the Admin SDK default ("<project>.appspot.com"). Set explicitly
+    # when the dev bucket name differs (docs/04-engineering/environments-and-secrets.md).
+    firebase_storage_bucket: str = ""
 
     # Active model ids (Model Registry). Placeholders until the M2 bake-off
     # picks winners — tracked as TD-003.
@@ -42,6 +46,18 @@ class Settings(BaseSettings):
 
     # Bumped whenever any ACTIVE_* model changes (docs/02-architecture/api-spec.md).
     pipeline_version: str = "0.0.0-skeleton"
+
+    # F-007 service shell.
+    # Until the F-008/9/10 models land, the pipeline is a stub returning
+    # spec-shaped fakes. Flip to False only once real inference exists, or the
+    # analyze/index routes would call into empty pipeline modules.
+    stub_pipeline: bool = True
+    # Local dev / test escape hatch: skip Firebase ID-token verification and
+    # attribute every request to ``dev_uid``. NEVER true in prod — the auth
+    # dependency refuses to disable itself when ``env == "prod"``. Documented in
+    # .env.example (docs/02-architecture/security.md#authentication).
+    auth_disabled: bool = False
+    dev_uid: str = "dev-user"
 
 
 @lru_cache

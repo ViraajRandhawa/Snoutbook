@@ -1,0 +1,14 @@
+# Keep the build context (and image) lean and reproducible.
+tests/
+.env
+.env.*
+!.env.example
+requirements-dev.txt
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.md
