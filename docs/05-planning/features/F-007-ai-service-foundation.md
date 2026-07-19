@@ -34,7 +34,7 @@ None (service-side). Contract: [API Spec](../../02-architecture/api-spec.md).
 - [x] **F007-T3** — Error architecture: typed exceptions → one envelope handler; catch-all with requestId; structured JSON request-summary logging (`app/errors.py`, `app/logging_config.py`) *(S)*
 - [x] **F007-T4** — Firebase admin layer: Storage fetch, Firestore photo/dog writes, collection-group embedding query (`app/admin/firebase.py`); `InMemoryAdminStore` fake for offline runs/tests. Code-complete; exercised against real Firestore at deploy *(M)*
 - [x] **F007-T5** — Dockerfile: python-slim, CPU torch wheel index, weights-bake build stage, cache-friendly layers (`ai-service/Dockerfile`). **`docker build`/`run` not executed this session** (no Docker daemon) — build proof owed *(M)*
-- [ ] **F007-T6** — Cloud Run deploy (dev): service account, env config, `/healthz` check; steps → [Deployment](../../06-operations/deployment.md). **Blocked on GCP credentials** *(M)*
+- [ ] **F007-T6** — Cloud Run deploy (dev): service account, env config, `/healthz` check; steps → [Deployment](../../06-operations/deployment.md). **2026-07-19: image built locally** (`pawid-ai-dev:latest`, weights baked in, boots correctly) — **now blocked on billing**, not credentials: `pawid-app-dev` has no billing account linked, which Cloud Run requires even for free-tier usage. Owner action: link billing in the console, then `gcloud services enable run.googleapis.com artifactregistry.googleapis.com` → deploy *(M)*
 - [x] **F007-T7** — API tests: every endpoint × auth failure × envelope shape, against the stub (`tests/test_analyze_contract.py`, `test_index_contract.py`) *(M)*
 
 ## Acceptance criteria

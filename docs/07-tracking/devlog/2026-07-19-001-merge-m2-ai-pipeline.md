@@ -7,10 +7,10 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-07-19 |
-| **Session objective** | Owner reported rules deployed, auth providers enabled, and a device now in the loop; asked for a status check, then to reconcile the previously unmerged `feat/M2-ai-pipeline` branch into `main` and delete it |
+| **Session objective** | Owner reported rules deployed, auth providers enabled, and a device now in the loop; asked for a status check, then to reconcile the previously unmerged `feat/M2-ai-pipeline` branch into `main` and delete it, and to deploy the AI service to Cloud Run (F007-T6) |
 | **Time spent** | ~1 AI session |
-| **Overall project progress** | M0 done (1/6, `v0.0.1`); M1 code-complete, console/device blockers cleared by the owner; M2's full pipeline (F-007/008/009/010) now merged to `main`, gate-green |
-| **Confidence level** | High in the reconciled code (48 pytest, `ruff`, `mypy` all clean post-merge); Low on whether the pipeline actually separates similar Indies — unevaluated until the `field-v1` bake-off |
+| **Overall project progress** | M0 done (1/6, `v0.0.1`); M1 code-complete, console/device blockers cleared by the owner; M2's full pipeline (F-007/008/009/010) now merged to `main`, gate-green, Docker image built; Cloud Run deploy blocked on billing |
+| **Confidence level** | High in the reconciled code (48 pytest, `ruff`, `mypy` all clean post-merge, real-model smoke test PASS); Low on whether the pipeline actually separates similar Indies — unevaluated until the `field-v1` bake-off |
 
 ## Tasks completed
 
@@ -19,6 +19,8 @@
 - Fixed a devlog numbering collision: two independent sessions had both claimed `2026-07-17-001` (one per divergent branch). Renamed the pipeline-branch one to `2026-07-17-002-m2-ai-pipeline.md` and updated all references.
 - Re-verified the reconciled tree: `pytest` 48/48 passed, `ruff check` clean, `mypy` clean on 28 files.
 - Deleted `feat/M2-ai-pipeline` (merged, no longer needed) and the two remote `claude/*` session branches, which were confirmed fully merged/ancestors of `main` already.
+- Re-ran `scripts/smoke_pipeline.py` on the merged tree: self-identification 1/1 correct, band `high`, top score 1.0 — confirms the merge didn't silently break the real pipeline.
+- Attempted F007-T6 (Cloud Run deploy). Docker Desktop was installed but not running — started it. Built `pawid-ai-dev:latest` (torch/torchvision + baked model weights, ~2.2 GB); confirmed the app boots correctly up to Firestore client init (fails locally only for lack of GCP credentials in the container — a local-only gap, since Cloud Run supplies credentials via its attached service account). Actual `gcloud run deploy` is blocked: `pawid-app-dev` has no billing account linked, and Cloud Run requires billing even for free-tier usage. This needs the owner to link a billing account in the console — a payment-method step outside what a session should do unattended.
 
 ## Features progressed
 
@@ -54,14 +56,13 @@
 ## Current blockers
 
 - **`field-v1` doesn't exist yet.** Rules/auth/device are now unblocked (owner, 2026-07-19); nothing but the actual dog-registration walk blocks the M2 bake-off now.
-- **AI service still not deployed to Cloud Run (F007-T6).** Unlike the earlier dev-container sessions, this environment has both `gcloud` (authenticated, project `pawid-app-dev`) and Docker available — deploy is technically unblocked, just not yet done.
-- **Post-merge smoke test owed.** `pytest`/`ruff`/`mypy` all pass, but `scripts/smoke_pipeline.py` (real-model, real-image run) hasn't been re-run since the merge — it was only proven on the original branch.
+- **`pawid-app-dev` has no billing account linked.** The Cloud Run deploy is otherwise ready (image built, boots correctly) but `gcloud run deploy` will fail without billing enabled — owner action only.
 
 ## Next recommended actions
 
-1. Re-run `scripts/smoke_pipeline.py` against a real photo on the merged tree to confirm the reconciliation didn't silently break the real pipeline path.
+1. Link a billing account to `pawid-app-dev` in the GCP console, then `gcloud services enable run.googleapis.com artifactregistry.googleapis.com` and `gcloud run deploy pawid-ai-dev --source ai-service`; verify `/healthz` + `/v1/analyze` against the spec (AC1–AC3).
 2. Register real street dogs to build `field-v1`, now that rules/auth/device are live.
-3. Deploy the AI service to Cloud Run (dev) — `docker build` + `gcloud run deploy pawid-ai-dev` — since credentials and Docker are both available in this environment.
+3. Once deployed, point the app's `MockRecognitionService` at the real `/v1/analyze` endpoint (F-011, M3).
 
 ## Open questions raised
 
