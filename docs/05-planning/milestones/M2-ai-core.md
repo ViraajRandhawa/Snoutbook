@@ -19,7 +19,7 @@ Stand up the entire AI service — detection, breed estimation, embedding, FAISS
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-007](../features/F-007-ai-service-foundation.md) | AI service foundation & deployment | P1 | Planned |
+| [F-007](../features/F-007-ai-service-foundation.md) | AI service foundation & deployment | P1 | Active — shell code complete 2026-07-18 (T1–T5, T7); T6 Cloud Run deploy remains |
 | [F-008](../features/F-008-dog-detection.md) | Dog detection & quality gate | P1 | Planned |
 | [F-010](../features/F-010-embedding-and-search.md) | Visual embedding & vector search | P1 | Planned |
 | [F-009](../features/F-009-breed-classification.md) | Breed classification | P2 | Planned |
