@@ -1,60 +1,65 @@
-"""Spec-shaped stub responses, served while the real models are unbuilt.
+"""StubPipeline — shaped fakes behind STUB_PIPELINE (F007-T2).
 
-Every value here is deterministic and obviously synthetic. The stub's job is
-only to answer the exact api-spec schema so the app's ``ai_client`` and the
-service's routes can be wired and tested before F-008/9/10 replace it with
-inference. In particular the scan stub returns ``band: low`` with no
-candidates — the honest empty-index verdict (docs/03-ai/identification-
-pipeline.md#failure--edge-behavior-normative), not a fabricated match.
+Lets the contract, auth, and error architecture be exercised (and the repo's fast
+test gate run) with zero heavy dependencies. It still validates the upload via
+``decode_image`` so INVALID_IMAGE behaves identically to real mode (F007-AC4).
+Returns an honest ``low`` band (empty index) — a stub must not fake a match.
 """
 
 from __future__ import annotations
 
-from app.api.models import (
+from app.api.schemas import (
     AnalyzeResponse,
     Breed,
     BreedLabel,
-    Candidate,
+    DeleteResponse,
     Detection,
     IndexResponse,
     Match,
     Quality,
 )
 from app.config import Settings
+from app.pipeline.base import ModelIds, decode_image
 
-# A fixed, plainly-synthetic quality record reused by both stub paths.
-_STUB_QUALITY = Quality(dog_confidence=0.90, bbox_area=0.30, sharpness=0.70)
-_STUB_BBOX = [0.25, 0.20, 0.50, 0.60]
-
-
-def _stub_breed(model_id: str) -> Breed:
-    return Breed(
-        top=[
-            BreedLabel(label="indie", confidence=0.72),
-            BreedLabel(label="labrador-retriever", confidence=0.11),
-            BreedLabel(label="german-shepherd", confidence=0.05),
-        ],
-        indie_or_mix=True,
-        model_id=model_id,
-    )
+_STUB_QUALITY = Quality(dogConfidence=0.95, bboxArea=0.42, sharpness=0.81)
 
 
-def analyze_stub(settings: Settings) -> AnalyzeResponse:
-    """A schema-complete scan result: dog found, ``low`` band, no candidates."""
-    return AnalyzeResponse(
-        detection=Detection(found=True, bbox=list(_STUB_BBOX), quality=_STUB_QUALITY),
-        breed=_stub_breed(settings.active_breed),
-        match=Match(band="low", candidates=[]),
-        pipeline_version=settings.pipeline_version,
-    )
+class StubPipeline:
+    """Contract-complete fakes; no torch, no faiss, no Firebase."""
 
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
 
-def index_stub(settings: Settings) -> IndexResponse:
-    """A schema-complete index result: photo accepted, breed written."""
-    return IndexResponse(indexed=True, quality=_STUB_QUALITY, breed_written=True)
+    @property
+    def index_size(self) -> int:
+        return 0
 
+    @property
+    def model_ids(self) -> ModelIds:
+        return ModelIds(
+            self._settings.active_detector,
+            self._settings.active_embedder,
+            self._settings.active_breed,
+        )
 
-# Exposed for tests that want to assert the app renders a candidate list; the
-# live low-band stub never emits these, but the shape must round-trip.
-def sample_candidates() -> list[Candidate]:
-    return [Candidate(dog_id="stub-dog-1", score=0.87), Candidate(dog_id="stub-dog-2", score=0.61)]
+    def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse:
+        decode_image(image_bytes)  # validate the upload exactly as real mode does
+        return AnalyzeResponse(
+            detection=Detection(found=True, bbox=[64.0, 48.0, 320.0, 300.0], quality=_STUB_QUALITY),
+            breed=Breed(
+                top=[
+                    BreedLabel(label="indie", confidence=0.62),
+                    BreedLabel(label="labrador-retriever", confidence=0.11),
+                ],
+                indieOrMix=True,
+                modelId="stub-breed",
+            ),
+            match=Match(band="low", candidates=[]),
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
+    def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse:
+        return IndexResponse(indexed=True, quality=_STUB_QUALITY, breedWritten=True)
+
+    def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
+        return DeleteResponse(removed=True)

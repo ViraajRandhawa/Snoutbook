@@ -19,10 +19,17 @@ Stand up the entire AI service — detection, breed estimation, embedding, FAISS
 
 | ID | Feature | Priority | Status |
 |---|---|---|---|
-| [F-007](../features/F-007-ai-service-foundation.md) | AI service foundation & deployment | P1 | Active — shell code complete 2026-07-18 (T1–T5, T7); T6 Cloud Run deploy remains |
-| [F-008](../features/F-008-dog-detection.md) | Dog detection & quality gate | P1 | Planned |
-| [F-010](../features/F-010-embedding-and-search.md) | Visual embedding & vector search | P1 | Planned |
-| [F-009](../features/F-009-breed-classification.md) | Breed classification | P2 | Planned |
+| [F-007](../features/F-007-ai-service-foundation.md) | AI service foundation & deployment | P1 | In progress — built & gate-green; Cloud Run deploy pending GCP creds |
+| [F-008](../features/F-008-dog-detection.md) | Dog detection & quality gate | P1 | In progress — built & verified; `field-v1` eval pending |
+| [F-010](../features/F-010-embedding-and-search.md) | Visual embedding & vector search | P1 | In progress — built & verified; **bake-off (Q-003) pending `field-v1`** |
+| [F-009](../features/F-009-breed-classification.md) | Breed classification | P2 | In progress — built & verified; Indie-recall eval (Q-004) pending |
+
+**Progress (2026-07-17, merged to `main` 2026-07-19):** the entire pipeline — detect → gate → embed → breed →
+FAISS search → band — is implemented behind the [API contract](../../02-architecture/api-spec.md)
+and **verified end-to-end on real models** (`scripts/smoke_pipeline.py`): a real dog
+photo indexes, self-matches top-1 at band `high`, breed classifies, in 735 ms warm
+CPU. What remains for the M2 exit is **evidence, not machinery**: the `field-v1`
+bake-off (owner photos) and the Cloud Run deploy (GCP creds). See [devlog 2026-07-17-001](../../07-tracking/devlog/2026-07-17-002-m2-ai-pipeline.md).
 
 ## Milestone-level work
 

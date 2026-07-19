@@ -1,22 +1,22 @@
-# PawID AI service — pinned RUNTIME dependencies (docs/04-engineering/dependencies.md).
+# PawID AI service — runtime dependencies (docs/04-engineering/dependencies.md).
 # Exact pins (==); upgrades are deliberate chore commits reviewed against changelogs.
-# Python 3.11.  Install (runtime only):  pip install -r requirements.txt
-# Dev/test tooling lives in requirements-dev.txt (split at F-007 when the
-# Dockerfile made prod/dev separation matter — it installs only this file).
+# Python 3.11.  Install:  pip install -r requirements.txt
 #
-# The heavy model stack (torch/torchvision/timm/faiss-cpu/Pillow) joins with the
-# pipeline itself at F-008/F-010 via the Dockerfile's CPU-wheel index — it is not
-# an F-007 dependency (the shell serves stubs).
+# This is the torch-free runtime + fast-test layer: the web stack, image decode,
+# numpy, and the FAISS index. The heavy ML weights (torch/torchvision/timm) and
+# firebase-admin live in requirements-ml.txt (baked into the Docker image); dev
+# tooling lives in requirements-dev.txt. The split keeps the unit/contract/index
+# test gate fast and torch-free (Coding Standards § keep tests importable without
+# loading torch weights).
 
 # --- Web layer ---
 fastapi==0.139.0
 uvicorn[standard]==0.51.0
 pydantic==2.13.4
 pydantic-settings==2.14.2
-# Multipart form parsing for the /v1/analyze image upload.
 python-multipart==0.0.20
 
-# --- Firebase Admin (server-side identity + Firestore/Storage; F-007 T4) ---
-# Lazy-imported by app/firebase/admin.py, so the stub/dev service and its tests
-# run without it; the real auth/index path and the container need it installed.
-firebase-admin==6.5.0
+# --- Image + vectors (needed by the gate, breed heuristic tests, and search) ---
+pillow==11.3.0
+numpy==2.1.3
+faiss-cpu==1.11.0.post1

@@ -1,57 +1,44 @@
-"""Shared test fixtures for the AI service.
+"""Shared test fixtures: a small in-memory JPEG and app/client builders."""
 
-The whole suite runs against stubs with the SDK faked — no models, no live
-Firebase, no network (docs/04-engineering/testing-strategy.md#ai-service).
-"""
+from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from io import BytesIO
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.config import Settings, get_settings
 from app.main import create_app
 
-# A plausible JPEG: SOI + APP0 marker + filler. The shell validates size/type,
-# not decodability (that lands with the detector, F-008).
-VALID_JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
+
+def make_jpeg(width: int = 200, height: int = 160, *, noisy: bool = True) -> bytes:
+    """A valid JPEG. ``noisy`` -> high Laplacian variance (passes the blur gate)."""
+    if noisy:
+        rng = np.random.default_rng(7)
+        array = rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
+        image = Image.fromarray(array)
+    else:
+        image = Image.new("RGB", (width, height), color=(120, 120, 120))
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=92)
+    return buffer.getvalue()
 
 
 @pytest.fixture
-def make_client() -> Callable[..., TestClient]:
-    """Factory: a TestClient whose settings are overridden per test.
+def jpeg_bytes() -> bytes:
+    return make_jpeg()
 
-    ``raise_server_exceptions=False`` so the catch-all 500 handler is exercised
-    as a real client would see it, rather than re-raising into the test.
-    """
 
-    def _make(**settings_kwargs: object) -> TestClient:
-        defaults: dict[str, object] = {
-            "env": "dev",
-            "auth_disabled": True,
-            "stub_pipeline": True,
-            "pipeline_version": "test-1",
-            "active_breed": "breed-test",
-        }
-        defaults.update(settings_kwargs)
-        app = create_app()
-        app.dependency_overrides[get_settings] = lambda: Settings(**defaults)  # type: ignore[arg-type]
-        return TestClient(app, raise_server_exceptions=False)
-
-    return _make
+def build_client(settings: Settings | None = None) -> TestClient:
+    """A TestClient whose request-time settings can be overridden (for auth tests)."""
+    app = create_app()
+    if settings is not None:
+        app.dependency_overrides[get_settings] = lambda: settings
+    return TestClient(app)
 
 
 @pytest.fixture
-def client(make_client: Callable[..., TestClient]) -> TestClient:
-    """The common case: auth disabled, stub pipeline on."""
-    return make_client()
-
-
-@pytest.fixture
-def reset_admin_app() -> Iterator[None]:
-    """Reset the admin layer's cached app so a faked SDK re-initialises."""
-    from app.firebase import admin
-
-    admin._app = None
-    yield
-    admin._app = None
+def client() -> TestClient:
+    return build_client()

@@ -1,39 +1,74 @@
-"""FastAPI application factory.
+"""FastAPI application factory + startup wiring.
 
-``uvicorn app.main:app`` serves the service. The factory shape keeps app
-construction explicit and test-friendly (no import-time model/index loading —
-that belongs in an explicit startup path once it exists, per Coding Standards).
-
-Assembly order: configure JSON logging, build the app, wire the error-envelope
-handlers and the per-request logging middleware, then mount the ``/v1`` routers.
+``uvicorn app.main:app`` serves the service. Stub mode builds its (torch-free)
+pipeline in the factory so ``TestClient`` needs no lifespan; real mode defers model
+loading to the lifespan startup path — never at import time (Coding Standards §
+Python structure) — so importing this module never loads torch weights.
 """
 
-from fastapi import FastAPI
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
 
 from app.api.analyze import router as analyze_router
 from app.api.health import router as health_router
 from app.api.index import router as index_router
-from app.config import get_settings
+from app.config import Settings, get_settings
+from app.deps import RateLimiter
 from app.errors import register_error_handlers
-from app.logging_setup import configure_logging, register_request_logging
+from app.logging_config import setup_logging
+from app.service import build_pipeline
+
+logger = logging.getLogger("pawid")
 
 
-def create_app() -> FastAPI:
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Real mode loads models here (the explicit startup path). Stub mode already
+    # set the pipeline in the factory, so this is a no-op for it.
+    if getattr(app.state, "pipeline", None) is None:
+        app.state.pipeline = build_pipeline(get_settings())
+    yield
+
+
+def _install_request_id(app: FastAPI) -> None:
+    @app.middleware("http")
+    async def request_id(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request.state.request_id = uuid.uuid4().hex
+        response = await call_next(request)
+        response.headers["X-Request-Id"] = request.state.request_id
+        return response
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
-    settings = get_settings()
-    configure_logging(settings.env)
+    settings = settings or get_settings()
+    setup_logging(settings.env)
+    app = FastAPI(title="PawID AI Service", version=settings.pipeline_version, lifespan=lifespan)
 
-    app = FastAPI(
-        title="PawID AI Service",
-        version=settings.pipeline_version,
-    )
     register_error_handlers(app)
-    register_request_logging(app)
+    _install_request_id(app)
+    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_uid)
 
     # Base path is /v1 (docs/02-architecture/api-spec.md#conventions).
     app.include_router(health_router, prefix="/v1")
     app.include_router(analyze_router, prefix="/v1")
     app.include_router(index_router, prefix="/v1")
+
+    # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
+    # skip the lifespan) still has a pipeline. Real mode waits for lifespan.
+    if settings.stub_pipeline:
+        app.state.pipeline = build_pipeline(settings)
+    else:
+        app.state.pipeline = None
+
     return app
 
 

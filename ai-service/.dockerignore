@@ -1,14 +1,12 @@
-# Keep the build context (and image) lean and reproducible.
+# Keep the build context small and deterministic.
+.venv/
+.smoke/
 tests/
-.env
-.env.*
-!.env.example
-requirements-dev.txt
+*.log
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 __pycache__/
 *.pyc
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.venv/
-venv/
-*.md
+.env
+.git/

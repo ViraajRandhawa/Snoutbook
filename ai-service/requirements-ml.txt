@@ -1,0 +1,17 @@
+# PawID AI service — heavy ML runtime deps (baked into the Docker image only).
+# NOT installed by the fast test gate (the pipeline uses lazy imports + stub mode,
+# so unit/contract/index tests never need these). Install alongside torch:
+#
+#   pip install --index-url https://download.pytorch.org/whl/cpu \
+#       torch==2.5.1 torchvision==0.20.1
+#   pip install -r requirements.txt -r requirements-ml.txt
+#
+# torch/torchvision are installed from the CPU wheel index (above), not pinned
+# here — pinning them on PyPI risks pulling multi-GB CUDA builds. Verified pair:
+# torch==2.5.1+cpu / torchvision==0.20.1+cpu.
+
+# Embedder + breed backbones (DINOv2, MobileNetV3, MegaDescriptor via hf-hub).
+timm==1.0.28
+
+# Firebase Admin SDK: Storage fetch + Firestore embedding/quality/breed writes.
+firebase-admin==6.5.0

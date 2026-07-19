@@ -51,6 +51,7 @@ ui-debug.log
 *.onnx
 *.faiss
 ai-service/models/
+ai-service/.smoke/
 
 # --- Logs ---
 *.log

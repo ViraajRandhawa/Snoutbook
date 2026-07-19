@@ -1,65 +1,38 @@
-"""``/v1/dogs/{dogId}/photos/{photoId}/index`` — registration-path indexing.
+"""POST/DELETE /v1/dogs/{dogId}/photos/{photoId}/index — registration indexing.
 
-POST embeds a photo the app already uploaded and recorded, writing the
-service-owned fields and adding the vector to the live index. DELETE removes the
-vector when a registrant deletes a photo. Both are auth-required and idempotent
-(docs/02-architecture/api-spec.md#post-v1dogsdogidphotosphotoidindex).
-
-In the F-007 shell the embed/index work is stubbed behind ``STUB_PIPELINE``, but
-the Storage path is validated for real — a valid token does not make a request
-honest (docs/02-architecture/security.md#the-trust-boundary).
+Contract: docs/02-architecture/api-spec.md. POST indexes a body/face photo the app
+already uploaded to Storage (fetch -> detect/crop/embed -> Firestore write ->
+FAISS add, + first-photo breedEstimate). DELETE removes the vector. Both are
+idempotent; a missing vector on DELETE still returns removed=true (the index
+converges on rebuild, ADR-0007).
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Depends, Request
-
-from app.api.models import IndexRemovedResponse, IndexRequest, IndexResponse
-from app.auth import RequireUid
-from app.config import Settings, get_settings
-from app.errors import WarmingUp
-from app.firebase.admin import validate_storage_path
-from app.pipeline.stub import index_stub
+from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
+from app.deps import AuthedUid, PipelineDep
 
 router = APIRouter(tags=["index"])
 
-_INDEX_PATH = "/dogs/{dog_id}/photos/{photo_id}/index"
 
-
-@router.post(_INDEX_PATH, response_model=IndexResponse)
-def index_photo(
-    request: Request,
-    uid: RequireUid,
+@router.post("/dogs/{dog_id}/photos/{photo_id}/index", response_model=IndexResponse)
+async def index_photo(
     dog_id: str,
     photo_id: str,
     body: IndexRequest,
-    settings: Annotated[Settings, Depends(get_settings)],
+    pipeline: PipelineDep,
+    _uid: AuthedUid,
 ) -> IndexResponse:
-    """Embed one registration photo and add its vector to the index."""
-    validate_storage_path(dog_id, body.storage_path)
-
-    if not settings.stub_pipeline:
-        raise WarmingUp("Indexing pipeline is not available yet.")
-
-    result = index_stub(settings)
-    request.state.log_extra = {
-        "stage": "index",
-        "dogId": dog_id,
-        "photoId": photo_id,
-        "breedWritten": result.breed_written,
-    }
-    return result
+    return pipeline.index_photo(dog_id, photo_id, body.storage_path)
 
 
-@router.delete(_INDEX_PATH, response_model=IndexRemovedResponse)
-def remove_photo_index(
-    request: Request,
-    uid: RequireUid,
+@router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)
+async def delete_photo_index(
     dog_id: str,
     photo_id: str,
-) -> IndexRemovedResponse:
-    """Remove a photo's vector from the live index (missing vectors → 200)."""
-    request.state.log_extra = {"stage": "index-remove", "dogId": dog_id, "photoId": photo_id}
-    return IndexRemovedResponse(removed=True)
+    pipeline: PipelineDep,
+    _uid: AuthedUid,
+) -> DeleteResponse:
+    return pipeline.delete_photo(dog_id, photo_id)

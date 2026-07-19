@@ -1,13 +1,14 @@
 """``GET /v1/healthz`` — unauthenticated liveness/readiness probe.
 
 Contract: docs/02-architecture/api-spec.md#get-v1healthz. The response model is
-that contract made executable — keep the two in lockstep. Camel-case JSON keys
-are produced from snake_case fields via aliases.
+that contract made executable — keep the two in lockstep. ``indexSize`` and
+``modelIds`` come from the live pipeline once it is built (Cloud Run's startup
+probe only lets traffic through after the lifespan completes).
 """
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings, get_settings
@@ -37,12 +38,24 @@ class HealthResponse(BaseModel):
 
 
 @router.get("/healthz", response_model=HealthResponse)
-def healthz(settings: Annotated[Settings, Depends(get_settings)]) -> HealthResponse:
+def healthz(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> HealthResponse:
     """Report service health and identity.
 
-    ``indexSize`` is 0 in the walking skeleton — the FAISS index is built at M2
-    (docs/02-architecture/decisions/ADR-0007-faiss-firestore-canonical.md).
+    Reads ``indexSize`` / ``modelIds`` from the live pipeline; before it is built
+    (or in stub mode with unset models) it falls back to the configured ids and a
+    size of 0 — an honest skeleton reading, never a crash.
     """
+    pipeline = getattr(request.app.state, "pipeline", None)
+    if pipeline is not None:
+        ids = pipeline.model_ids
+        return HealthResponse(
+            status="ok",
+            index_size=pipeline.index_size,
+            pipeline_version=settings.pipeline_version,
+            model_ids=ModelIds(detector=ids.detector, embedder=ids.embedder, breed=ids.breed),
+        )
     return HealthResponse(
         status="ok",
         index_size=0,

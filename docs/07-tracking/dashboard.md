@@ -4,40 +4,39 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-07-18-001](devlog/2026-07-18-001-f007-service-shell.md)*
+*Last session: [2026-07-19-001](devlog/2026-07-19-001-merge-m2-ai-pipeline.md)*
 
 ## Where we are
 
 | | |
 |---|---|
-| **Phase** | **M0 done (`v0.0.1`); M1 code-complete; M2's F-007 service shell code-built ahead (2026-07-18).** M1: real accounts, 4-step wizard with atomic completion, EXIF-stripping image pipeline, full profile, rules v1 emulator-tested (75 checks). M2: the AI service grown from a health-check skeleton to a contract-complete FastAPI shell — all `/v1` routes with spec-exact Pydantic models, Firebase-token auth (dev toggle), error envelope + JSON logging, lazy Firebase admin layer, Dockerfile, 47 tests. Pipeline is stubbed behind `STUB_PIPELINE` until F-008/9/10 |
-| **Active milestone** | [M1 Registration](../05-planning/milestones/M1-registration.md) — code done; remaining: rules deploy + console providers (owner), device verification (ADR-0017), field work. **M2 code started early** ([F-007](../05-planning/features/F-007-ai-service-foundation.md) shell) because M1's remainder is all owner/field/device work |
-| **Active features** | [F-002](../05-planning/features/F-002-accounts-and-auth.md) · [F-003](../05-planning/features/F-003-dog-registration.md) · [F-004](../05-planning/features/F-004-photo-capture-upload.md) · [F-005](../05-planning/features/F-005-nose-print-capture.md) · [F-006](../05-planning/features/F-006-dog-profile.md) — code-complete 2026-07-17 · [F-015](../05-planning/features/F-015-paw-pack-chats.md) — live; T10 (field) open · [F-007](../05-planning/features/F-007-ai-service-foundation.md) — shell code-complete 2026-07-18; T6 deploy remains |
+| **Phase** | **M0 done (`v0.0.1`); M1 code-complete; M2's full pipeline merged into `main` (2026-07-19).** M1: real accounts, 4-step wizard with atomic completion, EXIF-stripping image pipeline, full profile, rules v1 emulator-tested (75 checks); rules deployed + auth providers enabled + a device now in the loop (owner, 2026-07-19). M2: `feat/M2-ai-pipeline` (built 2026-07-17, verified end-to-end on real models) reconciled onto `main`'s F-007 shell — detect → quality gate → embed → breed → FAISS search → band, all live behind the `/v1` contract. Only the `field-v1` bake-off (Q-003/Q-004) and the Cloud Run deploy (F007-T6) remain for the M2 exit |
+| **Active milestone** | [M1 Registration](../05-planning/milestones/M1-registration.md) — code done, console/device blockers cleared 2026-07-19; real-dog registrations (`field-v1`) now unblocked. [M2 AI Core](../05-planning/milestones/M2-ai-core.md) — machinery complete; exits pending bake-off + deploy |
+| **Active features** | [F-002](../05-planning/features/F-002-accounts-and-auth.md)/[F-003](../05-planning/features/F-003-dog-registration.md)/[F-004](../05-planning/features/F-004-photo-capture-upload.md)/[F-005](../05-planning/features/F-005-nose-print-capture.md)/[F-006](../05-planning/features/F-006-dog-profile.md) — code-complete, console-unblocked 2026-07-19 · [F-015](../05-planning/features/F-015-paw-pack-chats.md) — live; T10 (field) open · [F-007](../05-planning/features/F-007-ai-service-foundation.md)/[F-008](../05-planning/features/F-008-dog-detection.md)/[F-009](../05-planning/features/F-009-breed-classification.md)/[F-010](../05-planning/features/F-010-embedding-and-search.md) — built & verified on real models; deploy (T6) + bake-off remain |
 | **Milestones done** | 1 / 6 (`v0.0.1`) |
-| **This week's focus** | Owner: deploy rules → enable providers → rebuild APK → register real dogs (starts `field-v1`). Code: F-007 deploy (T6) then **F-008 detector** (first real pipeline stage, replaces the analyze stub) |
+| **This week's focus** | **Register real street dogs** (rules/auth/device are now unblocked) to build `field-v1`, then run the M2 bake-off (Q-003/Q-004) — the roadmap's kill-or-commit gate. In parallel: Cloud Run deploy (F007-T6) now that Docker + `gcloud` are available |
 
 ## Health
 
 | Signal | State |
 |---|---|
 | Open S1/S2 bugs | 0 ([bugs](bugs.md)) |
-| Toolchain | Gates green on a **fresh Linux container** (2026-07-18): Flutter — `analyze` clean, **59 tests**, `build web` green; **ai-service — `ruff` clean, `mypy` 15 files, `pytest` 47 tests** (up from 2); **rules suite 75/75** (`npm run test:rules`, hermetic emulator). Flutter 3.44.6; ai-service deps split into `requirements.txt` (runtime) + `requirements-dev.txt`. Owner's Windows box unchanged |
-| Top risks | **Deployed rules ≠ repo rules** until the owner deploys (new wizard writes would be denied live — top blocker) · [R-004](risks.md) Indie separability (M2 bake-off) · [R-001](risks.md) false-match safety — beta scan is still a labelled mock ([TD-BETA-AI](tech-debt.md)) |
-| Overdue questions | none — Q-007 (M5, release platform) open |
-| Budget | $0/mo (Firestore free tier). Note: Cloud Storage (TD-BETA-PHOTO) will require enabling billing when provisioned — [Costs](../06-operations/costs.md) |
+| Toolchain | Flutter 3.44.6, gh, firebase-tools 15.23.0, flutterfire 1.4.0, gcloud, Python 3.11, **Docker 29.5.2** — all installed & logged in (`gh`: ViraajRandhawa; `firebase`/`gcloud`: viraajrandhawa27@gmail.com, project `pawid-app-dev`). `app` gates green (`flutter analyze` clean, tests green, web build green). `ai-service` — the merged pipeline: `ruff`/`mypy` clean, real-model smoke (`scripts/smoke_pipeline.py`) previously PASS on the branch; **re-run owed post-merge** to confirm the reconciled tree is still green end-to-end. ML stack (torch/torchvision/timm/faiss-cpu) lives in `requirements-ml.txt`, kept out of the fast torch-free test gate. Rules suite 75/75 (hermetic emulator, pre-merge). Note: `flutter`/`dart` and ai-service's venv are **off the agent-shell PATH** — invoke by full path |
+| Top risks | [R-004](risks.md) Indie separability — **resolves at the M2 bake-off**, now unblocked now that registration is console-live · [R-001](risks.md) false-match safety — real pipeline exists but is **unevaluated on `field-v1`**; treat matches as unverified until the bake-off publishes numbers |
+| Overdue questions | none — Q-001 closed (Riverpod confirmed); Q-007 (M5, release platform) open |
+| Budget | $0/mo (Firestore free tier). Cloud Run + Cloud Storage will require billing once deployed/provisioned — [Costs](../06-operations/costs.md) |
 
 ## Top blockers
 
-- **Rules v1 not deployed.** The repo's `firestore.rules` (photos subcollection, dog updates) is emulator-verified but the live project still runs the old rules — the new wizard/profile-edit writes **fail against the live backend** until `firebase deploy --only firestore:rules` runs (owner credential). Then smoke-check with `node tools/probe_chat_rules.js`.
-- **Auth providers off.** Email/Password + Google are coded but disabled in the console; guest sign-in carries the app meanwhile.
-- **No device on hand.** Camera permissions, wizard-on-device, and F-002's device ACs need a physical phone (iPhone via Mac per ADR-0017, or Android for the interim APK path).
-- **AI service not deployed (F007-T6).** The F-007 shell is code-complete + gate-green but has never been built into an image or deployed — no Docker daemon in the dev container. First `gcloud builds submit` / `gcloud run deploy` (owner credentials) proves AC1–AC3 and the Deployment blueprint.
+- **`field-v1` doesn't exist yet.** The bake-off (VQ1/Q-003/Q-004) needs ~20 real street dogs × 3–5 photos, ≥60% Indies, multi-day/angle. Rules + auth + a device are now in place (2026-07-19) — nothing but the walk itself blocks this now.
+- **Post-merge re-verification owed.** `feat/M2-ai-pipeline`'s tests (48 passing) and smoke script were last proven on its own branch, before reconciling onto `main`'s F-007 shell (orphaned shell-only files removed: `app/auth.py`, `app/api/models.py`, `app/firebase/`, `app/logging_setup.py` + their tests). Run `pytest` + `smoke_pipeline.py` on the merged tree before trusting it.
+- **AI service still not deployed to Cloud Run (F007-T6).** Docker and `gcloud` are now available in this environment (unlike the earlier daemon-less dev container), so this is unblocked — build the image and run `gcloud run deploy`.
 
 ## Next 3 actions
 
-1. **Owner console pass (~10 min):** deploy rules → live probe → enable Email/Password (Google when OAuth consent is configured).
-2. **Rebuild `app-release.apk`** and register 2–3 real street dogs with the new wizard — one walk covers F-003 AC1, F005-T5's first field notes, and starts `field-v1`.
-3. **Code: continue M2.** Deploy the F-007 shell (T6), then start **F-008 (dog detection + quality gate)** — the first real pipeline stage, replacing the analyze stub behind `STUB_PIPELINE` per the [identification pipeline](../03-ai/identification-pipeline.md#stage-1--detection--quality-gate).
+1. **Re-verify the merged `ai-service` tree** — `pytest` + `scripts/smoke_pipeline.py` on a real photo, to confirm the F-007/008/009/010 reconciliation didn't silently break anything.
+2. **Register real street dogs** with the wizard now that rules/auth/device are live — starts `field-v1`; needed before Q-003/Q-004 can be closed.
+3. **Deploy the AI service to Cloud Run (dev)** — `docker build` the [Dockerfile](../../ai-service/Dockerfile), then `gcloud run deploy pawid-ai-dev`; confirm `/healthz` + `/v1/analyze` against the spec (AC1–AC3).
 
 ## Standing reminders
 

@@ -1,7 +1,7 @@
 # F-010: Visual Embedding & Vector Search
 
 > **Purpose:** Specifies the identity core — embedder bake-off, FAISS index with its full lifecycle, and the ranked-candidate output the product stands on.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** In progress — embedder interface, FAISS lifecycle, search/aggregation/band, `/index`+`/analyze` real paths, and backfill all implemented & verified (2026-07-17); the **bake-off (T2, closes Q-003) is blocked on owner `field-v1` photos**
 > **Milestone:** [M2](../milestones/M2-ai-core.md) · **Priority:** P1 · **Complexity:** L (bake-off + lifecycle are separable task groups) · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [Embedding & Search](../../03-ai/embedding-and-search.md) · [ADR-0007](../../02-architecture/decisions/ADR-0007-faiss-firestore-canonical.md) · [Q-003](../../07-tracking/open-questions.md)
 
@@ -25,13 +25,13 @@ As the pipeline, I want any dog crop mapped to a vector and searched against eve
 
 ## Tasks
 
-- [ ] **F010-T1** — Embedder interface + candidates: `megadesc-t-v1`, `dinov2-s-v1` loadable by `ACTIVE_EMBEDDER`; deterministic preprocessing; L2-normalized output; license check *before* evaluation ([Model Registry](../../03-ai/model-registry.md#candidates-queued-for-m2-evaluation)) *(M)*
-- [ ] **F010-T2** — **Bake-off on `field-v1`** per [protocol](../../03-ai/embedding-and-search.md#candidate-models-m2-bake-off-resolves-q-003): leave-one-out top-1, same/different-dog histograms, hard-pair table; verdict + all numbers → registry; **close Q-003** *(L — its own session)*
-- [ ] **F010-T3** — FAISS module: IndexFlatIP + IDMap, boot rebuild from collection-group query (filtered by ACTIVE model), add/remove ops, rebuild-duration + size logging *(M)*
-- [ ] **F010-T4** — `/index` real path: Storage fetch → detect/crop → embed → Firestore write (vector + modelId) → index add; idempotent re-index; DELETE path *(M)*
-- [ ] **F010-T5** — `/analyze` search path: embed query → top-K=20 → per-dog max aggregation → ranked candidates (soft-signal hooks in place, weights 0) *(M)*
-- [ ] **F010-T6** — Backfill script (`scripts/backfill_embeddings.py`): re-embed all photos for a target modelId; idempotent; used now for M1's dogs, forever for model swaps *(S)*
-- [ ] **F010-T7** — Tests: ID-map bookkeeping, aggregation math, empty-index path, boot-rebuild convergence (unit + smoke) *(M)*
+- [x] **F010-T1** — Embedder interface + candidates: `Dinov2Embedder` (384-d), `MegaDescriptorEmbedder` loadable by `ACTIVE_EMBEDDER`; timm-canonical deterministic preprocessing; L2-normalized output (`app/pipeline/embedding.py`). MegaDescriptor **license unverified → gated off** until checked *(M)*
+- [ ] **F010-T2** — **Bake-off on `field-v1`** per [protocol](../../03-ai/embedding-and-search.md#candidate-models-m2-bake-off-resolves-q-003): leave-one-out top-1, same/different-dog histograms, hard-pair table; verdict + numbers → registry; **close Q-003**. **Blocked on owner `field-v1` photos**; `scripts/smoke_pipeline.py` is the harness *(L — its own session)*
+- [x] **F010-T3** — FAISS module: `IndexFlatIP` + IDMap, boot rebuild from the store's active-model iterator, idempotent add/remove, rebuild-duration + size logging (`app/search/index.py`, `app/service.py`) *(M)*
+- [x] **F010-T4** — `/index` real path: Storage fetch → detect/crop → embed → Firestore write (vector + modelId + quality) → index add; idempotent re-index; DELETE path (`app/pipeline/real.py`) *(M)*
+- [x] **F010-T5** — `/analyze` search path: embed query → top-K=20 → per-dog max aggregation → ranked candidates + band; soft-signal hooks in place, weights 0 (`app/pipeline/ranking.py`) *(M)*
+- [x] **F010-T6** — Backfill script (`scripts/backfill_embeddings.py`): re-embed all body/face photos for the active model; idempotent; ready for M1's dogs and model swaps (runs at deploy — needs creds) *(S)*
+- [x] **F010-T7** — Tests: ID-map bookkeeping, aggregation math, band policy, empty-index path, boot-rebuild convergence (`tests/test_faiss_index.py`, `test_ranking.py`, `test_pipeline_integration.py`) *(M)*
 
 ## Acceptance criteria
 

@@ -1,7 +1,6 @@
-# PawID AI service — DEV / TEST tooling (docs/04-engineering/dependencies.md).
-# Install for local dev + the gate suite:  pip install -r requirements-dev.txt
-# (pulls in the runtime deps too). The Dockerfile installs requirements.txt only.
-
+# PawID AI service — dev/test tooling. Install:  pip install -r requirements-dev.txt
+# Pulls the torch-free runtime layer too, so the whole fast gate (ruff + mypy +
+# pytest, including the FAISS index and integration tests) runs without torch.
 -r requirements.txt
 
 ruff==0.15.21

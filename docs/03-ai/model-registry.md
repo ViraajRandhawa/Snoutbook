@@ -8,13 +8,25 @@ Rules: every artifact gets a stable `modelId` the moment it's first evaluated; I
 
 ## Active models
 
-*(none yet — activated during M2; the table below is the binding format)*
+*(no bake-off winner declared yet — the ids below are the **wired defaults** the
+pipeline loads when `STUB_PIPELINE=false`, pending the M2 evaluation on `field-v1`.
+The "Status" is honest: implementation landed and runs; not yet chosen by numbers.)*
 
 | Role | modelId | Status |
 |---|---|---|
-| Detector | — | selected in F-008 |
-| Breed classifier | — | selected in F-009 ([Q-004](../07-tracking/open-questions.md)) |
-| Embedder | — | selected in F-010 bake-off ([Q-003](../07-tracking/open-questions.md)) |
+| Detector | `ssdlite-mnv3-v1` | wired default (F-008 impl landed 2026-07-17); alt `fasterrcnn-mnv3-v1` also loadable. Bake-off ([Q-004](../07-tracking/open-questions.md) recall check) pending `field-v1` |
+| Breed classifier | `breed-imagenet-dogclasses-v1` | wired default (F-009 impl landed); Indie mapping + heuristic live. Evaluation pending ([Q-004](../07-tracking/open-questions.md)) |
+| Embedder | `dinov2-s-v1` | wired default (F-010 impl landed, 384-d L2-normalized); alt `megadesc-t-v1` loadable but **license-gated off**. Bake-off pending ([Q-003](../07-tracking/open-questions.md)) |
+
+**Wired implementation note (2026-07-17):** all candidates sit behind one interface
+each (`app/pipeline/{detection,embedding,breed}.py`) and are selected by `ACTIVE_*`
+config; the registry factory (`app/pipeline/registry.py`) maps id → class. The breed
+mapping table (`app/pipeline/breed_labels.py`, `MAPPING_VERSION=breedmap-2026-07-a`)
+is the only place raw model labels exist. Single-image **warm-CPU smoke** on the
+pytorch test dog (Windows, not the `field-v1` protocol — indicative only): detector
+135 ms, embedder 444 ms, breed 84 ms, search 19 ms → 735 ms total, inside the 3 s
+budget. Real per-role latency + accuracy numbers are recorded here after the bake-off
+(`scripts/smoke_pipeline.py` is the harness; feed it `field-v1` to produce them).
 
 ## Artifact records
 
