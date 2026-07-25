@@ -1,7 +1,7 @@
 # F-010: Visual Embedding & Vector Search
 
 > **Purpose:** Specifies the identity core — embedder bake-off, FAISS index with its full lifecycle, and the ranked-candidate output the product stands on.
-> **Class:** Living · **Status:** In progress — embedder interface, FAISS lifecycle, search/aggregation/band, `/index`+`/analyze` real paths, and backfill all implemented & verified (2026-07-17); the **bake-off (T2, closes Q-003) is blocked on owner `field-v1` photos**
+> **Class:** Living · **Status:** In progress — embedder interface, FAISS lifecycle, search/aggregation/band, `/index`+`/analyze` real paths, and backfill all implemented & verified (2026-07-17); the **bake-off (T2, closes Q-003) is blocked on owner `field-v1` photos**. **2026-07-25:** first-ever real-device register→index→scan run surfaced that the app never actually called `/index` (BUG-005/006) and that scan/registration photos were processed by different pipelines, breaking match comparability even on a self-match (BUG-007) — both fixed; a real self-match now scores `topScore: 1, band: high`. The 2026-07-17 "verified" above was model-level smoke testing, not this app-integration path — worth remembering that distinction before trusting a "verified" claim on any layer this project hasn't actually run end-to-end
 > **Milestone:** [M2](../milestones/M2-ai-core.md) · **Priority:** P1 · **Complexity:** L (bake-off + lifecycle are separable task groups) · **Type:** technical
 > **Up:** [Feature Index](README.md) · **Related:** [Embedding & Search](../../03-ai/embedding-and-search.md) · [ADR-0007](../../02-architecture/decisions/ADR-0007-faiss-firestore-canonical.md) · [Q-003](../../07-tracking/open-questions.md)
 

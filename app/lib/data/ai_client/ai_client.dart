@@ -153,6 +153,49 @@ class AiClient {
     }
   }
 
+  /// Registration-path indexing (F-010, api-spec.md `POST
+  /// /v1/dogs/{dogId}/photos/{photoId}/index`): tells the AI service to embed
+  /// a just-uploaded body/face photo and add it to the live search index.
+  ///
+  /// Never throws — a dog is still validly registered even if this fails
+  /// (cold start, network blip, transient AI-service error); the search
+  /// index is a best-effort accelerant, not part of registration's atomicity
+  /// guarantee. `ai-service/scripts/backfill_embeddings.py` is the safety net
+  /// for anything that doesn't land here.
+  Future<void> indexPhoto(
+    String dogId,
+    String photoId,
+    String storagePath, {
+    int warmupAttempt = 0,
+  }) async {
+    if (_envConfig.aiBaseUrl.isEmpty) return;
+    final token = await _authRepository.idToken();
+    if (token == null) return;
+
+    final uri =
+        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId/index');
+    final http.Response response;
+    try {
+      response = await _httpClient.post(
+        uri,
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'storagePath': storagePath}),
+      );
+    } on Exception {
+      return;
+    }
+
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      await indexPhoto(dogId, photoId, storagePath, warmupAttempt: warmupAttempt + 1);
+    }
+    // Any other non-2xx (quality-gate rejection, auth hiccup, ...) is
+    // swallowed by design — see the doc comment above.
+  }
+
   RejectionReason _mapRejectionReason(_AiError? error) {
     return switch (error?.code) {
       'NO_DOG_DETECTED' => RejectionReason.noDog,

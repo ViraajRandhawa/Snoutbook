@@ -62,10 +62,20 @@ class Settings(BaseSettings):
     # docs/03-ai/identification-pipeline.md#stage-1--detection--quality-gate.
     gate_min_dog_confidence: float = 0.5  # detector score below -> NO_DOG_DETECTED
     gate_min_bbox_area: float = 0.10  # bbox fraction of frame below -> too_small
-    gate_min_sharpness: float = 0.30  # normalized Laplacian variance below -> too_blurry
+    gate_min_sharpness: float = 0.15  # normalized Laplacian variance below -> too_blurry
     # Laplacian variance mapped to [0,1] by min(1, var / this). Full-scale value
     # at which the response's `sharpness` reads 1.0. Tunable on fixtures (F008-T3).
-    sharpness_var_full_scale: float = 500.0
+    #
+    # Was 500.0, calibrated only against tests/conftest.py's white-noise fixture
+    # (i.i.d. random pixels, Laplacian var ~50,000 -- ~100x any real photo,
+    # since real content is spatially correlated). That let the gate ship
+    # rejecting genuinely sharp real photos as "too_blurry" while the test
+    # suite stayed green. Replaced with a value measured by running this exact
+    # gate against a real photo pushed through the app's actual normalize
+    # pipeline (1280px longest edge, JPEG q80): a sharp photo scored ~8-15,
+    # a visibly blurred one ~2. Still a placeholder pending real field-v1 dog
+    # photos (TD-003) -- but no longer wrong by two orders of magnitude.
+    sharpness_var_full_scale: float = 20.0
     crop_pad_fraction: float = 0.10  # 10% pad around the detected bbox before crop
 
     # --- Breed heuristic (F-009; docs/03-ai/breed-classification.md) ----------

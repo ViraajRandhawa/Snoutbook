@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import 'nose_overlay.dart';
@@ -118,7 +119,15 @@ class _NoseCameraViewState extends State<NoseCameraView>
 
     try {
       final file = await controller.takePicture();
-      final bytes = await file.readAsBytes();
+      final raw = await file.readAsBytes();
+      // Every capture flow must go through the same normalize pipeline
+      // (image_pipeline.dart) so a scan's embedding is comparable to a
+      // registration photo's — a raw camera frame here (full resolution,
+      // EXIF intact) previously produced a meaningfully different crop/
+      // embedding than the same photo registered via the wizard, which
+      // silently broke matching even on a genuine self-match (BUG-005 follow
+      // -up, found 2026-07-25 field testing).
+      final bytes = normalizeImage(raw);
       if (!mounted) return;
       widget.onCaptured(bytes);
     } catch (_) {

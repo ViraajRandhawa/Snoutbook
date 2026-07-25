@@ -38,6 +38,17 @@
 				<string>com.googleusercontent.apps.176910634345-5shr42tc0rr7ugme39adbebha4lr3h4h</string>
 			</array>
 		</dict>
+		<dict>
+			<!-- Required by FirebaseAuth's OAuthProvider (signInWithProvider) for the
+			     Google sign-in redirect callback: firebase_options.dart's iOS appId
+			     (1:176910634345:ios:abb53710c73506c86641f8) with ':' -> '-'. Without
+			     this, FirebaseAuth/OAuthProvider.swift hits a native fatalError() on
+			     sign-in — a hard process exit invisible to the Flutter/Dart console. -->
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app-1-176910634345-ios-abb53710c73506c86641f8</string>
+			</array>
+		</dict>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

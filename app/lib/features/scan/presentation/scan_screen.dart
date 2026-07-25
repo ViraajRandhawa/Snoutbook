@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../core/images/image_capture.dart';
+import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
@@ -42,7 +42,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Future<void> _pickFromGallery() async {
-    final bytes = await captureImage(ImageSource.gallery);
+    // captureAndPrepare, not the raw picker: every capture flow must produce
+    // byte-identical processing (1280px/q80/EXIF-stripped) so a scan's
+    // embedding is comparable to how the dog was registered (BUG-005
+    // follow-up — see nose_camera_view.dart's _capture for the same fix).
+    final bytes = await captureAndPrepare(ImageSource.gallery);
     if (bytes == null) return;
     await _onCaptured(bytes);
   }

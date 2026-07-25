@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 from app.config import Settings
 from app.errors import LowQuality, NoDogDetected
@@ -21,6 +21,19 @@ def _noisy(width: int = 200, height: int = 160) -> Image.Image:
 
 def _flat(width: int = 200, height: int = 160) -> Image.Image:
     return Image.new("RGB", (width, height), color=(128, 128, 128))
+
+
+def _natural(width: int = 200, height: int = 160) -> Image.Image:
+    """Approximates real-photo statistics -- spatially correlated regions plus
+    a few hard edges -- unlike i.i.d. noise, whose Laplacian variance is ~100x
+    any real photo's and so can't catch a gate miscalibrated against it."""
+    rng = np.random.default_rng(3)
+    coarse = rng.integers(0, 256, (height // 8, width // 8, 3), dtype=np.uint8)
+    base = Image.fromarray(coarse).resize((width, height), Image.BILINEAR)
+    draw = ImageDraw.Draw(base)
+    draw.rectangle((width // 4, height // 4, width // 2, height // 2), fill=(20, 20, 20))
+    draw.ellipse((width // 2, height // 3, width - 10, height - 10), fill=(230, 230, 230))
+    return base
 
 
 SETTINGS = Settings()
@@ -69,6 +82,24 @@ def test_gate_good_photo_returns_crop_and_quality() -> None:
     assert quality.bbox_area == pytest.approx(180 * 140 / (200 * 160), rel=1e-3)
     assert quality.dog_confidence == pytest.approx(0.9)
     assert crop.width > 0 and crop.height > 0
+
+
+def test_gate_realistic_sharp_photo_passes() -> None:
+    """Regression guard: the white-noise fixture's Laplacian variance is so far
+    outside real-photo range that a miscalibrated full-scale constant could
+    reject every real photo while this suite stayed green (it did -- see
+    sharpness_var_full_scale's history in config.py). A photo-like image with
+    real spatial correlation must pass."""
+    crop, quality, _primary = gate(_natural(), [BIG_BOX], SETTINGS)
+    assert quality.sharpness >= SETTINGS.gate_min_sharpness
+    assert crop.width > 0 and crop.height > 0
+
+
+def test_gate_realistic_blurred_photo_still_rejected() -> None:
+    blurred = _natural().filter(ImageFilter.GaussianBlur(radius=6))
+    with pytest.raises(LowQuality) as exc:
+        gate(blurred, [BIG_BOX], SETTINGS)
+    assert exc.value.reason == "too_blurry"
 
 
 def test_gate_crop_clamps_to_image_bounds() -> None:

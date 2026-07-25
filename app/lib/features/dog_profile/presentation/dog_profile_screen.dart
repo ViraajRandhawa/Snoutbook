@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -250,9 +251,9 @@ class _Gallery extends ConsumerWidget {
     final bodyPhotos = photos.maybeWhen(
       data: (docs) => [
         for (final doc in docs)
-          if (doc.type != 'nose' && doc.inlineData != null) doc.inlineData!,
+          if (doc.type != 'nose') doc,
       ],
-      orElse: () => const <String>[],
+      orElse: () => const <DogPhotoDoc>[],
     );
 
     Widget gallery;
@@ -265,20 +266,12 @@ class _Gallery extends ConsumerWidget {
         height: 260,
         child: PageView(
           children: [
-            for (final encoded in bodyPhotos)
+            for (final doc in bodyPhotos)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
-                  child: Image.memory(
-                    base64Decode(encoded),
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => const ColoredBox(
-                      color: AppColors.honeySoft,
-                      child: Center(child: Icon(Icons.broken_image_outlined)),
-                    ),
-                  ),
+                  child: _GalleryPhoto(doc: doc),
                 ),
               ),
           ],
@@ -301,6 +294,53 @@ class _Gallery extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// One gallery photo: renders inline base64 for legacy (pre-Storage) docs,
+/// or resolves a Storage download URL for `storagePath` docs — a photo doc
+/// carries exactly one of the two (data-model.md, TD-BETA-PHOTO).
+class _GalleryPhoto extends StatelessWidget {
+  const _GalleryPhoto({required this.doc});
+
+  final DogPhotoDoc doc;
+
+  static const _broken = ColoredBox(
+    color: AppColors.honeySoft,
+    child: Center(child: Icon(Icons.broken_image_outlined)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final inline = doc.inlineData;
+    if (inline != null) {
+      return Image.memory(
+        base64Decode(inline),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _broken,
+      );
+    }
+    final path = doc.storagePath;
+    if (path == null) return _broken;
+    return FutureBuilder<String>(
+      future: FirebaseStorage.instance.ref(path).getDownloadURL(),
+      builder: (context, snapshot) {
+        final url = snapshot.data;
+        if (url == null) {
+          return const ColoredBox(
+            color: AppColors.honeySoft,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return Image.network(
+          url,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _broken,
+        );
+      },
     );
   }
 }

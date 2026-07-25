@@ -74,20 +74,22 @@ class RealPipeline:
         with timer("search"):
             neighbors = self._index.search(vector.tolist(), self._settings.search_top_k)
         with timer("rank"):
-            match = build_match(
-                aggregate(
-                    neighbors,
-                    self._settings,
-                    scan_breed=_scan_breed(breed_block),
-                    scan_geohash=geohash,
-                    dog_meta=self._maybe_dog_meta(neighbors),
-                ),
+            ranked = aggregate(
+                neighbors,
                 self._settings,
+                scan_breed=_scan_breed(breed_block),
+                scan_geohash=geohash,
+                dog_meta=self._maybe_dog_meta(neighbors),
             )
+            match = build_match(ranked, self._settings)
 
         detection = Detection(found=True, bbox=list(primary.bbox), quality=quality)
-        top_score = match.candidates[0].score if match.candidates else 0.0
-        margin = top_score - (match.candidates[1].score if len(match.candidates) > 1 else 0.0)
+        # Logged from `ranked` (pre-band-filter), not `match.candidates` --
+        # build_match() empties candidates on a "low" band (api-spec.md: the
+        # client never sees rejected candidates), which silently zeroed this
+        # log's topScore/margin for exactly the cases most worth inspecting.
+        top_score = ranked[0].score if ranked else 0.0
+        margin = top_score - (ranked[1].score if len(ranked) > 1 else 0.0)
         log_request_summary(
             route="/v1/analyze",
             elapsedMs=timer.elapsed_ms,

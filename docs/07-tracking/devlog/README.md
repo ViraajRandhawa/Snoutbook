@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-25 | 002 | [Five real-device bugs, ending in the first verified end-to-end scan match](2026-07-25-002-blur-gate-and-google-signin-fixes.md) | Fix the blur gate (BUG-004) and Google Sign-In crash (BUG-003), then keep field-testing into three more bugs (BUG-005/006/007) blocking any scan from ever matching — ends with a verified real register→index→scan loop, one security gap (TD-STORAGE-RULES) knowingly left open |
 | 2026-07-25 | 001 | [First real field test — two fixes from real feedback](2026-07-25-001-field-test-fixes.md) | Fix a scan-messaging bug (BUG-002) and overhaul the capture UX to manual-only, based on the owner's first real Mac/Xcode field test |
 | 2026-07-23 | 003 | [Push to main + scan flow wired to real AI](2026-07-23-003-scan-real-ai-wiring.md) | Push all migration/deploy work to `main`; discover and fix the scan flow never actually calling the AI service, before the owner field-tests it |
 | 2026-07-23 | 002 | [AI service deployed to Cloud Run](2026-07-23-002-ai-service-cloud-run-deploy.md) | Finish what session 001 left open: enable Auth providers, deploy the AI service to Cloud Run for real, and verify it actually works end-to-end |

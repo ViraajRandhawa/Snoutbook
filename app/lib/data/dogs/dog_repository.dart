@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ai_client/ai_client.dart';
 import 'dog.dart';
 
 /// The editable identity fields (S-07c details / S-08 edit mode) — everything a
@@ -80,9 +82,11 @@ abstract class DogRepository {
 /// Returns domain [Dog]s, never `DocumentSnapshot`s (frontend.md). AI-written
 /// `breedEstimate`/embeddings are never touched here (rules deny them anyway).
 class FirestoreDogRepository implements DogRepository {
-  FirestoreDogRepository(this._db);
+  FirestoreDogRepository(this._db, this._storage, this._aiClient);
 
   final FirebaseFirestore _db;
+  final FirebaseStorage _storage;
+  final AiClient _aiClient;
 
   CollectionReference<Map<String, dynamic>> get _dogs => _db.collection('dogs');
 
@@ -98,18 +102,35 @@ class FirestoreDogRepository implements DogRepository {
         if (d.notes != null && d.notes!.isNotEmpty) 'notes': d.notes,
       };
 
-  Map<String, Object?> _photoFields(
-    Uint8List bytes, {
+  Map<String, Object?> _photoFields({
+    required String storagePath,
     required String type,
     required String uploadedBy,
   }) =>
       {
         'type': type,
         'uploadedBy': uploadedBy,
-        // TD-BETA-PHOTO: inline until Cloud Storage is provisioned.
-        'inlineData': base64Encode(bytes),
+        'storagePath': storagePath,
         'createdAt': FieldValue.serverTimestamp(),
       };
+
+  /// `dogs/{dogId}/photos/{photoId}.jpg` for body/face, `dogs/{dogId}/nose/…`
+  /// for nose prints (data-model.md § Cloud Storage layout). Uploaded before
+  /// any Firestore write so a failed upload leaves nothing public, matching
+  /// the batch's own all-or-nothing intent.
+  Future<String> _uploadPhoto(
+    Uint8List bytes, {
+    required String dogId,
+    required String photoId,
+    required String type,
+  }) async {
+    final folder = type == 'nose' ? 'nose' : 'photos';
+    final path = 'dogs/$dogId/$folder/$photoId.jpg';
+    await _storage
+        .ref(path)
+        .putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+    return path;
+  }
 
   @override
   Stream<List<Dog>> watchDogs() {
@@ -126,8 +147,28 @@ class FirestoreDogRepository implements DogRepository {
     required String registeredBy,
   }) async {
     final dogRef = _dogs.doc();
-    final batch = _db.batch();
 
+    // Pre-generate photo doc ids so each Storage path is known before any
+    // Firestore write (data-model.md layout), and upload first so a failed
+    // upload leaves nothing public — same all-or-nothing intent as the batch.
+    final bodyRefs = [
+      for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
+    ];
+    final noseRefs = [
+      for (final _ in draft.nosePhotos) dogRef.collection('photos').doc(),
+    ];
+    final bodyPaths = <String>[];
+    for (var i = 0; i < draft.bodyPhotos.length; i++) {
+      bodyPaths.add(await _uploadPhoto(draft.bodyPhotos[i],
+          dogId: dogRef.id, photoId: bodyRefs[i].id, type: 'body'));
+    }
+    final nosePaths = <String>[];
+    for (var i = 0; i < draft.nosePhotos.length; i++) {
+      nosePaths.add(await _uploadPhoto(draft.nosePhotos[i],
+          dogId: dogRef.id, photoId: noseRefs[i].id, type: 'nose'));
+    }
+
+    final batch = _db.batch();
     batch.set(dogRef, {
       ..._detailFields(draft.details),
       'status': 'active',
@@ -140,18 +181,30 @@ class FirestoreDogRepository implements DogRepository {
       'createdAt': FieldValue.serverTimestamp(),
     });
 
-    for (final photo in draft.bodyPhotos) {
-      batch.set(dogRef.collection('photos').doc(),
-          _photoFields(photo, type: 'body', uploadedBy: registeredBy));
+    for (var i = 0; i < bodyRefs.length; i++) {
+      batch.set(
+          bodyRefs[i],
+          _photoFields(
+              storagePath: bodyPaths[i], type: 'body', uploadedBy: registeredBy));
     }
-    for (final photo in draft.nosePhotos) {
-      batch.set(dogRef.collection('photos').doc(),
-          _photoFields(photo, type: 'nose', uploadedBy: registeredBy));
+    for (var i = 0; i < noseRefs.length; i++) {
+      batch.set(
+          noseRefs[i],
+          _photoFields(
+              storagePath: nosePaths[i], type: 'nose', uploadedBy: registeredBy));
     }
 
     // One commit = the whole identity or none of it. Killing the app mid-wizard
     // leaves nothing public (F-003 AC2), because nothing is written until here.
     await batch.commit();
+
+    // Best-effort: make the just-registered body photos searchable before
+    // returning, so a scan immediately after registration finds them
+    // (AiClient.indexPhoto never throws — see its doc comment).
+    for (var i = 0; i < bodyRefs.length; i++) {
+      await _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id, bodyPaths[i]);
+    }
+
     return dogRef.id;
   }
 
@@ -193,12 +246,23 @@ class FirestoreDogRepository implements DogRepository {
   }) async {
     if (photos.isEmpty) return;
     final dogRef = _dogs.doc(dogId);
+    final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
+    final paths = <String>[];
+    for (var i = 0; i < photos.length; i++) {
+      paths.add(await _uploadPhoto(photos[i],
+          dogId: dogId, photoId: refs[i].id, type: 'body'));
+    }
+
     final batch = _db.batch();
-    for (final photo in photos) {
-      batch.set(dogRef.collection('photos').doc(),
-          _photoFields(photo, type: 'body', uploadedBy: uploadedBy));
+    for (var i = 0; i < refs.length; i++) {
+      batch.set(refs[i],
+          _photoFields(storagePath: paths[i], type: 'body', uploadedBy: uploadedBy));
     }
     await batch.commit();
+
+    for (var i = 0; i < refs.length; i++) {
+      await _aiClient.indexPhoto(dogId, refs[i].id, paths[i]);
+    }
   }
 
   @override
@@ -209,16 +273,24 @@ class FirestoreDogRepository implements DogRepository {
   }) async {
     if (photos.isEmpty) return;
     final dogRef = _dogs.doc(dogId);
+    final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
+    final paths = <String>[];
+    for (var i = 0; i < photos.length; i++) {
+      paths.add(await _uploadPhoto(photos[i],
+          dogId: dogId, photoId: refs[i].id, type: 'nose'));
+    }
+
     final batch = _db.batch();
-    for (final photo in photos) {
-      batch.set(dogRef.collection('photos').doc(),
-          _photoFields(photo, type: 'nose', uploadedBy: uploadedBy));
+    for (var i = 0; i < refs.length; i++) {
+      batch.set(refs[i],
+          _photoFields(storagePath: paths[i], type: 'nose', uploadedBy: uploadedBy));
     }
     batch.update(dogRef, {
       'nosePrintStatus': 'captured',
       'updatedAt': FieldValue.serverTimestamp(),
     });
     await batch.commit();
+    // Nose photos are never indexed (ADR-0009: nose matching stays out of V1).
   }
 }
 
@@ -229,7 +301,11 @@ final firestoreProvider = Provider<FirebaseFirestore>(
 
 /// Overridden in tests with a fake, just like `authRepositoryProvider`.
 final dogRepositoryProvider = Provider<DogRepository>(
-  (ref) => FirestoreDogRepository(ref.watch(firestoreProvider)),
+  (ref) => FirestoreDogRepository(
+    ref.watch(firestoreProvider),
+    FirebaseStorage.instance,
+    ref.watch(aiClientProvider),
+  ),
 );
 
 /// The live community of registered dogs. UI consumes the `AsyncValue` so
