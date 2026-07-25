@@ -12,7 +12,9 @@ Severity scale and row format are defined in the [template](../00-meta/templates
 |---|---|---|---|---|---|---|
 | BUG-001 | AI service Cloud Run container fails to boot: `rebuild_index()` runs a Firestore collection-group query (`photos` × `embeddingModelId`) with no matching index declared in `firestore.indexes.json` — `FailedPrecondition` on every boot | S1 | Resolved | ai-service/backend | 2026-07-23 | Added `fieldOverrides` entries for `photos.embeddingModelId` and `photos.type` (the latter used by `backfill_embeddings.py`, same gap) to `firestore.indexes.json`; deployed to both projects. First real Cloud Run deploy this project has had (prior attempts were billing-blocked), so this code path had never run against real Firestore before |
 
-Next available ID: **BUG-002**.
+| BUG-002 | Scanning a registered dog on a real device showed "Something went wrong" instead of a helpful message — the AI service correctly returned `422 NO_DOG_DETECTED`/`LOW_QUALITY` (quality gate honestly rejecting the photo), but `AiClient` treated any non-200 response as a hard failure | S2 | Resolved | app (ai_client) | 2026-07-25 | Added a `ScanOutcome.rejected` result path that parses the api-spec.md error envelope and shows reason-specific copy ("No dog found" / "A little blurry" / "Too far away") instead of throwing. Also added while investigating: bounded `503 WARMING_UP` retry (cold start) and one-shot `401` token refresh, both of which would have hit the same generic-error path |
+
+Next available ID: **BUG-003**.
 
 ## Details
 

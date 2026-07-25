@@ -35,6 +35,15 @@ class AiClient {
   final EnvConfig _envConfig;
   final AuthRepository _authRepository;
 
+  /// Cold-start backoff for `503 WARMING_UP` (min-instances=0 means the very
+  /// first scan after any idle period hits this) — bounded so a genuinely
+  /// broken service still fails within api-spec.md's "≤ 30 s" guidance.
+  static const _warmupBackoffs = [
+    Duration(seconds: 3),
+    Duration(seconds: 5),
+    Duration(seconds: 8),
+  ];
+
   Future<ScanResult> identify({
     required Uint8List photo,
     required List<Dog> candidates,
@@ -45,7 +54,23 @@ class AiClient {
         'No AI service configured — build with --dart-define=AI_BASE_URL=...',
       );
     }
-    final token = await _authRepository.idToken();
+    return _send(
+      photo: photo,
+      candidates: candidates,
+      geohash: geohash,
+      forceRefreshToken: false,
+      warmupAttempt: 0,
+    );
+  }
+
+  Future<ScanResult> _send({
+    required Uint8List photo,
+    required List<Dog> candidates,
+    required String? geohash,
+    required bool forceRefreshToken,
+    required int warmupAttempt,
+  }) async {
+    final token = await _authRepository.idToken(forceRefresh: forceRefreshToken);
     if (token == null) {
       throw const AiClientException('Not signed in.');
     }
@@ -68,14 +93,76 @@ class AiClient {
     }
     final response = await http.Response.fromStream(streamed);
 
-    if (response.statusCode != 200) {
-      throw AiClientException(
-        'AI service returned ${response.statusCode}: ${response.body}',
+    if (response.statusCode == 200) {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return _toScanResult(body, candidates);
+    }
+
+    final error = _tryParseError(response.body);
+
+    // 422: the quality gate honestly rejecting the photo — a normal result,
+    // not a failure (api-spec.md § error envelope).
+    if (response.statusCode == 422) {
+      return ScanResult(
+        outcome: ScanOutcome.rejected,
+        rejectionReason: _mapRejectionReason(error),
       );
     }
 
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return _toScanResult(body, candidates);
+    // 503: cold start. Retry with bounded backoff before giving up.
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return _send(
+        photo: photo,
+        candidates: candidates,
+        geohash: geohash,
+        forceRefreshToken: forceRefreshToken,
+        warmupAttempt: warmupAttempt + 1,
+      );
+    }
+
+    // 401: token may have just expired — refresh and retry once.
+    if (response.statusCode == 401 && !forceRefreshToken) {
+      return _send(
+        photo: photo,
+        candidates: candidates,
+        geohash: geohash,
+        forceRefreshToken: true,
+        warmupAttempt: warmupAttempt,
+      );
+    }
+
+    throw AiClientException(
+      'AI service returned ${response.statusCode}'
+      '${error != null ? ': ${error.code} — ${error.message}' : ''}',
+    );
+  }
+
+  _AiError? _tryParseError(String body) {
+    try {
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final error = decoded['error'] as Map<String, dynamic>?;
+      if (error == null) return null;
+      return _AiError(
+        code: error['code'] as String? ?? 'UNKNOWN',
+        message: error['message'] as String? ?? '',
+        detail: error['detail'] as Map<String, dynamic>?,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  RejectionReason _mapRejectionReason(_AiError? error) {
+    return switch (error?.code) {
+      'NO_DOG_DETECTED' => RejectionReason.noDog,
+      'LOW_QUALITY' => switch (error?.detail?['reason'] as String?) {
+        'too_small' => RejectionReason.tooSmall,
+        'too_blurry' => RejectionReason.tooBlurry,
+        _ => RejectionReason.unknown,
+      },
+      _ => RejectionReason.unknown,
+    };
   }
 
   ScanResult _toScanResult(Map<String, dynamic> body, List<Dog> candidates) {
@@ -122,6 +209,16 @@ class AiClient {
     'mid' => ScanBand.mid,
     _ => ScanBand.low,
   };
+}
+
+/// Parsed `{ "error": { "code", "message", "detail" } }` envelope
+/// (api-spec.md § error envelope; `detail.reason` populated for `LOW_QUALITY`).
+class _AiError {
+  const _AiError({required this.code, required this.message, this.detail});
+
+  final String code;
+  final String message;
+  final Map<String, dynamic>? detail;
 }
 
 /// Must be overridden in a `ProviderScope` — the real thing needs no override

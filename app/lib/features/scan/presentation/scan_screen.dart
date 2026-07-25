@@ -186,6 +186,37 @@ class _ScanResultView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    if (result.outcome == ScanOutcome.rejected) {
+      final (emoji, title, subtitle) = switch (result.rejectionReason) {
+        RejectionReason.noDog => (
+          '🔍',
+          'No dog found',
+          "We couldn't spot a dog in that photo — try getting a bit closer.",
+        ),
+        RejectionReason.tooBlurry => (
+          '📸',
+          'A little blurry',
+          'Hold the camera steady and try again.',
+        ),
+        RejectionReason.tooSmall => (
+          '🔍',
+          'Too far away',
+          'Get a bit closer so the dog fills more of the frame.',
+        ),
+        _ => (
+          '🤔',
+          "Couldn't read that photo",
+          'Please try scanning again.',
+        ),
+      };
+      return _ResultMessage(
+        emoji: emoji,
+        title: title,
+        subtitle: subtitle,
+        onReset: onReset,
+      );
+    }
+
     if (result.outcome == ScanOutcome.noMatch || result.matchedDog == null) {
       return _ResultMessage(
         emoji: '🤔',

@@ -35,9 +35,9 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<String?> idToken() async {
+  Future<String?> idToken({bool forceRefresh = false}) async {
     final user = _auth.currentUser ?? await _auth.authStateChanges().first;
-    return user?.getIdToken();
+    return user?.getIdToken(forceRefresh);
   }
 
   @override

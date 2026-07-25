@@ -51,10 +51,11 @@ abstract class AuthRepository {
   /// The current user, or `null` when signed out.
   Future<AppUser?> currentUser();
 
-  /// A fresh Firebase ID token for the signed-in user, or `null` when signed
-  /// out. The only place a raw auth token crosses this abstraction — needed
-  /// by the AI client (F-011) to authenticate `/v1/analyze` calls.
-  Future<String?> idToken();
+  /// A Firebase ID token for the signed-in user, or `null` when signed out.
+  /// The only place a raw auth token crosses this abstraction — needed by the
+  /// AI client (F-011) to authenticate `/v1/analyze` calls. [forceRefresh]
+  /// bypasses the cached token — used to recover from a stale-token 401.
+  Future<String?> idToken({bool forceRefresh = false});
 
   /// Email + password sign-in (S-02).
   Future<AppUser> signInWithEmail(String email, String password);
@@ -100,7 +101,8 @@ class FakeAuthRepository implements AuthRepository {
   Future<AppUser?> currentUser() async => _user;
 
   @override
-  Future<String?> idToken() async => _user == null ? null : 'fake-id-token';
+  Future<String?> idToken({bool forceRefresh = false}) async =>
+      _user == null ? null : 'fake-id-token';
 
   @override
   Future<AppUser> signInWithEmail(String email, String password) async {
