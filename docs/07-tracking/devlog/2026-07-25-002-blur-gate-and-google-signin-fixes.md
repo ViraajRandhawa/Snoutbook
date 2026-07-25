@@ -110,7 +110,7 @@ Also hit, and worked around, two pieces of iOS/Mac tooling flakiness unrelated t
 1. **Fix TD-STORAGE-RULES properly** before registering more real dogs at any real scale — the current rule lets any signed-in user overwrite any dog's photos.
 2. Register real street dogs with the wizard — the full register → index → scan loop is now verified working end-to-end on a real device for the first time.
 3. Watch how the recalibrated blur gate and match thresholds behave across a range of real dog photos (not just one self-match test) — tighten/loosen as real data comes in (TD-003).
-4. Nothing from this session is committed to git yet — decide whether/how to commit before continuing elsewhere (see dashboard's standing reminders).
+4. Session committed and pushed (`c0209f2`) — safe to continue on any checkout.
 
 ## Open questions raised
 
