@@ -1,21 +1,22 @@
+import 'dart:typed_data';
+
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../application/steadiness_detector.dart';
 import 'nose_overlay.dart';
 
-/// Live viewfinder with the dog-nose reticle. Line the nose up in the outline,
-/// hold still, and it freezes and scans itself.
+/// Live viewfinder with the dog-nose reticle. Line the nose up in the outline
+/// and tap the shutter — capture is **always manual**.
 ///
-/// The auto-capture trigger is **stillness**, measured frame-to-frame by
-/// [SteadinessDetector] — not nose detection. Nothing here can tell a nose from
-/// a doorknob; the human aims and the app waits for a shot worth taking. Copy
-/// on this screen says "hold steady", never "nose detected" (Principle 5 ·
-/// TD-BETA-NOSE). If that copy ever drifts into claiming detection, it is a
-/// defect, not a polish opportunity.
+/// There is no on-device dog/nose detector (F-008 lands server-side at M2,
+/// and even then isn't necessarily portable on-device) — nothing here can
+/// tell a nose from a doorknob, so the reticle is a pure aiming guide and the
+/// human decides when to shoot (Principle 5 · TD-BETA-NOSE). An earlier
+/// version auto-captured on frame-to-frame stillness, which fired on *any*
+/// held-still scene (a wall, a hand) with no relation to what was actually
+/// framed — removed 2026-07-25 after real field testing showed exactly that.
 class NoseCameraView extends StatefulWidget {
   const NoseCameraView({
     required this.onCaptured,
@@ -33,17 +34,9 @@ class NoseCameraView extends StatefulWidget {
 class _NoseCameraViewState extends State<NoseCameraView>
     with WidgetsBindingObserver {
   CameraController? _controller;
-  final _detector = SteadinessDetector();
-  final _steadiness = ValueNotifier<double>(0);
 
-  bool _streaming = false;
   bool _capturing = false;
   String? _error;
-
-  /// Auto-capture needs an image stream, which the camera plugin doesn't
-  /// implement on web. There, the reticle is a framing guide and the shutter is
-  /// manual — degraded, still honest.
-  bool get _canAutoCapture => !kIsWeb;
 
   @override
   void initState() {
@@ -55,7 +48,6 @@ class _NoseCameraViewState extends State<NoseCameraView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _steadiness.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -88,7 +80,6 @@ class _NoseCameraViewState extends State<NoseCameraView>
         // Enough detail for nose ridges without a 4K buffer per frame.
         ResolutionPreset.high,
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.yuv420,
       );
       await controller.initialize();
       if (!mounted) {
@@ -99,7 +90,6 @@ class _NoseCameraViewState extends State<NoseCameraView>
         _controller = controller;
         _error = null;
       });
-      if (_canAutoCapture) await _startStream(controller);
     } on CameraException catch (e) {
       // Permission denial is the overwhelmingly likely case here, and it's a
       // user state, not a crash.
@@ -112,41 +102,11 @@ class _NoseCameraViewState extends State<NoseCameraView>
     }
   }
 
-  Future<void> _startStream(CameraController controller) async {
-    if (_streaming) return;
-    try {
-      await controller.startImageStream(_onFrame);
-      _streaming = true;
-    } catch (_) {
-      // No stream (unsupported device/platform) → manual shutter still works.
-      _streaming = false;
-    }
-  }
-
   Future<void> _teardown() async {
     final controller = _controller;
     _controller = null;
     if (controller == null) return;
-    if (_streaming) {
-      _streaming = false;
-      try {
-        await controller.stopImageStream();
-      } catch (_) {
-        // Already stopped — nothing to unwind.
-      }
-    }
     await controller.dispose();
-    _detector.reset();
-    _steadiness.value = 0;
-  }
-
-  void _onFrame(CameraImage image) {
-    if (_capturing || image.planes.isEmpty) return;
-    // planes[0] is the Y (luminance) plane in YUV420 — brightness only, which
-    // is all the stillness comparison needs and a third of the bytes.
-    final value = _detector.addFrame(image.planes.first.bytes);
-    _steadiness.value = value;
-    if (_detector.isSettled) _capture();
   }
 
   Future<void> _capture() async {
@@ -155,17 +115,6 @@ class _NoseCameraViewState extends State<NoseCameraView>
       return;
     }
     setState(() => _capturing = true);
-
-    // Stop the stream first: taking a picture mid-stream is unreliable on
-    // Android and wastes frames we're about to discard anyway.
-    if (_streaming) {
-      _streaming = false;
-      try {
-        await controller.stopImageStream();
-      } catch (_) {
-        // Best effort — the capture below is what matters.
-      }
-    }
 
     try {
       final file = await controller.takePicture();
@@ -178,8 +127,6 @@ class _NoseCameraViewState extends State<NoseCameraView>
         _capturing = false;
         _error = 'failed';
       });
-      _detector.reset();
-      _steadiness.value = 0;
     }
   }
 
@@ -214,25 +161,15 @@ class _NoseCameraViewState extends State<NoseCameraView>
               child: CameraPreview(controller),
             ),
           ),
-          ValueListenableBuilder<double>(
-            valueListenable: _steadiness,
-            builder: (context, steadiness, _) => CustomPaint(
-              painter: NoseOverlayPainter(steadiness: steadiness),
-            ),
-          ),
+          const CustomPaint(painter: NoseOverlayPainter()),
           Positioned(
             left: 0,
             right: 0,
             bottom: 18,
-            child: ValueListenableBuilder<double>(
-              valueListenable: _steadiness,
-              builder: (context, steadiness, _) => _CaptureHud(
-                steadiness: steadiness,
-                capturing: _capturing,
-                autoCapture: _canAutoCapture && _streaming,
-                onShutter: _capture,
-                onPickGallery: widget.onPickGallery,
-              ),
+            child: _CaptureHud(
+              capturing: _capturing,
+              onShutter: _capture,
+              onPickGallery: widget.onPickGallery,
             ),
           ),
         ],
@@ -241,30 +178,19 @@ class _NoseCameraViewState extends State<NoseCameraView>
   }
 }
 
-/// Guidance + manual shutter. The copy is the honest half of this feature: it
-/// tells the user what to *do* ("hold steady"), never what the app *knows*.
+/// Manual shutter + gallery picker. The copy is the honest half of this
+/// feature: it tells the user what to *do* ("line up, then tap"), never what
+/// the app *knows*.
 class _CaptureHud extends StatelessWidget {
   const _CaptureHud({
-    required this.steadiness,
     required this.capturing,
-    required this.autoCapture,
     required this.onShutter,
     required this.onPickGallery,
   });
 
-  final double steadiness;
   final bool capturing;
-  final bool autoCapture;
   final VoidCallback onShutter;
   final VoidCallback onPickGallery;
-
-  String get _hint {
-    if (capturing) return 'Got it! 📸';
-    if (!autoCapture) return 'Line up their nose, then tap';
-    if (steadiness >= 1.0) return 'Perfect — hold it!';
-    if (steadiness > 0.35) return 'Nearly… keep still';
-    return 'Line up their nose and hold steady';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +204,7 @@ class _CaptureHud extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.chip),
           ),
           child: Text(
-            _hint,
+            capturing ? 'Got it! 📸' : 'Line up their nose, then tap',
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -290,14 +216,6 @@ class _CaptureHud extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _RoundIcon(
-              icon: Icons.photo_library_rounded,
-              onTap: onPickGallery,
-              tooltip: 'Choose from gallery',
-            ),
-            const SizedBox(width: 26),
-            // Always available: auto-capture is an assist, never a cage. If the
-            // dog won't hold still, the human still gets their shot.
             GestureDetector(
               onTap: capturing ? null : onShutter,
               child: Container(
@@ -324,41 +242,47 @@ class _CaptureHud extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 26),
-            const SizedBox(width: 44),
           ],
         ),
+        const SizedBox(height: 14),
+        _GalleryButton(onTap: onPickGallery),
       ],
     );
   }
 }
 
-class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({
-    required this.icon,
-    required this.onTap,
-    required this.tooltip,
-  });
+/// A labeled button, not a bare icon — the gallery path needs to be findable,
+/// not just present.
+class _GalleryButton extends StatelessWidget {
+  const _GalleryButton({required this.onTap});
 
-  final IconData icon;
   final VoidCallback onTap;
-  final String tooltip;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.5),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: Colors.white, size: 20),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.chip),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(AppRadius.chip),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.photo_library_rounded, color: Colors.white, size: 18),
+            SizedBox(width: 8),
+            Text(
+              'Choose from gallery instead',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,8 +1,4 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-
-import '../../../core/theme/app_colors.dart';
 
 /// Builds a dog-nose silhouette inscribed in [rect]: a wide, soft-shouldered
 /// pad that tapers to a philtrum notch at the bottom. Symmetric by construction
@@ -54,21 +50,17 @@ Path _nostrilPath(Rect rect, {required bool left}) {
   return path.transform(matrix.storage);
 }
 
-/// The scan viewfinder overlay: a dimming scrim with a nose-shaped hole, the
-/// nose outline, nostrils, philtrum, and a steadiness progress arc.
+/// The scan viewfinder overlay: a dimming scrim with a nose-shaped hole, plus
+/// the nose outline, nostrils, and philtrum as framing hints.
 ///
-/// **What [steadiness] means, and what it does not.** It is the fraction of the
-/// hold-still window the *scene* has been visually stable for — computed from
-/// frame-to-frame luminance change. It is **not** nose detection: nothing here
-/// knows whether a nose (or a doorknob) is inside the reticle. There is no
-/// on-device detector yet (F-008 lands at M2), so the reticle is an aiming
-/// guide that trusts the human, and the copy must never claim otherwise
-/// (Principle 5 · TD-BETA-NOSE).
+/// **Purely static.** Nothing here detects a nose (or anything else) — there
+/// is no on-device detector (F-008 is server-side, M2), so this is an aiming
+/// guide the human interprets, never a claim of detection (Principle 5 ·
+/// TD-BETA-NOSE). An earlier version added a "steadiness" glow/arc that lit
+/// up from frame-to-frame stillness alone — visually implying detection that
+/// didn't exist, and triggering on *any* held-still scene. Removed 2026-07-25.
 class NoseOverlayPainter extends CustomPainter {
-  const NoseOverlayPainter({required this.steadiness});
-
-  /// 0.0 → 1.0. At 1.0 the caller freezes the frame and scans.
-  final double steadiness;
+  const NoseOverlayPainter();
 
   /// The reticle's rect for a given viewport — also used for hit-framing copy.
   static Rect reticleRect(Size size) {
@@ -95,17 +87,14 @@ class NoseOverlayPainter extends CustomPainter {
     canvas.drawPath(nose, Paint()..blendMode = BlendMode.clear);
     canvas.restore();
 
-    final settled = steadiness >= 1.0;
-    final outlineColour = settled ? AppColors.clover : Colors.white;
-
-    // Nose outline.
+    // Nose outline — always white; nothing to signal, so nothing changes it.
     canvas.drawPath(
       nose,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
         ..strokeJoin = StrokeJoin.round
-        ..color = outlineColour.withValues(alpha: 0.95),
+        ..color = Colors.white.withValues(alpha: 0.95),
     );
 
     // Nostrils + philtrum: guides for *how close* to get. Thin, so they read as
@@ -113,7 +102,7 @@ class NoseOverlayPainter extends CustomPainter {
     final hint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6
-      ..color = outlineColour.withValues(alpha: 0.55);
+      ..color = Colors.white.withValues(alpha: 0.55);
     canvas.drawPath(_nostrilPath(rect, left: true), hint);
     canvas.drawPath(_nostrilPath(rect, left: false), hint);
     canvas.drawLine(
@@ -121,25 +110,8 @@ class NoseOverlayPainter extends CustomPainter {
       Offset(rect.center.dx, rect.bottom - rect.height * 0.02),
       hint,
     );
-
-    // Steadiness arc, sweeping clockwise from 12 o'clock around the reticle.
-    if (steadiness > 0) {
-      final arcRect = rect.inflate(rect.width * 0.09);
-      canvas.drawArc(
-        arcRect,
-        -math.pi / 2,
-        2 * math.pi * steadiness.clamp(0.0, 1.0),
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..strokeCap = StrokeCap.round
-          ..color = settled ? AppColors.clover : AppColors.honey,
-      );
-    }
   }
 
   @override
-  bool shouldRepaint(NoseOverlayPainter oldDelegate) =>
-      oldDelegate.steadiness != steadiness;
+  bool shouldRepaint(NoseOverlayPainter oldDelegate) => false;
 }
