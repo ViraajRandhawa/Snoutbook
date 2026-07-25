@@ -1,0 +1,9 @@
+{
+  "projects": {
+    "dev": "pawid-app-dev2",
+    "prod": "pawid-app-prod2",
+    "default": "pawid-app-dev2"
+  },
+  "targets": {},
+  "etags": {}
+}

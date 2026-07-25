@@ -8,7 +8,7 @@
 
 | | **dev** | **prod** |
 |---|---|---|
-| Firebase project | `pawid-app-dev` | `pawid-app-prod` |
+| Firebase project | `pawid-app-dev2` | `pawid-app-prod2` |
 | Data | Disposable; wipe freely | Real from M3 pilot onward; never wiped |
 | AI service | Local `uvicorn` (default) or `pawid-ai-dev` Cloud Run | `pawid-ai` Cloud Run, `asia-south1` |
 | App flavor | `dev` (points at dev project + local/dev service URL) | `prod` |

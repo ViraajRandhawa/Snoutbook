@@ -10,10 +10,15 @@ Severity scale and row format are defined in the [template](../00-meta/templates
 
 | ID | Symptom | Sev | Status | Area | Found | Resolution |
 |---|---|---|---|---|---|---|
-| *(none yet — the code hasn't been written, so the bugs haven't either)* | | | | | | |
+| BUG-001 | AI service Cloud Run container fails to boot: `rebuild_index()` runs a Firestore collection-group query (`photos` × `embeddingModelId`) with no matching index declared in `firestore.indexes.json` — `FailedPrecondition` on every boot | S1 | Resolved | ai-service/backend | 2026-07-23 | Added `fieldOverrides` entries for `photos.embeddingModelId` and `photos.type` (the latter used by `backfill_embeddings.py`, same gap) to `firestore.indexes.json`; deployed to both projects. First real Cloud Run deploy this project has had (prior attempts were billing-blocked), so this code path had never run against real Firestore before |
 
-Next available ID: **BUG-001**.
+Next available ID: **BUG-002**.
 
 ## Details
 
-*(Subsections `### BUG-###` for any bug needing repro steps or an investigation trail — format in the [template](../00-meta/templates/template-bug.md).)*
+### BUG-001
+
+- **Repro:** Deploy `ai-service` to Cloud Run with `STUB_PIPELINE=false` against any fresh Firestore project and no `photos` collection-group index; the app's startup lifespan calls `build_pipeline` → `rebuild_index` → `iter_active_embeddings`, which runs `collection_group("photos").where(embeddingModelId == ...)`. Firestore rejects collection-group queries without an explicit index, even for a single equality filter.
+- **Expected / actual:** Expected the container to boot with an empty index (0 registered dogs). Actual: unhandled `FailedPrecondition` during the FastAPI lifespan startup, container never opens its port, Cloud Run health check times out and rolls back the revision.
+- **Notes:** No regression test added — this is infra config (`firestore.indexes.json`), not app code; `firebase deploy --only firestore:indexes` deploying an empty/incomplete `fieldOverrides: []` is the actual failure mode, and there's no automated check that the declared indexes cover every collection-group query in `app/admin/firebase.py`. Worth a lint/test pass over that mapping if this recurs.
+- **Fix:** `firestore.indexes.json` — two `fieldOverrides` entries (`embeddingModelId`, `type`), both `ASCENDING` / `COLLECTION_GROUP` scope. Verified by successful `pawid-ai-dev` deploy + a live `/v1/analyze` call through the public URL, 2026-07-23.

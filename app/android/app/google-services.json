@@ -1,26 +1,51 @@
 {
   "project_info": {
-    "project_number": "796511637696",
-    "project_id": "pawid-app-dev",
-    "storage_bucket": "pawid-app-dev.firebasestorage.app"
+    "project_number": "176910634345",
+    "project_id": "pawid-app-dev2",
+    "storage_bucket": "pawid-app-dev2.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:796511637696:android:cff152b5cac323727b5d25",
+        "mobilesdk_app_id": "1:176910634345:android:ebb8def30d96c3ad6641f8",
         "android_client_info": {
           "package_name": "com.pawid.pawid"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "176910634345-fal65lc8i6g1h1a9fatipqd2s3gp7mfl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.pawid.pawid",
+            "certificate_hash": "e1ba2832b7df6dda9e3d407f0121f158a81baa99"
+          }
+        },
+        {
+          "client_id": "176910634345-0pkb8ipqmhujeesgfmngv0smfjks5pln.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyDFW2bT2C0srDTLbfV-MF7Z0L9nFJWea28"
+          "current_key": "AIzaSyDYJbrsQfddtqNsfFnxzKvx5gjvNjkN74s"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "176910634345-0pkb8ipqmhujeesgfmngv0smfjks5pln.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "176910634345-5shr42tc0rr7ugme39adbebha4lr3h4h.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.pawid.pawid"
+              }
+            }
+          ]
         }
       }
     }

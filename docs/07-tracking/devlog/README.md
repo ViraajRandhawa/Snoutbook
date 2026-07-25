@@ -8,6 +8,8 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-23 | 002 | [AI service deployed to Cloud Run](2026-07-23-002-ai-service-cloud-run-deploy.md) | Finish what session 001 left open: enable Auth providers, deploy the AI service to Cloud Run for real, and verify it actually works end-to-end |
+| 2026-07-23 | 001 | [GCP/Firebase account migration](2026-07-23-001-gcp-account-migration.md) | Move all GCP/Firebase infrastructure to a new Google account (`pawid-app-dev2`/`pawid-app-prod2`) and get the repo pointed at the new projects |
 | 2026-07-19 | 001 | [Merge M2 AI pipeline into main](2026-07-19-001-merge-m2-ai-pipeline.md) | Reconcile `feat/M2-ai-pipeline` (real F-007/008/009/010) onto `main`'s F-007 shell, keeping the pipeline branch's superset architecture; delete the branch |
 | 2026-07-18 | 001 | [F-007 AI-service shell](2026-07-18-001-f007-service-shell.md) | M1's remainder is owner/field/device work, so build the next code frontier — M2's F-007 shell: all `/v1` routes + spec-exact models, token auth, error envelope + JSON logging, lazy Firebase admin layer, Dockerfile, 47 tests |
 | 2026-07-17 | 001 | [M0 closed (v0.0.1); M1 code complete](2026-07-17-001-m0-closed-m1-code-complete.md) | Review whatever's left in M0 and M1 and complete it all: F-002 auth, wizard (F-003/4/5), profile (F-006), rules v1 + emulator suite |

@@ -47,28 +47,27 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAi5MXIZNKCMoyoX1nnmsmBv41C0i6SCzs',
-    appId: '1:796511637696:web:92c0c6ce49ebce157b5d25',
-    messagingSenderId: '796511637696',
-    projectId: 'pawid-app-dev',
-    authDomain: 'pawid-app-dev.firebaseapp.com',
-    storageBucket: 'pawid-app-dev.firebasestorage.app',
+    apiKey: 'AIzaSyAqxOpJ10GQ0hoB3BiT-Jl9ipdZGBC768k',
+    appId: '1:176910634345:web:009372680ed381f56641f8',
+    messagingSenderId: '176910634345',
+    projectId: 'pawid-app-dev2',
+    authDomain: 'pawid-app-dev2.firebaseapp.com',
+    storageBucket: 'pawid-app-dev2.firebasestorage.app',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyDFW2bT2C0srDTLbfV-MF7Z0L9nFJWea28',
-    appId: '1:796511637696:android:cff152b5cac323727b5d25',
-    messagingSenderId: '796511637696',
-    projectId: 'pawid-app-dev',
-    storageBucket: 'pawid-app-dev.firebasestorage.app',
+    apiKey: 'AIzaSyDYJbrsQfddtqNsfFnxzKvx5gjvNjkN74s',
+    appId: '1:176910634345:android:ebb8def30d96c3ad6641f8',
+    messagingSenderId: '176910634345',
+    projectId: 'pawid-app-dev2',
+    storageBucket: 'pawid-app-dev2.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyDKlO_gS0JyYBlcKi9oATBsR_fpjVIyoWI',
-    appId: '1:796511637696:ios:ccf232518c4a36487b5d25',
-    messagingSenderId: '796511637696',
-    projectId: 'pawid-app-dev',
-    storageBucket: 'pawid-app-dev.firebasestorage.app',
+    apiKey: 'AIzaSyDh7xpTOoShnfb6JOM3zMGeWX2V8VKRffQ',
+    appId: '1:176910634345:ios:abb53710c73506c86641f8',
+    messagingSenderId: '176910634345',
+    projectId: 'pawid-app-dev2',
+    storageBucket: 'pawid-app-dev2.firebasestorage.app',
     iosBundleId: 'com.pawid.pawid',
   );
 }
