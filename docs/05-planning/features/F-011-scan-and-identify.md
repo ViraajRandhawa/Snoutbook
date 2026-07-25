@@ -1,7 +1,7 @@
 # F-011: Scan & Identify (End-to-End)
 
 > **Purpose:** Specifies the core loop — scan camera, analysis, band-driven verdict UX, profile/registration handoffs, and scan recording.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** Active
 > **Milestone:** [M3](../milestones/M3-scan-and-identify.md) · **Priority:** P1 · **Complexity:** L (UI flow + integration + calibration support) · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [Flow C](../../01-product/user-flows.md#flow-c--scan-a-dog-the-core-loop) · [S-05/S-06](../../01-product/screens.md#s-05--scan-camera) · [ADR-0010](../../02-architecture/decisions/ADR-0010-confidence-bands.md) · [Confidence & Matching](../../03-ai/confidence-and-matching.md)
 
@@ -29,7 +29,7 @@ As anyone meeting a dog, I want to point my phone at it and within seconds eithe
 
 ## Tasks
 
-- [ ] **F011-T1** — AI client: typed `/v1/analyze` call (multipart, auth header, timeout, `WARMING_UP` bounded auto-retry) mirroring the [spec](../../02-architecture/api-spec.md#post-v1analyze); error → AppError mapping *(M)*
+- [~] **F011-T1** — AI client: typed `/v1/analyze` call (multipart, auth header, timeout, `WARMING_UP` bounded auto-retry) mirroring the [spec](../../02-architecture/api-spec.md#post-v1analyze); error → AppError mapping *(M)* — **partial, 2026-07-23:** `AiClient` (`app/lib/data/ai_client/ai_client.dart`) does the multipart call + auth header + band/candidate mapping, wired into `ScanController`/`scan_screen`, replacing `MockRecognitionService` ([TD-BETA-AI](../../07-tracking/tech-debt.md) resolved). Built to unblock `field-v1` field validation on a real device. **Remaining:** no `WARMING_UP` bounded retry, no dedicated `AppError` mapping (falls through to the generic error state), no unit tests for this client specifically
 - [ ] **F011-T2** — S-05 scan camera: F-004 viewfinder + framing guide + gallery path; capture → analyzing state *(M)*
 - [ ] **F011-T3** — Analyzing experience: staged copy, cold-start variant after 5 s, cancel *(S)*
 - [ ] **F011-T4** — S-06 HIGH: hero reveal ("Meet Bruno") → profile; "Not this dog?" → candidate list → no-match path *(M)*

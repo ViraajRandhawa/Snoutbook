@@ -28,7 +28,7 @@ Future<void> main() async {
         // fails and the app holds at the sign-in screen — by design: failing
         // visibly beats a fake identity writing to a chat room.
         //
-        //   Firebase console → pawid-app-dev → Build → Authentication
+        //   Firebase console → pawid-app-dev2 → Build → Authentication
         //   → Get started → Sign-in method → Anonymous → Enable → Save
         //
         // See docs/07-tracking/tech-debt.md (TD-BETA-AUTH) and

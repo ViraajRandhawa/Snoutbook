@@ -61,6 +61,11 @@ dependencies:
   # ADR-0014 privacy assertion is unit-testable in the VM with no device — the
   # re-encode drops metadata by construction (decision-log 2026-07-17).
   image: ^4.3.0
+  # F-011: the AI client's multipart POST to /v1/analyze. Dart-team maintained,
+  # was already a transitive dep of the Firebase plugins — promoted to direct
+  # since we now call it ourselves (coding-standards: no undeclared reliance on
+  # transitive deps).
+  http: ^1.2.0
 
 dev_dependencies:
   flutter_test:

@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-07-23 | 003 | [Push to main + scan flow wired to real AI](2026-07-23-003-scan-real-ai-wiring.md) | Push all migration/deploy work to `main`; discover and fix the scan flow never actually calling the AI service, before the owner field-tests it |
 | 2026-07-23 | 002 | [AI service deployed to Cloud Run](2026-07-23-002-ai-service-cloud-run-deploy.md) | Finish what session 001 left open: enable Auth providers, deploy the AI service to Cloud Run for real, and verify it actually works end-to-end |
 | 2026-07-23 | 001 | [GCP/Firebase account migration](2026-07-23-001-gcp-account-migration.md) | Move all GCP/Firebase infrastructure to a new Google account (`pawid-app-dev2`/`pawid-app-prod2`) and get the repo pointed at the new projects |
 | 2026-07-19 | 001 | [Merge M2 AI pipeline into main](2026-07-19-001-merge-m2-ai-pipeline.md) | Reconcile `feat/M2-ai-pipeline` (real F-007/008/009/010) onto `main`'s F-007 shell, keeping the pipeline branch's superset architecture; delete the branch |

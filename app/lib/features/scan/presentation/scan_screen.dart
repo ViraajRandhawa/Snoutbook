@@ -19,9 +19,12 @@ import 'nose_camera_view.dart';
 /// Two honesty notes that outrank any UI polish here:
 ///  1. The freeze is triggered by **stillness**, not nose detection — nothing
 ///     on-device can recognise a nose yet (F-008, M2 · TD-BETA-NOSE).
-///  2. The recognition is a labelled **mock** in the beta (TD-BETA-AI); nose
-///     prints are captured but never matched in V1 (ADR-0009). Every result on
-///     this screen says so.
+///  2. Recognition is **real** (F-011: the photo is sent to the deployed AI
+///     service and matched against registered dogs' embeddings) but its
+///     accuracy is **not yet validated** — confidence thresholds are
+///     uncalibrated placeholders until the `field-v1` bake-off runs (TD-003).
+///     Every result on this screen says so; nose prints are captured but
+///     never matched in V1 (ADR-0009).
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -35,7 +38,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<void> _onCaptured(Uint8List bytes) async {
     if (!mounted) return;
     setState(() => _photo = bytes);
-    await ref.read(scanControllerProvider.notifier).analyze();
+    await ref.read(scanControllerProvider.notifier).analyze(bytes);
   }
 
   Future<void> _pickFromGallery() async {
@@ -79,8 +82,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 }
 
-/// TD-BETA-AI: the scan is a labelled demo. This banner is not decoration —
-/// it's the thing standing between a demo and a lie about identifying a dog.
+/// TD-003: thresholds are uncalibrated placeholders until the `field-v1`
+/// bake-off runs. This banner is not decoration — it's the thing standing
+/// between "real model, unproven accuracy" and a lie about identifying a dog.
 class _MockBanner extends StatelessWidget {
   const _MockBanner();
 
@@ -98,7 +102,8 @@ class _MockBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Demo recognition — matches are made up, not real AI yet.',
+              'Real AI, unvalidated — matches use the real model, but '
+              'accuracy hasn’t been field-tested yet.',
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
@@ -243,7 +248,7 @@ class _ScanResultView extends StatelessWidget {
                           Text(dog.name, style: theme.textTheme.titleLarge),
                           const SizedBox(height: 2),
                           Text(
-                            '$pct% match (simulated)',
+                            '$pct% match',
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: AppColors.mocha),
                           ),

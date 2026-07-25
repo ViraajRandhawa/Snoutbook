@@ -7,8 +7,8 @@ enum ScanBand { high, mid, low }
 /// data-model.md relevant to the beta's mock recognition.
 enum ScanOutcome { match, uncertain, noMatch }
 
-/// The result the scan screen renders. Domain type produced by the recognition
-/// service (mock in the beta, the AI client from F-011 onward).
+/// The result the scan screen renders — produced by the real AI client
+/// (F-011) from the service's `/v1/analyze` response.
 class ScanResult {
   const ScanResult({
     required this.outcome,
@@ -20,7 +20,5 @@ class ScanResult {
   final ScanOutcome outcome;
   final ScanBand band;
   final Dog? matchedDog;
-  final double? score; // 0..1 similarity, as the service would return
-
-  bool get isMock => true; // beta: recognition is always mocked (see below)
+  final double? score; // 0..1 similarity, as the service returns it
 }

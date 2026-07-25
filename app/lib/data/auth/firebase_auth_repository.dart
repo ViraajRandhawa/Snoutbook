@@ -35,6 +35,12 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<String?> idToken() async {
+    final user = _auth.currentUser ?? await _auth.authStateChanges().first;
+    return user?.getIdToken();
+  }
+
+  @override
   Future<AppUser> signInWithEmail(String email, String password) =>
       _run(() async {
         final credential = await _auth.signInWithEmailAndPassword(

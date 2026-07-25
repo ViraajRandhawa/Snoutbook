@@ -348,6 +348,9 @@ class _FailingAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<String?> idToken() async => null;
+
+  @override
   Future<AppUser> signInWithEmail(String email, String password) =>
       throw AuthFailure(kind);
 
