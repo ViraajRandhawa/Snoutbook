@@ -201,7 +201,16 @@ def band_for(candidates: list[Candidate], settings: Settings) -> str:
 
 
 def build_match(candidates: list[Candidate], settings: Settings) -> Match:
-    """Assemble the match block: band + best-first candidates (<=3; empty on low)."""
-    band = band_for(candidates, settings)
-    surfaced = [] if band == "low" else candidates[:3]
-    return Match(band=band, candidates=surfaced)
+    """Assemble the match block: band + best-first candidates (<=3), on every band.
+
+    ADR-0020: `low` no longer hides its candidates. The band still decides how the app
+    *speaks* — assert (high), ask (mid), hedge (low) — but a dead-end "no match found"
+    throws away information the service already computed and ends the scan on nothing.
+    Surfacing the closest dog with its real score lets the app say "closest we know,
+    and probably not them" instead. The anti-false-`high` property is untouched: this
+    changes the payload of `low`, never the thresholds that let a match claim `high`.
+
+    Candidates come back empty only when there genuinely are none (empty index / no
+    neighbors) — the one case where there is no dog to show.
+    """
+    return Match(band=band_for(candidates, settings), candidates=candidates[:3])

@@ -5,9 +5,14 @@ enum ScanBand { high, mid, low }
 
 /// Outcome of one scan — a subset of the `scans.outcome` vocabulary in
 /// data-model.md. [rejected] is the quality gate turning away the photo
-/// itself (no dog found, or too blurry/small) — distinct from [noMatch],
-/// which means a dog *was* found but isn't in the registered gallery yet.
-enum ScanOutcome { match, uncertain, noMatch, rejected }
+/// itself (no dog found, or too blurry/small); the other four all mean a dog
+/// *was* found, and differ only in how strongly we may speak about who it is.
+///
+/// [weak] is ADR-0019's addition: the `low` band now still carries the closest
+/// registered dog, so a scan ends on "closest we know, probably not them —
+/// want to introduce us?" rather than a dead end. [noMatch] survives for the
+/// one case where there is genuinely nobody to show: an empty gallery.
+enum ScanOutcome { match, uncertain, weak, noMatch, rejected }
 
 /// Why the quality gate rejected a photo (api-spec.md's `NO_DOG_DETECTED` /
 /// `LOW_QUALITY` error codes) — drives which retake tip the UI shows.

@@ -44,7 +44,7 @@ and **which rule applies depends on whether there is a field to compare against.
 |---|---|---|
 | `high` | `s1 ≥ 0.70` **and** `margin ≥ 0.12` | "Meet Bruno." + escape hatch |
 | `mid` | `s1 ≥ 0.55` | "Is it one of these?" (≤ 3 candidates) |
-| `low` | otherwise (incl. empty index) | "Nobody knows this dog yet" → register |
+| `low` | otherwise (incl. empty index) | "Closest we know" + `N% similar` + "we may not know this dog yet" → register |
 
 **Regime B — a real field.** Absolute similarity alone stops being evidence, because with enough dogs on file somebody always looks similar. `high` must clear all three bars:
 
@@ -55,6 +55,8 @@ and **which rule applies depends on whether there is a field to compare against.
 | `low` | otherwise |
 
 The bar therefore tightens by itself as the gallery grows, which no fixed number could do. Every scan logs `separation` (`null` marks Regime A), so a band is always explicable after the fact.
+
+**What a band decides, and what it does not.** The rules above choose the band; they never decide whether a dog is shown. **Every band returns its ≤ 3 candidates, `low` included** ([ADR-0020](../02-architecture/decisions/ADR-0020-scan-always-surfaces-closest-dog.md)) — the band governs the register the app speaks in (assert / ask / hedge), so a `low` result renders as "Closest we know · `N% similar`" beside an invitation to register, never as a dead end. Empty candidates mean an empty index or no neighbours, nothing else. `low` results are shown but are **never identifications**: they must not drive temperament display, the duplicate-registration guard, or any auto-linking. The overlap documented immediately below is exactly why that copy hedges as hard as it does.
 
 **Where these numbers came from (2026-07-26).** The previous `0.80 / 0.60 / margin 0.05` had never been measured against anything; they were set at Dev-OS inception as explicit placeholders. Measured on real photos of a real registered dog ([`spot-v0`](model-registry.md#evaluation-sets)), two photos of one dog in different poses score **0.66–0.76** — so the 0.80 bar was unreachable by any genuine cross-photo match, and only a scan of the *identical registered image* ever cleared it ([BUG-008](../07-tracking/bugs.md)). `margin_min` rose from 0.05 to 0.12 because measured wrong answers had a *median* margin of 0.036 — a 0.05 gap sat inside the noise of being confidently wrong.
 
@@ -78,4 +80,4 @@ Design intent behind the shape:
 
 ## Duplicate-registration guard
 
-Registration's first-photo check ([Flow B](../01-product/user-flows.md#flow-b--register-a-dog-deliberate)) reuses this exact policy: `high` or `mid` results surface "Is this already Bruno?" before a duplicate identity is created. Same pipeline, same thresholds — no special case.
+Registration's first-photo check ([Flow B](../01-product/user-flows.md#flow-b--register-a-dog-deliberate)) reuses this exact policy: `high` or `mid` results surface "Is this already Bruno?" before a duplicate identity is created. Same pipeline, same thresholds — no special case. `low` candidates, now that they are returned ([ADR-0020](../02-architecture/decisions/ADR-0020-scan-always-surfaces-closest-dog.md)), are **not** surfaced here: interrupting a registration over a weak likeness would train users to dismiss the prompt that exists to catch real duplicates.

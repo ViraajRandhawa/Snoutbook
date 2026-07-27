@@ -107,8 +107,17 @@ def test_separation_is_unchanged_by_a_shift_in_embedder_scale() -> None:
     assert shifted == pytest.approx(baseline, abs=0.02)
 
 
-def test_build_match_hides_candidates_on_low() -> None:
+def test_build_match_surfaces_candidates_on_low() -> None:
+    # ADR-0020: `low` carries its closest candidate rather than dead-ending the
+    # scan. The band still says "don't assert this" — the app hedges the copy.
     match = build_match([Candidate(dogId="A", score=0.4)], SETTINGS)
+    assert match.band == "low"
+    assert [c.dog_id for c in match.candidates] == ["A"]
+
+
+def test_build_match_empty_only_when_nothing_ranked() -> None:
+    # The one honest no-candidate case: an empty index / no neighbors at all.
+    match = build_match([], SETTINGS)
     assert match.band == "low"
     assert match.candidates == []
 

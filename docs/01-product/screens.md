@@ -61,7 +61,8 @@ The M1 visual-identity minimum, as shipped (decision-log 2026-07-15 "cozy/cute";
 - **Contents by state** (bands per [ADR-0010](../02-architecture/decisions/ADR-0010-confidence-bands.md)):
   - **HIGH:** hero card — photo, "Meet **Bruno**", key facts line; tap → S-08. Escape: "Not this dog?" → candidate list → no-match path.
   - **MID:** "Is it one of these?" — up to 3 candidate cards (photo, name, area); "None of these" → no-match block.
-  - **NO-MATCH:** warm empty state — "Nobody knows this dog yet"; CTA "Give them a name" → registration wizard with scan photo pre-filled.
+  - **LOW (weak):** the scan never dead-ends ([ADR-0020](../02-architecture/decisions/ADR-0020-scan-always-surfaces-closest-dog.md)) — "Closest we know" + the nearest dog's card labelled `N% **similar**` (not "match"), then the hedge "We may not know this dog yet…" and CTA "Register this dog". The wording is the safety mechanism at this band, not decoration: it must read as a shrug, never as an identification.
+  - **NO-MATCH (empty gallery only):** warm empty state — "No dogs to compare with yet"; CTA → registration wizard with scan photo pre-filled.
   - **REJECTED:** reason + retake tips ("Get closer", "Hold steady") → back to S-05.
   - **ANALYZING (transient):** staged progress copy ("Looking for the dog… reading their features…"); cold-start variant ("Waking up the dog finder…") after 5 s.
 - **Nav:** → S-08 / → registration wizard / → S-05.

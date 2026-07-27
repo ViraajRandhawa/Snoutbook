@@ -69,7 +69,7 @@ Private record of one scan attempt, written by the app after the [`/v1/analyze`]
 | `scannedBy` | string | userId |
 | `createdAt` | timestamp | |
 | `photoPath` | string? | `scans/{scanId}.jpg` — retained for history UI and future evaluation datasets ([AI Roadmap](../03-ai/ai-roadmap.md)); absent if upload failed |
-| `outcome` | string | `match` \| `uncertain_confirmed` \| `uncertain_none` \| `no_match` \| `registered_new` \| `rejected` \| `error` |
+| `outcome` | string | `match` \| `uncertain_confirmed` \| `uncertain_none` \| `weak_shown` \| `no_match` \| `registered_new` \| `rejected` \| `error`. `weak_shown` = a `low`-band closest dog was displayed as a hedged likeness ([ADR-0020](decisions/ADR-0020-scan-always-surfaces-closest-dog.md)); `no_match` now means only the empty gallery |
 | `matchedDogId` | string? | set for `match` and `uncertain_confirmed` (user's confirmation — valuable ground truth) |
 | `candidates` | array\<map\>? | `[ { dogId, score } ]` ≤ 3, as returned by the service |
 | `band` | string? | `high` \| `mid` \| `low` as returned |

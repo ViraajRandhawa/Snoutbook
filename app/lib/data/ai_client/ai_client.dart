@@ -213,41 +213,35 @@ class AiClient {
     final band = _parseBand(match['band'] as String?);
     final rawCandidates = match['candidates'] as List<dynamic>? ?? const [];
 
-    // Spec: `low` band implies empty/omitted candidates; treated identically
-    // here regardless, so a malformed-but-200 response still renders honestly.
-    if (band == ScanBand.low || rawCandidates.isEmpty) {
-      return ScanResult(outcome: ScanOutcome.noMatch, band: band);
+    final byId = {for (final dog in candidates) dog.id: dog};
+
+    // Walk the candidates in rank order and take the best one this device can
+    // actually render. Only the top candidate used to be considered, so a dog
+    // missing from a stale local list collapsed the whole scan to "no match"
+    // even when the service's #2 was right here — ADR-0020's "always show the
+    // closest dog we can" starts with not discarding one we already have.
+    for (final raw in rawCandidates) {
+      final candidate = raw as Map<String, dynamic>;
+      final dog = byId[candidate['dogId'] as String?];
+      if (dog == null) continue;
+      return ScanResult(
+        outcome: switch (band) {
+          ScanBand.high => ScanOutcome.match,
+          ScanBand.mid => ScanOutcome.uncertain,
+          ScanBand.low => ScanOutcome.weak,
+        },
+        band: band,
+        matchedDog: dog,
+        score: (candidate['score'] as num?)?.toDouble(),
+        // Absent from the payload when the service had no location to compare on
+        // either side — stays null, which the UI reads as "unknown", not "no".
+        nearby: candidate['nearby'] as bool?,
+      );
     }
 
-    final top = rawCandidates.first as Map<String, dynamic>;
-    final dogId = top['dogId'] as String?;
-    final score = (top['score'] as num?)?.toDouble();
-
-    Dog? matchedDog;
-    for (final dog in candidates) {
-      if (dog.id == dogId) {
-        matchedDog = dog;
-        break;
-      }
-    }
-    if (matchedDog == null) {
-      // The service's top candidate isn't in this device's currently-loaded
-      // dog list (e.g. a stale local cache) — render the honest no-match
-      // state rather than a card with no dog behind it.
-      return ScanResult(outcome: ScanOutcome.noMatch, band: band);
-    }
-
-    return ScanResult(
-      outcome: band == ScanBand.high
-          ? ScanOutcome.match
-          : ScanOutcome.uncertain,
-      band: band,
-      matchedDog: matchedDog,
-      score: score,
-      // Absent from the payload when the service had no location to compare on
-      // either side — stays null, which the UI reads as "unknown", not "no".
-      nearby: top['nearby'] as bool?,
-    );
+    // Nobody to show: an empty gallery (nothing registered yet), or every
+    // candidate the service ranked is absent from this device's dog list.
+    return ScanResult(outcome: ScanOutcome.noMatch, band: band);
   }
 
   ScanBand _parseBand(String? raw) => switch (raw) {

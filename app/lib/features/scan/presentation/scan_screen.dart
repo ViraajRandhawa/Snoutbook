@@ -221,32 +221,53 @@ class _ScanResultView extends StatelessWidget {
       );
     }
 
+    // Only reachable with an empty gallery — nobody registered to compare
+    // against. Every other outcome has a dog to show (ADR-0019).
     if (result.outcome == ScanOutcome.noMatch || result.matchedDog == null) {
       return _ResultMessage(
-        emoji: '🤔',
-        title: 'No match found',
-        subtitle: "We don't know this one yet. Want to introduce them?",
+        emoji: '🐾',
+        title: 'No dogs to compare with yet',
+        subtitle: 'Nobody has been introduced around here. Want this one to be '
+            'the first?',
         onReset: onReset,
-        extraAction: FilledButton.icon(
-          onPressed: () => context.pushReplacement('/register'),
-          icon: const Icon(Icons.favorite_rounded),
-          label: const Text('Register this dog'),
-        ),
+        extraAction: _registerButton(context),
       );
     }
 
     final dog = result.matchedDog!;
-    final pct = ((result.score ?? 0) * 100).round();
+    final pct = (((result.score ?? 0) * 100).round()).clamp(0, 100);
     final confident = result.outcome == ScanOutcome.match;
+    final weak = result.outcome == ScanOutcome.weak;
+
+    // ADR-0019: a scan always ends on a dog, but the copy carries the honesty.
+    // `weak` must read as a shrug, never as an identification — the whole
+    // anti-false-match protection at this band lives in these words.
+    final (emoji, heading, blurb) = switch (result.outcome) {
+      ScanOutcome.match => (
+        '🎉',
+        'Match found',
+        'We think this is a dog you can meet again.',
+      ),
+      ScanOutcome.weak => (
+        '🤔',
+        'Closest we know',
+        "This is the nearest dog in our gallery — but it's a weak likeness.",
+      ),
+      _ => (
+        '🤔',
+        'Possible match',
+        'This might be someone we know — take a closer look.',
+      ),
+    };
 
     return ListView(
       children: [
         Row(
           children: [
-            Text(confident ? '🎉' : '🤔', style: const TextStyle(fontSize: 20)),
+            Text(emoji, style: const TextStyle(fontSize: 20)),
             const SizedBox(width: 8),
             Text(
-              confident ? 'Match found' : 'Possible match',
+              heading,
               style: theme.textTheme.titleMedium?.copyWith(
                 color: confident ? AppColors.clover : AppColors.cocoa,
               ),
@@ -255,9 +276,7 @@ class _ScanResultView extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          confident
-              ? 'We think this is a dog you can meet again.'
-              : 'This might be someone we know — take a closer look.',
+          blurb,
           style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
         ),
         const SizedBox(height: AppSpace.m),
@@ -283,7 +302,7 @@ class _ScanResultView extends StatelessWidget {
                           Text(dog.name, style: theme.textTheme.titleLarge),
                           const SizedBox(height: 2),
                           Text(
-                            '$pct% match',
+                            weak ? '$pct% similar' : '$pct% match',
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: AppColors.mocha),
                           ),
@@ -316,6 +335,25 @@ class _ScanResultView extends StatelessWidget {
             ),
           ),
         ),
+        if (weak) ...[
+          const SizedBox(height: AppSpace.m),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.blushSoft,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+            ),
+            child: Text(
+              'We may not know this dog yet. If they’re new around here, give '
+              'them a name and they’ll be recognised next time.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.cocoa,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.m),
+          _registerButton(context),
+        ],
         const SizedBox(height: AppSpace.l),
         OutlinedButton.icon(
           onPressed: onReset,
@@ -326,6 +364,14 @@ class _ScanResultView extends StatelessWidget {
     );
   }
 }
+
+/// Shared CTA for both "we might not know this dog" paths (weak match and the
+/// empty-gallery case) — same destination, same wording.
+Widget _registerButton(BuildContext context) => FilledButton.icon(
+  onPressed: () => context.pushReplacement('/register'),
+  icon: const Icon(Icons.favorite_rounded),
+  label: const Text('Register this dog'),
+);
 
 class _ResultMessage extends StatelessWidget {
   const _ResultMessage({

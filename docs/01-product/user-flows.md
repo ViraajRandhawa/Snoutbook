@@ -46,7 +46,7 @@ Rules:
 ```
 HOME → SCAN-CAMERA (full-screen viewfinder, single capture)
   → uploading/analyzing (≤10s target; progress states: "Looking for the dog…")
-  → SCAN-RESULT, one of four:
+  → SCAN-RESULT, one of five:
 
   [HIGH confidence]   "Meet Bruno." → profile card → tap → DOG-PROFILE
                       escape hatch: "Not this dog?" → candidate list / register
@@ -55,8 +55,13 @@ HOME → SCAN-CAMERA (full-screen viewfinder, single capture)
                       ├─ user picks one → DOG-PROFILE (confirmation recorded on the scan)
                       └─ "None of these" → no-match state
 
-  [NO MATCH]          "Nobody knows this dog yet." → "Give them a name"
+  [LOW / weak]        "Closest we know" → nearest dog's card, labelled "N% similar"
+                      + "We may not know this dog yet." → "Register this dog"
                       → Flow B with scan photo pre-filled → their profile
+                      (never a dead end — ADR-0019)
+
+  [NO MATCH]          only when nothing is registered to compare against:
+                      "No dogs to compare with yet." → "Register this dog"
 
   [REJECTED/ERROR]    quality gate failed ("No dog found" / "Too blurry / too far")
                       → retake tips → SCAN-CAMERA

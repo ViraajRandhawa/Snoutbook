@@ -48,14 +48,15 @@ Top-3 labels + confidences + `indieOrMix` flag from the crop. Label space, Indie
 
 ## Stage 5 — Confidence band
 
-Score + margin → `high | mid | low` per the [band policy](confidence-and-matching.md#band-policy) ([ADR-0010](../02-architecture/decisions/ADR-0010-confidence-bands.md)). The service returns band + candidates; the app renders, records the scan, and never re-derives policy.
+Score, margin, and — once there is a field to compare against — **separation** from the median wrong dog → `high | mid | low` per the [band policy](confidence-and-matching.md#band-policy) ([ADR-0010](../02-architecture/decisions/ADR-0010-confidence-bands.md), extended by [ADR-0019](../02-architecture/decisions/ADR-0019-background-normalized-banding.md)). The service returns band + top-3 candidates **on every band** ([ADR-0020](../02-architecture/decisions/ADR-0020-scan-always-surfaces-closest-dog.md)) — a `low` band hedges the copy, it does not withhold the closest dog. The app renders, records the scan, and never re-derives policy.
 
 ## Failure & edge behavior (normative)
 
 | Case | Behavior |
 |---|---|
 | No dog / low quality | Typed 422s at stage 1 ([API error table](../02-architecture/api-spec.md#error-envelope-all-non-2xx)); nothing downstream runs |
-| Empty index (no dogs registered yet) | Skip 3–5, return `band: low` — the no-match/registration path, not an error |
+| Empty index (no dogs registered yet) | Skip 3–5, return `band: low` with **empty** candidates — the only genuine no-dog-to-show state ([ADR-0020](../02-architecture/decisions/ADR-0020-scan-always-surfaces-closest-dog.md)); the registration path, not an error |
+| Weak best match (`band: low`, index non-empty) | Return the top-3 candidates anyway; the app shows the closest dog as a hedged "N% similar" alongside a register prompt |
 | Breed model failure | Log, omit `breed` from response, continue — breed is never load-bearing for identity |
 | Photo indexed twice | Idempotent overwrite (same photoId ⇒ same fields, replaced vector) |
 | Embedder/model swap | New `embeddingModelId`; index rebuilds only over matching vectors; re-embedding backfill is an operational task ([Embedding & Search § model swaps](embedding-and-search.md#model-swap-procedure)) |

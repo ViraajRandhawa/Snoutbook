@@ -84,10 +84,11 @@ class RealPipeline:
             match = build_match(ranked, self._settings)
 
         detection = Detection(found=True, bbox=list(primary.bbox), quality=quality)
-        # Logged from `ranked` (pre-band-filter), not `match.candidates` --
-        # build_match() empties candidates on a "low" band (api-spec.md: the
-        # client never sees rejected candidates), which silently zeroed this
-        # log's topScore/margin for exactly the cases most worth inspecting.
+        # Logged from `ranked` (uncapped), not `match.candidates` (capped at 3) --
+        # the margin here is the true ranked margin. Historically this mattered far
+        # more: build_match() used to empty candidates on a "low" band, silently
+        # zeroing topScore/margin for exactly the cases most worth inspecting
+        # (ADR-0019 ended that, but reading from `ranked` is still the honest source).
         top_score = ranked[0].score if ranked else 0.0
         margin = top_score - (ranked[1].score if len(ranked) > 1 else 0.0)
         sep = separation(ranked, self._settings)
