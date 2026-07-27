@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from app.pipeline.breed import BreedClassifier, TimmImagenetBreed
 from app.pipeline.detection import Detector, FasterRcnnDetector, SsdliteDetector
-from app.pipeline.embedding import Dinov2Embedder, Embedder, MegaDescriptorEmbedder
+from app.pipeline.embedding import (
+    Dinov2BaseV2Embedder,
+    Dinov2Embedder,
+    Dinov2V2Embedder,
+    Embedder,
+    MegaDescriptorEmbedder,
+)
 
 _DETECTORS: dict[str, type[Detector]] = {
     "ssdlite-mnv3-v1": SsdliteDetector,
@@ -17,6 +23,9 @@ _DETECTORS: dict[str, type[Detector]] = {
 }
 _EMBEDDERS: dict[str, type[Embedder]] = {
     "dinov2-s-v1": Dinov2Embedder,
+    "dinov2-s-v2": Dinov2V2Embedder,
+    "dinov2-b-v2": Dinov2BaseV2Embedder,
+    # Evaluation-only (CC-BY-NC-4.0) — see the class docstring before activating.
     "megadesc-t-v1": MegaDescriptorEmbedder,
 }
 _BREEDS: dict[str, type[BreedClassifier]] = {

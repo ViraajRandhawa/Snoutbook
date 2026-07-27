@@ -287,6 +287,24 @@ class _ScanResultView extends StatelessWidget {
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: AppColors.mocha),
                           ),
+                          // Shown only when the service positively confirmed
+                          // it — a null `nearby` means nobody knew, and silence
+                          // is the honest rendering of that (ADR-0008).
+                          if (result.nearby == true) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Icon(Icons.place_rounded,
+                                    size: 14, color: AppColors.clover),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Usually seen around here',
+                                  style: theme.textTheme.bodySmall
+                                      ?.copyWith(color: AppColors.clover),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -15,23 +15,50 @@ adjusted(p) = s + w_breed · breedAgreement(scan, d) + w_geo · geoProximity(sca
 
 breedAgreement ∈ [0,1]: overlap between scan's top-3 breed labels and d's stored
                         top-3 (weighted by confidences); 0 when either side absent
-geoProximity  ∈ [0,1]:  1.0 same geohash-5 cell, 0.5 neighboring cell, 0 otherwise
-                        or absent
+geoProximity  ∈ [0,1]:  1.0 same geohash-5 cell, 0.5 within GEO_NEAR_KM (~one
+                        cell), 0 otherwise or absent
 ```
 
-**Bounds (normative):** `w_breed + w_geo ≤ 0.10` — soft signals may nudge a ranking, never manufacture or destroy a match; a candidate 0.10 of cosine behind cannot be promoted past a clearly better visual match. **Initial values: `w_breed = 0, w_geo = 0`** (pure embedding — the honest baseline) until M3 calibration proves each weight earns its keep on field data.
+**Bounds (normative):** `w_breed + w_geo ≤ 0.10` — soft signals may nudge a ranking, never manufacture or destroy a match; a candidate 0.10 of cosine behind cannot be promoted past a clearly better visual match. Pinned by a test (`test_soft_weights_stay_within_the_normative_bound`), so a config edit that breaks the bound fails the gate rather than a field test.
+
+**Current values: `w_breed = 0`, `w_geo = 0.06`** (changed 2026-07-26 — [decision log](../07-tracking/decision-log.md)). Geo went live with the app's location capability; breed stays at 0 until it is separately shown to earn its keep. Proximity is computed by **decoding both geohash cells and measuring the real distance between their centres**, not by comparing string prefixes — adjacent cells routinely disagree on their 4th character, so the old prefix proxy scored dogs a hundred metres apart as unrelated while calling dogs four kilometres apart neighbours.
+
+An absent location on either side scores 0, which is *no signal* and never a penalty: most dogs on file predate location capture, and the weights are one-sided bonuses so those dogs are never pushed down for it.
 
 Then per-dog aggregation: `score(d) = max(adjusted(p))` over d's photos ([pipeline stage 4](identification-pipeline.md#stage-4--re-rank--aggregate)).
 
 ## Band policy
 
-Let `s1 = score(best dog)`, `s2 = score(second dog)` (0 if none), `margin = s1 − s2`:
+Let `s1 = score(best dog)`, `s2 = score(second dog)` (0 if none), `margin = s1 − s2`. Since [ADR-0019](../02-architecture/decisions/ADR-0019-background-normalized-banding.md) there is also a scale-free statistic:
 
-| Band | Condition (initial values — placeholders until M3) | UX ([S-06](../01-product/screens.md#s-06--scan-result)) |
+```
+baseline   = median score of every candidate below the top one   ("the typical wrong dog")
+separation = (s1 − baseline) / (1 − baseline)
+```
+
+and **which rule applies depends on whether there is a field to compare against.**
+
+**Regime A — fewer than `BAND_MIN_IMPOSTORS` (3) competitors.** No baseline can be estimated, so the absolute thresholds decide alone. This is the young-gallery case, and it is safe *because* it is young: with one dog registered there is only one dog the service can be wrong about.
+
+| Band | Condition | UX ([S-06](../01-product/screens.md#s-06--scan-result)) |
 |---|---|---|
-| `high` | `s1 ≥ 0.80` **and** `margin ≥ 0.05` | "Meet Bruno." + escape hatch |
-| `mid` | `s1 ≥ 0.60`, or high-score-without-margin | "Is it one of these?" (≤ 3 candidates) |
+| `high` | `s1 ≥ 0.70` **and** `margin ≥ 0.12` | "Meet Bruno." + escape hatch |
+| `mid` | `s1 ≥ 0.55` | "Is it one of these?" (≤ 3 candidates) |
 | `low` | otherwise (incl. empty index) | "Nobody knows this dog yet" → register |
+
+**Regime B — a real field.** Absolute similarity alone stops being evidence, because with enough dogs on file somebody always looks similar. `high` must clear all three bars:
+
+| Band | Condition |
+|---|---|
+| `high` | `s1 ≥ 0.70` **and** `separation ≥ 0.55` **and** `margin ≥ 0.12` |
+| `mid` | `s1 ≥ 0.55`, **or** (`separation ≥ 0.35` **and** `s1 ≥ 0.50` — the `BAND_FLOOR` interlock) |
+| `low` | otherwise |
+
+The bar therefore tightens by itself as the gallery grows, which no fixed number could do. Every scan logs `separation` (`null` marks Regime A), so a band is always explicable after the fact.
+
+**Where these numbers came from (2026-07-26).** The previous `0.80 / 0.60 / margin 0.05` had never been measured against anything; they were set at Dev-OS inception as explicit placeholders. Measured on real photos of a real registered dog ([`spot-v0`](model-registry.md#evaluation-sets)), two photos of one dog in different poses score **0.66–0.76** — so the 0.80 bar was unreachable by any genuine cross-photo match, and only a scan of the *identical registered image* ever cleared it ([BUG-008](../07-tracking/bugs.md)). `margin_min` rose from 0.05 to 0.12 because measured wrong answers had a *median* margin of 0.036 — a 0.05 gap sat inside the noise of being confidently wrong.
+
+**What the numbers do not claim.** On that same data, once the correct dog was absent from the gallery, no threshold combination reached the ≤ 2% false-high goal while catching more than a third of true matches; the true-match and wrong-answer distributions genuinely overlap. The thresholds above are set for the *small-gallery* regime the project is actually in, where the measured false-high rate is ~0.5%. They are honest placeholders calibrated on one dog — better than unmeasured guesses, and still not [`field-v1`](model-registry.md#evaluation-sets).
 
 Design intent behind the shape:
 
@@ -41,8 +68,8 @@ Design intent behind the shape:
 
 ## Calibration procedure (M3 task, repeat after any embedder change)
 
-1. **Data:** M2 bake-off set + accumulated scan records with known outcomes.
-2. Plot same-dog vs. different-dog score distributions for the active `embeddingModelId`.
+1. **Data:** M2 bake-off set + accumulated scan records with known outcomes. `scripts/embedder_bakeoff.py` is the harness — it runs the real stages and the real band policy over any `<dogId>/photos` directory and reports every statistic below, including `separation`.
+2. Plot same-dog vs. different-dog score distributions for the active `embeddingModelId`. Plot `separation` for true matches against `separation` for scans whose correct dog was deliberately withheld — that second distribution is the false-high risk, and it is the one that decides `BAND_HIGH_SEP`.
 3. Set `high` threshold at (approximately) the point where false-high ≤ 2% on held-out pairs ([Goals](../01-product/goals-and-metrics.md#identification-quality-the-make-or-break-numbers)); set `low`/`mid` boundary to keep true matches out of `low` (a match shown as "unknown" creates duplicate registrations — the quiet failure).
 4. Evaluate `w_breed`, `w_geo` one at a time against the pure baseline; adopt only if top-1 improves without raising false-high.
 5. Record: config values + evaluation numbers + date in the decision log; thresholds table above updated to match reality.

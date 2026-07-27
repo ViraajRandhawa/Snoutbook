@@ -49,12 +49,19 @@ class Breed(BaseModel):
 
 
 class Candidate(BaseModel):
-    """A ranked dog candidate: which dog, and its aggregated match score."""
+    """A ranked dog candidate: which dog, and its aggregated match score.
+
+    ``nearby`` is tri-state on purpose: true/false when both the scanner and the
+    dog have a coarse location to compare, **null** when either doesn't — so the
+    app can say "seen around here" without ever implying "not from around here"
+    about a dog that simply has no location on file.
+    """
 
     model_config = _CAMEL
 
     dog_id: str = Field(alias="dogId")
     score: float
+    nearby: bool | None = None
 
 
 class Match(BaseModel):

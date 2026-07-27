@@ -37,6 +37,7 @@
 | `flutter_image_compress` | Native-speed resize/JPEG for [ADR-0014](../02-architecture/decisions/ADR-0014-client-side-image-compression.md); EXIF drop verified in F-004 tests |
 | `freezed` + `json_serializable` | Immutable models without hand-written boilerplate ([Coding Standards](coding-standards.md#dart--flutter-app)) |
 | `http` | F-011's AI client — multipart `POST /v1/analyze`. Dart-team maintained, MIT; was already resolving transitively via the Firebase plugins, promoted to a direct dependency once the app started calling it itself (2026-07-23) |
+| `geolocator` | The coarse-location signal ([ADR-0008](../02-architecture/decisions/ADR-0008-soft-candidate-filtering.md), added 2026-07-26). MIT, Baseflow-maintained, the de-facto Flutter geolocation plugin. **Only ever called at `LocationAccuracy.low`** and the reading is reduced to a geohash-5 cell before anything is stored or sent — the plugin can return a precise fix, and the app deliberately declines to keep one (`core/location/geohash.dart`, Android manifest requests `ACCESS_COARSE_LOCATION` only). Every failure path (permission denied, services off, timeout) returns null and the feature simply sits out; nothing it does can block a registration or a scan |
 
 ### AI service
 

@@ -22,6 +22,7 @@ class ScanResult {
     this.matchedDog,
     this.score,
     this.rejectionReason,
+    this.nearby,
   });
 
   final ScanOutcome outcome;
@@ -29,4 +30,11 @@ class ScanResult {
   final Dog? matchedDog;
   final double? score; // 0..1 similarity, as the service returns it
   final RejectionReason? rejectionReason; // set only for [ScanOutcome.rejected]
+
+  /// Whether the matched dog's approximate home area is near where this scan
+  /// happened. **Null means unknown**, not "far": either this scan carried no
+  /// location or the dog has none on file. Rendered only when true — "usually
+  /// seen around here" is a helpful corroboration, whereas showing "not from
+  /// around here" would turn a missing signal into an accusation.
+  final bool? nearby;
 }

@@ -8,6 +8,8 @@
 	<string>PawID uses the camera to photograph a dog so it can be registered or identified.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>PawID lets you choose a dog photo from your library to register or identify a dog.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>PawID notes roughly which neighbourhood a dog was seen in, so scans can tell apart look-alike dogs from different areas. Only a coarse area is ever saved — never your exact location, and never a history of where you have been.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

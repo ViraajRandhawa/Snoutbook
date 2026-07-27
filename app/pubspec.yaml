@@ -66,6 +66,12 @@ dependencies:
   # since we now call it ourselves (coding-standards: no undeclared reliance on
   # transitive deps).
   http: ^1.2.0
+  # Coarse location for the geo soft signal (ADR-0008): a dog's approximate home
+  # area at registration, the scanner's at scan time. MIT, Baseflow-maintained,
+  # the de-facto Flutter geolocation plugin. Only ever read at LocationAccuracy.low
+  # and immediately reduced to a geohash-5 cell — the app never stores or
+  # transmits a precise coordinate (core/location/geohash.dart).
+  geolocator: ^14.0.3
 
 dev_dependencies:
   flutter_test:

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
+import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
@@ -22,6 +23,15 @@ Uint8List _fakePhoto([int seed = 0]) {
   final image = img.Image(width: 8, height: 8);
   img.fill(image, color: img.ColorRgb8(seed * 40 % 256, 100, 60));
   return Uint8List.fromList(img.encodeJpg(image));
+}
+
+/// A device that will not give a location — the common real case (permission
+/// refused, location services off) and the only one available in a VM test.
+class _NoLocation implements LocationService {
+  const _NoLocation();
+
+  @override
+  Future<String?> currentGeohash() async => null;
 }
 
 class _FakeDogRepository implements DogRepository {
@@ -206,6 +216,10 @@ void main() {
           // No platform camera in tests: "capture" returns a fixture JPEG.
           imageCaptureProvider
               .overrideWithValue((ImageSource source) async => _fakePhoto()),
+          // No platform GPS either. Standing in with "no location available"
+          // also pins the contract that matters most: registration must
+          // complete normally when location is unavailable or refused.
+          locationServiceProvider.overrideWithValue(const _NoLocation()),
         ],
         // The real app's router watches auth state before any screen builds;
         // stand in for that here so the submit's "who am I" read is resolved.

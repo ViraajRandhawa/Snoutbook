@@ -244,6 +244,9 @@ class AiClient {
       band: band,
       matchedDog: matchedDog,
       score: score,
+      // Absent from the payload when the service had no location to compare on
+      // either side — stays null, which the UI reads as "unknown", not "no".
+      nearby: top['nearby'] as bool?,
     );
   }
 

@@ -44,16 +44,17 @@ The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR
                           { "label": "labrador-retriever", "confidence": 0.11 } ],
                  "indieOrMix": true, "modelId": "breed-v1" },
   "match":     { "band": "high",
-                 "candidates": [ { "dogId": "abc123", "score": 0.87 },
+                 "candidates": [ { "dogId": "abc123", "score": 0.87, "nearby": true },
                                  { "dogId": "def456", "score": 0.61 } ] },
-  "pipelineVersion": "2026-07-a"
+  "pipelineVersion": "2026-07-b"
 }
 ```
 
 Semantics:
 
-- `match.band` ∈ `high` | `mid` | `low` — the **service** owns band policy ([ADR-0010](decisions/ADR-0010-confidence-bands.md)); the app renders bands, it never re-derives them from scores.
+- `match.band` ∈ `high` | `mid` | `low` — the **service** owns band policy ([ADR-0010](decisions/ADR-0010-confidence-bands.md), extended by [ADR-0019](decisions/ADR-0019-background-normalized-banding.md)); the app renders bands, it never re-derives them from scores.
 - `candidates` is ≤ 3, best-first, already soft-re-ranked (breed + location, [ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md)). `low` band ⇒ empty or omitted candidates.
+- `candidates[].nearby` (optional bool) — whether that dog's coarse home area is near where the scan happened. **Omitted means unknown**, not "far": either the request carried no `geohash` or the dog has no `approxLocation` on file. Clients must render it only when explicitly `true`; treating an omission as "not from around here" would turn a missing signal into a claim about the dog.
 - `breed.top` labels come from the label space in [Breed Classification](../03-ai/breed-classification.md); the app maps labels to display strings via the `breeds` collection.
 - The service is **stateless about scans**: recording the scan (Firestore `scans/{scanId}`, photo upload) is the app's job after this response.
 

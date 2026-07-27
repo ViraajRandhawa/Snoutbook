@@ -107,3 +107,34 @@ def test_gate_crop_clamps_to_image_bounds() -> None:
     edge = RawDetection(bbox=(0, 0, 200, 160), confidence=0.9)
     crop, _quality, _primary = gate(_noisy(), [edge], SETTINGS)
     assert crop.width <= 200 and crop.height <= 160
+
+
+def test_gate_returns_a_square_crop() -> None:
+    """The geometry fix behind BUG-008. A non-square dog box used to reach the
+    embedder as-is and get centre-cropped there, so *which part* of the dog got
+    embedded depended on the dog's pose. Squaring here — with real surrounding
+    pixels — is what makes two poses of one dog comparable."""
+    wide = RawDetection(bbox=(20, 60, 160, 40), confidence=0.9)  # a lying dog
+    tall = RawDetection(bbox=(70, 10, 50, 140), confidence=0.9)  # a standing dog
+    for box in (wide, tall):
+        crop, _quality, _primary = gate(_noisy(), [box], SETTINGS)
+        assert crop.width == crop.height, f"{box.bbox} produced {crop.size}"
+
+
+def test_gate_square_crop_keeps_full_area_against_a_frame_edge() -> None:
+    # A dog in the corner: the square slides inward rather than being trimmed,
+    # so it still carries the same amount of context as one in the middle.
+    corner = RawDetection(bbox=(0, 0, 120, 60), confidence=0.9)
+    crop, _quality, _primary = gate(_noisy(), [corner], SETTINGS)
+    assert crop.width == crop.height
+    assert crop.width >= 120  # at least the box's long side, not clipped to 60
+
+
+def test_gate_blur_is_judged_before_squaring() -> None:
+    """Sharpness must describe the dog, not the scenery the square pulled in.
+    A blurred dog on a crisp background stays a rejection."""
+    base = _natural()
+    blurred = base.filter(ImageFilter.GaussianBlur(radius=6))
+    with pytest.raises(LowQuality) as exc:
+        gate(blurred, [BIG_BOX], SETTINGS)
+    assert exc.value.reason == "too_blurry"

@@ -21,7 +21,7 @@ from app.pipeline.breed import BreedClassifier, estimate_breed
 from app.pipeline.detection import Detector
 from app.pipeline.embedding import Embedder
 from app.pipeline.gate import gate
-from app.pipeline.ranking import BreedGuess, DogMeta, aggregate, build_match
+from app.pipeline.ranking import BreedGuess, DogMeta, aggregate, build_match, separation
 from app.search.index import Neighbor, VectorIndex
 
 logger = logging.getLogger("pawid")
@@ -79,7 +79,7 @@ class RealPipeline:
                 self._settings,
                 scan_breed=_scan_breed(breed_block),
                 scan_geohash=geohash,
-                dog_meta=self._maybe_dog_meta(neighbors),
+                dog_meta=self._maybe_dog_meta(neighbors, geohash),
             )
             match = build_match(ranked, self._settings)
 
@@ -90,6 +90,7 @@ class RealPipeline:
         # log's topScore/margin for exactly the cases most worth inspecting.
         top_score = ranked[0].score if ranked else 0.0
         margin = top_score - (ranked[1].score if len(ranked) > 1 else 0.0)
+        sep = separation(ranked, self._settings)
         log_request_summary(
             route="/v1/analyze",
             elapsedMs=timer.elapsed_ms,
@@ -98,6 +99,12 @@ class RealPipeline:
             band=match.band,
             topScore=round(top_score, 4),
             margin=round(margin, 4),
+            # The two numbers that explain a band (ADR-0019). `separation: null`
+            # means the gallery was too small to characterise, so the absolute
+            # thresholds decided alone — worth seeing in the logs, not inferring.
+            separation=None if sep is None else round(sep, 4),
+            candidates=len(ranked),
+            geo="sent" if geohash else "absent",
             breed="omitted" if breed_block is None else "ok",
             pipelineVersion=self._settings.pipeline_version,
         )
@@ -152,9 +159,15 @@ class RealPipeline:
             logger.exception("breed stage failed; continuing without a breed estimate")
             return None
 
-    def _maybe_dog_meta(self, neighbors: list[Neighbor]) -> dict[str, DogMeta]:
-        # Skip the per-dog metadata reads entirely while soft weights are 0 (M2).
-        if self._settings.soft_weight_sum <= 0.0:
+    def _maybe_dog_meta(self, neighbors: list[Neighbor], geohash: str | None) -> dict[str, DogMeta]:
+        """Per-dog soft-signal metadata, read only when something will use it.
+
+        Needed when a soft weight is live, and also when the scan carried a
+        location even if it weren't — the candidate's ``nearby`` flag is derived
+        from the same read, and a Firestore round-trip per candidate is not worth
+        paying for a signal nothing consumes.
+        """
+        if self._settings.soft_weight_sum <= 0.0 and geohash is None:
             return {}
         return self._store.get_dog_meta(list({n.dog_id for n in neighbors}))
 

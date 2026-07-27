@@ -1,19 +1,27 @@
 """Stage 4-5 — soft re-rank, per-dog aggregation, confidence band (F-010 + policy).
 
 Implements docs/03-ai/confidence-and-matching.md. The policy lives in the service
-(ADR-0010: the app renders bands, never derives them). Soft-signal weights start at
-0 — the honest pure-embedding baseline — but the mechanism ships now; M3 calibration
-turns weights on only if they earn their keep. The margin rule is the anti-twin
-clause: two near-identical Indies both scoring high must produce a question, not an
-assertion.
+(ADR-0010: the app renders bands, never derives them). The margin rule is the
+anti-twin clause: two near-identical Indies both scoring high must produce a
+question, not an assertion.
+
+Banding has two routes to a verdict (ADR-0019): the original absolute-threshold
+one, and a **background-normalized** one that reads the top score against the
+scores the same scan produced for every other dog. The absolute route alone made
+the whole policy a hostage to one embedder's cosine scale — a number nobody can
+know before field data exists, and one that changes meaning entirely on a model
+swap. The normalized route asks the scale-free question instead: does this dog
+stand out from the crowd this photo was compared against?
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from statistics import median
 
 from app.api.schemas import Candidate, Match
 from app.config import Settings
+from app.pipeline.geo import distance_km
 from app.search.index import Neighbor
 
 
@@ -45,20 +53,20 @@ def breed_agreement(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
     return max(0.0, min(1.0, total))
 
 
-def geo_proximity(scan_geohash: str | None, dog_geohash: str | None) -> float:
-    """1.0 same geohash-5 cell, 0.5 adjacent, 0 otherwise/absent.
+def geo_proximity(scan_geohash: str | None, dog_geohash: str | None, settings: Settings) -> float:
+    """1.0 same geohash-5 cell, 0.5 within ``geo_near_km``, 0 otherwise/absent.
 
-    Adjacency here is a shared-4-char-prefix proxy; true geohash neighbor
-    computation is deferred to M3 (when w_geo is calibrated from 0 — F011 / the
-    calibration procedure). Inert while w_geo == 0.
+    Absent location on either side is 0 — *no signal*, never a penalty: the
+    overwhelming majority of dogs registered before location capture existed have
+    no geohash at all, and they must not be pushed down the ranking for it. The
+    weights are one-sided bonuses for exactly this reason.
     """
-    if not scan_geohash or not dog_geohash:
+    distance = distance_km(scan_geohash, dog_geohash)
+    if distance is None:
         return 0.0
-    if scan_geohash == dog_geohash:
+    if distance <= 0.0:
         return 1.0
-    if scan_geohash[:4] == dog_geohash[:4]:
-        return 0.5
-    return 0.0
+    return 0.5 if distance <= settings.geo_near_km else 0.0
 
 
 def _adjusted(
@@ -71,7 +79,7 @@ def _adjusted(
     return (
         neighbor.score
         + settings.w_breed * breed_agreement(scan_breed, meta.breed_top)
-        + settings.w_geo * geo_proximity(scan_geohash, meta.geohash)
+        + settings.w_geo * geo_proximity(scan_geohash, meta.geohash, settings)
     )
 
 
@@ -98,19 +106,96 @@ def aggregate(
         if adjusted > best.get(neighbor.dog_id, float("-inf")):
             best[neighbor.dog_id] = adjusted
     ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
-    return [Candidate(dogId=dog_id, score=round(score, 4)) for dog_id, score in ranked]
+    return [
+        Candidate(
+            dogId=dog_id,
+            score=round(score, 4),
+            nearby=_is_nearby(scan_geohash, dog_meta.get(dog_id), settings),
+        )
+        for dog_id, score in ranked
+    ]
+
+
+def _is_nearby(scan_geohash: str | None, meta: DogMeta | None, settings: Settings) -> bool | None:
+    """Whether this dog's coarse home area is near the scanner — None when either
+    side has no location, so the app can tell "not nearby" from "unknown"."""
+    if scan_geohash is None or meta is None or meta.geohash is None:
+        return None
+    return geo_proximity(scan_geohash, meta.geohash, settings) > 0.0
+
+
+def impostor_baseline(candidates: list[Candidate], settings: Settings) -> float | None:
+    """The score this scan gave a *typical wrong* dog — the median of everyone
+    below the top candidate — or None when too few competitors exist to estimate it.
+
+    This is the reference the normalized band reads against. The median (not the
+    mean) so one near-twin sitting just under the top dog can't drag the baseline
+    up and mask the very ambiguity the margin rule exists to catch.
+    """
+    others = [c.score for c in candidates[1:]]
+    if len(others) < settings.band_min_impostors:
+        return None
+    return median(others)
+
+
+def separation(candidates: list[Candidate], settings: Settings) -> float | None:
+    """How far the top dog stands above the crowd, as a fraction of the headroom
+    left above that crowd. None when there is no crowd to measure against.
+
+    ``(s1 - baseline) / (1 - baseline)``: 1.0 means a perfect score against a
+    typical-looking field, 0.0 means the best dog looks exactly as much like this
+    photo as the wrong dogs do. Being a ratio of two cosines from the same scan,
+    it is unchanged by whatever absolute scale the active embedder happens to
+    produce — which is what makes it survive a model swap that absolute thresholds
+    would not.
+    """
+    baseline = impostor_baseline(candidates, settings)
+    if baseline is None:
+        return None
+    headroom = 1.0 - baseline
+    if headroom <= 1e-6:
+        return None
+    return (candidates[0].score - baseline) / headroom
 
 
 def band_for(candidates: list[Candidate], settings: Settings) -> str:
-    """high | mid | low from the best two scores + the margin rule."""
-    s1 = candidates[0].score if candidates else 0.0
+    """high | mid | low from the best two scores, the margin rule, and separation.
+
+    Which evidence is available depends on how big the gallery is, and the policy
+    says so out loud rather than pretending one rule fits both regimes:
+
+    * **Too few competitors to characterise** (a young gallery — today's reality):
+      the absolute similarity is all there is, so it decides alone. This is safe
+      precisely *because* the gallery is small — with one registered dog there is
+      only one dog the service can possibly be wrong about, and the measured odds
+      of a stranger clearing ``band_high`` against any one dog are well under the
+      2% false-high goal (docs/03-ai/model-registry.md).
+    * **A real field to compare against:** absolute similarity alone stops being
+      evidence, because with enough dogs on file *somebody* always looks similar.
+      ``high`` then additionally requires the top dog to stand out from the field.
+      The bar therefore tightens on its own as the gallery grows, which is the
+      behaviour a fixed number could never have.
+    """
+    if not candidates:
+        return "low"
+
+    s1 = candidates[0].score
     s2 = candidates[1].score if len(candidates) > 1 else 0.0
     margin = s1 - s2
-    if s1 >= settings.band_high and margin >= settings.margin_min:
+    sep = separation(candidates, settings)
+
+    if sep is None:
+        if s1 >= settings.band_high and margin >= settings.margin_min:
+            return "high"
+        return "mid" if s1 >= settings.band_mid else "low"
+
+    if s1 >= settings.band_high and sep >= settings.band_high_sep and margin >= settings.margin_min:
         return "high"
-    if s1 >= settings.band_mid:
-        # Includes the high-score-without-margin case (anti-twin): a question, not
-        # an assertion.
+    # Falling through with a high score but no margin is the anti-twin case: two
+    # near-identical dogs must produce a question, not a coin-flip assertion.
+    # The floor is the interlock on the normalized route — separation is a ratio,
+    # and a ratio is happy to crown the best of a uniformly terrible field.
+    if s1 >= settings.band_mid or (sep >= settings.band_mid_sep and s1 >= settings.band_floor):
         return "mid"
     return "low"
 

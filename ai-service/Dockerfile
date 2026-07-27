@@ -30,7 +30,7 @@ COPY scripts ./scripts
 # 4) Bake the active model weights into the image (no cold-start download).
 #    ACTIVE_* here select what to prefetch; override at deploy after the bake-off.
 ENV ACTIVE_DETECTOR=ssdlite-mnv3-v1 \
-    ACTIVE_EMBEDDER=dinov2-s-v1 \
+    ACTIVE_EMBEDDER=dinov2-s-v2 \
     ACTIVE_BREED=breed-imagenet-dogclasses-v1
 RUN python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
 build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
@@ -40,7 +40,7 @@ build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); buil
 ENV ENV=prod \
     STUB_PIPELINE=false \
     AUTH_ENABLED=true \
-    PIPELINE_VERSION=2026-07-a \
+    PIPELINE_VERSION=2026-07-b \
     PORT=8080
 
 EXPOSE 8080

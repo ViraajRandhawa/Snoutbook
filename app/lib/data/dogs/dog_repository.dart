@@ -40,11 +40,18 @@ class DogDraft {
     required this.details,
     this.bodyPhotos = const [],
     this.nosePhotos = const [],
+    this.geohash,
   });
 
   final DogDetails details;
   final List<Uint8List> bodyPhotos;
   final List<Uint8List> nosePhotos;
+
+  /// Where this dog was registered, as a precision-5 geohash (~4.9 km cell), or
+  /// null when the device wouldn't give a location. Stored on the dog as its
+  /// approximate home area and used as a soft ranking signal on later scans
+  /// (ADR-0008); never a precise position, never a history.
+  final String? geohash;
 
   String get nosePrintStatus => nosePhotos.isEmpty ? 'skipped' : 'captured';
 }
@@ -172,6 +179,7 @@ class FirestoreDogRepository implements DogRepository {
     batch.set(dogRef, {
       ..._detailFields(draft.details),
       'status': 'active',
+      if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
       'nosePrintStatus': draft.nosePrintStatus,
       // Denormalized hero for list cards; the full gallery lives in photo docs.
       if (draft.bodyPhotos.isNotEmpty)

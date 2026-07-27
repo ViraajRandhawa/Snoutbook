@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Coarse location only (ADR-0008): the reading is reduced to a geohash-5
+         cell (~4.9 km) before anything is stored or sent, so ACCESS_FINE_LOCATION
+         would request a precision the app deliberately throws away. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
         android:label="pawid"
         android:name="${applicationName}"

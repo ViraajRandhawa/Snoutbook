@@ -48,7 +48,7 @@
 | [data-model.md](02-architecture/data-model.md) | **Authoritative** schemas: users, dogs, photos, scans, breeds, storage |
 | [api-spec.md](02-architecture/api-spec.md) | **Authoritative** app↔AI contract: endpoints, errors, versioning |
 | [security.md](02-architecture/security.md) | AuthN/Z, rules, trust boundary, privacy commitments, deletion |
-| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **18 ADRs**, the *why* behind everything above |
+| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **19 ADRs**, the *why* behind everything above |
 
 ## 03-ai — the intelligence
 

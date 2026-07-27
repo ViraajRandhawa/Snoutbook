@@ -18,15 +18,21 @@ This layer answers "who is this dog, as geometry": one embedder maps detector cr
 
 ## Candidate models (M2 bake-off, resolves [Q-003](../07-tracking/open-questions.md))
 
-1. **MegaDescriptor-T** (WildlifeDatasets) — *primary hypothesis.* Trained specifically for animal individual re-identification across species; exactly our task shape. Verify: license terms, CPU speed, behavior on dogs (its training skews wildlife).
-2. **DINOv2 ViT-S/14** (Meta) — *strong general baseline.* Self-supervised features known to separate fine-grained instances; 384-d, fast, permissive. The safe fallback.
+1. ~~**MegaDescriptor-T** (WildlifeDatasets) — *primary hypothesis.*~~ **Ruled out on license, 2026-07-26:** the weights are CC-BY-NC-4.0, and non-commercial terms are ❌ for anything shipped ([Dependencies § license rules](../04-engineering/dependencies.md#license-rules)). It remains loadable for offline evaluation only. This is a genuine loss — it is the one candidate actually trained for the task — and it is why the shipped embedder is a general-purpose backbone.
+2. **DINOv2 ViT-S/14** (Meta, Apache-2.0) — *the fallback, now the incumbent* as `dinov2-s-v2`. Self-supervised features that separate fine-grained instances; 768-d after the patch-token concat, ~42 ms/crop on CPU.
 3. **Pet re-ID specialist weights** (e.g. DogFaceNet-lineage) — *long shot.* Face-only models likely too brittle for street capture angles; included to be disproven cheaply.
 
 **Bake-off protocol** (M2, detailed in [Testing Strategy § AI evaluation](../04-engineering/testing-strategy.md#ai-evaluation)): self-collected field set — ~20 dogs × 3–5 photos across days/angles, ≥ 60% Indies. Metrics: top-1 identification accuracy (leave-one-photo-out); same-dog vs. different-dog cosine distributions (want visible separation); **hard-pair analysis** on the 5 most similar dog pairs — the make-or-break test for risk R-004. Winner + numbers recorded in the [Model Registry](model-registry.md); loser numbers too (they justify the choice forever).
 
 ## Preprocessing contract
 
-Detector crop (+10% pad) → resize to model input → model → **L2-normalize**. Preprocessing is part of the model identity: any change ⇒ new `embeddingModelId`.
+Detector box (+10% pad) → **grow to a square using real surrounding pixels** → aspect-preserving letterbox to the model input → model → **L2-normalize**. Preprocessing is part of the model identity: any change ⇒ new `embeddingModelId`.
+
+**The squaring step is load-bearing, and its absence was a real bug** ([BUG-008](../07-tracking/bugs.md), 2026-07-26). Handing a non-square dog box to a backbone's canonical eval transform means `Resize(short side) → CenterCrop(square)`: on a lying dog the crop keeps the torso and throws away the head, on a standing dog it keeps the chest. *Which part of the dog gets embedded then depends on the dog's pose*, so two photos of one animal describe two different pieces of it. Squaring in the gate (`_squared_crop`) uses genuine surrounding image wherever the frame allows, sliding inward at a frame edge rather than clipping; the embedder's letterbox only fills whatever is left over, with the crop's own mean colour.
+
+Blur is still judged on the **tight** box, before squaring, so a textured background can't rescue a smeared dog.
+
+The active embedder additionally builds its descriptor from **`concat(CLS, mean patch tokens)`** — CLS carries "what kind of thing is this", the patch mean carries coat pattern and markings, which is where individual identity actually lives — and averages the result over the crop and its horizontal mirror, so a dog photographed from its left and its right describe the same animal.
 
 ## FAISS layer
 

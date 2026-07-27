@@ -92,15 +92,50 @@ class Settings(BaseSettings):
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation
 
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
-    # ADR-0010: the service owns bands; the app renders them. Initial values are
-    # placeholders until M3 calibration on scan data.
-    band_high: float = 0.80
-    band_mid: float = 0.60
-    margin_min: float = 0.05
-    # Soft re-rank weights. Bounded w_breed + w_geo <= 0.10 (normative); start at
-    # 0 — the honest pure-embedding baseline until M3 proves each weight earns it.
+    # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the
+    # normalized route below. Values calibrated 2026-07-26 (model-registry.md).
+    #
+    # The absolute route. 0.80/0.60 were placeholders picked before any embedder
+    # existed, and against a real dog they sat *above* every true cross-photo
+    # match: two photos of one dog in different poses measured 0.66-0.76, so the
+    # only thing that ever cleared 0.80 was a scan of the identical image — which
+    # is exactly the reported "same photo matches, a new photo doesn't" symptom.
+    # Re-measured on real same-dog pairs against a 100-dog impostor set
+    # (docs/03-ai/model-registry.md): at 0.70, 0.5% of stranger pairs clear the
+    # bar, comfortably inside the <=2% false-high goal, and every measured true
+    # match clears it.
+    band_high: float = 0.70
+    band_mid: float = 0.55
+    # Raised from 0.05: measured wrong answers had a median margin of 0.036, so a
+    # 0.05 gap was well inside the noise of being confidently wrong. 0.12 is where
+    # the joint criterion below lands at the 2% false-high bar.
+    margin_min: float = 0.12
+
+    # The normalized route (ADR-0019): how far the top dog stands above the median
+    # *wrong* dog, as a fraction of the headroom above it. Scale-free, so these
+    # survive an embedder swap that the absolute thresholds above would not.
+    # Measured true matches separated at 0.55-0.66; wrong answers at a median of
+    # 0.46 — genuinely overlapping distributions, which is why `high` requires
+    # this *and* the absolute bar *and* the margin once a real field exists.
+    band_high_sep: float = 0.55
+    band_mid_sep: float = 0.35
+    # Absolute similarity the normalized route may never crown below — the
+    # interlock that stops "best of a uniformly terrible field" becoming a match.
+    band_floor: float = 0.50
+    # Fewer competitors than this and the impostor median is noise, so the
+    # normalized route abstains and the absolute one decides alone. Relevant right
+    # now: a gallery this small is exactly today's reality.
+    band_min_impostors: int = 3
+
+    # Soft re-rank weights. Bounded w_breed + w_geo <= 0.10 (normative). w_geo is
+    # non-zero as of 2026-07-26 (decision-log): coarse location is the signal that
+    # splits visually similar dogs across neighbourhoods, and at 0.06 it can move
+    # a candidate one rung, never manufacture a match (ADR-0008). w_breed stays 0
+    # until it is separately shown to earn its keep.
     w_breed: float = 0.0
-    w_geo: float = 0.0
+    w_geo: float = 0.06
+    # Distance under which two geohash-5 cells count as neighbouring (~one cell).
+    geo_near_km: float = 6.0
 
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
     rate_limit_per_uid: int = 30  # requests per window; 0 disables

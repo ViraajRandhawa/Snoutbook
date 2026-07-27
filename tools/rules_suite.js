@@ -195,6 +195,30 @@ async function main() {
   await expectDenied('unknown extra field on a dog rejected', () =>
     addDoc(collection(bob, 'dogs'), { ...validDog('bob'), likes: 5 })
   );
+  await expectAllowed('dog may carry a coarse geohash-5 home area', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      approxLocation: { geohash: 'tdr1v' },
+    })
+  );
+  // The privacy promise is enforced here or nowhere: rules cannot know a dog was
+  // really at a place, but they CAN refuse to store anything finer than a ~4.9 km
+  // cell (security.md § location is coarse by construction).
+  await expectDenied('a finer-than-geohash-5 location rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      approxLocation: { geohash: 'tdr1vqm7z' },
+    })
+  );
+  await expectDenied('raw coordinates rejected on a dog', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      approxLocation: { geohash: 'tdr1v', lat: 12.9716, lng: 77.5946 },
+    })
+  );
+  await expectDenied('non-map approxLocation rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), approxLocation: 'tdr1v' })
+  );
   await expectDenied('dog cannot be created pre-archived', () =>
     addDoc(collection(bob, 'dogs'), { ...validDog('bob'), status: 'archived' })
   );

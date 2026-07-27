@@ -16,14 +16,21 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
+from pathlib import Path
 
-from app.admin.firebase import FirebaseAdminStore
-from app.config import Settings
-from app.errors import LowQuality, NoDogDetected
-from app.logging_config import setup_logging
-from app.pipeline.real import RealPipeline
-from app.pipeline.registry import build_breed, build_detector, build_embedder
-from app.search.index import VectorIndex
+# Run as `python scripts/backfill_embeddings.py` (as this module's usage line and
+# the deployment docs both say) and only `scripts/` lands on the path, not the
+# service root — so every `app.*` import below fails before argparse is reached.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.admin.firebase import FirebaseAdminStore  # noqa: E402
+from app.config import Settings  # noqa: E402
+from app.errors import LowQuality, NoDogDetected  # noqa: E402
+from app.logging_config import setup_logging  # noqa: E402
+from app.pipeline.real import RealPipeline  # noqa: E402
+from app.pipeline.registry import build_breed, build_detector, build_embedder  # noqa: E402
+from app.search.index import VectorIndex  # noqa: E402
 
 logger = logging.getLogger("pawid")
 

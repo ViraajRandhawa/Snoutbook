@@ -52,6 +52,17 @@ service cloud.firestore {
                              'keeps-distance', 'avoid'])))
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
+               // Coarse home area (ADR-0008). Shape only: rules can't know the
+               // dog was really there, but they CAN refuse to store anything
+               // finer than a geohash-5 cell, which is the privacy promise in
+               // security.md § location is coarse by construction. The length
+               // cap is the enforcement — 5 characters is ~4.9 km and a longer
+               // string would be a more precise position.
+               && (!('approxLocation' in d)
+                   || (d.approxLocation is map
+                       && d.approxLocation.keys().hasOnly(['geohash'])
+                       && d.approxLocation.geohash is string
+                       && d.approxLocation.geohash.size() == 5))
                // TD-BETA-PHOTO: inline hero image until Cloud Storage is
                // provisioned. Capped well under the 1 MiB document limit.
                && optStr(d, 'photoBase64', 900000)
@@ -70,6 +81,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'approxLocation',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt'])
                     && request.resource.data.status == 'active'
@@ -94,6 +106,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'approxLocation',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate'])

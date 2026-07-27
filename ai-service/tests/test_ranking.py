@@ -17,6 +17,7 @@ from app.pipeline.ranking import (
     breed_agreement,
     build_match,
     geo_proximity,
+    separation,
 )
 from app.search.index import Neighbor
 
@@ -58,6 +59,54 @@ def test_band_low_when_weak_or_empty() -> None:
     assert band_for([], SETTINGS) == "low"
 
 
+def test_band_small_gallery_decides_on_the_absolute_score_alone() -> None:
+    """The regression this whole change exists for (BUG-008).
+
+    One registered dog, a second photo of it scoring 0.71: the old 0.80 bar made
+    that "uncertain" and anything weaker "nobody knows this dog", which is what
+    the field test kept hitting. With too few competitors to characterise, the
+    absolute route decides — and it is now calibrated to real same-dog scores.
+    """
+    assert band_for([Candidate(dogId="A", score=0.71)], SETTINGS) == "high"
+    assert band_for([Candidate(dogId="A", score=0.60)], SETTINGS) == "mid"
+    assert band_for([Candidate(dogId="A", score=0.30)], SETTINGS) == "low"
+
+
+def _field(top: float, *others: float) -> list[Candidate]:
+    return [Candidate(dogId="top", score=top)] + [
+        Candidate(dogId=f"o{i}", score=s) for i, s in enumerate(others)
+    ]
+
+
+def test_band_large_gallery_also_requires_standing_out() -> None:
+    # Same 0.85 top score, two different fields. Against a field that all looks
+    # roughly this similar, 0.85 is not evidence of anything.
+    assert band_for(_field(0.85, 0.20, 0.18, 0.15, 0.10), SETTINGS) == "high"
+    assert band_for(_field(0.85, 0.72, 0.71, 0.70, 0.69), SETTINGS) == "mid"
+
+
+def test_band_separation_cannot_crown_a_uniformly_weak_field() -> None:
+    # Top stands far above the crowd, but 0.40 absolute is below band_floor:
+    # standing out among bad answers is not a match (the ADR-0019 interlock).
+    assert band_for(_field(0.40, 0.05, 0.04, 0.03, 0.02), SETTINGS) == "low"
+
+
+def test_separation_abstains_below_the_minimum_field_size() -> None:
+    assert separation(_field(0.9, 0.2, 0.1), SETTINGS) is None  # 2 competitors
+    assert separation(_field(0.9, 0.2, 0.1, 0.1), SETTINGS) is not None
+
+
+def test_separation_is_unchanged_by_a_shift_in_embedder_scale() -> None:
+    """Why the normalized route exists: it reads the same on an embedder whose
+    cosines all sit higher, where a fixed threshold would silently change meaning."""
+    baseline = separation(_field(0.80, 0.40, 0.38, 0.36, 0.34), SETTINGS)
+    assert baseline is not None
+    # An embedder that compresses everything into the top half of the range.
+    shifted = separation(_field(0.90, 0.70, 0.69, 0.68, 0.67), SETTINGS)
+    assert shifted is not None
+    assert shifted == pytest.approx(baseline, abs=0.02)
+
+
 def test_build_match_hides_candidates_on_low() -> None:
     match = build_match([Candidate(dogId="A", score=0.4)], SETTINGS)
     assert match.band == "low"
@@ -82,10 +131,61 @@ def test_breed_agreement_bounds() -> None:
 
 
 def test_geo_proximity_tiers() -> None:
-    assert geo_proximity("tdr1y", "tdr1y") == 1.0
-    assert geo_proximity("tdr1y", "tdr1z") == 0.5  # shared 4-char prefix
-    assert geo_proximity("tdr1y", "9q8yy") == 0.0
-    assert geo_proximity(None, "tdr1y") == 0.0
+    assert geo_proximity("tdr1v", "tdr1v", SETTINGS) == 1.0  # same cell
+    assert geo_proximity("tdr1v", "tdr1y", SETTINGS) == 0.5  # 4.8 km apart
+    assert geo_proximity("tdr1v", "ttnfu", SETTINGS) == 0.0  # Bengaluru vs Delhi
+
+
+def test_geo_proximity_survives_a_cell_boundary() -> None:
+    """The bug the prefix proxy had: adjacent cells whose 4th character differs.
+
+    ``tdr1y`` and ``tdr4n`` are 4.9 km apart — nearer than many pairs that *do*
+    share a prefix — but agree on only three characters, so the old
+    shared-4-character rule called them unrelated.
+    """
+    assert geo_proximity("tdr1y", "tdr4n", SETTINGS) == 0.5
+
+
+def test_geo_proximity_absent_or_malformed_is_no_signal() -> None:
+    # Never a penalty: dogs registered before location capture have no geohash,
+    # and an unparseable value from an untrusted client must behave the same.
+    assert geo_proximity(None, "tdr1v", SETTINGS) == 0.0
+    assert geo_proximity("tdr1v", None, SETTINGS) == 0.0
+    assert geo_proximity("tdr1v", "not-a-geohash!", SETTINGS) == 0.0
+    assert geo_proximity("", "tdr1v", SETTINGS) == 0.0
+
+
+def test_geo_weight_nudges_a_nearby_dog_ahead() -> None:
+    """w_geo is live by default (2026-07-26) — a near dog outranks a marginally
+    better-scoring far one, which is the whole point of the signal."""
+    neighbors = [_n("far", 0.80), _n("near", 0.78)]
+    meta = {"far": DogMeta(geohash="ttnfu"), "near": DogMeta(geohash="tdr1v")}
+    ranked = aggregate(neighbors, SETTINGS, scan_geohash="tdr1v", dog_meta=meta)
+    assert ranked[0].dog_id == "near"
+    assert ranked[0].nearby is True
+    assert ranked[1].nearby is False
+
+
+def test_geo_cannot_overturn_a_clearly_better_visual_match() -> None:
+    """The ADR-0008 bound: soft signals nudge, they never manufacture a match.
+    0.10 of cosine is more than every weight combined can move."""
+    neighbors = [_n("far", 0.90), _n("near", 0.78)]
+    meta = {"far": DogMeta(geohash="ttnfu"), "near": DogMeta(geohash="tdr1v")}
+    ranked = aggregate(neighbors, SETTINGS, scan_geohash="tdr1v", dog_meta=meta)
+    assert ranked[0].dog_id == "far"
+
+
+def test_nearby_is_unknown_without_a_location_on_either_side() -> None:
+    ranked = aggregate([_n("A", 0.8)], SETTINGS, scan_geohash="tdr1v", dog_meta={})
+    assert ranked[0].nearby is None
+    ranked = aggregate([_n("A", 0.8)], SETTINGS, dog_meta={"A": DogMeta(geohash="tdr1v")})
+    assert ranked[0].nearby is None
+
+
+def test_soft_weights_stay_within_the_normative_bound() -> None:
+    # w_breed + w_geo <= 0.10 is normative (confidence-and-matching.md). A config
+    # change that breaks it should break this test, not a field test.
+    assert SETTINGS.soft_weight_sum <= 0.10
 
 
 def test_soft_weight_can_nudge_but_is_off_by_default() -> None:

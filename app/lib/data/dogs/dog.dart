@@ -33,6 +33,7 @@ class Dog {
     required this.registeredBy,
     this.nosePrintStatus,
     this.areaLabel,
+    this.approxGeohash,
     this.notes,
     this.photoBase64,
     this.createdAt,
@@ -48,6 +49,13 @@ class Dog {
   final List<String> temperamentTags; // subset of kTemperamentVocab
   final String? nosePrintStatus; // captured | skipped | null (pre-M1 dogs)
   final String? areaLabel;
+
+  /// `approxLocation.geohash` — the dog's coarse home area (precision 5, ~4.9 km),
+  /// captured at registration when the device allowed it. Null for every dog
+  /// registered before the location capability existed, and for anyone who
+  /// declined. The AI service reads this field itself; the app carries it so a
+  /// profile can say where a dog is usually found without a second read.
+  final String? approxGeohash;
   final String? notes;
   final String? photoBase64;
 
@@ -74,6 +82,8 @@ class Dog {
           (data['temperamentTags'] as List?) ?? const <String>[]),
       nosePrintStatus: data['nosePrintStatus'] as String?,
       areaLabel: data['areaLabel'] as String?,
+      approxGeohash:
+          (data['approxLocation'] as Map<String, dynamic>?)?['geohash'] as String?,
       notes: data['notes'] as String?,
       photoBase64: data['photoBase64'] as String?,
       registeredBy: (data['registeredBy'] as String?) ?? '',
