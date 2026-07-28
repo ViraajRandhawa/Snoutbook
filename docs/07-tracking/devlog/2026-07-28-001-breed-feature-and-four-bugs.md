@@ -198,3 +198,59 @@ against sixteen real ones — two S1s live in production — sitting in a commit
 another machine. The lesson is not "measure more". It is that **`git fetch` is
 part of reading the project state**, and this session read `docs/` carefully
 while never once checking whether the remote had moved.
+
+## Addendum 2 — deployed from Windows
+
+The owner authorised deploying whatever this machine could reach. It turned out
+to reach everything except the device: `gcloud` (authed, `pawid-app-dev2`),
+`firebase`, Docker and **application-default credentials** were all present —
+so the standing claim that the Windows box is "code + gates + Android smoke"
+and that ADC "is not set up on this machine" was simply stale. Worth knowing,
+because it was the reason three separate items had been queued for the Mac.
+
+Shipped, in safest-first order, verifying each before the next:
+
+1. **`firestore.rules`** — compiled and released; confirmed by fetching the live
+   ruleset back and checking `breedLabel` appears in the shape check and both
+   allowlists. This was the session's one real ordering hazard, and it is gone.
+2. **AI service** — `gcloud builds submit` → `ai-service:bugfix-44e84dd`,
+   deployed as revision `pawid-ai-dev-00011-krw` with **`--max-instances 1`**
+   (BUG-010's actual mitigation), confirmed as `maxScale: 1`.
+3. **`PIPELINE_VERSION` → `2026-07-c`** — and this one is a lesson. The
+   Dockerfile's bumped `ENV` had **no effect**, because the Cloud Run service
+   carries an explicit `PIPELINE_VERSION` env var that overrides it. `/healthz`
+   cheerfully reported `2026-07-b` on a revision running entirely new code. The
+   Dockerfile's `ENV` block is documentation for every variable the service
+   overrides, and the service definition is the truth. Fixed with a
+   config-only update (revision `pawid-ai-dev-00012-8wk`).
+4. **BUG-009's live probe, re-run** with a fresh throwaway anonymous token:
+   POST → 404, `../../../etc/passwd` → 404 with the traversal no longer echoed,
+   DELETE → 404 (was `200 {"removed":true}`), no-token control still 401. That
+   moves BUG-009 to **Resolved** on the evidence it was opened with, rather than
+   "fixed in the repo".
+5. **`/v1/breed`** — exercised live with two real photographs of one Indian
+   Pariah dog: `indie` 0.5626, `indieOrMix: true`, `photosUsed: 2`. Identical to
+   the local measurement, which is the useful part — the deployed path and the
+   local one agree.
+6. **Backfill** — needed `firebase-admin` installed into the local venv (it
+   lives in `requirements-ml.txt`, absent from the fast test env). Found **10
+   indexable photos where the old code found 3**, including Fofo's inline-base64
+   ones, and reported `10 indexed, 0 skipped`, exit 0. BUG-011 closed in the
+   data, not just the code.
+7. **BUG-010's reconcile, observed in production.** After the backfill, the
+   running instance still reported `indexSize: 3`; the first `/v1/analyze` after
+   the TTL elapsed took it to **10**, with no restart. The mechanism works. The
+   architecture is unchanged, and the ADR-0007 amendment is still owed.
+
+### Two things learned while deploying
+
+- **A successful deploy is not a deployed change.** `PIPELINE_VERSION` reported
+  the old value from a new revision because a service-level env var beat the
+  image's. Every "verify the deploy" step this project has — `/healthz`,
+  `pipelineVersion` in responses — reads a value that a config override can make
+  lie. The version was wrong here in a harmless way; it would have been an
+  actively misleading trail if anything had gone wrong afterwards.
+- **`/v1/healthz`'s `indexSize` is one instance's opinion.** The deploy doc uses
+  it as a post-deploy sanity check, and it read `3` while Firestore held 10 —
+  right about the process, wrong about the corpus. That is BUG-010's shape
+  showing up in the very tool used to check for it.

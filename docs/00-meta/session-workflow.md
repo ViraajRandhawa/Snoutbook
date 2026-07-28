@@ -8,6 +8,38 @@ A **session** is one continuous block of development work (human + AI). Sessions
 
 ## 1. Session start (~5 minutes)
 
+0. **Sync git first — before reading anything else.**
+
+   ```bash
+   git fetch --all --prune
+   git status -sb                 # expect: clean tree, no ahead/behind
+   git log --oneline HEAD..@{u}   # anything here? read it before you plan
+   ```
+
+   The tree must be **clean, and level with the remote in both directions** —
+   nothing uncommitted in front, nothing unpulled behind — before any work
+   starts. Three separate ways this has already cost this project real time:
+
+   - **2026-07-28.** A session read every doc in `docs/` carefully, found an
+     empty bug registry, reported it honestly, and spent hours hunting its own
+     bugs — while a commit filing **sixteen findings, two of them S1s live in
+     production**, sat unpulled on the remote. The whole session was planned
+     against a state that was already stale. Reconciling afterwards cost more
+     than the work it duplicated, and one of the "new" bugs it filed had already
+     been measured and disproved by the session it could not see.
+   - **2026-07-27.** A failed deploy revealed the live AI service was running
+     code that existed **in no commit and no branch** — recovered by extracting
+     layers out of a container image. `git log`, branches and grep all showed
+     nothing, which is exactly what made it dangerous.
+   - **2026-07-27.** Two different **ADR-0019**s were written a day apart on two
+     machines, because neither session knew the other existed.
+
+   If the tree is dirty, resolve that *first* — commit it, stash it, or
+   understand it. Uncommitted work from a previous session is state nobody has
+   recorded, and the docs you are about to trust do not describe it. If you are
+   behind the remote, pull and **re-read the dashboard afterwards**: the state
+   you were about to plan against may have just changed.
+
 1. **Load state** — read, in order:
    1. [Dashboard](../07-tracking/dashboard.md) — current milestone, active features, top blockers, next actions
    2. [Roadmap](../05-planning/roadmap.md) → open the **active milestone** document
@@ -34,7 +66,12 @@ In order:
 6. **Dashboard** — refresh snapshot: milestone progress, blockers, **next 3 recommended actions** (this is tomorrow's starting point).
 7. **Devlog entry** — copy [the template](templates/template-devlog.md), fill every field. Append-only afterward.
 8. **Indexes** — if files were added: [INDEX.md](../INDEX.md) + relevant sub-index.
-9. **Commit** — conventional messages; push if a remote exists.
+9. **Commit and push** — conventional messages. **Push even unfinished work**,
+   on a branch if it is not green. An unpushed commit is invisible to the next
+   session and to the other machine, which is the precondition for every
+   collision in step 0. Finish by re-running `git status -sb` and confirming a
+   clean tree level with the remote — the same check the next session opens
+   with.
 
 A failed or aborted session still gets steps 6–7 — a devlog entry saying what was attempted and why it stopped is the most valuable kind.
 

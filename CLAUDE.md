@@ -2,7 +2,19 @@
 
 PawID: Flutter + Firebase + Python/FastAPI app giving dogs (especially Indian community dogs) a persistent digital identity. `docs/` is the single source of truth for everything.
 
-## At the start of every session, read in this order
+## At the start of every session, sync git BEFORE reading anything
+
+```bash
+git fetch --all --prune
+git status -sb                 # expect: clean tree, no ahead/behind
+git log --oneline HEAD..@{u}   # unpulled commits? read them before planning
+```
+
+**The tree must be clean and level with the remote — nothing uncommitted in front, nothing unpulled behind — before any work starts.** The docs below describe the state of the *repo*, and they cannot describe commits you have not fetched or changes nobody committed. This has bitten this project three times: a whole session planned against a bug registry that was empty locally while sixteen findings (two S1s, live in production) sat unpulled; a deployed service running code that was in no commit and no branch; and two different ADR-0019s written a day apart on two machines. If you are behind, pull first and **re-read the dashboard afterwards**. Full rationale: `docs/00-meta/session-workflow.md` § 1.
+
+This project is worked on from **two machines** (Windows and a Mac, [ADR-0017](docs/02-architecture/decisions/ADR-0017-ios-first-testing.md)). Assume the other one has been busy.
+
+## Then read, in this order
 
 1. `docs/07-tracking/dashboard.md` — where the project stands, top blockers, next actions
 2. `docs/05-planning/roadmap.md` — then open the **active milestone** it points to
@@ -13,7 +25,7 @@ Then state a one-line session objective and follow `docs/00-meta/session-workflo
 
 ## At the end of every session
 
-Run the session-end protocol in `docs/00-meta/session-workflow.md` (§ Session End). Never skip the devlog entry.
+Run the session-end protocol in `docs/00-meta/session-workflow.md` (§ Session End). Never skip the devlog entry, and **never end on an unpushed commit or a dirty tree** — finish with `git status -sb` showing clean and level. Unfinished work goes on a branch and gets pushed anyway; work that exists only on one machine is work the next session will collide with or redo.
 
 ## Hard rules
 

@@ -37,10 +37,15 @@ build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); buil
 
 # 5) Runtime configuration. STUB_PIPELINE=false loads real models; AUTH_ENABLED
 #    verifies Firebase tokens. PIPELINE_VERSION bumps when any ACTIVE_* changes.
+#    2026-07-b -> 2026-07-c: no model changed, but `score` did — it is now the
+#    raw cosine rather than the soft-signal-adjusted value (BUG-012/013), and
+#    bands read it. A response field changing meaning is exactly what a version
+#    in every response is for, even though ADR-0015 only names model/mapping/
+#    preprocessing changes.
 ENV ENV=prod \
     STUB_PIPELINE=false \
     AUTH_ENABLED=true \
-    PIPELINE_VERSION=2026-07-b \
+    PIPELINE_VERSION=2026-07-c \
     PORT=8080
 
 EXPOSE 8080
