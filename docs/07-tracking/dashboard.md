@@ -51,9 +51,15 @@
 
 **All Windows-side work is done and deployed** — rules, service (`bugfix-44e84dd`, `PIPELINE_VERSION=2026-07-c`, `maxScale: 1`), and the backfill. The list below is the Mac's.
 
-1. **Install the app on the device and register a dog.** That single run exercises most of what is still unverified: the breed suggestion appearing and being editable, [BUG-015](bugs.md)'s bounded hero, [BUG-025](bugs.md)'s gallery, [BUG-014](bugs.md)'s unified capture path. Rules are already deployed, so the ordering hazard is gone — the app can go on first.
+1. **Install the app on the device and register a dog.** Rules are already deployed, so the ordering hazard is gone — the app can go on first. **Build it with both defines, or the AI is silently absent:**
+
+   ```bash
+   flutter run --release      --dart-define=ENV=dev      --dart-define=AI_BASE_URL=https://pawid-ai-dev-176910634345.asia-south1.run.app
+   ```
+
+   `AI_BASE_URL` is a compile-time `String.fromEnvironment` with **no default** ([app_env.dart](../../app/lib/core/env/app_env.dart)). Omit it and `AiClient` short-circuits: the breed suggestion never appears and scans fail with "No AI service configured" — which looks exactly like the new feature being broken. That run exercises the breed field, [BUG-015](bugs.md)'s bounded hero, [BUG-025](bugs.md)'s gallery, and [BUG-014](bugs.md)'s unified capture path.
 2. **Scan a registered dog, then an unregistered one.** Confirms the knowledge card's DOs/DON'Ts render in the right order on a real screen, the breed line reads honestly, and — with `indexSize` now 10 rather than 3 — that a real match still bands sensibly against a bigger gallery than any threshold was calibrated on.
-3. **Run the rules emulator suite** (`cd tools && npm run test:rules`). `firestore.rules` changed and shipped; the Windows box has no JDK so it has never been run against the `breedLabel` version.
+3. **Run the rules emulator suite** — `cd tools && npm install && npm run test:rules` (`node_modules/` is not committed, and the suite needs a JDK the Windows box lacks). `firestore.rules` changed and shipped, so this has never run against the `breedLabel` version. **Expect 79/79 green and do not read that as coverage:** the suite has no `breedLabel` case at all, so it proves the existing access table still holds, not that the new field is validated. Adding one case — a registrant writing a 41-character `breedLabel` must be rejected — is the cheap way to make green mean something.
 4. **Write the ADR-0007 amendment [BUG-010](bugs.md) needs.** The TTL reconcile bounds the symptom and `--max-instances 1` hides it; neither decides whether a process-local index is the right shape under autoscaling. Until that exists, the flag is load-bearing and undocumented as a constraint anywhere but the deploy doc.
 5. **Register real street dogs to build `field-v1`** — now genuinely unblocked. It gates the embedder bake-off (Q-003/Q-004), `w_breed`'s calibration ([TD-BREED-WEIGHT](tech-debt.md)), F-009's Indie-recall AC, and [BUG-027](bugs.md)'s detector decision.
 

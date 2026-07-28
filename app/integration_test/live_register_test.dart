@@ -6,7 +6,6 @@
 // photos at a hardcoded macOS scratchpad path that no longer exists after the
 // session. A bug-hunting instrument, not F-011-T9's deliverable (see TD-005).
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';

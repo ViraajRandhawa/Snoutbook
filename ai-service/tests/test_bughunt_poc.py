@@ -5,11 +5,16 @@ demonstrated rather than argued. They therefore go RED the moment the bug is fix
 — and that redness is the stop signal: **delete this file then, do not "repair" it
 to keep the gate green.** Deleting it is the last step of the fix.
 
-Covers, in order:
-  * BUG-009 (S1) index endpoints have no authorization      -> first two tests
-  * BUG-012 (S2) score escapes the 0..1 contract            -> third test
-  * BUG-020 (S3) margin rule vacuous on a one-dog gallery   -> fourth test
-  * BUG-016 (S3) negative cosine still ranked and rendered  -> fifth test
+Covers, as of 2026-07-28 (two remain; the rest were fixed and deleted):
+  * BUG-020 (S3) margin rule vacuous on a one-dog gallery   -> first test
+  * BUG-028 (S3) negative cosine still ranked and rendered  -> second test
+
+The header used to label that second one **BUG-016**, which is a different bug
+(the "no dogs to compare with yet" copy, since fixed). The negative-cosine
+finding had no registry row at all until 2026-07-28 — so the registry read as
+though it were handled while only this test knew about it. If you add a probe
+here, file the row first: an executable proof with no row is a bug that looks
+addressed.
 
 Runs in the fast torch-free gate (faiss only). See docs/07-tracking/bugs.md.
 """

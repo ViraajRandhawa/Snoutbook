@@ -254,3 +254,37 @@ Shipped, in safest-first order, verifying each before the next:
   it as a post-deploy sanity check, and it read `3` while Firestore held 10 —
   right about the process, wrong about the corpus. That is BUG-010's shape
   showing up in the very tool used to check for it.
+
+## Addendum 3 — handover audit before switching machines
+
+Read the docs back the way a fresh Mac session would (CLAUDE.md → git sync →
+dashboard → milestone → devlog → open questions) and looked for what would
+mislead it. Four things would have.
+
+1. **The app build silently disables the AI.** `AI_BASE_URL` is a compile-time
+   `String.fromEnvironment` with **no default**, so a plain `flutter run` yields
+   an `AiClient` that short-circuits: no breed suggestion, and scans failing with
+   "No AI service configured". That reads exactly like the new feature being
+   broken. The exact command existed only in a devlog entry from five sessions
+   ago; it is now in the dashboard's action 1, with the reason attached.
+2. **A proof-of-concept was labelled with the wrong bug number.**
+   `test_bughunt_poc.py`'s header mapped its negative-cosine probe to
+   "BUG-016" — a different finding, and one fixed this session. The
+   negative-cosine behaviour had **no registry row at all**, so the registry
+   read as though it were handled while only a test knew about it. Filed as
+   **BUG-028** and the header corrected. An executable proof with no row is a
+   bug that looks addressed.
+3. **The rules suite would have gone green without covering the change.** It has
+   no `breedLabel` case, so 79/79 proves the old access table still holds and
+   says nothing about the new field. The dashboard now says so at the point of
+   running it, and names the case worth adding. `tools/node_modules` also isn't
+   committed, so `npm install` comes first.
+4. **`flutter analyze` (unqualified) failed** on an unused import in
+   `integration_test/`. The documented gate is `flutter analyze lib`, so this
+   was invisible — but a Mac session running the plain command would open on a
+   red gate it did not cause. Fixed; the whole repo is clean now, not just `lib`.
+
+None of these were code defects, and all four would have cost the next session
+time on a false trail. The handover audit is worth doing as a step, not as a
+courtesy — the failure mode it catches is *documentation that is true but
+insufficient*, which no test can see.
