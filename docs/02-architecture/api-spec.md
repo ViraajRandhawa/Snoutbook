@@ -58,6 +58,31 @@ Semantics:
 - `breed.top` labels come from the label space in [Breed Classification](../03-ai/breed-classification.md); the app maps labels to display strings via the `breeds` collection.
 - The service is **stateless about scans**: recording the scan (Firestore `scans/{scanId}`, photo upload) is the app's job after this response.
 
+## POST /v1/breed
+
+The registration-time breed estimate ([F-009](../05-planning/features/F-009-breed-classification.md) T6, added 2026-07-28). Multipart form: `images` — **one to `BREED_MAX_PHOTOS` (default 5)** JPEGs, each ≤ 4 MB, all of the *same* dog. Answered with one aggregated estimate.
+
+**200 response:**
+
+```json
+{
+  "breed": { "top": [ { "label": "indie", "confidence": 0.66 },
+                      { "label": "pit-bull", "confidence": 0.26 } ],
+             "indieOrMix": true, "modelId": "breed-imagenet-dogclasses-v1" },
+  "photosUsed": 3,
+  "photosRejected": 1,
+  "pipelineVersion": "2026-07-b"
+}
+```
+
+Semantics:
+
+- **Separate from `/v1/analyze` on purpose.** Analyze asks *who is this?* — it embeds, searches the gallery, and bands a match. At registration there is no dog to search for yet, and running a 1:N identity search to read a breed label would spend the expensive half of the pipeline on a question that never needed it. Breed is also the one stage whose failure is designed to be survivable ([identification pipeline](../03-ai/identification-pipeline.md#failure--edge-behavior-normative)), which is what makes it safe to expose alone.
+- **Aggregation is the average of the raw class distributions**, not a vote over per-photo labels — then the display mapping and the Indie heuristic run on that average. This is the point of asking for several photos: a classifier with no Pariah class is differently wrong from each angle, and the shared mass across those guesses is the part carrying signal. A *flat average* is also exactly the evidence that says "not any one purebred", where per-photo voting would hand the decision to whichever single frame was most confident.
+- `photosUsed` / `photosRejected` — the honesty channel. A photo the quality gate turns away is **skipped, not fatal**: registrants upload several photos precisely because some are bad. Clients should say which they are looking at; an estimate from 1 of 4 photos is a weaker claim than one from 4 of 4.
+- **Errors:** `NO_DOG_DETECTED` / `LOW_QUALITY` only when *nothing* survived the gate — the first rejection's typed reason propagates, so the app can show the same targeted retake tip a scan would. `INVALID_IMAGE` (400) for an empty, oversized, or over-count request.
+- The service is **stateless here**: nothing is written. Persisting the registrant's answer is the app's job, as `dogs/{dogId}.breedLabel`.
+
 ## POST /v1/dogs/{dogId}/photos/{photoId}/index
 
 Registration-path indexing of one `body`/`face` photo the app already uploaded to Storage and recorded in Firestore.

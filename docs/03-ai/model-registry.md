@@ -80,18 +80,41 @@ Format (one subsection per artifact, kept forever):
 | ~~`megadesc-t-v1`~~ | embedder | WildlifeDatasets MegaDescriptor-T (HF) | **closed 2026-07-26: CC-BY-NC-4.0 fails the license gate.** Evaluation-only from here |
 | ~~`dinov2-s-v1`~~ | embedder | Meta DINOv2 ViT-S/14 | evaluated 2026-07-26, retired in favour of `dinov2-s-v2` |
 | `dinov2-b-v2` | embedder | Meta DINOv2 ViT-B/14 with registers, v2 preprocessing | the upgrade path if ViT-S stops separating dogs as the gallery grows. 1536-d exceeds the 1024-float Data Model target, so adopting it is a schema decision, not a config flip |
-| `ssdlite-mnv3-v1` | detector | torchvision SSDLite320-MobileNetV3 (COCO) | dog-class recall on field photos; speed |
-| `fasterrcnn-mnv3-v1` | detector | torchvision FasterRCNN-MobileNetV3-320 | fallback if SSDLite recall disappoints |
+| `ssdlite-mnv3-v1` | detector | torchvision SSDLite320-MobileNetV3 (COCO) | dog-class recall on field photos; speed. **First real measurement 2026-07-28 — recall disappoints on resting dogs**, see below |
+| `fasterrcnn-mnv3-v1` | detector | torchvision FasterRCNN-MobileNetV3-320 | fallback if SSDLite recall disappoints. **It does; measured better on every photo of `web-dogs-v0` for +92 ms.** Adoption is blocked on a re-embed, not on evidence — see below |
 | `breed-stanford-v1` | breed | permissive Stanford-Dogs fine-tune (exact HF repo selected during F-009) | Indie-mapping behavior ([Breed Classification](breed-classification.md#the-indie-problem)) |
 | `breed-imagenet-dogclasses-v1` | breed | timm ImageNet backbone, dog classes only | zero-dependency fallback |
 
 **License note:** YOLO-family (v5/v8) detectors are excluded despite popularity — AGPL ([Dependencies § license rules](../04-engineering/dependencies.md#license-rules), risk R-005).
+
+### Detector comparison — `web-dogs-v0`, 2026-07-28
+
+Run while live-checking the new breed endpoint; the first time either detector has been measured against real photographs rather than synthetic fixtures. Primary-detection confidence, same 9 photos, same code path:
+
+| photo | `ssdlite-mnv3-v1` | `fasterrcnn-mnv3-v1` |
+|---|---|---|
+| beagle, standing | 0.994 | 0.999 |
+| german shepherd, standing | 0.993 | 0.999 |
+| **german shepherd, lying in sun** | **0.059** | **0.996** |
+| indie, standing | 0.685 | 0.975 |
+| indie, sleeping, small in frame | 0.024 | 0.000 |
+| indie (same dog), photo 1 | 0.868 | 0.997 |
+| indie (same dog), photo 2 | 0.986 | 0.999 |
+| labrador, portrait | 0.889 | 0.999 |
+| **labrador, on a couch, partly draped** | **0.327** | **0.998** |
+| **pass rate at the 0.5 gate** | **6 / 9** | **7 / 9** |
+| **latency (CPU, local)** | 483 ms | 575 ms |
+
+The failures are not near-misses — 0.024 and 0.059 mean the active detector does not see a dog at all, and **the dogs it misses are the ones lying down**, which is the default state of an Indian street dog. Faster R-CNN is higher on every single photo for +19% latency on a request already budgeted in seconds. The one photo both miss is asleep at distance with a bbox of 0.081, under `gate_min_bbox_area` regardless.
+
+**Why this has not been adopted despite the evidence** ([BUG-012](../07-tracking/bugs.md)): a detector swap changes bounding boxes → the gate's crop → **every embedding**, which is precisely the mechanism behind BUG-007 and BUG-008. Flipping `ACTIVE_DETECTOR` alone would leave registered dogs embedded under one geometry and scans under another, silently ending all matching. Adoption is a sequenced deploy — swap, bump `pipelineVersion`, rebuild, re-run `scripts/backfill_embeddings.py` over every stored photo, re-verify a self-match on device — and it should ride along with the `field-v1` bake-off rather than be done on 9 Western stock photos.
 
 ## Evaluation sets
 
 | Set id | Contents | Status |
 |---|---|---|
 | `field-v1` | ~20 dogs × 3–5 photos, ≥ 60% Indies, multi-day/multi-angle, self-collected | built during M2 (F-010 task); labeling protocol in [Testing Strategy](../04-engineering/testing-strategy.md#ai-evaluation) |
+| `web-dogs-v0` | **9 openly-licensed photographs from Wikimedia Commons** — one real Indian Pariah dog photographed twice, two other Indies (one sleeping), two German Shepherds, two Labradors, one Beagle | ad-hoc, 2026-07-28. Built to live-check the breed endpoint against something other than fixtures, and it immediately earned its keep by surfacing [BUG-012](../07-tracking/bugs.md). **Not an evaluation set in any serious sense** — nine Western stock photos, no ground-truth labelling protocol, and only one dog appearing twice. Good enough to prove a detector is blind to lying dogs; nowhere near good enough to pick a model on |
 | `spot-v0` | **1 real registered dog × 3 photos** (the only dog in the live project, pulled from its Storage bucket) + **100 impostor dogs** from Stanford Dogs, of which 60 are beagle-family hard negatives (beagle / basenji / dingo / foxhound / basset) and 40 a spread of other breeds | ad-hoc, 2026-07-26. **Not a substitute for `field-v1` and not treated as one.** Its purpose was narrow and it served it: three photos of one real dog were enough to *prove* the 0.80 threshold was unreachable in practice, and 100 impostors were enough to bound the false-match rate. Its limits are equally clear — one positive dog means no claim about between-dog variation, and web photos of purebreds are not street photos of Indies |
 
 Every registry "Numbers" row must name its set id — numbers without a set are noise.

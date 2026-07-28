@@ -8,7 +8,9 @@ Human-curated, human-reviewed content; no generation anywhere in the path ([ADR-
 
 ## Content schema
 
-Authored as one JSON file per breed in `ai-service/content/breeds/` (repo-versioned, code-reviewed), seeded verbatim into Firestore:
+**Location, as built (2026-07-28):** one bundled asset, `app/assets/breeds/breed_knowledge.json`, rather than one file per breed under `ai-service/content/breeds/`. Two reasons, both load-bearing: the app is the only consumer today and bundling is what makes safety content work with no network, on a phone standing in front of a dog; and a single file lets the standing safety lines live **once**, in a `universal` block merged into every entry at parse time — which turns editorial rule 3 from something a reviewer checks into something an author cannot omit. The seed script (F012-T3) will read this same file; there must never be a version of the safety content that only one consumer has. The per-breed schema below is otherwise unchanged, plus a `sources` array per entry (title + URL) that the app **renders**, so a reader can check the advice they are being asked to follow.
+
+Schema (repo-versioned, code-reviewed), seeded verbatim into Firestore:
 
 ```jsonc
 {
