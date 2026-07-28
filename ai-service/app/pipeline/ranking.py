@@ -76,11 +76,33 @@ def _adjusted(
     scan_geohash: str | None,
     meta: DogMeta,
 ) -> float:
-    return (
+    """Cosine plus the bounded soft bonuses, clamped back into [0, 1].
+
+    The clamp is the api-spec's 0..1 contract made true (BUG-012). Adding a
+    bonus to an already-normalized cosine can exceed 1.0 — at the current
+    weights, up to 1.10 — which the app would render as "110% match" and which
+    makes ``separation()``'s headroom term go negative.
+
+    Clamping rather than renormalising the field is deliberate: the soft
+    signals are *bonuses* whose job is to reorder candidates, and rescaling
+    every score to preserve headroom would change what all of them mean in
+    order to protect a boundary case. A candidate pinned at exactly 1.0 is one
+    the raw cosine had already placed at the top.
+
+    Only the **upper** bound is clamped, deliberately. A negative cosine also
+    sits outside the 0..1 contract, but that is a separate finding still being
+    decided (see BUG-012's neighbours in the bug registry, and
+    ``test_bughunt_poc.py``), and flooring at 0 would tie every hopeless
+    candidate at exactly 0.0 — destroying the ordering among them and shifting
+    the impostor baseline that ``separation()`` reads. This function fixes the
+    escape this session's ``w_breed`` change widened, and nothing else.
+    """
+    adjusted = (
         neighbor.score
         + settings.w_breed * breed_agreement(scan_breed, meta.breed_top)
         + settings.w_geo * geo_proximity(scan_geohash, meta.geohash, settings)
     )
+    return min(1.0, adjusted)
 
 
 def aggregate(

@@ -245,6 +245,27 @@ def test_no_soft_signal_combination_can_manufacture_a_high_band() -> None:
     assert band_for(ranked, SETTINGS) != "high"
 
 
+def test_score_never_escapes_the_0_to_1_contract() -> None:
+    """BUG-012: a bonus added to an already-normalized cosine can exceed 1.0.
+
+    Both signals at full agreement on a near-perfect match is the worst case —
+    0.99 + 0.10 — and the api-spec says a score is 0..1. Raising `w_breed`
+    widened this from 1.06 to 1.10, so the clamp belongs to that change.
+    """
+    meta = {"A": DogMeta(breed_top=[BreedGuess("indie", 1.0)], geohash="tdr1v")}
+
+    ranked = aggregate(
+        [_n("A", 0.99)],
+        SETTINGS,
+        scan_breed=[BreedGuess("indie", 1.0)],
+        scan_geohash="tdr1v",
+        dog_meta=meta,
+    )
+
+    assert ranked[0].score == 1.0
+    assert 0.0 <= ranked[0].score <= 1.0
+
+
 def test_breed_signal_is_bounded_by_the_scan_s_own_confidence() -> None:
     """A registrant-confirmed label arrives at confidence 1.0, but agreement takes
     the `min` of the two sides — so an unsure scan still yields an unsure signal,

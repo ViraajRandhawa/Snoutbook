@@ -76,6 +76,10 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # Bug-hunt session 2026-07-27: drives the real app on a simulator against live
+  # Firebase + the deployed AI service. Temporary — remove if not kept.
+  integration_test:
+    sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

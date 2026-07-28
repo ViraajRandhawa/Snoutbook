@@ -199,10 +199,12 @@ class FirestoreDogRepository implements DogRepository {
       if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
       'nosePrintStatus': draft.nosePrintStatus,
       // Denormalized hero for list cards; the full gallery lives in photo docs.
-      // A *thumbnail*, never the full photo — see BUG-009 and `makeThumbnail`:
-      // inlining the full normalized photo pushed detailed frames past both
-      // firestore.rules' 900,000-char cap and Firestore's 1 MiB document limit,
-      // failing the entire atomic registration. Null (an unencodable or
+      // A *thumbnail*, never the full photo — see BUG-015 and `makeThumbnail`.
+      // The old comment here claimed the full photo could fail the batch
+      // outright; on real photographs it could not, and that claim is
+      // retracted. What is true: its size was content-dependent and unguarded
+      // against firestore.rules' 900,000-char cap, and every dog in the list
+      // view downloads this field on every scan. Null (an unencodable or
       // stubbornly large frame) simply omits the hero.
       if (hero != null) 'photoBase64': base64Encode(hero),
       'registeredBy': registeredBy,

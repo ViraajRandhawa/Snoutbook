@@ -105,7 +105,7 @@ void main() {
       () async {
     // The band describes candidate #1. Carrying a `high` band down onto #2
     // would attach one dog's confidence to a different dog — the app claiming
-    // "Match found" about an animal the service never claimed (BUG-011).
+    // "Match found" about an animal the service never claimed (BUG-026).
     final result = await _analyze(
       _body('high', [('unknown-locally', 0.93), ('b', 0.71)]),
       known: [_dog('b')],

@@ -43,7 +43,7 @@ Document ID: auto. A dog's public identity.
 
 **Writes:** create by any signed-in user; update by `registeredBy` only, except `breedEstimate` (AI service, Admin SDK). **Reads:** public.
 
-`photoBase64` (the denormalized list-card hero) is a **thumbnail**, ≤ 512 px on the longest edge and ≤ ~200,000 base64 characters — not the full photo. It was the full normalized photo until 2026-07-28, when [BUG-009](../07-tracking/bugs.md) showed that a detailed frame encodes past both the rules cap (900,000 chars) and Firestore's 1 MiB document limit, failing the whole atomic registration. Legacy dogs keep their full-size heroes; nothing was migrated.
+`photoBase64` (the denormalized list-card hero) is a **thumbnail**, ≤ 512 px on the longest edge and ≤ ~200,000 base64 characters — not the full photo. Until 2026-07-28 it was the full normalized photo, so its size was decided entirely by photo content: real photographs measure 236,000–492,000 characters against `firestore.rules`' 900,000-character cap, and the heroes actually stored in the live project measure 80–92 KB. That is real headroom, but it was held by luck rather than by design on a field every dog in the list view downloads ([BUG-015](../07-tracking/bugs.md)). Legacy dogs keep their existing heroes; nothing was migrated.
 
 **Invariants:** a dog visible in results has ≥ 1 photo with an embedding; `primaryPhotoId` always references an existing photo doc.
 

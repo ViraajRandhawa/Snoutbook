@@ -324,7 +324,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
   /// this kicked off a fresh `getDownloadURL()` network round-trip on every
   /// rebuild — and a PageView rebuilds on every swipe — so swiping the gallery
   /// re-fetched URLs it already had and flashed the spinner over a photo that
-  /// was already on screen (BUG-010).
+  /// was already on screen (BUG-025).
   late Future<String>? _url = _resolve();
 
   static const _broken = ColoredBox(

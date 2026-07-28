@@ -19,13 +19,19 @@ const int kJpegQuality = 80;
 /// (`photoBase64`), sized for the largest place it is ever drawn — the
 /// profile's 240 dp fallback on a 3x screen.
 ///
-/// Bounded on purpose (BUG-009). The hero used to be the *full* normalized
-/// photo, base64-encoded into the dog doc: a detailed 1280 px photo — gravel,
-/// foliage, fur, i.e. exactly a street dog — encodes past Firestore's 1 MiB
-/// document limit and past `firestore.rules`' 900,000-character cap, and since
-/// registration commits in one atomic batch, that failed the *whole*
-/// registration. A thumbnail is two orders of magnitude smaller than the cap
-/// and is all any of the three call sites ever needed.
+/// Bounded on purpose (BUG-015). The hero used to be the *full* normalized
+/// photo base64-encoded into the dog doc, so its size was decided entirely by
+/// photo content with no guard at all: measured real photographs land at
+/// 236,000–492,000 characters against `firestore.rules`' 900,000-char cap and
+/// Firestore's 1 MiB document limit — roughly 2× headroom, held by luck rather
+/// than by design, on a document every dog in the list view downloads.
+///
+/// A thumbnail is all any of the three call sites ever needed, and it makes the
+/// bound explicit. Note what this is *not*: an earlier version of this comment
+/// claimed a detailed photo could blow the limit outright and fail the whole
+/// atomic registration. That was measured against a synthetic fixture harsher
+/// than any camera output and is retracted — see the BUG-015 correction note in
+/// `docs/07-tracking/bugs.md`.
 const int kThumbnailEdge = 512;
 
 /// Quality ladder, tried in order until the encoded thumbnail fits
@@ -36,9 +42,9 @@ const int kThumbnailEdge = 512;
 const List<int> kThumbnailQualityLadder = [75, 60, 45];
 
 /// Byte budget for the hero before base64 (which costs 4/3). ~200,000 encoded
-/// characters — two orders of magnitude under `firestore.rules`' 900,000-char
-/// cap and Firestore's 1 MiB document limit, so the hero can never be what
-/// fails a registration again (BUG-009).
+/// characters — comfortably under `firestore.rules`' 900,000-char cap and
+/// Firestore's 1 MiB document limit, and bounded by construction rather than by
+/// how textured the photograph happened to be (BUG-015).
 const int kMaxHeroBytes = 150000;
 
 /// The capture entry point screens actually call, injectable so widget tests

@@ -85,14 +85,16 @@ void main() {
     );
   });
 
-  // --- BUG-009: the hero must never be what fails a registration -----------
+  // --- BUG-015: the hero is bounded by design, not by luck -----------------
   //
   // `registerDog` inlines the hero as base64 into the dog document, in the same
-  // atomic batch as the dog itself. firestore.rules caps that string at 900,000
-  // characters and Firestore caps the document at 1 MiB, so an oversized hero
-  // does not degrade — it fails the *whole* registration. The full normalized
-  // photo used to go in there, and measured past both limits on detailed
-  // content, which is precisely what a street dog on gravel or grass is.
+  // atomic batch as the dog itself, and firestore.rules caps that string at
+  // 900,000 characters. The full normalized photo used to go in there, so its
+  // size was decided entirely by photo content: measured real photographs land
+  // at 236,000-492,000 characters, i.e. ~2x headroom held by luck. These tests
+  // pin the bound rather than the scare — an earlier version asserted that a
+  // detailed photo blew the limit outright, which was true only of a synthetic
+  // fixture harsher than any camera and is retracted (see bugs.md).
 
   /// Spatially-correlated detail plus fine grain — real photo statistics, not
   /// i.i.d. noise (the same distinction that let BUG-004 hide behind a green
@@ -120,13 +122,19 @@ void main() {
     return Uint8List.fromList(img.encodeJpg(image, quality: 95));
   }
 
-  test('the regression itself: a detailed normalized photo blows the doc limit',
+  test('the unbounded hero is content-dependent — which is the actual problem',
       () {
-    // Pins *why* the thumbnail exists. If this ever stops being true the
-    // hero could go back to being the full photo — but it is true today,
-    // measured, and it is what BUG-009 was.
-    final full = normalizeImage(detailed(1600, 1200, blockPx: 4));
-    expect(base64Encode(full).length, greaterThan(1048576));
+    // Not "it always overflows" (it does not, on real photos) but "its size is
+    // whatever the photograph decides". A 16x spread between a smooth frame and
+    // a busy one, on a field with a hard cap and no guard, is the finding that
+    // survived measurement.
+    final smooth = base64Encode(normalizeImage(detailed(1600, 1200, blockPx: 64)));
+    final busy = base64Encode(normalizeImage(detailed(1600, 1200, blockPx: 4)));
+
+    expect(busy.length, greaterThan(smooth.length * 2));
+    // And the busy synthetic case genuinely does exceed the cap — which is why
+    // the ladder below exists, even though no real photo has reached it.
+    expect(busy.length, greaterThan(900000));
   });
 
   test('the hero thumbnail stays under the cap on every detail level', () {
