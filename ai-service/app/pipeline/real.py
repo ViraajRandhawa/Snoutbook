@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from time import monotonic
 
 from app.admin.store import AdminStore
 from app.api.schemas import (
@@ -23,9 +24,9 @@ from app.api.schemas import (
     IndexResponse,
 )
 from app.config import Settings
-from app.errors import InvalidImage, LowQuality, NoDogDetected, PipelineError
+from app.errors import InvalidImage, LowQuality, NoDogDetected, NotFound, PipelineError
 from app.logging_config import StageTimer, log_request_summary
-from app.pipeline.base import ModelIds, decode_image
+from app.pipeline.base import ModelIds, canonical_storage_path, decode_image
 from app.pipeline.breed import BreedClassifier, estimate_breed
 from app.pipeline.detection import Detector
 from app.pipeline.embedding import Embedder
@@ -54,6 +55,9 @@ class RealPipeline:
         self._breed = breed
         self._index = index
         self._store = store
+        # Wall-clock of the last full rebuild. Set on every rebuild_index(),
+        # including the one at startup (BUG-010).
+        self._index_built_at = monotonic()
 
     @property
     def index_size(self) -> int:
@@ -64,8 +68,41 @@ class RealPipeline:
         return ModelIds(self._detector.model_id, self._embedder.model_id, self._breed.model_id)
 
     def rebuild_index(self) -> None:
-        """Boot-recovery: rebuild the index from every active-model vector."""
+        """Rebuild the index from every active-model vector in Firestore."""
         self._index.rebuild(self._store.iter_active_embeddings(self._embedder.model_id))
+        self._index_built_at = monotonic()
+
+    def _reconcile_index(self) -> None:
+        """Re-read the index from Firestore if it is older than the TTL (BUG-010).
+
+        The index is process-local and Cloud Run runs up to ten instances, but
+        ``rebuild_index()`` was called from exactly one place — the lifespan
+        startup path — and nothing else ever reconciled. That has two faces. The
+        visible one is a *ghost match*: a dog deleted from Firestore and Storage
+        still returned ``band: high`` from an instance that had it cached. The
+        dangerous one is the inverse and does not self-correct — a dog
+        registered through instance A is invisible to every other instance until
+        that instance restarts, which presents as recognition that works
+        sometimes, the single hardest symptom to attribute correctly.
+
+        Firestore remains canonical ([ADR-0007]); this is what keeps the derived
+        copy actually derived. It is a *bound* on staleness, not a fix for the
+        architecture — the real fix is a shared index, and this buys the time to
+        design one rather than shipping the flakiness meanwhile.
+        """
+        ttl = self._settings.index_ttl_seconds
+        if ttl <= 0:
+            return
+        age = monotonic() - self._index_built_at
+        if age < ttl:
+            return
+        before = self._index.size
+        self.rebuild_index()
+        if before != self._index.size:
+            logger.info(
+                "index reconciled from Firestore",
+                extra={"ageSec": int(age), "sizeBefore": before, "sizeAfter": self._index.size},
+            )
 
     # -- entry points ---------------------------------------------------------
 
@@ -81,6 +118,9 @@ class RealPipeline:
         breed_block = self._safe_breed(crop, timer)
 
         with timer("search"):
+            # Bound how stale this instance's view of the gallery can be before
+            # searching it (BUG-010).
+            self._reconcile_index()
             neighbors = self._index.search(vector.tolist(), self._settings.search_top_k)
         with timer("rank"):
             ranked = aggregate(
@@ -193,8 +233,39 @@ class RealPipeline:
             pipelineVersion=self._settings.pipeline_version,
         )
 
-    def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse:
-        image = decode_image(self._store.fetch_image(storage_path))
+    def dog_registrant(self, dog_id: str) -> str | None:
+        return self._store.get_dog_registrant(dog_id)
+
+    def index_photo(self, dog_id: str, photo_id: str) -> IndexResponse:
+        """Index the photo stored at this dog+photo's canonical Storage path.
+
+        Takes no path argument by design (BUG-009). The path is derived, so
+        there is no parameter through which a caller — at *any* layer, not just
+        the HTTP route — can point this at an object it doesn't own.
+        """
+        return self._index_image(
+            dog_id, photo_id, self._store.fetch_image(canonical_storage_path(dog_id, photo_id))
+        )
+
+    def index_photo_bytes(self, dog_id: str, photo_id: str, data: bytes) -> IndexResponse:
+        """Index already-fetched bytes — the backfill path for legacy photos
+        stored as inline base64 rather than in Cloud Storage (BUG-011).
+
+        Not on the ``Pipeline`` protocol: no route reaches it, and it must stay
+        that way. It exists so an ops script can re-embed data that predates the
+        Storage migration, from bytes it read itself.
+        """
+        return self._index_image(dog_id, photo_id, data)
+
+    def _index_image(self, dog_id: str, photo_id: str, data: bytes) -> IndexResponse:
+        # Defence in depth behind the route's ownership check: an embedding must
+        # never be written for a dog that does not exist. `set(merge=True)` on
+        # the Admin SDK *creates* documents, so without this the index path is a
+        # way to conjure `dogs/{anything}` around firestore.rules entirely.
+        if self._store.get_dog_registrant(dog_id) is None:
+            raise NotFound("No such dog.")
+
+        image = decode_image(data)
         detections = self._detector.detect(image)
         crop, quality, _primary = gate(image, detections, self._settings)  # may raise typed 422
 

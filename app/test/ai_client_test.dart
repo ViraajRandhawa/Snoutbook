@@ -142,6 +142,38 @@ void main() {
 
     expect(result.outcome, ScanOutcome.noMatch);
     expect(result.matchedDog, isNull);
+    // An empty gallery: "nobody has been introduced around here" is true.
+    expect(result.serviceHadCandidates, isFalse);
+  });
+
+  test('an empty gallery and a stale local list are told apart', () async {
+    // BUG-016: both used to render "No dogs to compare with yet", which is a
+    // plain falsehood in the second case and pushes the user toward
+    // registering a duplicate of a dog that is already known.
+    final result = await _analyze(
+      _body('mid', [('unknown-locally', 0.7), ('also-unknown', 0.6)]),
+      known: [_dog('a')],
+    );
+
+    expect(result.outcome, ScanOutcome.noMatch);
+    expect(result.serviceHadCandidates, isTrue);
+  });
+
+  test('a malformed 200 body fails as an AI-client error, not a crash',
+      () async {
+    // BUG-022: `jsonDecode` on the 200 path was unguarded, so a truncated body
+    // threw FormatException out of the client.
+    final client = MockClient((_) async => http.Response('{"detection":', 200));
+    final ai = AiClient(
+      client,
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      _StubAuthRepository(),
+    );
+
+    expect(
+      () => ai.identify(photo: Uint8List(0), candidates: const []),
+      throwsA(isA<AiClientException>()),
+    );
   });
 
   test('quality-gate rejection stays a rejection, not a weak match', () async {

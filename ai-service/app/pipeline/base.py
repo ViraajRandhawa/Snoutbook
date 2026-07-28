@@ -22,6 +22,19 @@ class ModelIds(NamedTuple):
     breed: str
 
 
+def canonical_storage_path(dog_id: str, photo_id: str) -> str:
+    """The one Storage layout a body/face photo may live at (data-model.md).
+
+    Derived, never accepted from a caller (BUG-009): the index endpoint used to
+    take ``storagePath`` from the request body and hand it straight to Storage,
+    so any readable object — the live service accepted ``../../../etc/passwd``
+    verbatim — could be embedded and filed under any dog. The app has always had
+    exactly this path in hand, so accepting it was attack surface for no
+    capability. Mirrors ``FirestoreDogRepository._uploadPhoto``.
+    """
+    return f"dogs/{dog_id}/photos/{photo_id}.jpg"
+
+
 class Pipeline(Protocol):
     """What the routers call. Implementations own their own model/index state."""
 
@@ -29,7 +42,12 @@ class Pipeline(Protocol):
 
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse: ...
 
-    def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse: ...
+    def index_photo(self, dog_id: str, photo_id: str) -> IndexResponse: ...
+
+    def dog_registrant(self, dog_id: str) -> str | None:
+        """The uid that registered ``dog_id`` — the index routes' authorization
+        primitive (BUG-009). None when the dog does not exist."""
+        ...
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse: ...
 

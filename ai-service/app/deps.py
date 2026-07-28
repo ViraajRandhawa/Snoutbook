@@ -19,6 +19,10 @@ from app.config import Settings, get_settings
 from app.errors import RateLimited, Unauthenticated
 from app.pipeline.base import Pipeline
 
+# Only sweep once the dict is big enough for the scan to be worth it — the sweep
+# is O(callers) and runs on a request path.
+_EVICT_ABOVE = 64
+
 
 def get_pipeline(request: Request) -> Pipeline:
     """The process-wide pipeline built at startup (stub or real)."""
@@ -43,6 +47,23 @@ class RateLimiter:
             raise RateLimited("You're scanning very fast — give it a moment.")
         recent.append(now)
         self._hits[uid] = recent
+        self._evict_idle(now)
+
+    def _evict_idle(self, now: float) -> None:
+        """Drop uids with no hits inside the window (BUG-019).
+
+        ``_hits`` is a ``defaultdict``, so every uid that ever made a request
+        kept an entry forever — an unbounded dict on a long-lived container,
+        and one an attacker can grow at will by minting anonymous accounts.
+        Sweeping on write keeps it proportional to *active* callers rather than
+        to every caller there has ever been.
+        """
+        if len(self._hits) < _EVICT_ABOVE:
+            return
+        for uid in [
+            u for u, hits in self._hits.items() if not hits or now - hits[-1] >= self._window
+        ]:
+            del self._hits[uid]
 
 
 def _verify_token(request: Request, settings: Settings) -> str:

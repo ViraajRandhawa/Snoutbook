@@ -87,46 +87,28 @@ RED = (170, 20, 20)
 GREEN = (20, 170, 20)
 
 
-# --- BUG: index poisoning — storagePath is unconstrained -------------------
-
-
-def test_poc_any_storage_path_can_be_bound_to_any_dog() -> None:
-    """An attacker-supplied storagePath pointing at ANOTHER dog's photo is
-    accepted and indexed under the attacker's chosen dogId. A later scan of the
-    victim's dog then returns the attacker's dogId as the top candidate."""
-    pipeline, store = build()
-    # Victim's real photo, uploaded by the victim under their own dog.
-    store.images["dogs/victim/photos/p1.jpg"] = dog_jpeg(RED, seed=1)
-
-    # Attacker indexes the VICTIM's storage object under the ATTACKER's dog id.
-    result = pipeline.index_photo("attacker-dog", "poison1", "dogs/victim/photos/p1.jpg")
-    assert result.indexed is True  # no ownership/path check rejects this
-
-    # A scan of the victim's dog now surfaces the attacker's dog.
-    scan = pipeline.analyze(dog_jpeg(RED, seed=99), geohash=None)
-    assert scan.match.candidates[0].dog_id == "attacker-dog"
-
-
-def test_poc_index_creates_firestore_docs_for_nonexistent_dog() -> None:
-    """index_photo writes through the Admin SDK, which bypasses firestore.rules.
-    A dogId that does not exist is happily written to (set(merge=True) creates)."""
-    pipeline, store = build()
-    store.images["anything.jpg"] = dog_jpeg(GREEN, seed=3)
-
-    pipeline.index_photo("dog-that-does-not-exist", "p1", "anything.jpg")
-
-    assert "p1" in store.photos  # photo doc created
-    assert "dog-that-does-not-exist" in store.dog_breed  # dog doc created
-
+# BUG-009's two proofs-of-concept lived here and were deleted on 2026-07-28,
+# per this file's contract: they asserted the buggy behaviour, the bug was fixed,
+# they went red, and redness is the signal to remove rather than repair.
+#
+# What replaced them, deliberately at two layers:
+#   - tests/test_index_authorization.py — the route refuses a dog you don't own
+#     (404, which also declines to confirm the dog exists).
+#   - the same file — RealPipeline.index_photo takes no storage path at all now,
+#     so the poisoning these PoCs demonstrated has no parameter to travel
+#     through, at any layer. That is why the first PoC no longer even compiles.
 
 # --- BUG: soft-signal bonus pushes the reported score above 1.0 ------------
 
 
 # BUG-012's proof-of-concept lived here and was deleted on 2026-07-28, per this
-# file's own contract: it asserted the buggy behaviour, the bug was fixed
-# (`aggregate()` now clamps the adjusted score to <= 1.0), so it went red and the
-# redness was the signal to remove it rather than repair it. The permanent
-# regression test is test_ranking.py::test_score_never_escapes_the_0_to_1_contract.
+# file's own contract. The fix taken was this file's own suggested one, not the
+# cheaper clamp: `aggregate()` now **orders** on the adjusted score and
+# **reports and bands** the raw cosine, which closes BUG-013 in the same move —
+# no soft signal can cross a band boundary if the band never sees one.
+# Permanent regression tests: test_ranking.py::
+#   test_reported_score_is_the_raw_cosine_not_the_adjusted_one
+#   test_no_soft_signal_can_move_a_candidate_across_a_band_boundary
 
 
 def test_poc_margin_rule_is_vacuous_with_one_candidate() -> None:

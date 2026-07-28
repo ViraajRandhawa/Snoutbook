@@ -83,26 +83,14 @@ def _adjusted(
     weights, up to 1.10 — which the app would render as "110% match" and which
     makes ``separation()``'s headroom term go negative.
 
-    Clamping rather than renormalising the field is deliberate: the soft
-    signals are *bonuses* whose job is to reorder candidates, and rescaling
-    every score to preserve headroom would change what all of them mean in
-    order to protect a boundary case. A candidate pinned at exactly 1.0 is one
-    the raw cosine had already placed at the top.
-
-    Only the **upper** bound is clamped, deliberately. A negative cosine also
-    sits outside the 0..1 contract, but that is a separate finding still being
-    decided (see BUG-012's neighbours in the bug registry, and
-    ``test_bughunt_poc.py``), and flooring at 0 would tie every hopeless
-    candidate at exactly 0.0 — destroying the ordering among them and shifting
-    the impostor baseline that ``separation()`` reads. This function fixes the
-    escape this session's ``w_breed`` change widened, and nothing else.
+    This value **orders** candidates. It is never reported and never banded —
+    see ``aggregate``.
     """
-    adjusted = (
+    return (
         neighbor.score
         + settings.w_breed * breed_agreement(scan_breed, meta.breed_top)
         + settings.w_geo * geo_proximity(scan_geohash, meta.geohash, settings)
     )
-    return min(1.0, adjusted)
 
 
 def aggregate(
@@ -113,28 +101,48 @@ def aggregate(
     scan_geohash: str | None = None,
     dog_meta: dict[str, DogMeta] | None = None,
 ) -> list[Candidate]:
-    """Per-dog aggregation: score(dog) = max adjusted score over its photos.
+    """Per-dog aggregation: **order** by the adjusted score, **report** the raw cosine.
 
     Max (not mean) so a dog's best photo represents it — mean would punish dogs
     for having varied photos. Returns dogs ranked best-first (all of them; band
     logic decides how many surface).
+
+    The split between the ordering value and the reported one is the fix for
+    BUG-012 and BUG-013, which were one bug wearing two symptoms. Soft signals
+    used to be *added into* the reported score, which meant:
+
+    * a same-cell geo bonus pushed a cosine of 1.0 to 1.06, so the app rendered
+      a literal **"100% match"** — produced by *location*, not by looking at the
+      dog — and ``separation()``'s ``1 - baseline`` headroom went negative,
+      silently switching off the entire ADR-0019 safety route; and
+    * that same 0.06 carried an **unregistered** Labrador from 0.5541 to 0.6141,
+      across ``band_mid``, so the app said "Possible match — this might be
+      someone we know" about a stranger.
+
+    Both disappear once the two roles are separated. The invariant now holds by
+    construction rather than by choosing small weights: **no soft signal can
+    move a candidate across a band boundary**, because the band never sees them.
+    What the weights still do — and all they were ever justified in doing under
+    [ADR-0008] — is decide which of two similar dogs is shown first.
     """
     scan_breed = scan_breed or []
     dog_meta = dog_meta or {}
-    best: dict[str, float] = {}
+    # dogId -> (ordering score, reported raw cosine of that same photo)
+    best: dict[str, tuple[float, float]] = {}
     for neighbor in neighbors:
         meta = dog_meta.get(neighbor.dog_id, DogMeta())
         adjusted = _adjusted(neighbor, settings, scan_breed, scan_geohash, meta)
-        if adjusted > best.get(neighbor.dog_id, float("-inf")):
-            best[neighbor.dog_id] = adjusted
-    ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
+        current = best.get(neighbor.dog_id)
+        if current is None or adjusted > current[0]:
+            best[neighbor.dog_id] = (adjusted, neighbor.score)
+    ranked = sorted(best.items(), key=lambda kv: kv[1][0], reverse=True)
     return [
         Candidate(
             dogId=dog_id,
-            score=round(score, 4),
+            score=round(raw, 4),
             nearby=_is_nearby(scan_geohash, dog_meta.get(dog_id), settings),
         )
-        for dog_id, score in ranked
+        for dog_id, (_ordering, raw) in ranked
     ]
 
 

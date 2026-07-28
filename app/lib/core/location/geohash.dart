@@ -23,9 +23,21 @@ String encodeGeohash(
   double longitude, {
   int precision = kGeohashPrecision,
 }) {
-  assert(precision > 0, 'precision must be positive');
-  assert(latitude >= -90 && latitude <= 90, 'latitude out of range');
-  assert(longitude >= -180 && longitude <= 180, 'longitude out of range');
+  // Real checks, not `assert` (BUG-023). Asserts are stripped from release
+  // builds, so out-of-range input silently produced a *wrong cell* in exactly
+  // the build users run — and a wrong cell is a wrong "usually seen around
+  // here", which is a claim about a dog. Throwing means a bad reading fails
+  // loudly at the one call site that produces it, where it degrades to "no
+  // location" rather than to a confident lie.
+  if (precision <= 0) {
+    throw ArgumentError.value(precision, 'precision', 'must be positive');
+  }
+  if (latitude.isNaN || latitude < -90 || latitude > 90) {
+    throw ArgumentError.value(latitude, 'latitude', 'must be within -90..90');
+  }
+  if (longitude.isNaN || longitude < -180 || longitude > 180) {
+    throw ArgumentError.value(longitude, 'longitude', 'must be within -180..180');
+  }
 
   var latMin = -90.0, latMax = 90.0;
   var lonMin = -180.0, lonMax = 180.0;

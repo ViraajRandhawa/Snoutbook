@@ -152,11 +152,20 @@ class FirestoreDogRepository implements DogRepository {
     return path;
   }
 
+  /// Cap on `watchDogs()` (BUG-015). The query had no limit at all, and every
+  /// document carries a base64 hero — so a scan, which re-reads the whole
+  /// collection, cost the entire corpus in bytes each time. A cap is not the
+  /// real fix (that is paging, or not shipping heroes in the list query), but
+  /// it turns an unbounded cost into a bounded one, which is what matters
+  /// before a pilot puts real dogs in there.
+  static const int maxWatchedDogs = 200;
+
   @override
   Stream<List<Dog>> watchDogs() {
     return _dogs
         .where('status', isEqualTo: 'active')
         .orderBy('createdAt', descending: true)
+        .limit(maxWatchedDogs)
         .snapshots()
         .map((snap) => snap.docs.map(Dog.fromDoc).toList());
   }
@@ -229,12 +238,16 @@ class FirestoreDogRepository implements DogRepository {
     // leaves nothing public (F-003 AC2), because nothing is written until here.
     await batch.commit();
 
-    // Best-effort: make the just-registered body photos searchable before
-    // returning, so a scan immediately after registration finds them
-    // (AiClient.indexPhoto never throws — see its doc comment).
-    for (var i = 0; i < bodyRefs.length; i++) {
-      await _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id, bodyPaths[i]);
-    }
+    // Best-effort, and in parallel (BUG-018): these were awaited one after
+    // another, so registering five photos meant five sequential round-trips to
+    // a scale-to-zero service — the first of which pays a cold start — with the
+    // person watching a spinner the whole time. They are independent calls that
+    // never throw (see AiClient.indexPhoto's doc comment), so there was never a
+    // reason to serialize them.
+    await Future.wait([
+      for (var i = 0; i < bodyRefs.length; i++)
+        _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id, bodyPaths[i]),
+    ]);
 
     return dogRef.id;
   }
@@ -293,9 +306,10 @@ class FirestoreDogRepository implements DogRepository {
     }
     await batch.commit();
 
-    for (var i = 0; i < refs.length; i++) {
-      await _aiClient.indexPhoto(dogId, refs[i].id, paths[i]);
-    }
+    await Future.wait([
+      for (var i = 0; i < refs.length; i++)
+        _aiClient.indexPhoto(dogId, refs[i].id, paths[i]),
+    ]);
   }
 
   @override

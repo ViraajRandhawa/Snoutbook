@@ -5,6 +5,14 @@ already uploaded to Storage (fetch -> detect/crop/embed -> Firestore write ->
 FAISS add, + first-photo breedEstimate). DELETE removes the vector. Both are
 idempotent; a missing vector on DELETE still returns removed=true (the index
 converges on rebuild, ADR-0007).
+
+**Authorization lives here (BUG-009).** These two routes are the only place in
+the system where a client can cause an Admin SDK write, and the Admin SDK
+bypasses `firestore.rules` by design — so a missing check here is not one
+endpoint being permissive, it is a hole *around* the whole rules layer. Both
+routes therefore verify that the caller registered the dog before doing anything
+at all, and the object path is derived from the URL rather than taken from the
+request body.
 """
 
 from __future__ import annotations
@@ -13,8 +21,20 @@ from fastapi import APIRouter
 
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
 from app.deps import AuthedUid, PipelineDep
+from app.errors import NotFound
 
 router = APIRouter(tags=["index"])
+
+
+def _authorize(pipeline: PipelineDep, dog_id: str, uid: str) -> None:
+    """Require that ``uid`` registered ``dog_id``, or raise 404.
+
+    404 rather than 403 on purpose: a 403 confirms the dog exists, which turns
+    this endpoint into an id oracle. "No such dog" and "not your dog" are
+    deliberately indistinguishable from outside.
+    """
+    if pipeline.dog_registrant(dog_id) != uid:
+        raise NotFound("No such dog, or it isn't yours.")
 
 
 @router.post("/dogs/{dog_id}/photos/{photo_id}/index", response_model=IndexResponse)
@@ -23,9 +43,15 @@ async def index_photo(
     photo_id: str,
     body: IndexRequest,
     pipeline: PipelineDep,
-    _uid: AuthedUid,
+    uid: AuthedUid,
 ) -> IndexResponse:
-    return pipeline.index_photo(dog_id, photo_id, body.storage_path)
+    _authorize(pipeline, dog_id, uid)
+    # `body` is accepted and ignored: `storagePath` stays in the schema so
+    # existing app builds keep working, but the pipeline derives the path from
+    # the URL now (BUG-009 — see `canonical_storage_path`). Deleting the field
+    # outright is an api-spec break for a client we can't upgrade atomically.
+    del body
+    return pipeline.index_photo(dog_id, photo_id)
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)
@@ -33,6 +59,7 @@ async def delete_photo_index(
     dog_id: str,
     photo_id: str,
     pipeline: PipelineDep,
-    _uid: AuthedUid,
+    uid: AuthedUid,
 ) -> DeleteResponse:
+    _authorize(pipeline, dog_id, uid)
     return pipeline.delete_photo(dog_id, photo_id)

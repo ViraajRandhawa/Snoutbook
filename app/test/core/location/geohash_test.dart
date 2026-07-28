@@ -46,5 +46,19 @@ void main() {
       expect(encodeGeohash(90, 180).length, 5);
       expect(encodeGeohash(-90, -180).length, 5);
     });
+
+    test('rejects out-of-range input in release builds too', () {
+      // BUG-023: these were `assert`s, which are stripped from release builds —
+      // so in the build users actually run, a bad reading silently produced a
+      // *wrong cell*, i.e. a wrong "usually seen around here" about a dog.
+      // `LocationService` catches this and degrades to "no location", which is
+      // the honest outcome.
+      expect(() => encodeGeohash(91, 0), throwsArgumentError);
+      expect(() => encodeGeohash(-91, 0), throwsArgumentError);
+      expect(() => encodeGeohash(0, 181), throwsArgumentError);
+      expect(() => encodeGeohash(0, -181), throwsArgumentError);
+      expect(() => encodeGeohash(double.nan, 0), throwsArgumentError);
+      expect(() => encodeGeohash(0, 0, precision: 0), throwsArgumentError);
+    });
   });
 }

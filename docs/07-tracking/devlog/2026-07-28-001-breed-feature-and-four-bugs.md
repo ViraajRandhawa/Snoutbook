@@ -147,3 +147,54 @@ filed bugs starting at BUG-009. Resolution:
 - **Should a `weak`-band scan show the knowledge block at all?** It currently does, since the block is rendered by the profile rather than the scan card. Reading how to greet an Indie is useful even when the *identity* is a shrug — but it does put confident-sounding content next to a deliberately unconfident match, which is the same tension ADR-0020 flagged for the "usually seen around here" chip.
 - **Should the breed field be pre-filled at all, or offered?** Filed as **[Q-008](../open-questions.md)** — it turned out to be more than a UX preference: `breedLabel` is carried into the soft re-rank at confidence 1.0, so an unexamined pre-fill is a machine guess wearing a human's certainty.
 - **Is 11 entries plus a fallback better than 30 thin ones?** The fallback content is genuinely useful — it is how to read *any* unfamiliar dog — so the marginal value of a thin husky entry may be lower than it looks.
+
+## Addendum — fixing session 002's sixteen (same session, after the merge)
+
+The merge above surfaced a bug list this session had never seen. Fixing it was
+the original ask, so it was done rather than deferred. **Thirteen of sixteen
+fixed; three left open with reasons.**
+
+**BUG-009 (S1).** Fixed at two layers on purpose. The route now loads the dog
+and requires `registeredBy == uid`, answering 404 rather than 403 so it cannot
+be used to enumerate dog ids. More importantly, `storagePath` stopped being a
+parameter: `index_photo(dog_id, photo_id)` derives the object path, so index
+poisoning has nothing left to travel through *at any layer* — which is why the
+session-002 PoC no longer compiles rather than merely failing. That distinction
+mattered: the first fix was route-only, and running the PoCs proved it left the
+pipeline still exploitable by any other caller.
+
+**BUG-010 (S1) — reduced, not closed, and labelled that way.** A TTL reconcile
+bounds staleness to a tunable window instead of "until this instance happens to
+restart". It does not make a process-local index correct under autoscaling.
+`--max-instances 1` is still the right stopgap and the ADR-0007 amendment is
+still unwritten; calling this fixed would be exactly the kind of rounding-off
+this project keeps catching itself doing.
+
+**BUG-012 + BUG-013.** Taken together with session 002's own preferred fix
+rather than my cheaper clamp: order on the adjusted score, report and band the
+raw cosine. The clamp would have hidden BUG-012's symptom and left BUG-013
+entirely. The resulting invariant — no soft signal can cross a band boundary —
+is now structural, which also retroactively makes `w_breed = 0.04` safe in a way
+that choosing a small number never did.
+
+**BUG-011.** The backfill handles legacy inline photos now, but the half worth
+more is that it *cannot silently succeed* any more: every skip is counted, named
+and returned as a non-zero exit. A safety net that quietly does nothing is worse
+than no safety net, because three documents told people to trust it.
+
+**Left open, deliberately:** BUG-017 (orphan Storage objects on a failed
+registration batch — needs a cleanup path and a decision about partial state),
+BUG-020 (the margin rule is vacuous on a one-dog gallery — arguably the
+documented 2026-07-26 behaviour, and changing it is a policy call), BUG-021
+(`breedEstimate` instability — genuinely softened now that a registrant-confirmed
+`breedLabel` outranks it for both display and ranking, so the remaining harm is
+small and the fix is not).
+
+### What this addendum is really about
+
+The session opened by reporting an empty bug list and hunting for its own. That
+was honest and it was also nearly useless: three findings, one of them wrong,
+against sixteen real ones — two S1s live in production — sitting in a commit on
+another machine. The lesson is not "measure more". It is that **`git fetch` is
+part of reading the project state**, and this session read `docs/` carefully
+while never once checking whether the remote had moved.

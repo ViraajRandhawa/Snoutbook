@@ -245,13 +245,10 @@ def test_no_soft_signal_combination_can_manufacture_a_high_band() -> None:
     assert band_for(ranked, SETTINGS) != "high"
 
 
-def test_score_never_escapes_the_0_to_1_contract() -> None:
-    """BUG-012: a bonus added to an already-normalized cosine can exceed 1.0.
-
-    Both signals at full agreement on a near-perfect match is the worst case —
-    0.99 + 0.10 — and the api-spec says a score is 0..1. Raising `w_breed`
-    widened this from 1.06 to 1.10, so the clamp belongs to that change.
-    """
+def test_reported_score_is_the_raw_cosine_not_the_adjusted_one() -> None:
+    """BUG-012: soft bonuses used to be added into the *reported* score, so a
+    same-cell geo match rendered as "100% match" — a claim produced by location
+    rather than by looking at the dog."""
     meta = {"A": DogMeta(breed_top=[BreedGuess("indie", 1.0)], geohash="tdr1v")}
 
     ranked = aggregate(
@@ -262,8 +259,45 @@ def test_score_never_escapes_the_0_to_1_contract() -> None:
         dog_meta=meta,
     )
 
-    assert ranked[0].score == 1.0
+    assert ranked[0].score == 0.99
     assert 0.0 <= ranked[0].score <= 1.0
+
+
+def test_no_soft_signal_can_move_a_candidate_across_a_band_boundary() -> None:
+    """BUG-013, as an invariant rather than a weight choice.
+
+    The live repro: an **unregistered** Labrador at 0.5541 raw was carried to
+    0.6141 by `w_geo` alone, across `band_mid` (0.55), so the app said "Possible
+    match — this might be someone we know" about a stranger. Bands read the raw
+    cosine now, so no combination of soft signals can do this at any boundary.
+    """
+    below_mid = SETTINGS.band_mid - 0.001
+    meta = {"A": DogMeta(breed_top=[BreedGuess("indie", 1.0)], geohash="tdr1v")}
+
+    ranked = aggregate(
+        [_n("A", below_mid)],
+        SETTINGS,
+        scan_breed=[BreedGuess("indie", 1.0)],
+        scan_geohash="tdr1v",
+        dog_meta=meta,
+    )
+
+    assert ranked[0].score == pytest.approx(below_mid)
+    assert band_for(ranked, SETTINGS) == "low"
+
+
+def test_soft_signals_still_decide_the_order() -> None:
+    """The capability ADR-0008 actually asked for survives the fix: between two
+    dogs the embedder can barely separate, the nearer/breed-matching one leads —
+    it just doesn't get a louder *claim* out of it."""
+    neighbors = [_n("far", 0.80), _n("near", 0.78)]
+    meta = {"far": DogMeta(geohash="ttnfu"), "near": DogMeta(geohash="tdr1v")}
+
+    ranked = aggregate(neighbors, SETTINGS, scan_geohash="tdr1v", dog_meta=meta)
+
+    assert ranked[0].dog_id == "near"
+    # ...reported at its own honest similarity, not an inflated one.
+    assert ranked[0].score == 0.78
 
 
 def test_breed_signal_is_bounded_by_the_scan_s_own_confidence() -> None:

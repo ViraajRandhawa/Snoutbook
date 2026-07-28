@@ -28,11 +28,21 @@ class ScanResult {
     this.score,
     this.rejectionReason,
     this.nearby,
+    this.serviceHadCandidates = false,
   });
 
   final ScanOutcome outcome;
   final ScanBand? band; // null for [ScanOutcome.rejected] — no detection ran
   final Dog? matchedDog;
+
+  /// Only meaningful on [ScanOutcome.noMatch]: true when the *service* ranked
+  /// candidates but this device couldn't resolve any of them to a dog it knows.
+  ///
+  /// Two very different situations used to collapse into one message
+  /// (BUG-016). "Nobody has been introduced around here" is right for an empty
+  /// gallery and wrong — actively misleading — when the gallery is full and
+  /// this phone's list is merely stale.
+  final bool serviceHadCandidates;
   final double? score; // 0..1 similarity, as the service returns it
   final RejectionReason? rejectionReason; // set only for [ScanOutcome.rejected]
 

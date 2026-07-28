@@ -32,6 +32,8 @@ class AdminStore(Protocol):
         quality: Quality,
     ) -> None: ...
 
+    def get_dog_registrant(self, dog_id: str) -> str | None: ...
+
     def has_other_indexed_photo(self, dog_id: str, photo_id: str) -> bool: ...
 
     def write_dog_breed_estimate(self, dog_id: str, breed_estimate: dict[str, Any]) -> None: ...
@@ -63,6 +65,12 @@ class InMemoryAdminStore:
     photos: dict[str, _PhotoRecord] = field(default_factory=dict)  # keyed by photo_id
     dog_breed: dict[str, dict[str, Any]] = field(default_factory=dict)
     dog_meta: dict[str, DogMeta] = field(default_factory=dict)
+    # dogId -> registeredBy uid. Empty means "no dogs exist", which is what an
+    # authorization check should see in a fresh in-memory store.
+    dog_registrant: dict[str, str] = field(default_factory=dict)
+
+    def get_dog_registrant(self, dog_id: str) -> str | None:
+        return self.dog_registrant.get(dog_id)
 
     def fetch_image(self, storage_path: str) -> bytes:
         try:

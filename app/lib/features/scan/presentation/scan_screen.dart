@@ -43,11 +43,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Future<void> _pickFromGallery() async {
-    // captureAndPrepare, not the raw picker: every capture flow must produce
-    // byte-identical processing (1280px/q80/EXIF-stripped) so a scan's
-    // embedding is comparable to how the dog was registered (BUG-005
-    // follow-up — see nose_camera_view.dart's _capture for the same fix).
-    final bytes = await captureAndPrepare(ImageSource.gallery);
+    // Through the provider, not the top-level function (BUG-024): calling
+    // `captureAndPrepare` directly made the gallery scan the one capture flow a
+    // widget test could not drive, so the path most likely to regress was the
+    // one with no test able to reach it. The provider still resolves to exactly
+    // that function in production — every capture flow produces identical
+    // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
+    // to how the dog was registered.
+    final bytes = await ref.read(imageCaptureProvider)(ImageSource.gallery);
     if (bytes == null) return;
     await _onCaptured(bytes);
   }
@@ -222,17 +225,28 @@ class _ScanResultView extends StatelessWidget {
       );
     }
 
-    // Only reachable with an empty gallery — nobody registered to compare
-    // against. Every other outcome has a dog to show (ADR-0019).
     if (result.outcome == ScanOutcome.noMatch || result.matchedDog == null) {
-      return _ResultMessage(
-        emoji: '🐾',
-        title: 'No dogs to compare with yet',
-        subtitle: 'Nobody has been introduced around here. Want this one to be '
-            'the first?',
-        onReset: onReset,
-        extraAction: _registerButton(context),
-      );
+      // Two different situations, two different messages (BUG-016). Telling
+      // someone "nobody has been introduced around here" when the gallery is
+      // full and their phone's list is merely stale is a plain falsehood, and
+      // it pushes them toward registering a duplicate.
+      return result.serviceHadCandidates
+          ? _ResultMessage(
+              emoji: '🔄',
+              title: 'Couldn’t place this dog',
+              subtitle: 'We found some possibilities, but this phone doesn’t '
+                  'have their details yet. Check your connection and try again '
+                  'in a moment.',
+              onReset: onReset,
+            )
+          : _ResultMessage(
+              emoji: '🐾',
+              title: 'No dogs to compare with yet',
+              subtitle: 'Nobody has been introduced around here. Want this one '
+                  'to be the first?',
+              onReset: onReset,
+              extraAction: _registerButton(context),
+            );
     }
 
     final dog = result.matchedDog!;

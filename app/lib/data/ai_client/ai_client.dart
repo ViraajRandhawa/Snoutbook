@@ -94,7 +94,18 @@ class AiClient {
     final response = await http.Response.fromStream(streamed);
 
     if (response.statusCode == 200) {
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      // Guarded (BUG-022): a truncated or malformed 200 body used to throw
+      // `FormatException` out of `jsonDecode` and surface as the generic
+      // "Something went wrong", which is the same thing the user sees for a
+      // dead network — indistinguishable in the field, and misleading.
+      final Map<String, dynamic> body;
+      try {
+        body = jsonDecode(response.body) as Map<String, dynamic>;
+      } on Object {
+        throw const AiClientException(
+          'The AI service sent a response this app could not read.',
+        );
+      }
       return _toScanResult(body, candidates);
     }
 
@@ -301,9 +312,13 @@ class AiClient {
       );
     }
 
-    // Nobody to show: an empty gallery (nothing registered yet), or every
-    // candidate the service ranked is absent from this device's dog list.
-    return ScanResult(outcome: ScanOutcome.noMatch, band: band);
+    // Nobody to show — but for one of two very different reasons, and the UI
+    // needs to tell them apart (BUG-016).
+    return ScanResult(
+      outcome: ScanOutcome.noMatch,
+      band: band,
+      serviceHadCandidates: rawCandidates.isNotEmpty,
+    );
   }
 
   ScanBand _parseBand(String? raw) => switch (raw) {

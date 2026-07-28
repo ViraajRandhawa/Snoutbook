@@ -61,8 +61,13 @@ class FakeBreed:
         return {208: 1.0}  # labrador — a stable purebred estimate
 
 
-def build_pipeline() -> tuple[RealPipeline, InMemoryAdminStore]:
+def build_pipeline(*dog_ids: str) -> tuple[RealPipeline, InMemoryAdminStore]:
     store = InMemoryAdminStore()
+    # A dog must exist before anything may be indexed under it (BUG-009): the
+    # index path writes via the Admin SDK, which bypasses firestore.rules, so
+    # "the dog exists and is yours" is enforced in the service instead.
+    for dog_id in dog_ids:
+        store.dog_registrant[dog_id] = "owner-uid"
     pipeline = RealPipeline(
         SETTINGS, FakeDetector(), FakeEmbedder(), FakeBreed(), VectorIndex(_DIM), store
     )
@@ -74,12 +79,12 @@ GREEN = (20, 170, 20)
 
 
 def test_index_then_analyze_ranks_correct_dog_top1() -> None:
-    pipeline, store = build_pipeline()
-    store.images["dogs/red/photos/p1.jpg"] = dog_jpeg(RED, seed=1)
-    store.images["dogs/green/photos/p1.jpg"] = dog_jpeg(GREEN, seed=2)
+    pipeline, store = build_pipeline("red", "green")
+    store.images["dogs/red/photos/rp1.jpg"] = dog_jpeg(RED, seed=1)
+    store.images["dogs/green/photos/gp1.jpg"] = dog_jpeg(GREEN, seed=2)
 
-    r1 = pipeline.index_photo("red", "rp1", "dogs/red/photos/p1.jpg")
-    pipeline.index_photo("green", "gp1", "dogs/green/photos/p1.jpg")
+    r1 = pipeline.index_photo("red", "rp1")
+    pipeline.index_photo("green", "gp1")
     assert r1.indexed is True and r1.breed_written is True
     assert pipeline.index_size == 2
 
@@ -89,12 +94,12 @@ def test_index_then_analyze_ranks_correct_dog_top1() -> None:
 
 
 def test_first_photo_writes_breed_second_does_not() -> None:
-    pipeline, store = build_pipeline()
-    store.images["a.jpg"] = dog_jpeg(RED, seed=1)
-    store.images["b.jpg"] = dog_jpeg(RED, seed=2)
+    pipeline, store = build_pipeline("red", "green")
+    store.images["dogs/red/photos/rp1.jpg"] = dog_jpeg(RED, seed=1)
+    store.images["dogs/red/photos/rp2.jpg"] = dog_jpeg(RED, seed=2)
 
-    first = pipeline.index_photo("red", "rp1", "a.jpg")
-    second = pipeline.index_photo("red", "rp2", "b.jpg")
+    first = pipeline.index_photo("red", "rp1")
+    second = pipeline.index_photo("red", "rp2")
 
     assert first.breed_written is True
     assert second.breed_written is False
@@ -102,19 +107,19 @@ def test_first_photo_writes_breed_second_does_not() -> None:
 
 
 def test_reindex_same_photo_is_idempotent() -> None:
-    pipeline, store = build_pipeline()
-    store.images["a.jpg"] = dog_jpeg(RED, seed=1)
+    pipeline, store = build_pipeline("red", "green")
+    store.images["dogs/red/photos/rp1.jpg"] = dog_jpeg(RED, seed=1)
 
-    pipeline.index_photo("red", "rp1", "a.jpg")
-    pipeline.index_photo("red", "rp1", "a.jpg")
+    pipeline.index_photo("red", "rp1")
+    pipeline.index_photo("red", "rp1")
 
     assert pipeline.index_size == 1
 
 
 def test_delete_removes_from_index() -> None:
-    pipeline, store = build_pipeline()
-    store.images["a.jpg"] = dog_jpeg(RED, seed=1)
-    pipeline.index_photo("red", "rp1", "a.jpg")
+    pipeline, store = build_pipeline("red", "green")
+    store.images["dogs/red/photos/rp1.jpg"] = dog_jpeg(RED, seed=1)
+    pipeline.index_photo("red", "rp1")
 
     assert pipeline.delete_photo("red", "rp1").removed is True
     assert pipeline.index_size == 0
@@ -122,11 +127,11 @@ def test_delete_removes_from_index() -> None:
 
 
 def test_boot_rebuild_converges_to_identical_index() -> None:
-    pipeline, store = build_pipeline()
-    store.images["r.jpg"] = dog_jpeg(RED, seed=1)
-    store.images["g.jpg"] = dog_jpeg(GREEN, seed=2)
-    pipeline.index_photo("red", "rp1", "r.jpg")
-    pipeline.index_photo("green", "gp1", "g.jpg")
+    pipeline, store = build_pipeline("red", "green")
+    store.images["dogs/red/photos/rp1.jpg"] = dog_jpeg(RED, seed=1)
+    store.images["dogs/green/photos/gp1.jpg"] = dog_jpeg(GREEN, seed=2)
+    pipeline.index_photo("red", "rp1")
+    pipeline.index_photo("green", "gp1")
 
     before = pipeline.analyze(dog_jpeg(RED, seed=5), geohash=None).match.candidates[0].dog_id
     pipeline.rebuild_index()  # kill + cold boot equivalent
@@ -137,7 +142,7 @@ def test_boot_rebuild_converges_to_identical_index() -> None:
 
 
 def test_empty_index_is_low_band_not_error() -> None:
-    pipeline, _store = build_pipeline()
+    pipeline, _store = build_pipeline("red")
     result = pipeline.analyze(dog_jpeg(RED, seed=1), geohash=None)
     assert result.match.band == "low"
     assert result.match.candidates == []

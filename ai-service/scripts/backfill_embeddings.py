@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.admin.firebase import FirebaseAdminStore  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.errors import LowQuality, NoDogDetected  # noqa: E402
+from app.errors import InvalidImage, LowQuality, NoDogDetected, NotFound  # noqa: E402
 from app.logging_config import setup_logging  # noqa: E402
 from app.pipeline.real import RealPipeline  # noqa: E402
 from app.pipeline.registry import build_breed, build_detector, build_embedder  # noqa: E402
@@ -53,8 +53,9 @@ def main() -> int:
     logger.info("backfill: %d photos for %s", len(photos), settings.active_embedder)
 
     if args.dry_run:
-        for dog_id, photo_id, path in photos:
-            logger.info("would index dogs/%s/photos/%s (%s)", dog_id, photo_id, path)
+        for dog_id, photo_id, payload in photos:
+            state = "unreadable" if payload is None else f"{len(payload)} bytes"
+            logger.info("would index dogs/%s/photos/%s (%s)", dog_id, photo_id, state)
         return 0
 
     # A throwaway index — the write to Firestore is the point; the live service
@@ -64,15 +65,34 @@ def main() -> int:
     breed = build_breed(settings.active_breed)
     pipeline = RealPipeline(settings, detector, embedder, breed, VectorIndex(embedder.dim), store)
 
-    indexed = skipped = 0
-    for dog_id, photo_id, storage_path in photos:
+    indexed = 0
+    skipped: list[tuple[str, str, str]] = []  # (dogId, photoId, reason)
+    for dog_id, photo_id, payload in photos:
+        if payload is None:
+            skipped.append((dog_id, photo_id, "unreadable (no Storage object, no inline data)"))
+            logger.warning("skip dogs/%s/photos/%s: unreadable", dog_id, photo_id)
+            continue
         try:
-            pipeline.index_photo(dog_id, photo_id, storage_path)
+            pipeline.index_photo_bytes(dog_id, photo_id, payload)
             indexed += 1
-        except (NoDogDetected, LowQuality) as exc:
-            skipped += 1
+        except (NoDogDetected, LowQuality, NotFound, InvalidImage) as exc:
+            skipped.append((dog_id, photo_id, f"{type(exc).__name__}: {exc}"))
             logger.warning("skip dogs/%s/photos/%s: %s", dog_id, photo_id, exc)
-    logger.info("backfill done: %d indexed, %d skipped (gate)", indexed, skipped)
+
+    logger.info("backfill done: %d indexed, %d skipped", indexed, len(skipped))
+    if skipped:
+        # Non-zero exit on ANY skip (BUG-011). This script is documented in three
+        # places as *the* safety net for photos that fail to index — and it spent
+        # its whole life reporting success while silently dropping an entire
+        # dog's worth of them. A safety net that can quietly do nothing is worse
+        # than no safety net, because it is trusted.
+        for dog_id, photo_id, reason in skipped:
+            logger.error("NOT INDEXED dogs/%s/photos/%s — %s", dog_id, photo_id, reason)
+        logger.error(
+            "%d photo(s) were not indexed; those dogs may be unfindable by any scan",
+            len(skipped),
+        )
+        return 1
     return 0
 
 

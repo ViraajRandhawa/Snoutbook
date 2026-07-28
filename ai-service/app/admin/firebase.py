@@ -68,6 +68,20 @@ class FirebaseAdminStore:
             merge=True,
         )
 
+    def get_dog_registrant(self, dog_id: str) -> str | None:
+        """The uid that registered this dog, or None if the dog doesn't exist.
+
+        The authorization primitive for the index routes (BUG-009). Deliberately
+        returns None rather than raising for a missing dog: the caller turns both
+        "no such dog" and "not your dog" into the same 404, so the endpoint can't
+        be used to enumerate which dog ids exist.
+        """
+        snap = self._db.collection("dogs").document(dog_id).get()
+        if not snap.exists:
+            return None
+        registrant = (snap.to_dict() or {}).get("registeredBy")
+        return registrant if isinstance(registrant, str) and registrant else None
+
     def has_other_indexed_photo(self, dog_id: str, photo_id: str) -> bool:
         photos = self._db.collection("dogs").document(dog_id).collection("photos").stream()
         return any(doc.id != photo_id and doc.to_dict().get("embedding") for doc in photos)
@@ -95,10 +109,23 @@ class FirebaseAdminStore:
             dog_id = doc.reference.parent.parent.id
             yield doc.id, dog_id, embedding
 
-    def iter_indexable_photos(self) -> Iterable[tuple[str, str, str]]:
-        """Every body/face photo as (dogId, photoId, storagePath) — the backfill
-        source (re-embed for a model swap). Not part of the AdminStore protocol;
-        only scripts/backfill_embeddings.py needs it."""
+    def iter_indexable_photos(self) -> Iterable[tuple[str, str, bytes | None]]:
+        """Every body/face photo as ``(dogId, photoId, image_bytes | None)``.
+
+        The backfill source, and the safety net the whole project leans on
+        (dashboard, TD-BETA-PHOTO, ``AiClient.indexPhoto``'s doc comment all
+        name it). It used to yield a ``storagePath`` and **silently skip** any
+        photo that didn't have one — which is every photo registered before the
+        Storage migration, i.e. an entire real dog that could never be found by
+        any scan, at any threshold, with no surface anywhere reporting it
+        (BUG-011).
+
+        Now it resolves the bytes itself from whichever of the two forms a photo
+        doc carries, and yields ``None`` for a photo it genuinely cannot read so
+        the caller can *count and report* it instead of losing it.
+        """
+        import base64
+
         from google.cloud.firestore_v1 import FieldFilter
 
         query = self._db.collection_group("photos").where(
@@ -106,11 +133,23 @@ class FirebaseAdminStore:
         )
         for doc in query.stream():
             data = doc.to_dict() or {}
-            storage_path = data.get("storagePath")
-            if not storage_path:
-                continue
             dog_id = doc.reference.parent.parent.id
-            yield dog_id, doc.id, storage_path
+            storage_path = data.get("storagePath")
+            inline = data.get("inlineData")
+            payload: bytes | None = None
+            if storage_path:
+                try:
+                    payload = self.fetch_image(storage_path)
+                except NotFound:
+                    payload = None
+            elif isinstance(inline, str) and inline:
+                # Legacy (TD-BETA-PHOTO) inline base64. Decoding it here is what
+                # lets those dogs become searchable without a data migration.
+                try:
+                    payload = base64.b64decode(inline, validate=True)
+                except (ValueError, TypeError):
+                    payload = None
+            yield dog_id, doc.id, payload
 
     def get_dog_meta(self, dog_ids: list[str]) -> dict[str, DogMeta]:
         result: dict[str, DogMeta] = {}

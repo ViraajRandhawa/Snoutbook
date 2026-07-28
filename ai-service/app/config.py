@@ -95,6 +95,19 @@ class Settings(BaseSettings):
     # --- Search + matching (F-010) --------------------------------------------
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation
 
+    # Seconds before a scan re-reads the index from Firestore (BUG-010; 0 = never,
+    # the pre-2026-07-28 behaviour). The FAISS index is process-local and Cloud
+    # Run runs several instances, so a dog registered on instance A was invisible
+    # to instances B..J until they happened to cold-start — presenting as *flaky
+    # recognition*, the symptom most likely to be blamed on the embedder. This
+    # bounds that staleness to a number instead of leaving it to chance.
+    #
+    # Firestore stays canonical (ADR-0007); this only makes "derived" mean
+    # derived-recently rather than derived-once. The rebuild costs one
+    # collection-group read of every active embedding, which is the same read
+    # boot already does and TD-004 already accounts for.
+    index_ttl_seconds: int = 120
+
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
     # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the
     # normalized route below. Values calibrated 2026-07-26 (model-registry.md).

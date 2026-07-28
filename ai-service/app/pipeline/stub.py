@@ -76,7 +76,15 @@ class StubPipeline:
             pipelineVersion=self._settings.pipeline_version,
         )
 
-    def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse:
+    def dog_registrant(self, dog_id: str) -> str | None:
+        # Stub mode has no Firestore, so every dog "belongs to" the dev uid that
+        # `authorized_uid` hands out when AUTH_ENABLED is false. That keeps the
+        # contract tests exercising the happy path; the *real* authorization
+        # behaviour (BUG-009) is tested against RealPipeline + InMemoryAdminStore,
+        # where ownership is actually modelled.
+        return self._settings.dev_uid
+
+    def index_photo(self, dog_id: str, photo_id: str) -> IndexResponse:
         return IndexResponse(indexed=True, quality=_STUB_QUALITY, breedWritten=True)
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
