@@ -48,6 +48,24 @@ class Breed(BaseModel):
     model_id: str = Field(alias="modelId")
 
 
+class BreedResponse(BaseModel):
+    """200 body of POST /v1/breed — the registration-time breed estimate.
+
+    Separate from ``AnalyzeResponse`` because the question is different: this
+    asks "what kind of dog is this?" about a dog that does not exist yet, so
+    there is no identity to search for and nothing to persist. ``photosUsed`` /
+    ``photosRejected`` are the honesty channel — an estimate from one usable
+    photo out of four is a weaker thing than one from four, and the app says so.
+    """
+
+    model_config = _CAMEL
+
+    breed: Breed | None = None
+    photos_used: int = Field(alias="photosUsed")
+    photos_rejected: int = Field(alias="photosRejected")
+    pipeline_version: str = Field(alias="pipelineVersion")
+
+
 class Candidate(BaseModel):
     """A ranked dog candidate: which dog, and its aggregated match score.
 

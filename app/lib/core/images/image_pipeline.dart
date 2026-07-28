@@ -15,6 +15,32 @@ import 'image_capture.dart';
 const int kMaxImageEdge = 1280;
 const int kJpegQuality = 80;
 
+/// The denormalized hero thumbnail written onto the dog document
+/// (`photoBase64`), sized for the largest place it is ever drawn — the
+/// profile's 240 dp fallback on a 3x screen.
+///
+/// Bounded on purpose (BUG-009). The hero used to be the *full* normalized
+/// photo, base64-encoded into the dog doc: a detailed 1280 px photo — gravel,
+/// foliage, fur, i.e. exactly a street dog — encodes past Firestore's 1 MiB
+/// document limit and past `firestore.rules`' 900,000-character cap, and since
+/// registration commits in one atomic batch, that failed the *whole*
+/// registration. A thumbnail is two orders of magnitude smaller than the cap
+/// and is all any of the three call sites ever needed.
+const int kThumbnailEdge = 512;
+
+/// Quality ladder, tried in order until the encoded thumbnail fits
+/// [kMaxHeroBytes]. A fixed quality is not enough on its own: how many bytes a
+/// JPEG costs depends on the *content*, and a high-texture frame (gravel, grass,
+/// fur) can be several times a smooth one at identical dimensions and quality.
+/// Stepping quality down is what turns "usually small" into "bounded".
+const List<int> kThumbnailQualityLadder = [75, 60, 45];
+
+/// Byte budget for the hero before base64 (which costs 4/3). ~200,000 encoded
+/// characters — two orders of magnitude under `firestore.rules`' 900,000-char
+/// cap and Firestore's 1 MiB document limit, so the hero can never be what
+/// fails a registration again (BUG-009).
+const int kMaxHeroBytes = 150000;
+
 /// The capture entry point screens actually call, injectable so widget tests
 /// can drive capture flows without a platform camera.
 final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
@@ -71,4 +97,43 @@ Uint8List normalizeImage(Uint8List bytes) {
   image.exif = img.ExifData();
 
   return Uint8List.fromList(img.encodeJpg(image, quality: kJpegQuality));
+}
+
+/// Shrinks already-[normalizeImage]d bytes to the bounded hero thumbnail:
+/// [kThumbnailEdge] px on the longest edge, encoded at the highest quality on
+/// [kThumbnailQualityLadder] that fits [kMaxHeroBytes].
+///
+/// Returns null when even the lowest quality doesn't fit. A hero is a
+/// convenience and a registration is not: the caller writes no hero at all
+/// rather than write one that could fail the batch, and the dog's real photos
+/// in Cloud Storage render the profile either way.
+///
+/// Takes normalized bytes rather than raw capture bytes so the EXIF strip has
+/// already happened — the hero is stored in a *publicly readable* dog document,
+/// so it must never be the one image in the app that carries metadata.
+///
+/// Throws [FormatException] if [normalized] isn't decodable.
+Uint8List? makeThumbnail(Uint8List normalized) {
+  final decoded = img.decodeImage(normalized);
+  if (decoded == null) {
+    throw const FormatException('Not a decodable image');
+  }
+
+  var image = decoded;
+  final longest = image.width > image.height ? image.width : image.height;
+  if (longest > kThumbnailEdge) {
+    image = img.copyResize(
+      image,
+      width: image.width >= image.height ? kThumbnailEdge : null,
+      height: image.height > image.width ? kThumbnailEdge : null,
+      interpolation: img.Interpolation.average,
+    );
+  }
+  image.exif = img.ExifData();
+
+  for (final quality in kThumbnailQualityLadder) {
+    final encoded = Uint8List.fromList(img.encodeJpg(image, quality: quality));
+    if (encoded.lengthInBytes <= kMaxHeroBytes) return encoded;
+  }
+  return null;
 }

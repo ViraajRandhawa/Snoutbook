@@ -11,10 +11,19 @@ or skips the breedEstimate write (index) and logs ERROR — it never fails ident
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 
 from app.admin.store import AdminStore
-from app.api.schemas import AnalyzeResponse, Breed, DeleteResponse, Detection, IndexResponse
+from app.api.schemas import (
+    AnalyzeResponse,
+    Breed,
+    BreedResponse,
+    DeleteResponse,
+    Detection,
+    IndexResponse,
+)
 from app.config import Settings
+from app.errors import InvalidImage, LowQuality, NoDogDetected, PipelineError
 from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import ModelIds, decode_image
 from app.pipeline.breed import BreedClassifier, estimate_breed
@@ -113,6 +122,74 @@ class RealPipeline:
             detection=detection,
             breed=breed_block,
             match=match,
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
+    def breed_from_photos(self, images: list[bytes]) -> BreedResponse:
+        """Estimate one breed from N photos of the same dog (F-009 registration path).
+
+        Runs detect -> gate -> crop -> classifier per photo and averages the raw
+        class distributions before the display mapping and the Indie heuristic.
+
+        Averaging the *probability vectors* rather than voting on per-photo
+        labels is the point of taking several photos: a classifier that has never
+        seen a Pariah dog produces a differently-wrong guess from each angle, and
+        the shared mass across those guesses is the part that carries signal. It
+        is also what feeds the Indie heuristic honestly — a flat *average*
+        distribution is exactly the evidence that says "not any one purebred",
+        whereas per-photo voting would hand the decision to whichever single
+        frame happened to be most confident.
+
+        A photo the gate turns away is skipped, not fatal: registrants upload
+        several photos precisely because some are bad. Only when *nothing*
+        survives does the gate's own typed rejection propagate, so the app can
+        show the same targeted retake tip a scan would.
+        """
+        timer = StageTimer()
+        totals: dict[int, float] = defaultdict(float)
+        used = 0
+        rejected = 0
+        first_rejection: PipelineError | None = None
+
+        with timer("breed"):
+            for data in images:
+                try:
+                    image = decode_image(data)
+                    detections = self._detector.detect(image)
+                    crop, _quality, _primary = gate(image, detections, self._settings)
+                    raw = self._breed.raw_probs(crop)
+                except (InvalidImage, NoDogDetected, LowQuality) as exc:
+                    # A photo this pipeline can honestly say something about is
+                    # the requirement; the rest are dropped with a reason kept.
+                    rejected += 1
+                    first_rejection = first_rejection or exc
+                    continue
+                for index, prob in raw.items():
+                    totals[index] += prob
+                used += 1
+
+        if used == 0:
+            raise first_rejection or NoDogDetected(
+                "We couldn't find a dog in these photos — try one where the dog fills the frame."
+            )
+
+        mean = {index: total / used for index, total in totals.items()}
+        breed = estimate_breed(mean, self._settings, self._breed.model_id)
+
+        log_request_summary(
+            route="/v1/breed",
+            elapsedMs=timer.elapsed_ms,
+            stages=timer.stages,
+            photosUsed=used,
+            photosRejected=rejected,
+            top=breed.top[0].label if breed.top else None,
+            indieOrMix=breed.indie_or_mix,
+            pipelineVersion=self._settings.pipeline_version,
+        )
+        return BreedResponse(
+            breed=breed,
+            photosUsed=used,
+            photosRejected=rejected,
             pipelineVersion=self._settings.pipeline_version,
         )
 

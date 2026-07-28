@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/images/image_pipeline.dart';
 import '../ai_client/ai_client.dart';
 import 'dog.dart';
 
@@ -20,6 +21,7 @@ class DogDetails {
     this.temperamentTags = const [],
     this.notes,
     this.areaLabel,
+    this.breedLabel,
   });
 
   final String name;
@@ -30,6 +32,15 @@ class DogDetails {
   final List<String> temperamentTags;
   final String? notes;
   final String? areaLabel;
+
+  /// The breed the registrant settled on — a slug from `kBreedDisplayNames`,
+  /// pre-filled from the AI's estimate but owned by the person (F-009).
+  ///
+  /// Distinct from the dog document's `breedEstimate`, which only the AI
+  /// service may write and which rules forbid clients from touching at all.
+  /// Two fields rather than one because they answer different questions: what
+  /// the model saw, and what the person who was standing there says.
+  final String? breedLabel;
 }
 
 /// Everything the registration wizard captured (F-003): details + normalized
@@ -107,6 +118,8 @@ class FirestoreDogRepository implements DogRepository {
         if (d.areaLabel != null && d.areaLabel!.isNotEmpty)
           'areaLabel': d.areaLabel,
         if (d.notes != null && d.notes!.isNotEmpty) 'notes': d.notes,
+        if (d.breedLabel != null && d.breedLabel!.isNotEmpty)
+          'breedLabel': d.breedLabel,
       };
 
   Map<String, Object?> _photoFields({
@@ -175,6 +188,10 @@ class FirestoreDogRepository implements DogRepository {
           dogId: dogRef.id, photoId: noseRefs[i].id, type: 'nose'));
     }
 
+    final hero = draft.bodyPhotos.isEmpty
+        ? null
+        : makeThumbnail(draft.bodyPhotos.first);
+
     final batch = _db.batch();
     batch.set(dogRef, {
       ..._detailFields(draft.details),
@@ -182,8 +199,12 @@ class FirestoreDogRepository implements DogRepository {
       if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
       'nosePrintStatus': draft.nosePrintStatus,
       // Denormalized hero for list cards; the full gallery lives in photo docs.
-      if (draft.bodyPhotos.isNotEmpty)
-        'photoBase64': base64Encode(draft.bodyPhotos.first),
+      // A *thumbnail*, never the full photo — see BUG-009 and `makeThumbnail`:
+      // inlining the full normalized photo pushed detailed frames past both
+      // firestore.rules' 900,000-char cap and Firestore's 1 MiB document limit,
+      // failing the entire atomic registration. Null (an unencodable or
+      // stubbornly large frame) simply omits the hero.
+      if (hero != null) 'photoBase64': base64Encode(hero),
       'registeredBy': registeredBy,
       // Server timestamp so ordering is authoritative regardless of device clocks.
       'createdAt': FieldValue.serverTimestamp(),
@@ -243,6 +264,8 @@ class FirestoreDogRepository implements DogRepository {
         'areaLabel': FieldValue.delete(),
       if (details.notes == null || details.notes!.isEmpty)
         'notes': FieldValue.delete(),
+      if (details.breedLabel == null || details.breedLabel!.isEmpty)
+        'breedLabel': FieldValue.delete(),
     });
   }
 

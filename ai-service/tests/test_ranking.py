@@ -197,16 +197,60 @@ def test_soft_weights_stay_within_the_normative_bound() -> None:
     assert SETTINGS.soft_weight_sum <= 0.10
 
 
-def test_soft_weight_can_nudge_but_is_off_by_default() -> None:
+def test_breed_agreement_nudges_a_matching_dog_ahead() -> None:
+    """w_breed is live by default as of 2026-07-28. Between two dogs the embedder
+    can barely separate, the one whose breed agrees with the scan goes first."""
     neighbors = [_n("A", 0.80), _n("B", 0.78)]
     meta = {"B": DogMeta(breed_top=[BreedGuess("indie", 1.0)])}
     scan_breed = [BreedGuess("indie", 1.0)]
 
-    # Default weights (0): pure embedding order, A ahead.
-    default = aggregate(neighbors, SETTINGS, scan_breed=scan_breed, dog_meta=meta)
-    assert default[0].dog_id == "A"
+    ranked = aggregate(neighbors, SETTINGS, scan_breed=scan_breed, dog_meta=meta)
 
-    # With w_breed at its max bound, B's breed agreement lifts it past A.
-    weighted = Settings(w_breed=0.10)
-    nudged = aggregate(neighbors, weighted, scan_breed=scan_breed, dog_meta=meta)
-    assert nudged[0].dog_id == "B"
+    assert ranked[0].dog_id == "B"
+
+
+def test_breed_cannot_overturn_a_clearly_better_visual_match() -> None:
+    """The same ADR-0008 bound geography lives under. Breed is the weaker of the
+    two signals on purpose — a wrong breed guess on an Indie must not be able to
+    hand the scan to the wrong dog."""
+    neighbors = [_n("A", 0.90), _n("B", 0.78)]
+    meta = {"B": DogMeta(breed_top=[BreedGuess("indie", 1.0)])}
+
+    ranked = aggregate(neighbors, SETTINGS, scan_breed=[BreedGuess("indie", 1.0)], dog_meta=meta)
+
+    assert ranked[0].dog_id == "A"
+
+
+def test_no_soft_signal_combination_can_manufacture_a_high_band() -> None:
+    """The property that makes shipping an unvalidated w_breed safe.
+
+    Both weights, both at full agreement, on a dog whose raw similarity sits
+    below the `high` bar: the band must still refuse to assert. Soft signals
+    reorder candidates; they are not allowed to promote one into a claim about
+    identity (ADR-0008, ADR-0010).
+    """
+    below_bar = SETTINGS.band_high - SETTINGS.soft_weight_sum - 0.001
+    neighbors = [_n("A", below_bar)]
+    meta = {"A": DogMeta(breed_top=[BreedGuess("indie", 1.0)], geohash="tdr1v")}
+
+    ranked = aggregate(
+        neighbors,
+        SETTINGS,
+        scan_breed=[BreedGuess("indie", 1.0)],
+        scan_geohash="tdr1v",
+        dog_meta=meta,
+    )
+
+    assert ranked[0].score < SETTINGS.band_high
+    assert band_for(ranked, SETTINGS) != "high"
+
+
+def test_breed_signal_is_bounded_by_the_scan_s_own_confidence() -> None:
+    """A registrant-confirmed label arrives at confidence 1.0, but agreement takes
+    the `min` of the two sides — so an unsure scan still yields an unsure signal,
+    and a human's certainty cannot inflate the model's."""
+    unsure = breed_agreement([BreedGuess("indie", 0.2)], [BreedGuess("indie", 1.0)])
+    sure = breed_agreement([BreedGuess("indie", 0.9)], [BreedGuess("indie", 1.0)])
+
+    assert unsure == pytest.approx(0.2)
+    assert sure == pytest.approx(0.9)

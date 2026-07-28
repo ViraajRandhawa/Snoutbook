@@ -3,9 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
+import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -74,6 +78,21 @@ class _FakeDogRepository implements DogRepository {
       {required String uploadedBy}) async {}
 }
 
+/// An [AiClient] pointed at nothing — every call short-circuits before auth or
+/// the network. Stands in for "this build has no AI service configured", which
+/// registration must survive unchanged.
+AiClient _offlineAiClient() => AiClient(
+      MockClient((_) async => http.Response('{}', 500)),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: ''),
+      _UnusedAuthRepository(),
+    );
+
+class _UnusedAuthRepository implements AuthRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('auth is never reached with no base URL');
+}
+
 class _NoopUserRepository implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -88,7 +107,15 @@ void main() {
     late RegisterWizardController wizard;
 
     setUp(() {
-      container = ProviderContainer();
+      container = ProviderContainer(
+        // The wizard asks the AI service for a breed suggestion when it leaves
+        // the photos step (F-009). An AiClient with no base URL is the
+        // "unconfigured build" path: `suggestBreed` returns null immediately
+        // without touching auth or the network, which is exactly the behaviour
+        // these state-machine tests want — the machine must work identically
+        // whether or not a suggestion ever arrives.
+        overrides: [aiClientProvider.overrideWithValue(_offlineAiClient())],
+      );
       addTearDown(container.dispose);
       // Keep the autoDispose provider alive for the test's duration.
       container.listen(registerWizardProvider, (_, _) {});

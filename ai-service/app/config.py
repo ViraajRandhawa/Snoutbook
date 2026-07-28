@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     # group-spread rule — a confident purebred must not be flagged indie by a
     # couple of tiny tail picks in other groups (protects F-009 AC2).
     breed_dominant_top1_threshold: float = 0.55
+    # Photos POST /v1/breed will average over. Matches the registration wizard's
+    # own cap (WizardState.maxBodyPhotos) — the endpoint exists to serve it, and
+    # each extra photo is another full classifier pass on CPU.
+    breed_max_photos: int = 5
 
     # --- Search + matching (F-010) --------------------------------------------
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation
@@ -130,9 +134,21 @@ class Settings(BaseSettings):
     # Soft re-rank weights. Bounded w_breed + w_geo <= 0.10 (normative). w_geo is
     # non-zero as of 2026-07-26 (decision-log): coarse location is the signal that
     # splits visually similar dogs across neighbourhoods, and at 0.06 it can move
-    # a candidate one rung, never manufacture a match (ADR-0008). w_breed stays 0
-    # until it is separately shown to earn its keep.
-    w_breed: float = 0.0
+    # a candidate one rung, never manufacture a match (ADR-0008).
+    #
+    # w_breed is non-zero as of 2026-07-28, at the 0.04 the bound leaves. It is
+    # the *second* independent axis after geography: two dogs that share a
+    # neighbourhood and an embedding neighbourhood can still be a Labrador and an
+    # Indie, and breed is the only signal in the pipeline that says so. It is
+    # deliberately the smaller of the two weights — breed estimates are weakest
+    # on exactly the dogs this product is for (docs/03-ai/breed-classification.md
+    # § the Indie problem), so it gets the vote that breaks ties, not one that
+    # decides them. **Not yet validated on field data**: like the bands before
+    # 2026-07-26, this number is reasoned rather than measured, and the field-v1
+    # bake-off is what turns it into a real one (TD-003). The bound is what makes
+    # shipping it safe meanwhile — see test_ranking.py's soft-signal tests, which
+    # pin that no weight combination can promote a dog past the `high` bar.
+    w_breed: float = 0.04
     w_geo: float = 0.06
     # Distance under which two geohash-5 cells count as neighbouring (~one cell).
     geo_near_km: float = 6.0

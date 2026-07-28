@@ -1,0 +1,563 @@
+{
+  "version": "breedcontent-2026-07-a",
+  "labelSpaceVersion": "breedmap-2026-07-a",
+  "_comment": "Curated breed knowledge (F-012, ADR-0011). Human-reviewed static content — no generation at runtime, ever. Schema and editorial rules: docs/03-ai/breed-knowledge-base.md. Keys join to the display label space in ai-service/app/pipeline/breed_labels.py; any label without an entry renders `mixed`. Facts were researched against the sources listed on each entry and in `universal`.",
+
+  "universal": {
+    "_comment": "Merged into EVERY entry by the repository, so editorial rule 3 (the rabies line is standing content) is guaranteed structurally rather than checked per file. Breed entries add to these, never replace them.",
+    "safetyNotes": [
+      "If you are bitten or scratched, wash the wound with soap under running water for at least 15 minutes, then see a doctor about rabies vaccination the same day. Do not wait to see whether the dog seems unwell.",
+      "Never disturb a dog that is sleeping, eating, or with puppies — even one you have met before.",
+      "A dog you don't know is an individual, not a breed. Read the dog in front of you, not this page."
+    ],
+    "warningSigns": [
+      "A stiff, frozen body, or a hard stare that follows you",
+      "Whale eye — the head turned away but the eyes locked on you, whites showing",
+      "Lips pulled up over the front teeth, or a wrinkled muzzle",
+      "Ears pinned flat back, or pushed hard forward",
+      "A tail held stiff and high with a fast, short wag — that is tension, not welcome",
+      "Raised hackles along the back",
+      "Any growl. A growl is information, not defiance — back away calmly and give the dog room."
+    ],
+    "sources": [
+      {
+        "title": "WHO — Rabies fact sheet (wound washing ≥ 15 minutes; dogs are the source in up to 99% of human cases)",
+        "url": "https://www.who.int/news-room/fact-sheets/detail/rabies"
+      },
+      {
+        "title": "ASPCApro — Canine body language: fear, appeasement, and pre-bite signals",
+        "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+      }
+    ]
+  },
+
+  "breeds": {
+    "indie": {
+      "name": "Indie (Indian Pariah Dog)",
+      "aliases": ["Desi dog", "Indian native dog", "Pariah", "Streetie"],
+      "summary": "India's own dog, and one of the oldest naturally-evolved dog populations anywhere — a landrace shaped by the subcontinent itself rather than by a breeder. Alert, independent, and famously hardy. Most of the dogs you meet on an Indian street are Indies, and they are the reason this app exists.",
+      "traits": {
+        "size": "Medium",
+        "energy": "High",
+        "coat": "Short, dense",
+        "heatTolerance": "Excellent",
+        "typicalLook": "Wedge-shaped head, erect ears, curved tail carried high"
+      },
+      "approach": [
+        "Stop at a distance and let the dog notice you first. Indies are alert dogs — being seen coming matters more to them than being spoken to.",
+        "Stand side-on rather than facing the dog square, and crouch instead of leaning over.",
+        "Let the dog close the last of the gap. A community dog that wants contact will come.",
+        "Offer a loose hand low and still, and let them sniff before any touch.",
+        "Keep a clear path open behind both of you. A dog that feels cornered has one option left.",
+        "Scratch the chest or shoulder first, not the top of the head."
+      ],
+      "avoid": [
+        "Reaching over the head to pat — from a dog's point of view that is a hand coming down out of the sky.",
+        "Direct, prolonged eye contact. To a dog this is a challenge, not a greeting.",
+        "Approaching a group. Street dogs are often in loose packs and behave differently together than alone.",
+        "Cornering a dog against a wall, a gate, or parked vehicles.",
+        "Approaching a dog that is eating, or that has found something to guard.",
+        "Running, or letting children run, near an unfamiliar street dog — movement invites chase.",
+        "Feeding by hand. Toss food on the ground instead, away from traffic."
+      ],
+      "warningSigns": [
+        "Barking that moves *with* you as you walk — that is territory, not greeting. Keep walking, don't stop and face them."
+      ],
+      "safetyNotes": [
+        "Indies are territorial about the street they live on, most often at night and most often towards vehicles. Slow down rather than speed up.",
+        "A female with puppies nearby will guard a much larger area than usual, for several weeks."
+      ],
+      "indiaContext": "A small V-shaped notch cut into the right ear is the national marker under the Animal Birth Control Rules, 2023: that dog has been sterilised and vaccinated, and was returned to the exact spot it was picked up from — which is why moving a notched dog 'somewhere better' is both illegal and cruel to a territorial animal. Indies handle heat far better than any imported breed, but they still need shade and water through a May afternoon, and they feel the monsoon: dogs get pushed out of their usual shelter and turn up in stairwells and under cars. During Diwali, fireworks scatter street dogs into traffic — the kindest thing anyone can do that week is leave a gate open to a quiet corner.",
+      "funFacts": [
+        "Dog remains at Mohenjo-daro and dogs in the Bhimbetka rock paintings point to this population living alongside people on the subcontinent for thousands of years.",
+        "Because they were shaped by natural selection rather than a breed standard, inherited problems like hip dysplasia are rare in Indies compared with most pedigree breeds.",
+        "That curled tail and wedge-shaped head are not a coincidence of mixing — they are the shape the subcontinent selected for."
+      ],
+      "sources": [
+        {
+          "title": "Wikipedia — Indian pariah dog (landrace status, archaeology, morphology, hardiness)",
+          "url": "https://en.wikipedia.org/wiki/Indian_pariah_dog"
+        },
+        {
+          "title": "Press Information Bureau, Government of India — Animal Birth Control Rules, 2023",
+          "url": "https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=1917510&reg=48&lang=2"
+        },
+        {
+          "title": "Mongabay India — street dogs, ABC implementation and rabies elimination",
+          "url": "https://india.mongabay.com/2025/09/street-dogs-in-the-spotlight-as-rabies-eradication-deadline-comes-closer/"
+        }
+      ]
+    },
+
+    "mixed": {
+      "name": "Mixed or unknown",
+      "aliases": ["Mix", "Unknown"],
+      "summary": "Nobody is sure what this dog is — which is the honest answer for a great many dogs, and no reason to know less about how to greet one. Everything below is how to read *any* unfamiliar dog.",
+      "traits": {
+        "size": "Varies",
+        "energy": "Varies",
+        "coat": "Varies"
+      },
+      "approach": [
+        "Let the dog see you before you are close, and let them decide the last few steps.",
+        "Turn slightly side-on and crouch rather than looming over.",
+        "Hold a still, loose hand low and let them come to sniff it.",
+        "Watch the whole dog, not just the tail — a wagging tail on a stiff body is not an invitation.",
+        "Keep an exit open for both of you."
+      ],
+      "avoid": [
+        "Reaching over the head, or grabbing the collar area.",
+        "Staring into the dog's eyes.",
+        "Hugging, or putting your face near theirs.",
+        "Waking a sleeping dog, or approaching one that is eating.",
+        "Letting a small child approach an unfamiliar dog unaccompanied."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [],
+      "indiaContext": "Many street dogs are Indies with some pedigree ancestry a generation or two back — often from a pet dog that was abandoned or got out. It usually shows in the coat or ears rather than in temperament.",
+      "funFacts": [
+        "Mixed ancestry is the normal state of dogs worldwide; tightly-defined breeds are a recent and mostly Victorian idea."
+      ],
+      "sources": [
+        {
+          "title": "Animal Emergency Service — how to approach a dog you don't know",
+          "url": "https://animalemergencyservice.com.au/blog/how-to-approach-a-dog-you-dont-know/"
+        },
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        }
+      ]
+    },
+
+    "labrador-retriever": {
+      "name": "Labrador Retriever",
+      "aliases": ["Lab"],
+      "summary": "One of the most common pet dogs in Indian cities, and usually one of the most outgoing — bred to work closely with people and generally sociable even with strangers. Friendliness is not the same as safety, and a big, enthusiastic dog can knock a child over without a trace of ill intent.",
+      "traits": {
+        "size": "Large",
+        "energy": "High",
+        "coat": "Short, dense, water-resistant",
+        "heatTolerance": "Moderate — the double coat holds heat"
+      },
+      "approach": [
+        "Expect enthusiasm, and brace for it — many Labs greet at speed.",
+        "Ask the person with the dog before touching, then let the dog sniff your hand.",
+        "Crouch side-on so an excited dog isn't jumping at your face."
+      ],
+      "avoid": [
+        "Taking food or a ball out of a Lab's mouth. Food motivation is the breed's defining trait and guarding can come with it.",
+        "Roughhousing with a strange one — a play-bite from a dog this size still lands hard.",
+        "Long walks or fetch in afternoon heat."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "Labs overheat more easily than Indies in Indian summers. A Lab panting hard with a wide, flat tongue and unsteady legs is an emergency — get them into shade and water and to a vet."
+      ],
+      "indiaContext": "Very common in Indian homes, and correspondingly common among abandoned and lost dogs. A friendly Lab wandering alone is far more likely to be someone's lost pet than a street dog.",
+      "funFacts": [
+        "The webbed feet and thick tail are rudder-and-paddle equipment — Labs were bred to swim after fishing nets."
+      ],
+      "sources": [
+        {
+          "title": "American Kennel Club — is the Labrador Retriever right for you?",
+          "url": "https://www.akc.org/expert-advice/dog-breeds/labrador-retriever-right-for-you/"
+        },
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        }
+      ]
+    },
+
+    "german-shepherd": {
+      "name": "German Shepherd",
+      "aliases": ["GSD", "Alsatian"],
+      "summary": "A working dog: intelligent, watchful, and strongly bonded to its own people. Often reserved with strangers rather than unfriendly — a German Shepherd that stands and assesses you is doing the job the breed was shaped for.",
+      "traits": {
+        "size": "Large",
+        "energy": "High",
+        "coat": "Dense double coat",
+        "heatTolerance": "Low to moderate"
+      },
+      "approach": [
+        "Let the dog watch you for a moment before moving closer — this breed likes to assess.",
+        "Always ask the handler first; many are trained and respond to their person, not to you.",
+        "Keep your movements unhurried and predictable."
+      ],
+      "avoid": [
+        "Reaching towards the dog's person, or towards a gate or vehicle the dog is guarding.",
+        "Sudden movements, or approaching from behind.",
+        "Assuming a working or guard dog is off-duty because it is lying down."
+      ],
+      "warningSigns": [
+        "Placing itself between you and its person — that is a decision being made, and the polite answer is distance."
+      ],
+      "safetyNotes": [
+        "The heavy double coat is poorly suited to Indian summers; a Shepherd in distress in the heat may be far less tolerant of handling than usual."
+      ],
+      "indiaContext": "Widely kept as guard dogs across India, which means many are working rather than socialising when you meet them. A chained or gate-guarding Shepherd is best admired from the far side of the road.",
+      "funFacts": [
+        "The breed is barely over a century old — it was assembled from German herding dogs in the 1890s and reached police and military work almost immediately."
+      ],
+      "sources": [
+        {
+          "title": "World Animal Foundation — German Shepherd vs Labrador Retriever profiles",
+          "url": "https://worldanimalfoundation.org/dogs/german-shepherd-dog-vs-labrador-retriever-dog-breeds/"
+        },
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        }
+      ]
+    },
+
+    "pomeranian": {
+      "name": "Pomeranian / Indian Spitz",
+      "aliases": ["Spitz", "Pom"],
+      "summary": "Small, bright, and loud. The Indian Spitz was for decades the default Indian pet dog, and Pomeranians are common in cities now. Small dogs are frequently the quickest to warn and the least likely to be taken seriously when they do.",
+      "traits": {
+        "size": "Small",
+        "energy": "Moderate to high",
+        "coat": "Long double coat",
+        "heatTolerance": "Low"
+      },
+      "approach": [
+        "Crouch rather than lifting the dog — being picked up by a stranger is alarming at this size.",
+        "Let them approach; a small dog looking up at a standing adult is looking at something enormous.",
+        "Move slowly and keep your hand below their head height."
+      ],
+      "avoid": [
+        "Scooping the dog up without asking. Most bites to hands happen exactly here.",
+        "Dismissing a small dog's growl or stiffness as cute.",
+        "Letting children carry them around."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "That thick coat is a serious liability in Indian heat — a Pom panting on hot pavement needs shade and water quickly."
+      ],
+      "indiaContext": "The Indian Spitz was bred to cope with Indian conditions far better than the imported Pomeranian it is often mistaken for; the two are commonly confused, including by this app's estimate.",
+      "funFacts": [
+        "Pomeranians descend from much larger Arctic sled dogs — the size is a recent, and deliberate, human edit."
+      ],
+      "sources": [
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        },
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        }
+      ]
+    },
+
+    "pug": {
+      "name": "Pug",
+      "aliases": [],
+      "summary": "Small, heavy-set, and famously people-oriented — but built with a flattened face that makes ordinary breathing hard work. With a Pug, the welfare question usually matters more than the greeting question.",
+      "traits": {
+        "size": "Small",
+        "energy": "Low to moderate",
+        "coat": "Short",
+        "heatTolerance": "Very low — flat-faced (brachycephalic)"
+      },
+      "approach": [
+        "Crouch and let them come — they usually will.",
+        "Keep greetings short in warm weather; excitement and heat compound quickly in a flat-faced dog.",
+        "Support the body, never lift by the front legs, if you have been asked to pick one up."
+      ],
+      "avoid": [
+        "Any vigorous play in the heat of the day.",
+        "Pressing on the chest or throat area.",
+        "Mistaking laboured, noisy breathing for contentment."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "Flat-faced dogs cannot cool themselves efficiently by panting, and their temperature can climb to dangerous levels within minutes. Heavy panting, drooling, vomiting, wobbliness or collapse in a Pug means immediate shade, cool (not iced) water, and a vet."
+      ],
+      "indiaContext": "Pugs became very popular in India after a long-running mobile-network advertising campaign, and a great many now live in a climate that is genuinely difficult for the breed.",
+      "funFacts": [
+        "Pugs are one of the oldest companion breeds on record, kept in Chinese imperial households well over two thousand years ago."
+      ],
+      "sources": [
+        {
+          "title": "Heatstroke and brachycephalic dogs — is there an increased risk? (peer-reviewed review)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13011106/"
+        },
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        }
+      ]
+    },
+
+    "shih-tzu": {
+      "name": "Shih Tzu",
+      "aliases": [],
+      "summary": "A small companion breed with a long coat and a shortened face — sociable with people, and, like other flat-faced dogs, poorly equipped for heat.",
+      "traits": {
+        "size": "Small",
+        "energy": "Low to moderate",
+        "coat": "Long",
+        "heatTolerance": "Low — flat-faced (brachycephalic)"
+      },
+      "approach": [
+        "Crouch and offer a hand low; a long fringe means they may hear you before they see you clearly.",
+        "Announce yourself with your voice before you touch, especially from the side."
+      ],
+      "avoid": [
+        "Reaching in over the face, which is where their vision is most obstructed.",
+        "Exercise or play in afternoon heat."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "As with other flat-faced breeds, heavy panting, drooling or unsteadiness in warm weather is an emergency, not a phase to wait out."
+      ],
+      "indiaContext": "Common in Indian apartments. The coat needs far more upkeep in dust and humidity than most first-time owners expect, and matted coats are a frequent welfare problem.",
+      "funFacts": [
+        "The name means 'little lion' — the breed was developed as a palace companion in Tibet and China."
+      ],
+      "sources": [
+        {
+          "title": "Heatstroke and brachycephalic dogs — is there an increased risk?",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13011106/"
+        },
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        }
+      ]
+    },
+
+    "golden-retriever": {
+      "name": "Golden Retriever",
+      "aliases": ["Golden"],
+      "summary": "Bred to work alongside people and generally sociable, including with strangers. Large, enthusiastic, and heavily coated — the last of which matters a great deal in Indian summers.",
+      "traits": {
+        "size": "Large",
+        "energy": "High",
+        "coat": "Long double coat",
+        "heatTolerance": "Low to moderate"
+      },
+      "approach": [
+        "Ask the handler, then let the dog sniff a low, still hand.",
+        "Crouch side-on — a happy Golden greeting at chest height is a lot of dog."
+      ],
+      "avoid": [
+        "Taking food or toys from the mouth.",
+        "Extended play in the heat of the day."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "The heavy coat makes heat exhaustion a real risk in most of India. Shade, water, and short early-morning walks are the difference."
+      ],
+      "indiaContext": "A popular family dog in Indian cities, and one that struggles most in the hot months — many end up under-exercised as a result.",
+      "funFacts": [
+        "The 'retriever' is literal: the breed was developed to carry shot game back to the hunter without damaging it, which is why the mouth is famously gentle."
+      ],
+      "sources": [
+        {
+          "title": "American Kennel Club — retriever breed guidance",
+          "url": "https://www.akc.org/expert-advice/dog-breeds/labrador-retriever-right-for-you/"
+        },
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        }
+      ]
+    },
+
+    "rottweiler": {
+      "name": "Rottweiler",
+      "aliases": ["Rottie"],
+      "summary": "A powerful working and guarding breed — confident, strongly bonded to its people, and typically reserved with strangers. Meet one on its handler's terms, always.",
+      "traits": {
+        "size": "Large",
+        "energy": "Moderate to high",
+        "coat": "Short, dense",
+        "heatTolerance": "Low to moderate"
+      },
+      "approach": [
+        "Ask the handler first, every time, and accept a no without negotiation.",
+        "Stay still and let the dog come to you rather than closing the distance yourself.",
+        "Keep your hands low and visible."
+      ],
+      "avoid": [
+        "Approaching a Rottweiler that is guarding a gate, a vehicle, or its person.",
+        "Sudden or looming movements, and reaching over the head.",
+        "Any rough or wrestling-style play with a dog you don't know."
+      ],
+      "warningSigns": [
+        "Going still and quiet as you approach — with a guarding breed, stillness is a warning in its own right."
+      ],
+      "safetyNotes": [
+        "A dog this strong does not need aggression to cause injury. Distance is the mitigation, not confidence."
+      ],
+      "indiaContext": "Widely kept for property guarding in India, so many of the Rottweilers you encounter are working rather than socialising.",
+      "funFacts": [
+        "Rottweilers drove cattle for Roman legions and later hauled butchers' carts — the breed's calm bulk is the job description."
+      ],
+      "sources": [
+        {
+          "title": "ASPCApro — canine body language and pre-bite signals",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        },
+        {
+          "title": "Animal Emergency Service — how to approach a dog you don't know",
+          "url": "https://animalemergencyservice.com.au/blog/how-to-approach-a-dog-you-dont-know/"
+        }
+      ]
+    },
+
+    "doberman": {
+      "name": "Doberman",
+      "aliases": ["Dobermann"],
+      "summary": "Athletic, alert and quick to notice change — a guarding breed that tends to assess a stranger carefully before deciding anything.",
+      "traits": {
+        "size": "Large",
+        "energy": "High",
+        "coat": "Short",
+        "heatTolerance": "Moderate"
+      },
+      "approach": [
+        "Let the handler make the introduction.",
+        "Stand still and side-on; let the dog investigate at its own pace."
+      ],
+      "avoid": [
+        "Fast movement past a Doberman on a lead — the chase response is easy to trigger.",
+        "Reaching towards its person or its space."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "The short coat offers little sun protection; a Doberman on hot pavement is being burned underfoot as much as overheated."
+      ],
+      "indiaContext": "A long-established guard breed in India, often kept on properties rather than as a walking companion.",
+      "funFacts": [
+        "The breed is named after a nineteenth-century German tax collector who wanted protection on his rounds."
+      ],
+      "sources": [
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        },
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        }
+      ]
+    },
+
+    "beagle": {
+      "name": "Beagle",
+      "aliases": [],
+      "summary": "A small scent hound: nose first, everything else second. Generally sociable, frequently distracted, and famously hard to recall once a scent has their attention.",
+      "traits": {
+        "size": "Small to medium",
+        "energy": "High",
+        "coat": "Short",
+        "heatTolerance": "Moderate"
+      },
+      "approach": [
+        "Let them sniff you thoroughly — for a scent hound that *is* the greeting.",
+        "Crouch and keep your hand still while they work."
+      ],
+      "avoid": [
+        "Interrupting a Beagle mid-scent by grabbing the collar.",
+        "Offering food near another dog — Beagles are strongly food-motivated and squabbles start there."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [],
+      "indiaContext": "Beagles are used in laboratory testing in India as elsewhere, and rescued ex-laboratory Beagles are rehomed here — such a dog may be unusually frightened of hands, floors, and open sky.",
+      "funFacts": [
+        "A Beagle's nose carries around 220 million scent receptors, against roughly 5 million in a human."
+      ],
+      "sources": [
+        {
+          "title": "Animal Emergency Service — how to approach a dog you don't know",
+          "url": "https://animalemergencyservice.com.au/blog/how-to-approach-a-dog-you-dont-know/"
+        },
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        }
+      ]
+    },
+
+    "siberian-husky": {
+      "name": "Siberian Husky",
+      "aliases": ["Husky"],
+      "summary": "A sled dog built for Arctic cold, often sociable and rarely a guard dog — but kept in a climate that is genuinely hard on it. Huskies are also determined escape artists, so a loose one is very often lost rather than stray.",
+      "traits": {
+        "size": "Medium to large",
+        "energy": "Very high",
+        "coat": "Thick double coat",
+        "heatTolerance": "Very low"
+      },
+      "approach": [
+        "Expect a friendly and vocal greeting rather than a guarding one.",
+        "Let them come to you; huskies tend to greet on their own schedule."
+      ],
+      "avoid": [
+        "Letting one off-lead near traffic — the running instinct is strong and the recall is famously unreliable.",
+        "Any exercise in daytime heat."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "A Husky in Indian summer heat is at real risk. Heavy panting, bright red gums, unsteadiness or collapse means shade, cool water and a vet immediately."
+      ],
+      "indiaContext": "Huskies became fashionable in Indian cities despite being built for sub-zero work, and are among the breeds most often surrendered once the first summer arrives.",
+      "funFacts": [
+        "Huskies rarely bark. The howling and the talkative rumbling are the breed's normal register."
+      ],
+      "sources": [
+        {
+          "title": "BC SPCA — hot weather hazards for vulnerable dogs",
+          "url": "https://spca.bc.ca/news/dogs-sensitive-hot-weather/"
+        },
+        {
+          "title": "ASPCApro — canine body language",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        }
+      ]
+    },
+
+    "pit-bull": {
+      "name": "Pit Bull type",
+      "aliases": ["Bully breed", "American Pit Bull Terrier type"],
+      "summary": "Not one breed but a group of muscular bull-and-terrier types that look alike and are often identified by appearance alone — including by this app. Strong, athletic dogs whose greetings can be very physical.",
+      "traits": {
+        "size": "Medium",
+        "energy": "High",
+        "coat": "Short",
+        "heatTolerance": "Moderate"
+      },
+      "approach": [
+        "Ask the handler first and follow whatever they tell you.",
+        "Stay still, keep your hands low, and let the dog make the last move.",
+        "Brace for enthusiasm — a friendly greeting from a dog this strong still arrives with force."
+      ],
+      "avoid": [
+        "Wrestling or tug games with a dog you don't know.",
+        "Approaching while another dog is present; dog-to-dog tension is more common in these types than dog-to-human tension.",
+        "Reaching over the head or taking anything out of the mouth."
+      ],
+      "warningSigns": [],
+      "safetyNotes": [
+        "Visual breed identification of bull-type dogs is unreliable even among professionals — treat this label as a rough description of shape, never as a claim about the dog's history or behaviour."
+      ],
+      "indiaContext": "Bull-type dogs are increasingly kept in Indian cities, and several state and municipal authorities have attempted breed-specific restrictions; rules vary by city and change often.",
+      "funFacts": [],
+      "sources": [
+        {
+          "title": "ASPCApro — canine body language and pre-bite signals",
+          "url": "https://www.aspcapro.org/resource/7-tips-canine-body-language"
+        },
+        {
+          "title": "Animal Emergency Service — how to approach a dog you don't know",
+          "url": "https://animalemergencyservice.com.au/blog/how-to-approach-a-dog-you-dont-know/"
+        }
+      ]
+    }
+  }
+}

@@ -52,6 +52,14 @@ service cloud.firestore {
                              'keeps-distance', 'avoid'])))
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
+               // The registrant's own breed answer (F-009). Shape only — rules
+               // can't hold the display vocabulary (it lives in the app and the
+               // AI service), and a stale client sending a label a newer build
+               // retired is a display problem, not a security one. The cap is
+               // what matters: this is a joinable id, not a free-text field, so
+               // a long string is a misuse of it. Deliberately separate from
+               // `breedEstimate` below, which stays AI-service-only.
+               && optStr(d, 'breedLabel', 40)
                // Coarse home area (ADR-0008). Shape only: rules can't know the
                // dog was really there, but they CAN refuse to store anything
                // finer than a geohash-5 cell, which is the privacy promise in
@@ -81,7 +89,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation',
+                          'approxLocation', 'breedLabel',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt'])
                     && request.resource.data.status == 'active'
@@ -106,7 +114,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation',
+                          'approxLocation', 'breedLabel',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate'])

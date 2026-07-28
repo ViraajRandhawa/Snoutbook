@@ -7,8 +7,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
@@ -529,6 +531,18 @@ class _DetailsStep extends ConsumerWidget {
           onChanged: controller.setCollar,
         ),
         const SizedBox(height: AppSpace.m),
+        // Pre-filled from the photos the wizard already has (F-009). The
+        // request was fired on leaving the photos step, so by the time anyone
+        // scrolls here it has usually landed — and if it hasn't, or failed,
+        // this is just an empty optional field.
+        BreedField(
+          value: wizard.breedLabel,
+          suggestedLabel: wizard.breedSuggestion?.label,
+          loading: wizard.breedSuggestionLoading,
+          photosUsed: wizard.breedSuggestion?.photosUsed,
+          onChanged: controller.setBreedLabel,
+        ),
+        const SizedBox(height: AppSpace.m),
         Text('Temperament', style: theme.textTheme.labelLarge),
         const SizedBox(height: 8),
         Wrap(
@@ -632,6 +646,8 @@ class _ConfirmStep extends ConsumerWidget {
         _SummaryRow('Age', _cap(wizard.ageBand)),
         _SummaryRow('Ear notch', _cap(wizard.earNotch)),
         _SummaryRow('Collar', _cap(wizard.collar)),
+        if (wizard.breedLabel != null)
+          _SummaryRow('Breed', breedDisplayName(wizard.breedLabel)),
         _SummaryRow(
           'Nose print',
           wizard.nosePhotos.isEmpty

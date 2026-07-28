@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 
 from app.api.analyze import router as analyze_router
+from app.api.breed import router as breed_router
 from app.api.health import router as health_router
 from app.api.index import router as index_router
 from app.config import Settings, get_settings
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Base path is /v1 (docs/02-architecture/api-spec.md#conventions).
     app.include_router(health_router, prefix="/v1")
     app.include_router(analyze_router, prefix="/v1")
+    app.include_router(breed_router, prefix="/v1")
     app.include_router(index_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may

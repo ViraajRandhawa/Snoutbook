@@ -37,6 +37,8 @@ class Dog {
     this.notes,
     this.photoBase64,
     this.createdAt,
+    this.breedLabel,
+    this.breedEstimate,
   });
 
   final String id;
@@ -63,6 +65,37 @@ class Dog {
   final String registeredBy;
   final DateTime? createdAt;
 
+  /// The breed the registrant confirmed at registration (F-009) — a slug from
+  /// `kBreedDisplayNames`, or null for dogs registered before the field, or
+  /// where nobody chose one.
+  final String? breedLabel;
+
+  /// The AI service's own estimate, written server-side from the first indexed
+  /// photo. Read-only to the app — rules forbid clients writing it at all.
+  final BreedEstimate? breedEstimate;
+
+  /// The breed to speak about this dog with, and how much to hedge it.
+  ///
+  /// The registrant's own answer wins whenever there is one: they were standing
+  /// in front of the dog, and a classifier that has never been trained on a
+  /// Pariah dog was not. Falling back to the estimate keeps the knowledge card
+  /// working for dogs nobody labelled, which is most of the ones scanned by
+  /// someone other than their registrant.
+  ///
+  /// Null only when there is neither — the card then shows nothing rather than
+  /// guessing, and the `mixed` fallback is the *renderer's* decision, not a
+  /// claim stored on the dog.
+  ({String label, bool confirmed})? get breed {
+    if (breedLabel != null && breedLabel!.isNotEmpty) {
+      return (label: breedLabel!, confirmed: true);
+    }
+    final top = breedEstimate?.top;
+    if (top != null && top.isNotEmpty) {
+      return (label: top.first.label, confirmed: false);
+    }
+    return null;
+  }
+
   bool get isArchived => status == 'archived';
 
   /// The one temperament tag with safety semantics (S-08 caution banner).
@@ -88,6 +121,61 @@ class Dog {
       photoBase64: data['photoBase64'] as String?,
       registeredBy: (data['registeredBy'] as String?) ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      breedLabel: data['breedLabel'] as String?,
+      breedEstimate:
+          BreedEstimate.fromMap(data['breedEstimate'] as Map<String, dynamic>?),
+    );
+  }
+}
+
+/// One ranked breed guess from the AI service's estimate.
+class BreedGuess {
+  const BreedGuess({required this.label, required this.confidence});
+
+  final String label;
+  final double confidence;
+}
+
+/// The `breedEstimate` block the AI service writes onto a dog document
+/// (api-spec.md § breed). Server-owned: the app reads it and never writes it.
+class BreedEstimate {
+  const BreedEstimate({
+    required this.top,
+    required this.indieOrMix,
+    required this.modelId,
+  });
+
+  /// Ranked best-first, at most three (F-009's top-k).
+  final List<BreedGuess> top;
+
+  /// The classifier's own admission that this dog doesn't sit cleanly in any
+  /// one class it knows — which, for an Indie, is the correct answer rather
+  /// than a failure (docs/03-ai/breed-classification.md § the Indie problem).
+  final bool indieOrMix;
+  final String modelId;
+
+  /// Tolerant by construction: this is server-written data read by a client
+  /// that may be older than the writer, so a shape it doesn't recognise
+  /// degrades to null rather than throwing inside a Firestore snapshot mapper.
+  static BreedEstimate? fromMap(Map<String, dynamic>? data) {
+    if (data == null) return null;
+    final rawTop = data['top'];
+    if (rawTop is! List) return null;
+    final guesses = <BreedGuess>[];
+    for (final raw in rawTop) {
+      if (raw is! Map) continue;
+      final label = raw['label'];
+      if (label is! String) continue;
+      guesses.add(BreedGuess(
+        label: label,
+        confidence: (raw['confidence'] as num?)?.toDouble() ?? 0,
+      ));
+    }
+    if (guesses.isEmpty) return null;
+    return BreedEstimate(
+      top: guesses,
+      indieOrMix: data['indieOrMix'] as bool? ?? false,
+      modelId: (data['modelId'] as String?) ?? '',
     );
   }
 }

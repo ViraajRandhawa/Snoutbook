@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../data/auth/app_user.dart';
@@ -16,6 +17,7 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/identity_line.dart';
+import 'breed_knowledge_block.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
 /// re-renders what was actually persisted (F-006 AC4).
@@ -196,6 +198,13 @@ class _Profile extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.m),
         _Facts(dog: dog),
+        // The knowledge block sits *below* the avoid banner and the dog's own
+        // temperament tags, and above the softer content. Both orderings are
+        // deliberate: this dog's actual tags outrank breed generalisations
+        // (editorial rule 5), and safety-shaped content outranks notes and
+        // attribution (rule 1 / F-006 AC2).
+        const SizedBox(height: AppSpace.m),
+        BreedKnowledgeBlock(dog: dog),
         if (dog.notes != null && dog.notes!.isNotEmpty) ...[
           const SizedBox(height: AppSpace.m),
           Text('Notes', style: theme.textTheme.titleMedium),
@@ -301,19 +310,47 @@ class _Gallery extends ConsumerWidget {
 /// One gallery photo: renders inline base64 for legacy (pre-Storage) docs,
 /// or resolves a Storage download URL for `storagePath` docs — a photo doc
 /// carries exactly one of the two (data-model.md, TD-BETA-PHOTO).
-class _GalleryPhoto extends StatelessWidget {
+class _GalleryPhoto extends StatefulWidget {
   const _GalleryPhoto({required this.doc});
 
   final DogPhotoDoc doc;
+
+  @override
+  State<_GalleryPhoto> createState() => _GalleryPhotoState();
+}
+
+class _GalleryPhotoState extends State<_GalleryPhoto> {
+  /// Resolved once per photo doc, not once per build. Built inline in `build()`
+  /// this kicked off a fresh `getDownloadURL()` network round-trip on every
+  /// rebuild — and a PageView rebuilds on every swipe — so swiping the gallery
+  /// re-fetched URLs it already had and flashed the spinner over a photo that
+  /// was already on screen (BUG-010).
+  late Future<String>? _url = _resolve();
 
   static const _broken = ColoredBox(
     color: AppColors.honeySoft,
     child: Center(child: Icon(Icons.broken_image_outlined)),
   );
 
+  Future<String>? _resolve() {
+    final path = widget.doc.storagePath;
+    if (path == null) return null;
+    return FirebaseStorage.instance.ref(path).getDownloadURL();
+  }
+
+  @override
+  void didUpdateWidget(_GalleryPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A recycled element pointed at a different photo must re-resolve — but
+    // only then.
+    if (oldWidget.doc.storagePath != widget.doc.storagePath) {
+      _url = _resolve();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final inline = doc.inlineData;
+    final inline = widget.doc.inlineData;
     if (inline != null) {
       return Image.memory(
         base64Decode(inline),
@@ -322,20 +359,23 @@ class _GalleryPhoto extends StatelessWidget {
         errorBuilder: (_, _, _) => _broken,
       );
     }
-    final path = doc.storagePath;
-    if (path == null) return _broken;
+    final url = _url;
+    if (url == null) return _broken;
     return FutureBuilder<String>(
-      future: FirebaseStorage.instance.ref(path).getDownloadURL(),
+      future: url,
       builder: (context, snapshot) {
-        final url = snapshot.data;
-        if (url == null) {
+        // A permanently-failed lookup (deleted object, rules denial, offline)
+        // must land on the broken-image tile, not spin forever.
+        if (snapshot.hasError) return _broken;
+        final resolved = snapshot.data;
+        if (resolved == null) {
           return const ColoredBox(
             color: AppColors.honeySoft,
             child: Center(child: CircularProgressIndicator()),
           );
         }
         return Image.network(
-          url,
+          resolved,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => _broken,
@@ -495,6 +535,10 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   late final List<String> _tags = [...widget.dog.temperamentTags];
   late String _notes = widget.dog.notes ?? '';
   late String _area = widget.dog.areaLabel ?? '';
+  // Seeded from the registrant's own answer only. A dog whose breed line comes
+  // from the AI estimate opens this sheet with the field *empty*, so saving
+  // doesn't silently convert a machine guess into the registrant's statement.
+  late String? _breedLabel = widget.dog.breedLabel;
   bool _saving = false;
 
   bool get _valid =>
@@ -516,6 +560,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               temperamentTags: _tags,
               notes: _notes.trim().isEmpty ? null : _notes.trim(),
               areaLabel: _area.trim().isEmpty ? null : _area.trim(),
+              breedLabel: _breedLabel,
             ),
           );
       // Re-render from persisted truth, not local optimism (AC4).
@@ -602,6 +647,11 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             value: _collar,
             options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
             onChanged: (v) => setState(() => _collar = v),
+          ),
+          const SizedBox(height: AppSpace.m),
+          BreedField(
+            value: _breedLabel,
+            onChanged: (v) => setState(() => _breedLabel = v),
           ),
           const SizedBox(height: AppSpace.m),
           Text('Temperament', style: theme.textTheme.labelLarge),

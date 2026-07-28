@@ -9,6 +9,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../data/breeds/breed_labels.dart';
 import '../../../data/scan/scan_result.dart';
 import '../application/scan_controller.dart';
 import 'nose_camera_view.dart';
@@ -306,6 +307,22 @@ class _ScanResultView extends StatelessWidget {
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: AppColors.mocha),
                           ),
+                          // A breed line here is what makes the card readable
+                          // as a *dog* rather than a score — and it is the
+                          // hook into the DOs and DON'Ts one tap away on the
+                          // profile. Estimate voice unless the registrant
+                          // confirmed it themselves.
+                          if (dog.breed case final breed?) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              breed.confirmed
+                                  ? breedDisplayName(breed.label)
+                                  : 'Looks mostly '
+                                      '${breedDisplayName(breed.label)}',
+                              style: theme.textTheme.bodySmall
+                                  ?.copyWith(color: AppColors.mocha),
+                            ),
+                          ],
                           // Shown only when the service positively confirmed
                           // it — a null `nearby` means nobody knew, and silence
                           // is the honest rendering of that (ADR-0008).

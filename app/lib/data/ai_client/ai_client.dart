@@ -153,6 +153,59 @@ class AiClient {
     }
   }
 
+  /// Registration-path breed estimate (F-009, api-spec.md `POST /v1/breed`):
+  /// sends every photo the registrant has captured so far and gets back one
+  /// aggregated "looks mostly…" guess to pre-fill the breed field with.
+  ///
+  /// Returns null rather than throwing on *any* failure — no service
+  /// configured, offline, cold start, all photos rejected by the quality gate.
+  /// A breed suggestion is a convenience on a form the person can fill in
+  /// themselves; nothing about registration may depend on it, and a registrant
+  /// standing on a street with bad signal must not be shown an error about a
+  /// field they were about to type anyway.
+  Future<BreedSuggestion?> suggestBreed(List<Uint8List> photos) async {
+    if (_envConfig.aiBaseUrl.isEmpty || photos.isEmpty) return null;
+    final token = await _authRepository.idToken();
+    if (token == null) return null;
+
+    final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/breed');
+    final request = http.MultipartRequest('POST', uri)
+      ..headers['Authorization'] = 'Bearer $token';
+    for (var i = 0; i < photos.length; i++) {
+      request.files.add(
+        http.MultipartFile.fromBytes('images', photos[i], filename: 'dog$i.jpg'),
+      );
+    }
+
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception {
+      return null;
+    }
+    if (response.statusCode != 200) return null;
+
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final breed = body['breed'] as Map<String, dynamic>?;
+      final top = (breed?['top'] as List<dynamic>?) ?? const [];
+      if (top.isEmpty) return null;
+      final first = top.first as Map<String, dynamic>;
+      final label = first['label'] as String?;
+      if (label == null) return null;
+      return BreedSuggestion(
+        label: label,
+        confidence: (first['confidence'] as num?)?.toDouble() ?? 0,
+        indieOrMix: breed?['indieOrMix'] as bool? ?? false,
+        photosUsed: (body['photosUsed'] as num?)?.toInt() ?? 0,
+        photosRejected: (body['photosRejected'] as num?)?.toInt() ?? 0,
+      );
+    } on Object {
+      // A malformed body is the service's problem, not the registrant's.
+      return null;
+    }
+  }
+
   /// Registration-path indexing (F-010, api-spec.md `POST
   /// /v1/dogs/{dogId}/photos/{photoId}/index`): tells the AI service to embed
   /// a just-uploaded body/face photo and add it to the live search index.
@@ -220,17 +273,26 @@ class AiClient {
     // missing from a stale local list collapsed the whole scan to "no match"
     // even when the service's #2 was right here — ADR-0020's "always show the
     // closest dog we can" starts with not discarding one we already have.
-    for (final raw in rawCandidates) {
-      final candidate = raw as Map<String, dynamic>;
+    for (var i = 0; i < rawCandidates.length; i++) {
+      final candidate = rawCandidates[i] as Map<String, dynamic>;
       final dog = byId[candidate['dogId'] as String?];
       if (dog == null) continue;
+      // The band describes the **top-ranked** candidate (ADR-0010: the service
+      // decides how strongly we may speak, and it decided about candidate #1).
+      // Falling through to #2 and keeping `high` would attach candidate #1's
+      // confidence to a different dog — the app asserting "Match found" about
+      // an animal the service never claimed. A fall-through therefore asks
+      // instead of asserting; showing the dog is ADR-0020, asserting it is not.
+      final spokenBand = i == 0
+          ? band
+          : (band == ScanBand.high ? ScanBand.mid : band);
       return ScanResult(
-        outcome: switch (band) {
+        outcome: switch (spokenBand) {
           ScanBand.high => ScanOutcome.match,
           ScanBand.mid => ScanOutcome.uncertain,
           ScanBand.low => ScanOutcome.weak,
         },
-        band: band,
+        band: spokenBand,
         matchedDog: dog,
         score: (candidate['score'] as num?)?.toDouble(),
         // Absent from the payload when the service had no location to compare on
@@ -249,6 +311,29 @@ class AiClient {
     'mid' => ScanBand.mid,
     _ => ScanBand.low,
   };
+}
+
+/// What the AI service thinks a dog in the wizard's photos looks like — a
+/// suggestion for the registrant's breed field, never a stored fact on its own.
+///
+/// [photosUsed] and [photosRejected] are carried so the UI can be honest about
+/// how much the guess rests on: "from 1 of 4 photos" is a different claim from
+/// "from 4 of 4", and the person choosing whether to accept it deserves to know
+/// which they are looking at.
+class BreedSuggestion {
+  const BreedSuggestion({
+    required this.label,
+    required this.confidence,
+    required this.indieOrMix,
+    required this.photosUsed,
+    required this.photosRejected,
+  });
+
+  final String label;
+  final double confidence;
+  final bool indieOrMix;
+  final int photosUsed;
+  final int photosRejected;
 }
 
 /// Parsed `{ "error": { "code", "message", "detail" } }` envelope

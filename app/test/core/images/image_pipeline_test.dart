@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -81,5 +83,88 @@ void main() {
       () => normalizeImage(Uint8List.fromList([1, 2, 3, 4])),
       throwsFormatException,
     );
+  });
+
+  // --- BUG-009: the hero must never be what fails a registration -----------
+  //
+  // `registerDog` inlines the hero as base64 into the dog document, in the same
+  // atomic batch as the dog itself. firestore.rules caps that string at 900,000
+  // characters and Firestore caps the document at 1 MiB, so an oversized hero
+  // does not degrade — it fails the *whole* registration. The full normalized
+  // photo used to go in there, and measured past both limits on detailed
+  // content, which is precisely what a street dog on gravel or grass is.
+
+  /// Spatially-correlated detail plus fine grain — real photo statistics, not
+  /// i.i.d. noise (the same distinction that let BUG-004 hide behind a green
+  /// suite). `blockPx` sets how busy the frame is; 4 px is harsher than any
+  /// real photograph.
+  Uint8List detailed(int w, int h, {required int blockPx}) {
+    final rnd = Random(7);
+    final image = img.Image(width: w, height: h);
+    final cols = w ~/ blockPx + 1;
+    final coarse = [
+      for (var i = 0; i < cols * (h ~/ blockPx + 1) * 3; i++) rnd.nextInt(256),
+    ];
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final bi = ((y ~/ blockPx) * cols + (x ~/ blockPx)) * 3;
+        image.setPixelRgb(
+          x,
+          y,
+          (coarse[bi] + rnd.nextInt(60) - 30).clamp(0, 255),
+          (coarse[bi + 1] + rnd.nextInt(60) - 30).clamp(0, 255),
+          (coarse[bi + 2] + rnd.nextInt(60) - 30).clamp(0, 255),
+        );
+      }
+    }
+    return Uint8List.fromList(img.encodeJpg(image, quality: 95));
+  }
+
+  test('the regression itself: a detailed normalized photo blows the doc limit',
+      () {
+    // Pins *why* the thumbnail exists. If this ever stops being true the
+    // hero could go back to being the full photo — but it is true today,
+    // measured, and it is what BUG-009 was.
+    final full = normalizeImage(detailed(1600, 1200, blockPx: 4));
+    expect(base64Encode(full).length, greaterThan(1048576));
+  });
+
+  test('the hero thumbnail stays under the cap on every detail level', () {
+    for (final blockPx in [64, 16, 4, 2]) {
+      final normalized = normalizeImage(detailed(1600, 1200, blockPx: blockPx));
+      final hero = makeThumbnail(normalized);
+
+      expect(hero, isNotNull,
+          reason: 'blockPx=$blockPx should still yield a hero');
+      expect(base64Encode(hero!).length, lessThan(900000),
+          reason: 'blockPx=$blockPx must fit firestore.rules’ cap');
+      expect(hero.lengthInBytes, lessThanOrEqualTo(kMaxHeroBytes));
+    }
+  });
+
+  test('the thumbnail is bounded in pixels and keeps its aspect ratio', () {
+    final hero = makeThumbnail(normalizeImage(_gpsTaggedPhoto()))!;
+
+    final decoded = img.decodeJpg(hero)!;
+    expect(decoded.width, kThumbnailEdge);
+    expect(decoded.height, (kThumbnailEdge * 3000 / 4000).round());
+  });
+
+  test('the thumbnail carries no EXIF either — it is publicly readable', () {
+    final hero = makeThumbnail(normalizeImage(_gpsTaggedPhoto()))!;
+
+    final decoded = img.decodeJpg(hero)!;
+    expect(decoded.exif.gpsIfd.data, isEmpty);
+    expect(decoded.exif.imageIfd.data, isEmpty);
+  });
+
+  test('an image already smaller than the thumbnail edge is not upscaled', () {
+    final hero = makeThumbnail(
+      normalizeImage(_gpsTaggedPhoto(width: 320, height: 240)),
+    )!;
+
+    final decoded = img.decodeJpg(hero)!;
+    expect(decoded.width, 320);
+    expect(decoded.height, 240);
   });
 }

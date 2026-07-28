@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/data/breeds/breed_knowledge.dart';
+import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/features/dog_profile/presentation/breed_knowledge_block.dart';
+
+/// The knowledge block as rendered (F012-T7): what a person actually sees after
+/// a scan lands them on a dog's profile.
+///
+/// Two things are asserted rather than eyeballed. **Ordering** — the DON'Ts and
+/// the warning signs are the reason this block exists, so they must not sit
+/// below the charm. And **voice** — a machine guess must read as a guess, and a
+/// fallback entry must not impersonate breed-specific knowledge.
+
+const _content = '''
+{
+  "version": "test-content",
+  "universal": {
+    "safetyNotes": ["Wash for 15 minutes and ask about rabies."],
+    "warningSigns": ["A stiff, frozen body"],
+    "sources": [{"title": "WHO", "url": "https://who.int"}]
+  },
+  "breeds": {
+    "indie": {
+      "name": "Indie (Indian Pariah Dog)",
+      "summary": "India's own dog.",
+      "traits": {"heatTolerance": "Excellent"},
+      "approach": ["Let the dog notice you first"],
+      "avoid": ["Reaching over the head"],
+      "warningSigns": ["Barking that moves with you"],
+      "safetyNotes": ["Territorial about their street"],
+      "indiaContext": "The ear notch means sterilised.",
+      "funFacts": ["One of the oldest dog lineages"],
+      "sources": [{"title": "Wikipedia", "url": "https://en.wikipedia.org"}]
+    },
+    "mixed": {
+      "name": "Mixed or unknown",
+      "summary": "How to read any unfamiliar dog.",
+      "traits": {},
+      "approach": ["Let the dog come to you"],
+      "avoid": ["Staring into the eyes"],
+      "warningSigns": [],
+      "safetyNotes": [],
+      "indiaContext": "",
+      "funFacts": [],
+      "sources": [{"title": "ASPCA", "url": "https://aspcapro.org"}]
+    }
+  }
+}
+''';
+
+Dog _dog({String? breedLabel, BreedEstimate? estimate}) => Dog(
+      id: 'd1',
+      name: 'Bruno',
+      status: 'active',
+      sex: 'male',
+      ageBand: 'adult',
+      earNotch: 'yes',
+      collar: 'no',
+      temperamentTags: const [],
+      registeredBy: 'alice',
+      breedLabel: breedLabel,
+      breedEstimate: estimate,
+    );
+
+Widget _app(Dog dog) => ProviderScope(
+      overrides: [
+        breedKnowledgeProvider
+            .overrideWith((ref) async => BreedKnowledgeBase.parse(_content)),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: BreedKnowledgeBlock(dog: dog)),
+        ),
+      ),
+    );
+
+void main() {
+  testWidgets('a confirmed breed is stated plainly, not hedged', (tester) async {
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Indie (Indian Pariah Dog)'), findsOneWidget);
+    expect(find.textContaining('Looks mostly'), findsNothing);
+  });
+
+  testWidgets('an AI estimate is hedged in the estimate voice', (tester) async {
+    await tester.pumpWidget(_app(_dog(
+      estimate: const BreedEstimate(
+        top: [BreedGuess(label: 'indie', confidence: 0.6)],
+        indieOrMix: true,
+        modelId: 'm',
+      ),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Looks mostly'), findsOneWidget);
+    expect(find.textContaining('Breed estimates are rough'), findsOneWidget);
+  });
+
+  testWidgets('the registrant’s answer outranks the AI estimate',
+      (tester) async {
+    await tester.pumpWidget(_app(_dog(
+      breedLabel: 'mixed',
+      estimate: const BreedEstimate(
+        top: [BreedGuess(label: 'indie', confidence: 0.9)],
+        indieOrMix: true,
+        modelId: 'm',
+      ),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mixed or unknown'), findsOneWidget);
+    expect(find.textContaining('Indie'), findsNothing);
+  });
+
+  testWidgets('DOs and DON’Ts are visible without expanding anything',
+      (tester) async {
+    // The collapsed state is what most people will ever see. If the DON'Ts are
+    // behind a tap, they are effectively not shipped.
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Do'), findsOneWidget);
+    expect(find.text('Don’t'), findsOneWidget);
+    expect(find.text('Let the dog notice you first'), findsOneWidget);
+    expect(find.text('Reaching over the head'), findsOneWidget);
+  });
+
+  testWidgets('safety outranks charm in the expanded order', (tester) async {
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warning signs & safety'));
+    await tester.pumpAndSettle();
+
+    double y(Finder f) => tester.getTopLeft(f).dy;
+
+    expect(y(find.text('Don’t')), lessThan(y(find.text('Back away if you see'))));
+    expect(
+      y(find.text('Back away if you see')),
+      lessThan(y(find.text('Safety'))),
+    );
+    // Editorial rule 1, as a layout assertion: fun facts come last.
+    expect(y(find.text('Safety')), lessThan(y(find.text('Did you know'))));
+  });
+
+  testWidgets('universal and breed-specific warnings both render',
+      (tester) async {
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warning signs & safety'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('A stiff, frozen body'), findsOneWidget);
+    expect(find.text('Barking that moves with you'), findsOneWidget);
+    expect(find.textContaining('rabies'), findsOneWidget);
+  });
+
+  testWidgets('sources are shown to the reader, not just recorded',
+      (tester) async {
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warning signs & safety'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Where this comes from'), findsOneWidget);
+    expect(find.textContaining('en.wikipedia.org'), findsOneWidget);
+    expect(find.textContaining('who.int'), findsOneWidget);
+  });
+
+  testWidgets('a label with no entry falls back and says it is generic',
+      (tester) async {
+    await tester.pumpWidget(_app(_dog(breedLabel: 'siberian-husky')));
+    await tester.pumpAndSettle();
+
+    // The fallback content renders...
+    expect(find.text('Let the dog come to you'), findsOneWidget);
+    // ...it says out loud that it is generic...
+    expect(find.textContaining('don’t have a guide for this one'),
+        findsOneWidget);
+    // ...and the heading still names the breed the registrant chose, rather
+    // than renaming their dog after whichever entry answered.
+    expect(find.text('Siberian Husky'), findsOneWidget);
+    expect(find.text('Mixed or unknown'), findsNothing);
+  });
+
+  testWidgets('a dog with no breed at all renders nothing', (tester) async {
+    await tester.pumpWidget(_app(_dog()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Do'), findsNothing);
+    expect(find.byType(Chip), findsNothing);
+  });
+}

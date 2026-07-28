@@ -119,11 +119,35 @@ class FirebaseAdminStore:
             if not snap.exists:
                 continue
             data = snap.to_dict() or {}
-            estimate = data.get("breedEstimate") or {}
-            top = [BreedGuess(g["label"], g["confidence"]) for g in estimate.get("top", [])]
             geohash = (data.get("approxLocation") or {}).get("geohash")
-            result[dog_id] = DogMeta(breed_top=top, geohash=geohash)
+            result[dog_id] = DogMeta(breed_top=_breed_signal(data), geohash=geohash)
         return result
+
+
+def _breed_signal(dog: dict[str, Any]) -> list[BreedGuess]:
+    """The breed list a scan re-ranks against, best source first.
+
+    A registrant who confirmed or corrected the estimate at registration
+    (``breedLabel``) outranks the classifier's own guess: they were standing in
+    front of the dog and the model was not. It carries confidence 1.0 because it
+    is an assertion rather than a probability — ``breed_agreement`` takes the
+    ``min`` of the two sides, so the *scan's* uncertainty still bounds the whole
+    signal, and a confident human label can never inflate agreement beyond what
+    the scan itself supports.
+
+    Falls back to the AI's stored ``breedEstimate`` for every dog registered
+    before the field existed, or whose registrant left the suggestion alone
+    without confirming it.
+    """
+    declared = dog.get("breedLabel")
+    if isinstance(declared, str) and declared:
+        return [BreedGuess(declared, 1.0)]
+    estimate = dog.get("breedEstimate") or {}
+    return [
+        BreedGuess(g["label"], g["confidence"])
+        for g in estimate.get("top", [])
+        if isinstance(g, dict) and "label" in g and "confidence" in g
+    ]
 
 
 # Structural check: FirebaseAdminStore must satisfy the AdminStore protocol.

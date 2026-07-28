@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-from app.api.schemas import AnalyzeResponse, DeleteResponse, IndexResponse
+from app.api.schemas import AnalyzeResponse, BreedResponse, DeleteResponse, IndexResponse
 from app.errors import InvalidImage
 
 if TYPE_CHECKING:
@@ -26,6 +26,8 @@ class Pipeline(Protocol):
     """What the routers call. Implementations own their own model/index state."""
 
     def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse: ...
+
+    def breed_from_photos(self, images: list[bytes]) -> BreedResponse: ...
 
     def index_photo(self, dog_id: str, photo_id: str, storage_path: str) -> IndexResponse: ...
 

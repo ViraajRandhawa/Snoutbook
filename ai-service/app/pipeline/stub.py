@@ -12,6 +12,7 @@ from app.api.schemas import (
     AnalyzeResponse,
     Breed,
     BreedLabel,
+    BreedResponse,
     DeleteResponse,
     Detection,
     IndexResponse,
@@ -55,6 +56,23 @@ class StubPipeline:
                 modelId="stub-breed",
             ),
             match=Match(band="low", candidates=[]),
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
+    def breed_from_photos(self, images: list[bytes]) -> BreedResponse:
+        for data in images:
+            decode_image(data)  # validate every upload exactly as real mode does
+        return BreedResponse(
+            breed=Breed(
+                top=[
+                    BreedLabel(label="indie", confidence=0.58),
+                    BreedLabel(label="hound", confidence=0.14),
+                ],
+                indieOrMix=True,
+                modelId="stub-breed",
+            ),
+            photosUsed=len(images),
+            photosRejected=0,
             pipelineVersion=self._settings.pipeline_version,
         )
 

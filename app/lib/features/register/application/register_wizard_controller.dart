@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/ai_client/ai_client.dart';
+import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog_repository.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
@@ -30,6 +33,10 @@ class WizardState {
     this.temperamentTags = const [],
     this.notes = '',
     this.areaLabel = '',
+    this.breedLabel,
+    this.breedSuggestion,
+    this.breedSuggestionLoading = false,
+    this.breedChosenByUser = false,
   });
 
   final WizardStep step;
@@ -48,6 +55,24 @@ class WizardState {
   final List<String> temperamentTags;
   final String notes;
   final String areaLabel;
+
+  /// The breed the registrant is going with — a slug from
+  /// [kBreedDisplayNames], or null while nothing has been chosen or suggested.
+  /// This is the field that gets written; [breedSuggestion] only ever
+  /// *proposes* a value into it.
+  final String? breedLabel;
+
+  /// The AI's read of [bodyPhotos], kept alongside the chosen label so the UI
+  /// can say where the pre-filled value came from and show what it was.
+  /// Null means no suggestion — never "no breed".
+  final BreedSuggestion? breedSuggestion;
+  final bool breedSuggestionLoading;
+
+  /// True once the registrant has picked a breed themselves. Distinct from
+  /// "there is a value in the field": a label a person actively chose must
+  /// survive a later, better suggestion, and one that merely arrived from the
+  /// model should be replaced by a fresher read of more photos.
+  final bool breedChosenByUser;
 
   static const int maxBodyPhotos = 5;
   static const int maxNosePhotos = 3;
@@ -81,6 +106,9 @@ class WizardState {
           temperamentTags: temperamentTags,
           notes: notes.trim().isEmpty ? null : notes.trim(),
           areaLabel: areaLabel.trim().isEmpty ? null : areaLabel.trim(),
+          // Only a label this build recognises is persisted — the write path
+          // must never be the thing that puts an unjoinable breed on a dog.
+          breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
         ),
         bodyPhotos: bodyPhotos,
         // An explicit skip discards nothing — there is nothing to discard; the
@@ -101,6 +129,10 @@ class WizardState {
     List<String>? temperamentTags,
     String? notes,
     String? areaLabel,
+    String? breedLabel,
+    BreedSuggestion? breedSuggestion,
+    bool? breedSuggestionLoading,
+    bool? breedChosenByUser,
   }) =>
       WizardState(
         step: step ?? this.step,
@@ -115,6 +147,11 @@ class WizardState {
         temperamentTags: temperamentTags ?? this.temperamentTags,
         notes: notes ?? this.notes,
         areaLabel: areaLabel ?? this.areaLabel,
+        breedLabel: breedLabel ?? this.breedLabel,
+        breedSuggestion: breedSuggestion ?? this.breedSuggestion,
+        breedSuggestionLoading:
+            breedSuggestionLoading ?? this.breedSuggestionLoading,
+        breedChosenByUser: breedChosenByUser ?? this.breedChosenByUser,
       );
 }
 
@@ -130,7 +167,44 @@ class RegisterWizardController extends Notifier<WizardState> {
     final steps = WizardStep.values;
     final i = steps.indexOf(state.step);
     if (i < steps.length - 1) state = state.copyWith(step: steps[i + 1]);
+    // The details step is where the breed field is, so that is where the guess
+    // has to be ready. Asking as the person leaves the photos step means the
+    // round-trip overlaps the nose step instead of making anyone wait on it.
+    if (state.step == WizardStep.nose) unawaited(suggestBreed());
   }
+
+  /// Asks the AI service what the captured photos look like and pre-fills the
+  /// breed field with the answer.
+  ///
+  /// Never surfaces a failure: [AiClient.suggestBreed] returns null on every
+  /// error path, and a null suggestion simply leaves the field for the person
+  /// to fill in. A registration must never be blocked, slowed, or made to look
+  /// broken by a description the registrant can supply themselves.
+  ///
+  /// A suggestion never overwrites a breed the registrant already chose — the
+  /// person outranks the model on their own dog.
+  Future<void> suggestBreed() async {
+    final photos = state.bodyPhotos;
+    if (photos.isEmpty || state.breedSuggestionLoading) return;
+
+    state = state.copyWith(breedSuggestionLoading: true);
+    final suggestion = await ref.read(aiClientProvider).suggestBreed(photos);
+    // The wizard is autoDispose: backing out mid-request disposes this
+    // notifier, and writing to a disposed notifier throws.
+    if (!ref.mounted) return;
+
+    state = state.copyWith(
+      // A breed the registrant picked themselves is never overwritten.
+      breedLabel: state.breedChosenByUser
+          ? state.breedLabel
+          : (suggestion?.label ?? state.breedLabel),
+      breedSuggestion: suggestion,
+      breedSuggestionLoading: false,
+    );
+  }
+
+  void setBreedLabel(String label) =>
+      state = state.copyWith(breedLabel: label, breedChosenByUser: true);
 
   void back() {
     final steps = WizardStep.values;

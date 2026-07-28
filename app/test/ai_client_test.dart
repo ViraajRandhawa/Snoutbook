@@ -101,6 +101,42 @@ void main() {
     expect(result.score, 0.64);
   });
 
+  test('a fall-through candidate is never asserted as a confident match',
+      () async {
+    // The band describes candidate #1. Carrying a `high` band down onto #2
+    // would attach one dog's confidence to a different dog — the app claiming
+    // "Match found" about an animal the service never claimed (BUG-011).
+    final result = await _analyze(
+      _body('high', [('unknown-locally', 0.93), ('b', 0.71)]),
+      known: [_dog('b')],
+    );
+
+    expect(result.outcome, ScanOutcome.uncertain);
+    expect(result.band, ScanBand.mid);
+    expect(result.matchedDog?.id, 'b');
+  });
+
+  test('the top candidate still keeps its high band', () async {
+    final result = await _analyze(
+      _body('high', [('a', 0.93), ('b', 0.71)]),
+      known: [_dog('a'), _dog('b')],
+    );
+
+    expect(result.outcome, ScanOutcome.match);
+    expect(result.band, ScanBand.high);
+    expect(result.matchedDog?.id, 'a');
+  });
+
+  test('a fall-through on a low band stays weak, not promoted', () async {
+    final result = await _analyze(
+      _body('low', [('unknown-locally', 0.4), ('b', 0.33)]),
+      known: [_dog('b')],
+    );
+
+    expect(result.outcome, ScanOutcome.weak);
+    expect(result.band, ScanBand.low);
+  });
+
   test('no candidates at all is the only no-match path', () async {
     final result = await _analyze(_body('low', []), known: [_dog('a')]);
 

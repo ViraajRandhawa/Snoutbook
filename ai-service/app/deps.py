@@ -72,3 +72,6 @@ def authorized_uid(request: Request, settings: Annotated[Settings, Depends(get_s
 
 AuthedUid = Annotated[str, Depends(authorized_uid)]
 PipelineDep = Annotated[Pipeline, Depends(get_pipeline)]
+# Routes that enforce a configured limit read settings through the dependency
+# rather than calling get_settings() directly, so tests can override it.
+SettingsDep = Annotated[Settings, Depends(get_settings)]
