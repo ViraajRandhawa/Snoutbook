@@ -87,18 +87,20 @@ Semantics:
 
 Registration-path indexing of one `body`/`face` photo the app already uploaded to Storage and recorded in Firestore.
 
-**Request:** `{ "storagePath": "dogs/abc123/photos/p1.jpg" }`
+**Authorization (normative, added 2026-07-28 — [BUG-009](../07-tracking/bugs.md)):** the caller must be the dog's `registeredBy`. Anything else — including a dog that does not exist — answers **`404 NOT_FOUND`**, never `403`: a 403 would confirm the dog exists and turn this endpoint into an id oracle. This is the only place in the system where a client can cause an Admin SDK write, and the Admin SDK bypasses `firestore.rules` by design, so the check here is not one endpoint being strict — it is the only thing standing where the rules layer cannot.
 
-**Behavior:** service fetches the image from Storage, runs detect→crop→embed, writes `embedding`, `embeddingModelId`, `quality` onto the photo document (Admin SDK), adds the vector to the live FAISS index, and — if this is the dog's first indexed photo — writes `breedEstimate` onto the dog document.
+**Request:** `{ "storagePath": "…" }` — **accepted and ignored.** The service derives the object path from the URL (`dogs/{dogId}/photos/{photoId}.jpg`). The field remains in the schema only so existing app builds keep working; new clients should send `{}`. It used to be read straight out of the body and handed to Storage, which meant any readable object — the live service accepted `../../../etc/passwd` verbatim — could be embedded and filed under any dog.
+
+**Behavior:** service fetches the image from the derived path, runs detect→crop→embed, writes `embedding`, `embeddingModelId`, `quality` onto the photo document (Admin SDK), adds the vector to the live FAISS index, and — if this is the dog's first indexed photo — writes `breedEstimate` onto the dog document.
 
 **200:** `{ "indexed": true, "quality": { … }, "breedWritten": true }`
-**Errors:** `NO_DOG_DETECTED` / `LOW_QUALITY` (photo document is left embedding-less; app shows per-photo feedback in S-07a), `NOT_FOUND`.
+**Errors:** `NOT_FOUND` (not the caller's dog, no such dog, or no object at the derived path), `NO_DOG_DETECTED` / `LOW_QUALITY` (photo document is left embedding-less; app shows per-photo feedback in S-07a).
 
 Idempotent: re-indexing the same photoId overwrites the same fields and replaces the vector.
 
 ## DELETE /v1/dogs/{dogId}/photos/{photoId}/index
 
-Removes the photo's vector from the live index (used when a registrant deletes a photo; Firestore/Storage deletion is the app's job first). **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
+Removes the photo's vector from the live index (used when a registrant deletes a photo; Firestore/Storage deletion is the app's job first). **Same registrant-only authorization as the POST**, with the same 404-not-403 rule — this route returned `200 {"removed": true}` for any dog to any signed-in caller until 2026-07-28 ([BUG-009](../07-tracking/bugs.md)), which was identity denial for the whole corpus. **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
 
 ## GET /v1/healthz
 

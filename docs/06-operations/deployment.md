@@ -26,13 +26,16 @@ The container is defined by `ai-service/Dockerfile` (+ `.dockerignore`) as of F-
 # from ai-service/ — build + deploy dev
 gcloud builds submit --tag asia-south1-docker.pkg.dev/<project>/pawid/ai-service:<gitsha>
 gcloud run deploy pawid-ai-dev --image ...:<gitsha> --region asia-south1 `
-  --memory 4Gi --cpu 2 --concurrency 4 --min-instances 0 `
+  --memory 4Gi --cpu 2 --concurrency 4 --min-instances 0 --max-instances 1 `
   --set-env-vars ENV=dev,FIREBASE_PROJECT_ID=pawid-app-dev2,STUB_PIPELINE=true,ACTIVE_EMBEDDER=...  # full set: environments-and-secrets.md
 ```
+
+> **`--max-instances 1` is load-bearing, not tuning** ([BUG-010](../07-tracking/bugs.md)). The FAISS index lives in one process's memory and is derived from Firestore, but nothing reconciles it except a rebuild at boot and, since 2026-07-28, an `INDEX_TTL_SECONDS` re-read. Under the default autoscaling (`maxScale=10`) a dog registered on instance A was invisible to the other nine until they happened to cold-start — which presents as *recognition that works sometimes*, the symptom most likely to be misattributed to the embedder. One instance makes today's design actually correct; it caps throughput, which at pilot scale costs nothing. **Remove this flag only together with a shared-index design and an [ADR-0007](../02-architecture/decisions/ADR-0007-faiss-firestore-canonical.md) amendment.**
 
 - **The service must allow unauthenticated invocations** (`gcloud run services add-iam-policy-binding ... --member=allUsers --role=roles/run.invoker`), not IAM-locked. The app authenticates callers via Firebase ID tokens at the application layer (`AUTH_ENABLED=true`); a mobile client can't also present a GCP IAM identity token in the same `Authorization` header, so an IAM-locked service is unreachable by the app itself. App-layer auth + `RATE_LIMIT_PER_UID` are the real access control here, not network privacy.
 - Images tagged with the **git SHA** — a running revision is always traceable to a commit; `pipelineVersion` in responses confirms it end-to-end.
 - Pre-deploy gate: smoke suite green (`pytest -m slow`), then post-deploy `/healthz` check (status, `indexSize` sane, expected `modelIds`).
+- **Post-deploy security check (added 2026-07-28):** re-run session 002's non-destructive probe — mint a throwaway anonymous token and `POST`/`DELETE` `/v1/dogs/<someone-elses-dogId>/photos/probe/index`. Both must answer **404**. They answered 404-after-doing-the-work and `200 {"removed":true}` respectively before [BUG-009](../07-tracking/bugs.md) was fixed, and a green test suite did not notice, because the hole was in what the route *didn't* do. Repro detail is in the [devlog](../07-tracking/devlog/2026-07-27-002-bug-hunt-sixteen-findings.md).
 - Prod service (`pawid-ai`) deploys only via the [Release Checklist](release-checklist.md) or a logged hotfix.
 - **Rollback = Cloud Run traffic shift** to the previous revision (`gcloud run services update-traffic pawid-ai --to-revisions <rev>=100`) — instant, because the index rebuilds from Firestore on any revision's boot ([ADR-0007](../02-architecture/decisions/ADR-0007-faiss-firestore-canonical.md)).
 - **Config-only change** (thresholds, weights): `gcloud run services update --set-env-vars ...` — new revision, no build; decision-log line required ([Confidence & Matching](../03-ai/confidence-and-matching.md)).
