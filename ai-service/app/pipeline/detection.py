@@ -99,6 +99,69 @@ class SsdliteDetector(_TorchvisionDetector):
         return model, weights.transforms(), dog_label
 
 
+class CascadeDetector:
+    """SSDLite first; FasterRCNN only when SSDLite finds nothing that clears the gate.
+
+    Neither detector is better than the other — they are better at *different
+    photographs*, and the union is what the product needs (BUG-027, BUG-029,
+    BUG-031; numbers in model-registry.md):
+
+    * SSDLite alone is **blind to black-coated dogs** — 0 detections across 32
+      photographs of three black dogs, and it rejected 75% of a held-out set.
+    * FasterRCNN fixes that, but **regresses on resting dogs on sand**: a large,
+      sharp, well-lit Indian Pariah dog asleep in the sun went 0.983 → 0.064.
+      That is the target population in its most characteristic pose, so it is
+      not an acceptable trade to simply accept.
+    * On a resting-dog set the two each passed 5 of 10 — but not the same 5.
+      Taking whichever one sees a dog passes 6, and over the whole 126-photo
+      set 103 of 124 against 74 (SSDLite) and 99 (FasterRCNN). Four resting
+      photos still fail both, so this reduces BUG-027 rather than closing it.
+
+    **Cascade rather than ensemble, so the cost is paid only where it buys
+    something.** The fallback runs only when the primary produced nothing above
+    ``gate_min_dog_confidence`` — i.e. only on photos that were about to be
+    rejected anyway. The common path costs exactly what SSDLite always cost;
+    the ~+480 ms second pass lands on the photos that would otherwise have been
+    a "No dog found" screen, which is the one place it is clearly worth it.
+
+    Reads the gate threshold from settings rather than hardcoding 0.5: this
+    class's whole job is to predict what the gate will do, so the two must not
+    be able to drift apart.
+    """
+
+    model_id = "cascade-ssdlite-frcnn-v1"
+
+    def __init__(
+        self,
+        primary: Detector | None = None,
+        fallback: Detector | None = None,
+        min_confidence: float | None = None,
+    ) -> None:
+        # The arguments exist so the selection logic is testable without loading
+        # two real models; production always constructs it bare, from the registry.
+        from app.config import get_settings
+
+        self._primary = primary if primary is not None else SsdliteDetector()
+        self._fallback = fallback if fallback is not None else FasterRcnnDetector()
+        self._min_confidence = (
+            min_confidence if min_confidence is not None else get_settings().gate_min_dog_confidence
+        )
+
+    def detect(self, image: Image) -> list[RawDetection]:
+        primary = self._primary.detect(image)
+        best = select_primary(primary)
+        if best is not None and best.confidence >= self._min_confidence:
+            return primary
+
+        fallback = self._fallback.detect(image)
+        challenger = select_primary(fallback)
+        if challenger is None:
+            return primary
+        if best is None or challenger.confidence > best.confidence:
+            return fallback
+        return primary
+
+
 class FasterRcnnDetector(_TorchvisionDetector):
     """FasterRCNN-MobileNetV3-320 (COCO). Fallback if SSDLite recall disappoints."""
 

@@ -107,6 +107,45 @@ Run while live-checking the new breed endpoint; the first time either detector h
 
 The failures are not near-misses — 0.024 and 0.059 mean the active detector does not see a dog at all, and **the dogs it misses are the ones lying down**, which is the default state of an Indian street dog. Faster R-CNN is higher on every single photo for +19% latency on a request already budgeted in seconds. The one photo both miss is asleep at distance with a bbox of 0.081, under `gate_min_bbox_area` regardless.
 
+### Detector comparison — `web-dogs-v1` (126 photos), 2026-07-31
+
+Nine photos were not enough, and the conclusion above ("higher on every single photo") **did not survive a larger sample**. Re-measured on the set built by `scripts/fetch_eval_dogs.py`: 126 Wikimedia Commons photographs — seven individually-identifiable dogs (3–14 each) plus 40 Indian pariah dogs. Primary-detection confidence through the same code path, counting photos that clear the 0.5 gate:
+
+| slice | `ssdlite-mnv3-v1` | `fasterrcnn-mnv3-v1` | **`cascade-ssdlite-frcnn-v1`** |
+|---|---|---|---|
+| **all photos** | 74 / 124 (60%) | 99 / 124 (80%) | **103 / 124 (83%)** |
+| **black-coated dogs** (Bo, Sunny, Barney) | 11 / 38 | 23 / 38 | **25 / 38** |
+| **resting dogs** (lying, sleeping, sitting) | 5 / 10 | 5 / 10 | **6 / 10** |
+
+Two things the nine-photo run got wrong, both recorded rather than smoothed over:
+
+1. **SSDLite is blind to black coats, not merely to resting dogs** ([BUG-029](../07-tracking/bugs.md)). Across 32 photographs of three black dogs it detected **nothing at all** — one of them could not be registered under any threshold.
+2. **Faster R-CNN is not strictly better** ([BUG-031](../07-tracking/bugs.md)). On resting dogs the two score **5/10 each — and not the same 5**. Faster R-CNN rescued a dog lying in the Oval Office (0.000 → 0.815) and *lost* a large, sharp, well-lit **Indian Pariah dog asleep on sand: 0.983 → 0.064**. That is the target population in its most characteristic pose, so the straight swap traded one blind spot for another.
+
+**Hence the cascade**, which is the shipping detector as of `2026-07-e`: run SSDLite, and consult Faster R-CNN only when SSDLite returns nothing above `gate_min_dog_confidence`, keeping whichever is more confident. The common path costs exactly what SSDLite always cost; the second pass (~+480 ms) is spent only on photos that were about to become a "No dog found" screen.
+
+**Still unresolved:** 21 of 124 photos clear no detector, including a sleeping Indie **neither** model sees (0.034 / 0.000). Closing that is a model decision — something trained on dogs rather than on COCO — not a threshold one. And all of this is still **web photographs of mostly Western pedigree dogs**; `field-v1` remains the measurement that matters.
+
+### Cross-photo identification — `web-dogs-v1`, 2026-07-31
+
+The detector choice only matters because of what it does to *identification*. Same set, `scripts/crossphoto_eval.py`, same embedder (`dinov2-s-v2`) throughout: enrol 3 photos per dog, then scan every remaining photo — photos the index has never seen — against a gallery of the 7 known dogs plus ~30 Indie distractors.
+
+| | `ssdlite-mnv3-v1` | `fasterrcnn-mnv3-v1` | **`cascade-ssdlite-frcnn-v1`** |
+|---|---|---|---|
+| dogs enrollable | 6 / 7 (Sunny: none) | 7 / 7 | **7 / 7** |
+| held-out photos that reached ranking | 17 | 23 | **26** |
+| rejected before ranking | 50 | 42 | **39** |
+| **top-1 accuracy** | 16/17 = 94.1% | 22/23 = 95.7% | **25/26 = 96.2%** |
+| Bo / Barney (black-coated) | 0 / 0 | 1 / 2 | **2 / 3** |
+| confusions | 1 | 1 | 1 |
+
+Two readings, and the second is the one that matters:
+
+- **The embedder is not the problem.** Once a photo clears the gate, identification is 94–96% top-1 against a 31–37 dog gallery, and it barely moves with the detector. The single confusion is the same one every time — Commander → Champ at 0.710, two German Shepherds — which is the honest hard case, not a systemic failure.
+- **The gate is the problem, and the detector is the gate's front door.** The headline number changes very little between configurations; what changes is *how many photographs get to be answered at all* — 17 → 26, a 53% increase in usable scans from nothing but a detection change. An accuracy figure quoted without its rejection rate would have made all three configurations look equivalent.
+
+**Caveat that survives all of it:** these are web photographs, mostly of Western pedigree dogs, taken by professionals. `field-v1` — real Indian street dogs, real phones — is still the measurement that decides [R-004](../07-tracking/risks.md) and Q-003.
+
 **Why this has not been adopted despite the evidence** ([BUG-027](../07-tracking/bugs.md)): a detector swap changes bounding boxes → the gate's crop → **every embedding**, which is precisely the mechanism behind BUG-007 and BUG-008. Flipping `ACTIVE_DETECTOR` alone would leave registered dogs embedded under one geometry and scans under another, silently ending all matching. Adoption is a sequenced deploy — swap, bump `pipelineVersion`, rebuild, re-run `scripts/backfill_embeddings.py` over every stored photo, re-verify a self-match on device — and it should ride along with the `field-v1` bake-off rather than be done on 9 Western stock photos.
 
 ## Evaluation sets

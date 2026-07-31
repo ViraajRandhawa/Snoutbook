@@ -60,6 +60,15 @@ Startup rebuild duration is logged and watched: > 15 s triggers the ADR-0007 rev
 3. Bounce service → boot rebuild picks up only ACTIVE_MODEL vectors (mixed-model comparison is structurally impossible).
 4. Thresholds **must** be recalibrated — cosine scales are not comparable across models ([Confidence & Matching](confidence-and-matching.md)); decision-log line records the swap.
 
+### Swapping the **detector** is a bigger operation than swapping the embedder
+
+A detector change moves the bounding box → the gate's crop → *the input to every other model*. Two extra obligations follow, and both were learned the hard way ([BUG-029](../07-tracking/bugs.md), [BUG-030](../07-tracking/bugs.md)):
+
+- **Deploy and backfill are one operation, not two.** Between the new revision serving and the re-embed finishing, fresh scans are computed on new crops against vectors from old crops. That does not error — it presents as recognition quietly getting *worse*, which is the same signature as BUG-007/008 and the hardest thing on this project to attribute correctly.
+- **Run the backfill with `--refresh-breed`.** `index_photo_bytes` writes a breed estimate only for a dog's *first* indexed photo, which is never the case during a re-embed, so breed estimates silently keep describing the old detector's crop. After a *detector* swap they are not stale but wrong — a Beagle's profile read "Looks mostly Indie", with Indie safety advice, until someone looked at the screen.
+
+Verify with a real scan afterwards and expect the top self-match to be **1.0**. Anything materially below that means the index and the deployed model disagree — i.e. the backfill did not finish — and it is the only cheap signal that catches it.
+
 ## Known failure modes (tracked, not hidden)
 
 Same dog wet/muddy vs. dry (monsoon reality), puppy→adult drift, night captures, heavy occlusion — all covered in [Known Limitations](../07-tracking/known-limitations.md) with their UX mitigations; hard-pair Indie similarity is risk R-004 with the M2 bake-off as its resolution gate.

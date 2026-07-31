@@ -35,10 +35,63 @@ from app.search.index import VectorIndex  # noqa: E402
 logger = logging.getLogger("pawid")
 
 
+def _refresh_breeds(
+    pipeline: RealPipeline,
+    store: FirebaseAdminStore,
+    photos: list[tuple[str, str, bytes | None]],
+    settings: Settings,
+) -> int:
+    """Re-estimate every dog's breed from its stored photos (BUG-030).
+
+    Re-embedding alone is not a complete model swap. ``index_photo_bytes``
+    writes a breed estimate only when the dog has **no other indexed photo** —
+    true at registration, never true during a backfill — so a re-embed silently
+    leaves every ``breedEstimate`` describing the *previous* detector's crop.
+    After a detector change those estimates are not merely stale, they are
+    wrong: a Beagle's profile read "Looks mostly Indie", with Indie safety
+    advice, because the old crop framed a different part of the dog.
+
+    Runs the same aggregate path registration uses (``breed_from_photos``), so
+    a backfilled dog ends up with exactly the estimate it would get if it were
+    registered today. A dog whose photos all fail the gate is left untouched
+    rather than cleared — an absent estimate beats a fabricated one.
+    """
+    by_dog: dict[str, list[bytes]] = {}
+    for dog_id, _photo_id, payload in photos:
+        if payload is not None:
+            by_dog.setdefault(dog_id, []).append(payload)
+
+    refreshed = 0
+    for dog_id, images in by_dog.items():
+        try:
+            response = pipeline.breed_from_photos(images[: settings.breed_max_photos])
+        except (NoDogDetected, LowQuality, InvalidImage) as exc:
+            logger.warning("breed refresh skipped for dogs/%s: %s", dog_id, exc)
+            continue
+        if response.breed is None:
+            logger.warning("breed refresh produced nothing for dogs/%s", dog_id)
+            continue
+        estimate = response.breed.model_dump(by_alias=True)
+        store.write_dog_breed_estimate(dog_id, estimate)
+        refreshed += 1
+        logger.info(
+            "breed refreshed dogs/%s: %s (from %d photo(s))",
+            dog_id,
+            estimate["top"][0]["label"] if estimate["top"] else "none",
+            response.photos_used,
+        )
+    return refreshed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Backfill PawID embeddings")
     parser.add_argument("--limit", type=int, default=0, help="max photos (0 = all)")
     parser.add_argument("--dry-run", action="store_true", help="list photos, write nothing")
+    parser.add_argument(
+        "--refresh-breed",
+        action="store_true",
+        help="also re-estimate each dog's breed (required after a DETECTOR swap)",
+    )
     args = parser.parse_args()
 
     settings = Settings(stub_pipeline=False)
@@ -79,7 +132,14 @@ def main() -> int:
             skipped.append((dog_id, photo_id, f"{type(exc).__name__}: {exc}"))
             logger.warning("skip dogs/%s/photos/%s: %s", dog_id, photo_id, exc)
 
-    logger.info("backfill done: %d indexed, %d skipped", indexed, len(skipped))
+    refreshed = _refresh_breeds(pipeline, store, photos, settings) if args.refresh_breed else 0
+
+    logger.info(
+        "backfill done: %d indexed, %d skipped, %d breeds refreshed",
+        indexed,
+        len(skipped),
+        refreshed,
+    )
     if skipped:
         # Non-zero exit on ANY skip (BUG-011). This script is documented in three
         # places as *the* safety net for photos that fail to index — and it spent

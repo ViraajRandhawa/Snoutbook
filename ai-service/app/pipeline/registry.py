@@ -8,7 +8,12 @@ Constructing a factory triggers the model's (heavy) load — done only at startu
 from __future__ import annotations
 
 from app.pipeline.breed import BreedClassifier, TimmImagenetBreed
-from app.pipeline.detection import Detector, FasterRcnnDetector, SsdliteDetector
+from app.pipeline.detection import (
+    CascadeDetector,
+    Detector,
+    FasterRcnnDetector,
+    SsdliteDetector,
+)
 from app.pipeline.embedding import (
     Dinov2BaseV2Embedder,
     Dinov2Embedder,
@@ -20,6 +25,10 @@ from app.pipeline.embedding import (
 _DETECTORS: dict[str, type[Detector]] = {
     "ssdlite-mnv3-v1": SsdliteDetector,
     "fasterrcnn-mnv3-v1": FasterRcnnDetector,
+    # The shipping detector: neither single model sees enough of the dogs this
+    # product is for (see CascadeDetector's docstring). Loads both, runs the
+    # second only when the first finds nothing.
+    "cascade-ssdlite-frcnn-v1": CascadeDetector,
 }
 _EMBEDDERS: dict[str, type[Embedder]] = {
     "dinov2-s-v1": Dinov2Embedder,

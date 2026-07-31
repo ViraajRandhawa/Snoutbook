@@ -48,6 +48,18 @@ Model *accuracy* is not unit-testable — it's measured, on `field-v1` (built in
 
 Manual for V1 by design; automation is the [AI Roadmap's](../03-ai/ai-roadmap.md#horizon-1--planned-next-post-v1-triggers-defined) first horizon. Numbers land in the registry with their set id — including for rejected models.
 
+### Three harnesses, answering three different questions
+
+They are not substitutes and the difference is worth keeping straight — using the wrong one is how a model gets declared fine on evidence that never tested it:
+
+| Harness | Question | What it would miss |
+|---|---|---|
+| `ai-service/scripts/smoke_pipeline.py` | Does the stack run end to end? | Everything about accuracy — it scans the photo it just indexed, so a perfect self-match proves only that the wiring is connected |
+| `ai-service/scripts/crossphoto_eval.py` | Can it name a dog from a photo it has never seen? | The app. It calls the pipeline in-process, so the image pipeline, Storage, the batch write, the index calls and the scan UI are all out of frame |
+| `app/integration_test/live_register_scan_loop_test.dart` | Does the loop work **as a person would do it**? | Nothing in the app path — it drives the real wizard and the real scan screen against the deployed service. Slowest, and it writes real dogs to the dev project |
+
+Set-building for the middle two: `ai-service/scripts/fetch_eval_dogs.py` assembles individually-identifiable dogs from Wikimedia Commons. It is a **stand-in, not a substitute for `field-v1`**: mostly Western pedigree dogs photographed by professionals, which is a different question from Indian street dogs photographed by a stranger on a phone.
+
 ## Manual field protocol (M3+, the "Meet Bruno" gate)
 
 Two physical iPhones (the primary test platform — [ADR-0017](../02-architecture/decisions/ADR-0017-ios-first-testing.md)), real street conditions: register on A (full wizard incl. nose print), scan on B same-day and different-day; scan an *unregistered* lookalike; scan in poor light. Outcomes logged against the [M3 exit criteria](../05-planning/milestones/M3-scan-and-identify.md). Every release-checklist run repeats an abbreviated version.
