@@ -70,6 +70,31 @@ The session added the third, and [Testing Strategy](../../04-engineering/testing
 
 The third is new this session and is what the owner actually asked for: register several dogs **through the real wizard**, then scan photos those dogs were never registered on, **through the real scan screen**, against the deployed service.
 
+## What the app-driven loop actually found
+
+Four dogs registered through the real wizard (3 photos each, all indexed — including **Barney, black-coated**, which could not have been registered at all two sessions ago), then **16 held-out photos scanned through the real scan screen**.
+
+| Outcome | Count |
+|---|---|
+| Gate declined — no identification attempted | 3 |
+| **Answered** | **13** |
+| App named the correct dog | 11 |
+| App named **no** dog | 1 |
+| App named the **wrong** dog | 1 |
+
+**Then each anomaly was checked against the service directly, and both were app-layer:**
+
+- the no-dog photo → service returned **TEST Buddy 0.7408 `high`** (correct)
+- the wrong-dog photo → service returned **TEST Champ 0.7085 `high`**, Buddy not in the top three (correct)
+
+**So on the 13 scans that reached ranking, the recognition service was right 13/13. The app misrendered two of them.** That inverts where the risk sits on this project: the model has been the suspect all week, and on this evidence the presentation layer is the weaker half.
+
+The wrong-dog case is filed as **[BUG-032](../bugs.md) (S2, open, not reproduced)** — re-running the identical photo matched correctly, so it is intermittent at ~1-in-16 and the mechanism is *not established*. It is filed at S2 despite being rare because the failure is a confident wrong identification, which is [R-001](../risks.md) and the single outcome this product cannot have. What it is *not*: a model error, and not BUG-026's fall-through, since Buddy was never among the returned candidates.
+
+First-run methodology note, recorded because it nearly produced a wrong conclusion: the initial pass scanned **one** probe per dog, chosen as "last file alphabetically". For two of four dogs that happened to be a group photograph with the dog distant, both were gate-declined, and the run reported **2/4** — which reads as a 50% failure rate and is nothing of the sort. Widening to every held-out photo turned the same system into 11/13. **An accuracy number is only as good as the probe selection behind it**, and "last file alphabetically" is not a selection method.
+
+The three gate declines were all honest and actionable: *"Too far away — get a bit closer so the dog fills more of the frame"*, with a Try-again card. The system declining to guess is the designed behaviour, and it is worth separating from failure in every count.
+
 ## The dev gallery now contains four synthetic dogs — this changes how scores read
 
 `TEST Buddy 83149`, `TEST Champ 83149`, `TEST Commander 83149`, `TEST Barney 83149`, 3 photos each. **Dogs cannot be deleted** (`firestore.rules` — identities are archived, never removed), so they are permanent residents of `pawid-app-dev2`.

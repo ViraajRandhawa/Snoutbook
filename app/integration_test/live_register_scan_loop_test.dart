@@ -75,6 +75,10 @@ const _probeCap = 4;
 /// match. Empty means "register from scratch".
 const _existingRunId = String.fromEnvironment('RUN_ID');
 
+/// Narrow a re-run to one dog: `--dart-define=ONLY_DOG=champ`. For chasing a
+/// single bad scan without paying for fifteen good ones.
+const _onlyDog = String.fromEnvironment('ONLY_DOG');
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -141,10 +145,12 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
     }
 
+    final dogs = _onlyDog.isEmpty ? _dogs : [_onlyDog];
+
     // ---- split each dog's photos into enrol / held-out -------------------
     final enrol = <String, List<Uint8List>>{};
     final probe = <String, List<(String, Uint8List)>>{};
-    for (final dog in _dogs) {
+    for (final dog in dogs) {
       final files = Directory('$_root/$dog')
           .listSync()
           .whereType<File>()
@@ -171,7 +177,7 @@ void main() {
 
     // ---- register each dog through the wizard ----------------------------
     final registered = <String, String>{}; // folder -> dog name in the app
-    for (final dog in _dogs) {
+    for (final dog in dogs) {
       final name = 'TEST ${dog[0].toUpperCase()}${dog.substring(1)} $runId';
       if (_existingRunId.isNotEmpty) {
         registered[dog] = name;
@@ -213,7 +219,7 @@ void main() {
     // outcome per probe: 'match' (named the right dog), 'wrong' (named another
     // dog — the only genuinely bad result), or 'declined' (the gate said no).
     final outcomes = <(String dog, String photo, String outcome, String saw)>[];
-    for (final dog in _dogs) {
+    for (final dog in dogs) {
       for (final (photoName, bytes) in probe[dog]!) {
         debugPrint('LOOP: scanning $dog / $photoName');
         queue
