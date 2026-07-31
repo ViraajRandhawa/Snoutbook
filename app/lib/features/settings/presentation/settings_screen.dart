@@ -39,7 +39,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'This is the name shown on dogs you register.',
+                  'This is the name shown on friends you introduce.',
                   style: text.bodySmall?.copyWith(color: AppColors.mocha),
                 ),
                 const SizedBox(height: AppSpace.s),
@@ -55,13 +55,21 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpace.m),
           _Section(
-            title: 'Being around community dogs',
+            // KEPT ON PURPOSE when the "unvalidated AI" banner was removed for
+            // release (2026-08-01). That one was a *testing* disclaimer about
+            // unfinished software; this is a *safety* notice about rabies and
+            // about dogs that bite when startled. Its tone is now warm, but
+            // every fact in it stays — none of this stops being true because
+            // the app ships. Removing it would also be a poor answer to Apple's
+            // and Google's health-and-safety review questions.
+            title: 'Saying hello safely',
             child: Text(
-              'The advice in PawID is general guidance, not veterinary or '
-              'medical advice. Never approach a dog that is eating, sleeping, '
-              'injured, or with puppies. If you are bitten or scratched, wash '
-              'the wound and see a doctor — in India, contact the nearest '
-              'anti-rabies clinic straight away.',
+              'Our tips are friendly general guidance, not veterinary or '
+              'medical advice. Give someone space if they’re eating, sleeping, '
+              'hurt, or with puppies — that’s when even the softest pup wants '
+              'to be left alone. If you’re bitten or scratched, wash it well '
+              'and see a doctor; in India, head to the nearest anti-rabies '
+              'clinic straight away.',
               style: text.bodySmall?.copyWith(color: AppColors.mocha),
             ),
           ),
@@ -72,9 +80,9 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'PawID stores only a rough area (about 5 km), never your '
-                  'precise location, and strips EXIF data from photos on your '
-                  'phone before uploading them.',
+                  'We keep only a rough area (about 5 km), never your precise '
+                  'location, and photos have their EXIF data stripped on your '
+                  'phone before they go anywhere.',
                   style: text.bodySmall?.copyWith(color: AppColors.mocha),
                 ),
                 const SizedBox(height: AppSpace.s),

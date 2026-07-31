@@ -72,7 +72,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Text('Hello, friend 🐾', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 4),
             Text(
-              'Give a street dog a name that sticks — or find out who you just met.',
+              'Give a street friend a name that sticks — or find out who you '
+              'just met.',
               style: theme.textTheme.bodyMedium
                   ?.copyWith(color: AppColors.mocha, height: 1.4),
             ),
@@ -87,8 +88,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.favorite_rounded,
               color: AppColors.blush,
               background: AppColors.blushSoft,
-              title: 'Register a dog',
-              subtitle: 'Give a new friend an identity.',
+              title: 'Introduce a friend',
+              subtitle: 'Give a new pup a name of their own.',
               onTap: () => context.push('/register'),
             ),
             const SizedBox(height: 12),
@@ -97,7 +98,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               color: AppColors.sage,
               background: AppColors.sageSoft,
               title: 'Paw Pack Chats',
-              subtitle: 'Talk to people with the same kind of dog.',
+              subtitle: 'Chat with the neighbours who look out for them too.',
               onTap: () => context.push('/chats'),
             ),
             const SizedBox(height: 12),
@@ -105,12 +106,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.pets_rounded,
               color: AppColors.honey,
               background: AppColors.honeySoft,
-              title: 'My dogs',
+              title: 'Friends I’ve named',
               subtitle: myDogCount == null
-                  ? 'Dogs you’ve registered.'
+                  ? 'Everyone you’ve introduced.'
                   : myDogCount == 1
-                      ? '1 dog you’ve registered.'
-                      : '$myDogCount dogs you’ve registered.',
+                      ? '1 friend you’ve introduced.'
+                      : '$myDogCount friends you’ve introduced.',
               onTap: () => context.push('/my-dogs'),
             ),
           ],
@@ -143,9 +144,9 @@ class _FirstRunHint extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'New here? Met a dog — scan them to see if we know who they '
-              'are. Know a dog well? Register them so everyone else can '
-              'meet them too.',
+              'New here? Just met someone — point the camera and see if we '
+              'know them. Know a pup well? Introduce them, so the whole '
+              'neighbourhood can too.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
             ),
           ),
@@ -199,13 +200,13 @@ class _ScanHero extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Scan a dog',
+                        'Who’s this?',
                         style: theme.textTheme.titleLarge
                             ?.copyWith(color: Colors.white),
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Point, hold steady, and see if we know them.',
+                        'Point, hold steady, and see if we’ve met them.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.white.withValues(alpha: 0.92),
                         ),

@@ -10,6 +10,8 @@ Eleven screens total. Flows between them are owned by [User Flows](user-flows.md
 
 - Navigation is a shallow stack from HOME; no bottom tab bar in V1 (three destinations don't justify one — revisit if V2 adds surface area).
 - All copy uses the humble-machine voice ([Principle 5](product-principles.md#5-honest-machine-humble-claims)): "Looks mostly Indie," never "Breed: Indie."
+- **Voice (set 2026-08-01):** warm and neighbourly, not clinical. Actions are framed as meeting someone rather than operating a database — *"Who's this?"* not "Scan a dog", *"Introduce a friend"* not "Register a dog", *"Friends I've named"* not "My dogs". Vary the noun: **friend, pup, someone, neighbour**; "dog" is fine but should not be every third word.
+- **Warmth never buys certainty.** The scan's three result states must stay distinguishable — `match` may assert, `mid` asks a question, `weak` is a shrug. A cuter word that quietly upgrades a maybe into a yes is a Principle 5 violation, not a copy improvement.
 
 ## Visual identity (settled 2026-07-15)
 
@@ -42,7 +44,7 @@ The M1 visual-identity minimum, as shipped (decision-log 2026-07-15 "cozy/cute";
 ## S-04 · HOME
 
 - **Job:** Put scanning one tap away; everything else secondary.
-- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Register a dog"; tertiary entries Paw Pack Chats, My Dogs, Scan History, Settings; first-run hint overlay (once).
+- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Introduce a friend"; tertiary entries Paw Pack Chats, "Friends I've named", Scan History, Settings; first-run hint overlay (once).
 - **States:** none (static hub); offline banner if no connectivity.
 - **Nav:** → S-05 / S-08 / S-09 / S-10 / S-11 / S-12.
 - **Note:** chats sit *below* the scan hero, never above it — [Principle 3](product-principles.md#3-the-scan-is-the-product) ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)).

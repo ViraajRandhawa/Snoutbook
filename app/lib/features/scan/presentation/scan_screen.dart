@@ -22,10 +22,15 @@ import 'nose_camera_view.dart';
 ///     on-device can recognise a nose yet (F-008, M2 · TD-BETA-NOSE).
 ///  2. Recognition is **real** (F-011: the photo is sent to the deployed AI
 ///     service and matched against registered dogs' embeddings) but its
-///     accuracy is **not yet validated** — confidence thresholds are
-///     uncalibrated placeholders until the `field-v1` bake-off runs (TD-003).
-///     Every result on this screen says so; nose prints are captured but
-///     never matched in V1 (ADR-0009).
+///     accuracy is **not yet validated** on the target population — thresholds
+///     are calibrated on measurement, but `field-v1` has not run (TD-003).
+///     The standing "unvalidated" banner was removed for release (2026-08-01,
+///     owner's call); **the honesty now lives entirely in the result copy** —
+///     `weak` reads as a shrug, `mid` asks a question, and only `match`
+///     asserts. Those three strings are load-bearing, not decoration: they are
+///     what stands between this screen and a false identification
+///     ([Principle 5](docs/01-product/product-principles.md), ADR-0019).
+///     Nose prints are captured but never matched in V1 (ADR-0009).
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -65,15 +70,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final state = ref.watch(scanControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Scan a dog')),
+      appBar: AppBar(title: const Text('Who’s this?')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.l),
           child: Column(
             children: [
-              const _MockBanner(),
-              const SizedBox(height: 14),
               Expanded(
                 child: _photo == null
                     ? NoseCameraView(
@@ -85,40 +88,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// TD-003: thresholds are uncalibrated placeholders until the `field-v1`
-/// bake-off runs. This banner is not decoration — it's the thing standing
-/// between "real model, unproven accuracy" and a lie about identifying a dog.
-class _MockBanner extends StatelessWidget {
-  const _MockBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.blushSoft,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      child: Row(
-        children: [
-          const Text('🧪', style: TextStyle(fontSize: 16)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Real AI, unvalidated — matches use the real model, but '
-              'accuracy hasn’t been field-tested yet.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: AppColors.cocoa),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -153,7 +122,7 @@ class _ScanBody extends StatelessWidget {
             error: (_, _) => _ResultMessage(
               emoji: '😵',
               title: 'Something went wrong',
-              subtitle: 'Please try scanning again.',
+              subtitle: 'Give it another go?',
               onReset: onReset,
             ),
             data: (result) => result == null
@@ -198,8 +167,8 @@ class _ScanResultView extends StatelessWidget {
       final (emoji, title, subtitle) = switch (result.rejectionReason) {
         RejectionReason.noDog => (
           '🔍',
-          'No dog found',
-          "We couldn't spot a dog in that photo — try getting a bit closer.",
+          'No pup in frame',
+          'We couldn’t spot anyone in that photo — try getting a bit closer.',
         ),
         RejectionReason.tooBlurry => (
           '📸',
@@ -208,13 +177,13 @@ class _ScanResultView extends StatelessWidget {
         ),
         RejectionReason.tooSmall => (
           '🔍',
-          'Too far away',
-          'Get a bit closer so the dog fills more of the frame.',
+          'A little far off',
+          'Get a bit closer so they fill more of the frame.',
         ),
         _ => (
           '🤔',
-          "Couldn't read that photo",
-          'Please try scanning again.',
+          'Couldn’t read that photo',
+          'Give it another go?',
         ),
       };
       return _ResultMessage(
@@ -233,17 +202,17 @@ class _ScanResultView extends StatelessWidget {
       return result.serviceHadCandidates
           ? _ResultMessage(
               emoji: '🔄',
-              title: 'Couldn’t place this dog',
-              subtitle: 'We found some possibilities, but this phone doesn’t '
-                  'have their details yet. Check your connection and try again '
-                  'in a moment.',
+              title: 'Can’t quite place them',
+              subtitle: 'We found some likely friends, but this phone doesn’t '
+                  'have their details yet. Check your connection and give it '
+                  'another go in a moment.',
               onReset: onReset,
             )
           : _ResultMessage(
               emoji: '🐾',
-              title: 'No dogs to compare with yet',
-              subtitle: 'Nobody has been introduced around here. Want this one '
-                  'to be the first?',
+              title: 'Nobody here yet',
+              subtitle: 'No one has been introduced around here. Want them to '
+                  'be the first?',
               onReset: onReset,
               extraAction: _registerButton(context),
             );
@@ -260,18 +229,20 @@ class _ScanResultView extends StatelessWidget {
     final (emoji, heading, blurb) = switch (result.outcome) {
       ScanOutcome.match => (
         '🎉',
-        'Match found',
-        'We think this is a dog you can meet again.',
+        'We’ve met!',
+        'We think this is a friend you can say hello to again.',
       ),
       ScanOutcome.weak => (
         '🤔',
         'Closest we know',
-        "This is the nearest dog in our gallery — but it's a weak likeness.",
+        'This is the nearest friend we have on file — but the likeness is '
+            'faint, so treat it as a maybe.',
       ),
       _ => (
         '🤔',
-        'Possible match',
-        'This might be someone we know — take a closer look.',
+        'Could be…',
+        'This might be someone we know — have a closer look and see what '
+            'you think.',
       ),
     };
 
@@ -389,7 +360,7 @@ class _ScanResultView extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: onReset,
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Scan another'),
+          label: const Text('Meet someone else'),
         ),
       ],
     );
@@ -401,7 +372,7 @@ class _ScanResultView extends StatelessWidget {
 Widget _registerButton(BuildContext context) => FilledButton.icon(
   onPressed: () => context.pushReplacement('/register'),
   icon: const Icon(Icons.favorite_rounded),
-  label: const Text('Register this dog'),
+  label: const Text('Introduce them'),
 );
 
 class _ResultMessage extends StatelessWidget {

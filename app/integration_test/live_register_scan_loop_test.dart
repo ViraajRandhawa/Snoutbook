@@ -190,12 +190,12 @@ void main() {
         ..clear()
         ..addAll(enrol[dog]!);
 
-      await tapText('Register a dog');
+      await tapText('Introduce a friend');
       for (var i = 0; i < _enrolCount; i++) {
         await tapText('Gallery');
       }
       await tapText('Next');
-      await tapText('This dog isn’t up for it — skip');
+      await tapText('They aren’t up for it — skip');
       await tapText('Skip for now');
       await tapText('Next');
 
@@ -206,7 +206,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
       await tapText('Next');
 
-      await tapText('Register dog', settle: false);
+      await tapText('Introduce them', settle: false);
       // Upload + batch commit + one index call per photo; a cold start makes
       // this genuinely slow, so pump rather than settle.
       await pumpSeconds(90);
@@ -226,7 +226,7 @@ void main() {
           ..clear()
           ..add(bytes);
 
-        await tapText('Scan a dog');
+        await tapText('Who’s this?');
         // Two routes to the picker, depending on whether a camera exists. The
         // simulator has none, so the scan screen renders its "No camera here"
         // state and the gallery affordance is a different button — which is a

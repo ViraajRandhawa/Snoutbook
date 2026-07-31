@@ -72,7 +72,7 @@ void main() {
       if (settle) await tester.pumpAndSettle(const Duration(seconds: 2));
     }
 
-    await tapText('Register a dog');
+    await tapText('Introduce a friend');
     dump('step-photos');
 
     // Add two body photos through the injected capture provider.
@@ -83,7 +83,7 @@ void main() {
     await tapText('Next');
     dump('step-nose');
 
-    await tapText('This dog isn’t up for it — skip');
+    await tapText('They aren’t up for it — skip');
     // Skipping opens a confirmation dialog before it takes effect.
     await tapText('Skip for now');
     dump('step-nose-after-skip');
@@ -99,7 +99,7 @@ void main() {
     await tapText('Next');
     dump('step-confirm');
 
-    await tapText('Register dog', settle: false);
+    await tapText('Introduce them', settle: false);
     // Registration = upload + batch commit + per-photo index calls (cold start
     // can take a while); pump generously rather than settling.
     for (var i = 0; i < 90; i++) {

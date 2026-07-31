@@ -37,7 +37,7 @@ class RegisterScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Register · $stepTitle'),
+        title: Text('Introducing · $stepTitle'),
         leading: BackButton(
           onPressed: () {
             if (wizard.step == WizardStep.photos) {
@@ -120,7 +120,7 @@ class _SubmitButton extends ConsumerWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.check),
-      label: Text(submitting ? 'Registering…' : 'Register dog'),
+      label: Text(submitting ? 'Introducing…' : 'Introduce them'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
   }
@@ -289,9 +289,9 @@ class _NoseStep extends ConsumerWidget {
         // Honest copy (F-005 T4): helps future identification — no overclaim
         // about what today's app does with it.
         content: const Text(
-          'A dog’s nose print is as unique as a fingerprint. Capturing it now '
-          'helps future identification — but if this dog isn’t up for a '
-          'close-up today, you can add it later from their profile.',
+          'A nose print is as unique as a fingerprint. Capturing it now helps '
+          'us recognise them later — but if they aren’t up for a close-up '
+          'today, you can add it from their profile whenever.',
         ),
         actions: [
           TextButton(
@@ -386,7 +386,7 @@ class _NoseStep extends ConsumerWidget {
         if (wizard.nosePhotos.isEmpty)
           TextButton(
             onPressed: () => _skip(context, ref),
-            child: const Text('This dog isn’t up for it — skip'),
+            child: const Text('They aren’t up for it — skip'),
           ),
       ],
     );
