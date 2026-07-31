@@ -23,6 +23,7 @@ from pathlib import Path
 from app.admin.store import InMemoryAdminStore
 from app.config import Settings
 from app.logging_config import setup_logging
+from app.pipeline.base import canonical_storage_path
 from app.pipeline.real import RealPipeline
 from app.pipeline.registry import build_breed, build_detector, build_embedder
 from app.search.index import VectorIndex
@@ -79,9 +80,14 @@ def main() -> int:
     # Index each photo as its own dog.
     for i, path in enumerate(image_paths):
         dog_id, photo_id = f"dog{i}", f"dog{i}-p0"
-        storage_path = f"dogs/{dog_id}/photos/p0.jpg"
-        store.images[storage_path] = path.read_bytes()
-        result = pipeline.index_photo(dog_id, photo_id, storage_path)
+        # The dog must exist before a photo can be indexed for it: _index_image
+        # refuses to write an embedding for a dog with no registrant, so that the
+        # index path cannot conjure `dogs/{anything}` around firestore.rules.
+        store.dog_registrant[dog_id] = "smoke-registrant-uid"
+        # The Storage path is *derived*, never passed (BUG-009) — seed the store
+        # at exactly the path the pipeline will look up.
+        store.images[canonical_storage_path(dog_id, photo_id)] = path.read_bytes()
+        result = pipeline.index_photo(dog_id, photo_id)
         quality = result.quality.model_dump(by_alias=True)
         print(
             f"  indexed {path.name} as {dog_id}: "

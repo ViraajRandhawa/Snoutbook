@@ -1,0 +1,111 @@
+# Data & Policy Declarations — both consoles
+
+> **Purpose:** Every console questionnaire answered in advance, from what the code actually does — Play Data Safety, Apple Privacy Nutrition Labels, content ratings, permission justifications, export compliance.
+> **Class:** Stable (published artifact) · **Status:** Draft — needs owner review
+> **Up:** [Store Submission](README.md) · **Canonical facts:** [Security § privacy commitments](../../02-architecture/security.md#privacy-commitments) · [Privacy Policy](privacy-policy.md)
+
+These three must agree exactly — reviewers compare them, and a mismatch is a rejection *and* a trust problem:
+1. this file, 2. [privacy-policy.md](privacy-policy.md), 3. `app/ios/Runner/PrivacyInfo.xcprivacy`.
+
+**If the app starts collecting something new, all three change in the same commit.**
+
+---
+
+## Google Play — Data Safety form
+
+**Does your app collect or share any of the required user data types?** → **Yes**
+**Is all data encrypted in transit?** → **Yes** (HTTPS/TLS to Firebase and Cloud Run)
+**Do you provide a way for users to request that their data be deleted?** → **Yes** — in-app *and* a URL
+**Data deletion URL** → `[PUBLISHED ACCOUNT DELETION URL]` *(Play requires a web URL even when in-app deletion exists)*
+**Has your app committed to the Play Families policy?** → No (not directed at children)
+**Independent security review?** → No
+
+### Data types — collected / shared / purpose
+
+"Shared" means transferred to a third party. Google Firebase and Google Cloud are **service providers processing on our behalf**, which Play does *not* count as sharing. Nothing below is shared.
+
+| Data type | Collected | Shared | Optional? | Purpose | Linked to user |
+|---|---|---|---|---|---|
+| **Personal info → Email address** | Yes | No | Required | Account management | Yes |
+| **Personal info → Name** (display name) | Yes | No | Required | Account management, App functionality | Yes |
+| **Personal info → User IDs** | Yes | No | Required | Account management, App functionality | Yes |
+| **Location → Approximate location** | Yes | No | **Optional** | App functionality | Yes |
+| **Photos and videos → Photos** | Yes | No | Required | App functionality | Yes |
+| **Messages → Other in-app messages** | Yes | No | Optional | App functionality | Yes |
+| **App activity → Other user-generated content** (dog profiles, scan records) | Yes | No | Required | App functionality | Yes |
+
+**Explicitly NOT collected** — answer "No" to all of these: precise location, financial info, health/fitness, contacts, calendar, SMS/call logs, browsing history, search history, installed apps, device or advertising IDs, crash logs, diagnostics, product interaction analytics.
+
+> The app integrates **no** analytics, crash-reporting, or advertising SDK. Do not tick "Crash logs" or "Diagnostics" out of caution — they would be untrue. If Crashlytics or Analytics is ever added, this table changes first.
+
+**Location wording, if the reviewer asks:** approximate location is captured as a geohash-5 cell (≈5 km) at registration and per scan. The scan-time value is used for ranking and discarded, never stored. No location history exists for any user.
+
+---
+
+## Apple — Privacy Nutrition Labels (App Store Connect → App Privacy)
+
+**Does this app collect data?** → **Yes**
+**Do you or your third-party partners use data for tracking?** → **No** (so no App Tracking Transparency prompt is required)
+
+For every type below: **Linked to the user = Yes**, **Used for tracking = No**, **Purpose = App Functionality** only.
+
+| Apple category | Type | Notes |
+|---|---|---|
+| Contact Info | Email Address | Firebase Auth |
+| Contact Info | Name | Chosen display name |
+| Identifiers | User ID | Firebase UID |
+| Location | Coarse Location | geohash-5 (~5 km); scan-time value discarded after ranking |
+| User Content | Photos or Videos | Dog photos; EXIF stripped client-side |
+| User Content | Other User Content | Chat messages, dog profiles, scan records |
+
+Do **not** declare: Precise Location, Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Usage Data, Diagnostics, Advertising Data, Sensitive Info.
+
+This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same six types plus one required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, reason `CA92.1`, for `shared_preferences`).
+
+---
+
+## Permission justifications
+
+| Permission | Platform | Why | If denied |
+|---|---|---|---|
+| Camera | both | Photographing a dog is the app's core input, for registration and scanning | Photo-library picker still works; a designed explainer is shown |
+| Photo library | both | Choosing an existing dog photo instead of taking one | Camera still works |
+| Approximate location | both | Distinguishing look-alike dogs across neighbourhoods | **Everything still works**; matching is slightly less precise |
+
+iOS usage strings live in `app/ios/Runner/Info.plist` and are already written in plain language. Apple rejects vague ones ("this app needs location") — the current strings say what is stored and what is not, and should not be shortened.
+
+**Android:** `ACCESS_COARSE_LOCATION` only. `ACCESS_FINE_LOCATION` must **not** be requested — it would contradict every declaration above. Verify with `aapt dump permissions` on the built AAB before uploading.
+
+---
+
+## Content rating questionnaire
+
+Answer honestly; the answers below reflect the app as built.
+
+| Question | Answer |
+|---|---|
+| Violence, sexual content, profanity, drugs, gambling | No to all |
+| **Does the app allow users to interact or exchange content?** | **Yes** — Paw Pack chat rooms |
+| Can users share their location with other users? | **Yes, approximately** — a dog's rough area is public. No user's own location is ever shared |
+| Does the app allow purchase of digital goods? | No |
+| Is there user-generated content that is not moderated? | **Yes** — moderation is manual (report + block + maintainer triage). No automated filtering in V1 |
+
+Expected outcomes: **Play — Teen/PEGI 12** (user interaction + UGC push it above Everyone); **Apple — 12+**.
+
+> Answering "no user interaction" because chat feels minor is the single most common cause of a post-launch rating dispute. Chat exists; declare it.
+
+---
+
+## Export compliance
+
+`ITSAppUsesNonExemptEncryption = false` is now set in `app/ios/Runner/Info.plist`. PawID uses only standard HTTPS/TLS, which is exempt. This stops App Store Connect asking on every upload. If PawID ever ships its own cryptography, this must be revisited.
+
+---
+
+## Play policy items that are not questionnaires
+
+- **Account deletion (Play Policy — "Data deletion"):** apps that let users create an account must offer in-app deletion **and** a web-accessible deletion request URL. In-app deletion is [F-014](../../05-planning/features/F-014-account-management.md) — **not implemented**. This is a hard blocker; see [README](README.md).
+- **Target API level:** Play requires a recent `targetSdk`. The project inherits `flutter.targetSdkVersion`; confirm it meets the current floor at submission time — the requirement moves every August.
+- **App signing:** upload key generated 2026-07-31; see [release-signing.md](release-signing.md). Enrol in Play App Signing at first upload.
+- **Ads:** declare **contains no ads**.
+- **News / COVID / financial / health declarations:** all "no".

@@ -1,10 +1,20 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Coarse location only (ADR-0008): the reading is reduced to a geohash-5
          cell (~4.9 km) before anything is stored or sent, so ACCESS_FINE_LOCATION
          would request a precision the app deliberately throws away. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The `camera` plugin merges RECORD_AUDIO into the manifest unconditionally,
+         even though PawID builds its CameraController with `enableAudio: false`
+         (nose_camera_view.dart) and never records sound. Shipping it would ask
+         users for a microphone the app cannot use, and Play flags permissions
+         that no feature justifies. Removed at merge time rather than tolerated —
+         verify with the merged-manifest check in
+         docs/06-operations/store-submission/release-signing.md after any plugin
+         bump, since a new plugin can reintroduce it silently. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <application
-        android:label="pawid"
+        android:label="PawID"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

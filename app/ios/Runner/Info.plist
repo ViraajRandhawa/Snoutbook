@@ -13,7 +13,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Pawid</string>
+	<string>PawID</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,7 +21,13 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>pawid</string>
+	<string>PawID</string>
+	<!-- PawID uses only HTTPS (Firebase + the AI service), which is exempt
+	     encryption. Declaring it here means App Store Connect stops asking the
+	     export-compliance question on every single upload. If the app ever adds
+	     its own cryptography beyond standard TLS, this must be revisited. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
