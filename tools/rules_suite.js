@@ -115,6 +115,19 @@ async function main() {
       registeredBy: 'alice',
       createdAt: serverTimestamp(),
     });
+    // Used only by the F-014 de-attribution cases. It gets its own dog because
+    // de-attribution is permanent: blanking `registeredBy` on a shared fixture
+    // silently breaks every later case that needs alice to still own it (the
+    // photo rules `get()` the parent dog to authorize).
+    await setDoc(doc(db, 'dogs', 'dog-leaving'), {
+      name: 'Kaju',
+      status: 'active',
+      sex: 'male',
+      ageBand: 'adult',
+      earNotch: 'no',
+      registeredBy: 'alice',
+      createdAt: serverTimestamp(),
+    });
     await setDoc(doc(db, 'dogs', 'dog-ai'), {
       name: 'Chai',
       status: 'active',
@@ -254,6 +267,35 @@ async function main() {
   await expectDenied('registrant cannot forge breedEstimate on update', () =>
     updateDoc(doc(alice, 'dogs', 'dog-alice'), {
       breedEstimate: { top: [], indieOrMix: false, modelId: 'forged' },
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // --- Account deletion: de-attribution (F-014) -------------------------
+  // The leaving registrant may blank their own attribution and nothing else.
+  // These four cases are the whole security argument for the separate
+  // `validDeattribution` allow: it must be usable for leaving, and useless
+  // for anything else.
+  await expectDenied("nobody can de-attribute someone else's dog", () =>
+    updateDoc(doc(bob, 'dogs', 'dog-leaving'), { registeredBy: '' })
+  );
+  await expectDenied('de-attribution cannot smuggle another field change', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-leaving'), {
+      registeredBy: '',
+      name: 'Renamed On The Way Out',
+    })
+  );
+  await expectDenied('de-attribution cannot hand the dog to another uid', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-leaving'), { registeredBy: 'bob' })
+  );
+  await expectAllowed('registrant can de-attribute their own dog', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-leaving'), { registeredBy: '' })
+  );
+  // And the consequence, pinned as a test so it cannot be forgotten: the dog
+  // is now frozen. Nobody — not even the person who just left — can edit it.
+  await expectDenied('a de-attributed dog can no longer be edited', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-leaving'), {
+      name: 'Back Again',
       updatedAt: serverTimestamp(),
     })
   );
@@ -523,6 +565,44 @@ async function main() {
     );
     await expectDenied('a tombstone cannot be re-deleted or altered', () =>
       updateDoc(msgAlice, { body: '', deletedAt: serverTimestamp() })
+    );
+  }
+
+  // --- Account deletion: message de-attribution (F-014) ------------------
+  // A leaving author strips their name and leaves the words. Needs its own
+  // message: the one above is already a tombstone.
+  const leaving = await expectAllowed('a message to de-attribute', () =>
+    addDoc(messagesA, {
+      body: 'Bruno was by the tea stall again',
+      authorId: 'alice',
+      authorName: 'Alice',
+      createdAt: serverTimestamp(),
+    })
+  );
+  if (leaving) {
+    const mineA = doc(alice, 'chatRooms', ROOM, 'messages', leaving.id);
+    const mineB = doc(bob, 'chatRooms', ROOM, 'messages', leaving.id);
+    await expectDenied("stranger cannot de-attribute someone else's message", () =>
+      updateDoc(mineB, { authorId: '', authorName: 'a neighbor' })
+    );
+    await expectDenied('de-attribution cannot also rewrite the body', () =>
+      updateDoc(mineA, {
+        authorId: '',
+        authorName: 'a neighbor',
+        body: 'something else entirely',
+      })
+    );
+    await expectDenied('de-attribution cannot set an arbitrary author name', () =>
+      updateDoc(mineA, { authorId: '', authorName: 'Someone Else' })
+    );
+    await expectAllowed('author CAN de-attribute their own message', () =>
+      updateDoc(mineA, { authorId: '', authorName: 'a neighbor' })
+    );
+    // One-way: with authorId blanked, neither de-attribution nor tombstoning
+    // can ever fire on this message again. Stated as a test because it is the
+    // reason the deletion copy tells people to delete messages first.
+    await expectDenied('a de-attributed message cannot then be tombstoned', () =>
+      updateDoc(mineA, { body: '', deletedAt: serverTimestamp() })
     );
   }
 

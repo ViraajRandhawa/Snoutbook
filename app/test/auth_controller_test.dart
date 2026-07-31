@@ -14,6 +14,9 @@ class _NoopUserRepository implements UserRepository {
 
   @override
   Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 class _CancellingAuthRepository extends FakeAuthRepository {
@@ -29,6 +32,9 @@ class _BrokenProfileRepository implements UserRepository {
 
   @override
   Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 ProviderContainer _container(AuthRepository auth, {UserRepository? users}) {

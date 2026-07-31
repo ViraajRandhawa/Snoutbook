@@ -67,6 +67,9 @@ class _RecordingUserRepository implements UserRepository {
 
   @override
   Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 ProviderScope _app(
@@ -372,4 +375,13 @@ class _FailingAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {}
+
+  @override
+  Future<void> updateDisplayName(String displayName) => throw AuthFailure(kind);
+
+  @override
+  Future<void> deleteAccount() => throw AuthFailure(kind);
+
+  @override
+  Future<void> reauthenticate({String? password}) => throw AuthFailure(kind);
 }

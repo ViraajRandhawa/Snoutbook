@@ -274,6 +274,14 @@ class AuthErrorCard extends StatelessWidget {
           '📡',
           'Couldn’t reach PawID. Check your connection and try again.',
         ),
+      // Only account deletion asks for a recent login, and that flow handles
+      // this kind itself with its own re-auth screen. It cannot reach sign-in —
+      // but the switch is total on purpose, so it gets an honest string rather
+      // than a fall-through to "something went wrong signing in".
+      AuthFailureKind.requiresRecentLogin => (
+          '⏳',
+          'For your security, please sign in again to continue.',
+        ),
       AuthFailureKind.unknown => (
           '😵',
           'Something went wrong signing in. Please try again.',

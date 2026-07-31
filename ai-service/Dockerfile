@@ -29,11 +29,16 @@ COPY scripts ./scripts
 
 # 4) Bake the active model weights into the image (no cold-start download).
 #    ACTIVE_* here select what to prefetch; override at deploy after the bake-off.
-ENV ACTIVE_DETECTOR=ssdlite-mnv3-v1 \
+ENV ACTIVE_DETECTOR=fasterrcnn-mnv3-v1 \
     ACTIVE_EMBEDDER=dinov2-s-v2 \
     ACTIVE_BREED=breed-imagenet-dogclasses-v1
+# Both detectors are baked, not just the active one: a detector rollback is the
+# most likely emergency change here (it is the stage that decides whether a photo
+# is seen at all), and re-pulling weights on a Cloud Run cold start is exactly
+# what this bake exists to avoid. ~14 MB extra for ssdlite is cheap insurance.
 RUN python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
-build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
+build_detector('${ACTIVE_DETECTOR}'); build_detector('ssdlite-mnv3-v1'); \
+build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
 
 # 5) Runtime configuration. STUB_PIPELINE=false loads real models; AUTH_ENABLED
 #    verifies Firebase tokens. PIPELINE_VERSION bumps when any ACTIVE_* changes.
@@ -42,10 +47,18 @@ build_detector('${ACTIVE_DETECTOR}'); build_embedder('${ACTIVE_EMBEDDER}'); buil
 #    bands read it. A response field changing meaning is exactly what a version
 #    in every response is for, even though ADR-0015 only names model/mapping/
 #    preprocessing changes.
+#    2026-07-c -> 2026-07-d: ACTIVE_DETECTOR ssdlite-mnv3-v1 -> fasterrcnn-mnv3-v1
+#    (BUG-029 — ssdlite detected a dog in 0 of 32 photographs of black-coated
+#    dogs, and rejected 75% of all photos before ranking). **A detector change
+#    moves the bounding box, therefore the gate's crop, therefore every
+#    embedding** — the BUG-007/008 mechanism. Deploying this image without
+#    re-running scripts/backfill_embeddings.py leaves every stored vector
+#    incomparable with fresh scans, which presents as recognition silently
+#    getting worse. Deploy and backfill are one operation, not two.
 ENV ENV=prod \
     STUB_PIPELINE=false \
     AUTH_ENABLED=true \
-    PIPELINE_VERSION=2026-07-c \
+    PIPELINE_VERSION=2026-07-d \
     PORT=8080
 
 EXPOSE 8080

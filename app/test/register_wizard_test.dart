@@ -99,6 +99,9 @@ class _NoopUserRepository implements UserRepository {
 
   @override
   Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 void main() {

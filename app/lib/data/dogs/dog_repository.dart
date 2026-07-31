@@ -346,11 +346,18 @@ final firestoreProvider = Provider<FirebaseFirestore>(
   (ref) => FirebaseFirestore.instance,
 );
 
+/// Cloud Storage handle. A provider rather than a direct
+/// `FirebaseStorage.instance` call so anything that deletes objects — account
+/// deletion above all — is drivable in a test without touching a real bucket.
+final storageProvider = Provider<FirebaseStorage>(
+  (ref) => FirebaseStorage.instance,
+);
+
 /// Overridden in tests with a fake, just like `authRepositoryProvider`.
 final dogRepositoryProvider = Provider<DogRepository>(
   (ref) => FirestoreDogRepository(
     ref.watch(firestoreProvider),
-    FirebaseStorage.instance,
+    ref.watch(storageProvider),
     ref.watch(aiClientProvider),
   ),
 );

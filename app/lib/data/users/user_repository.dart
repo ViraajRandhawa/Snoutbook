@@ -18,6 +18,10 @@ abstract class UserRepository {
   /// profile doc doesn't exist (or the reader isn't signed in — `users` reads
   /// require auth, unlike the dog itself).
   Future<String?> displayNameOf(String uid);
+
+  /// Renames the profile (S-11). Attribution reads this doc, so the new name
+  /// shows up on every dog they registered (F014-AC4).
+  Future<void> updateDisplayName(String uid, String displayName);
 }
 
 class FirestoreUserRepository implements UserRepository {
@@ -33,6 +37,13 @@ class FirestoreUserRepository implements UserRepository {
       'displayName': user.displayName,
       'createdAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {
+    // `update`, not `set` — firestore.rules requires `createdAt` to survive an
+    // update byte-identical, and a `set` would drop it.
+    await _db.collection('users').doc(uid).update({'displayName': displayName});
   }
 
   @override

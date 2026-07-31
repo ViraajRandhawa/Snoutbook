@@ -120,6 +120,29 @@ service cloud.firestore {
                           'breedEstimate'])
                     && validDogShape(request.resource.data);
 
+      // Account deletion (F-014): a leaving registrant de-attributes their own
+      // dogs. This is a SEPARATE allow — rules OR their allow statements, so the
+      // registrant-edit rule above keeps every invariant it had, including that
+      // a normal edit can never touch `registeredBy`.
+      //
+      // The dog itself survives: it is a community identity, not user content
+      // (ADR-0012), so it stays public and readable with attribution reading
+      // "a neighbor". **The consequence, stated rather than discovered:** once
+      // `registeredBy` is `''` no uid can satisfy the update rule, so the dog
+      // becomes permanently uneditable. That is correct — the only person
+      // entitled to edit it is gone, and handing that right to the next passer-by
+      // would make attribution meaningless — but it is irreversible, and the
+      // deletion copy says so before the user confirms.
+      function validDeattribution() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.registeredBy == request.auth.uid
+               && after.registeredBy == ''
+               // Nothing else may move under cover of leaving.
+               && after.diff(before).affectedKeys().hasOnly(['registeredBy']);
+      }
+      allow update: if signedIn() && validDeattribution();
+
       allow delete: if false;
 
       // --- Photos (dogs/{dogId}/photos/{photoId}) ------------------------
@@ -255,9 +278,30 @@ service cloud.firestore {
 
         // Not public, unlike dogs: a dog is a community identity, a person's
         // sentence is not (security.md).
+        // Account deletion (F-014): the author strips their own name off a
+        // message they are leaving behind. Body and timestamp survive
+        // de-attributed — hard-deleting them would tear holes in other people's
+        // conversations and destroy the report trail (security.md § data
+        // deletion states this compromise plainly, and so does the in-app copy).
+        //
+        // One-way by construction: after this, `authorId` matches no uid, so
+        // neither this rule nor `validTombstone` can ever fire on the message
+        // again. Someone who wants specific words gone must delete them
+        // *before* deleting their account.
+        function validDeattribution() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return before.authorId == request.auth.uid
+                 && after.authorId == ''
+                 && after.authorName == 'a neighbor'
+                 && after.diff(before).affectedKeys()
+                      .hasOnly(['authorId', 'authorName']);
+        }
+
         allow read: if signedIn();
         allow create: if signedIn() && validNewMessage();
         allow update: if signedIn() && validTombstone();
+        allow update: if signedIn() && validDeattribution();
         // Hard deletes would let a reported author destroy the evidence.
         allow delete: if false;
       }

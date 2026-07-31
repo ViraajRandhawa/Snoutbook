@@ -23,6 +23,14 @@
       "indexes": [
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
       ]
+    },
+    {
+      "_comment": "Account deletion (F-014) de-attributes a leaving user's chat messages, which live in a per-room subcollection — finding them all needs a collection-group query on authorId. Without this override the query fails with FailedPrecondition at the exact moment a user is trying to leave, which is the worst possible time to discover a missing index (BUG-001 was the same shape).",
+      "collectionGroup": "messages",
+      "fieldPath": "authorId",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
     }
   ]
 }

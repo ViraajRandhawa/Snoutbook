@@ -1,0 +1,29 @@
+# What `gcloud builds submit` must NOT upload as build context.
+#
+# Without this file gcloud looks for a `.gitignore` **in the submitted
+# directory**. There isn't one here — the repo's lives at the root — so gcloud
+# uploads everything, including the 1.2 GB `.venv/`. That does not fail loudly;
+# it just sits there uploading until someone gives up, which is exactly what
+# happened on 2026-07-31.
+#
+# Keep in step with `.dockerignore`: that one bounds what the *daemon* sees,
+# this one bounds what leaves the machine at all.
+
+.gcloudignore
+.git/
+.gitignore
+
+.venv/
+.smoke/
+dogset/
+*.log
+.env
+
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+
+# Tests aren't in the image (see .dockerignore) and needn't travel.
+tests/

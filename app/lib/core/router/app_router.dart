@@ -13,6 +13,8 @@ import '../../features/home/presentation/home_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
+import '../../features/settings/presentation/delete_account_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
 
 /// The app router. Auth-gating lives here as a single redirect on auth state —
 /// no per-screen checks (frontend.md navigation). The router is rebuilt when the
@@ -57,6 +59,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/my-dogs',
         builder: (context, state) => const MyDogsScreen(),
+      ),
+      // Declared before '/settings' has any dynamic children; deletion is a
+      // full screen rather than a dialog because its explanation is the point.
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/delete-account',
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: '/chats',

@@ -93,6 +93,45 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<void> signOut() => _auth.signOut();
 
+  @override
+  Future<void> updateDisplayName(String displayName) =>
+      _run(() async => _auth.currentUser?.updateDisplayName(displayName.trim()));
+
+  @override
+  Future<void> deleteAccount() => _run(() async {
+        final user = _auth.currentUser;
+        // Already gone (a retry after a partial run) is success, not an error —
+        // the sequence must converge when re-run (F014-AC3).
+        if (user == null) return;
+        await user.delete();
+      });
+
+  @override
+  Future<void> reauthenticate({String? password}) => _run(() async {
+        final user = _auth.currentUser;
+        if (user == null) throw const AuthFailure(AuthFailureKind.invalidCredentials);
+        // Which proof depends on how they signed in. Password accounts can be
+        // re-checked silently; federated ones must go back through the provider,
+        // which re-prompts natively.
+        final isPassword = user.providerData.any((p) => p.providerId == 'password');
+        if (isPassword) {
+          final email = user.email;
+          if (email == null || password == null) {
+            throw const AuthFailure(AuthFailureKind.invalidCredentials);
+          }
+          await user.reauthenticateWithCredential(
+            EmailAuthProvider.credential(email: email, password: password),
+          );
+          return;
+        }
+        final provider = GoogleAuthProvider();
+        if (kIsWeb) {
+          await user.reauthenticateWithPopup(provider);
+        } else {
+          await user.reauthenticateWithProvider(provider);
+        }
+      });
+
   /// Translates at the boundary so no `firebase_*` type escapes the data
   /// layer, and so the UI can say something true about *why* (frontend.md).
   Future<T> _run<T>(Future<T> Function() body) async {
@@ -146,5 +185,8 @@ AuthFailureKind _kindFor(FirebaseAuthException e) {
     return AuthFailureKind.cancelled;
   }
   if (has('NETWORK-REQUEST-FAILED')) return AuthFailureKind.network;
+  // Firebase refuses `user.delete()` on a stale session. This is a prompt, not
+  // a failure — the deletion flow re-authenticates and retries (F014-AC5).
+  if (has('REQUIRES-RECENT-LOGIN')) return AuthFailureKind.requiresRecentLogin;
   return AuthFailureKind.unknown;
 }

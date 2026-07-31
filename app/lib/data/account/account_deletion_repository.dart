@@ -1,0 +1,179 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../auth/auth_repository.dart';
+import '../dogs/dog_repository.dart' show firestoreProvider, storageProvider;
+
+/// The steps of account deletion, in the order they must run (F014-T3,
+/// [Security § data deletion](../../../docs/02-architecture/security.md#data-deletion)).
+///
+/// The order is the whole design: **everything reversible happens before
+/// anything irreversible.** Auth deletion is last because it is the one step
+/// that cannot be retried — once the Auth record is gone the user can no longer
+/// authenticate, and any Firestore work still outstanding becomes unreachable
+/// orphan data that only a maintainer could clear. Every earlier step is
+/// idempotent, so an interrupted run converges when repeated (F014-AC3).
+enum DeletionStep {
+  /// Scan history + scan photos. Private to the scanner, so it simply goes.
+  scans,
+
+  /// Dogs the user registered are de-attributed, not deleted — they are
+  /// community identities that outlive their registrant (ADR-0012).
+  dogs,
+
+  /// Chat messages keep their body and lose their author (ADR-0018).
+  messages,
+
+  /// `users/{uid}` and its private `blocks/*` subcollection.
+  profile,
+
+  /// The Firebase Auth record. Irreversible; always last.
+  authRecord,
+}
+
+extension DeletionStepCopy on DeletionStep {
+  /// What the progress UI says while this step runs.
+  String get label => switch (this) {
+        DeletionStep.scans => 'Deleting your scan history…',
+        DeletionStep.dogs => 'Removing your name from dogs you registered…',
+        DeletionStep.messages => 'Removing your name from your messages…',
+        DeletionStep.profile => 'Deleting your profile…',
+        DeletionStep.authRecord => 'Closing your account…',
+      };
+}
+
+/// Deletes everything personal about one account (F-014).
+abstract class AccountDeletionRepository {
+  /// Runs the whole sequence. Safe to call again after a failure: every step
+  /// before [DeletionStep.authRecord] is idempotent.
+  ///
+  /// Throws `AuthFailure(requiresRecentLogin)` from the final step when the
+  /// session is stale — by then all data work is already done, so the caller
+  /// re-authenticates and calls again, and the earlier steps no-op.
+  Future<void> deleteAccount({
+    required String uid,
+    void Function(DeletionStep step)? onProgress,
+  });
+}
+
+class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
+  FirestoreAccountDeletionRepository(this._db, this._storage, this._auth);
+
+  final FirebaseFirestore _db;
+  final FirebaseStorage _storage;
+  final AuthRepository _auth;
+
+  /// Firestore caps a batch at 500 writes; stay clear of it.
+  static const _batchLimit = 400;
+
+  /// What a de-attributed dog or message shows instead of a name. The dog
+  /// profile and chat UIs render this; it is not a magic value they parse.
+  static const deletedAttribution = 'a neighbor';
+
+  @override
+  Future<void> deleteAccount({
+    required String uid,
+    void Function(DeletionStep step)? onProgress,
+  }) async {
+    onProgress?.call(DeletionStep.scans);
+    await _deleteScans(uid);
+
+    onProgress?.call(DeletionStep.dogs);
+    await _deattributeDogs(uid);
+
+    onProgress?.call(DeletionStep.messages);
+    await _deattributeMessages(uid);
+
+    onProgress?.call(DeletionStep.profile);
+    await _deleteProfile(uid);
+
+    // Irreversible, and only now that everything above has succeeded.
+    onProgress?.call(DeletionStep.authRecord);
+    await _auth.deleteAccount();
+  }
+
+  /// Scan docs and their photos. The doc is deleted *after* its photo, so a
+  /// failure mid-way leaves the doc as the record of what still needs clearing
+  /// rather than orphaning an unreferenced object nobody can find.
+  Future<void> _deleteScans(String uid) async {
+    final snap = await _db.collection('scans').where('scannedBy', isEqualTo: uid).get();
+    for (final doc in snap.docs) {
+      final path = doc.data()['photoPath'] as String?;
+      if (path != null && path.isNotEmpty) {
+        try {
+          await _storage.ref(path).delete();
+        } on FirebaseException catch (e) {
+          // Already gone is the desired end state, not a failure.
+          if (e.code != 'object-not-found') rethrow;
+        }
+      }
+      await doc.reference.delete();
+    }
+  }
+
+  /// Dogs survive their registrant; only the attribution goes. `registeredBy`
+  /// becomes `''`, which `firestore.rules`' `validDeattribution` permits as the
+  /// only field a leaving user may change — and which makes the dog permanently
+  /// uneditable, since no uid can satisfy the registrant-edit rule afterwards.
+  /// That is intended and is stated in the confirmation copy.
+  Future<void> _deattributeDogs(String uid) async {
+    final snap = await _db.collection('dogs').where('registeredBy', isEqualTo: uid).get();
+    await _commitInBatches(
+      snap.docs.map((d) => (d.reference, <String, Object?>{'registeredBy': ''})),
+    );
+  }
+
+  /// Messages keep their body and lose their author. A collection-group query,
+  /// because messages live under `chatRooms/{roomId}/messages` — it needs the
+  /// `messages.authorId` index override in `firestore.indexes.json`.
+  Future<void> _deattributeMessages(String uid) async {
+    final snap =
+        await _db.collectionGroup('messages').where('authorId', isEqualTo: uid).get();
+    await _commitInBatches(
+      snap.docs.map(
+        (d) => (
+          d.reference,
+          <String, Object?>{'authorId': '', 'authorName': deletedAttribution},
+        ),
+      ),
+    );
+  }
+
+  /// `users/{uid}` last of the Firestore work: while it exists, attribution
+  /// still resolves, so an interrupted run leaves the app coherent rather than
+  /// showing dogs owned by a profile that has already vanished.
+  Future<void> _deleteProfile(String uid) async {
+    final user = _db.collection('users').doc(uid);
+    final blocks = await user.collection('blocks').get();
+    for (final b in blocks.docs) {
+      await b.reference.delete();
+    }
+    await user.delete();
+  }
+
+  Future<void> _commitInBatches(
+    Iterable<(DocumentReference<Map<String, dynamic>>, Map<String, Object?>)> writes,
+  ) async {
+    var batch = _db.batch();
+    var n = 0;
+    for (final (ref, data) in writes) {
+      batch.update(ref, data);
+      if (++n >= _batchLimit) {
+        await batch.commit();
+        batch = _db.batch();
+        n = 0;
+      }
+    }
+    if (n > 0) await batch.commit();
+  }
+}
+
+/// Real repo by default; tests override with a fake.
+final accountDeletionRepositoryProvider = Provider<AccountDeletionRepository>(
+  (ref) => FirestoreAccountDeletionRepository(
+    ref.watch(firestoreProvider),
+    ref.watch(storageProvider),
+    ref.watch(authRepositoryProvider),
+  ),
+);

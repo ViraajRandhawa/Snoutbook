@@ -1,7 +1,7 @@
 # F-014: Account Management & Deletion
 
 > **Purpose:** Specifies settings, display-name editing, sign-out polish, and full account deletion with its community-identity semantics.
-> **Class:** Living · **Status:** Planned
+> **Class:** Living · **Status:** In progress — T1/T2/T3/T5 built 2026-07-31 (settings screen, deletion flow, ordered sequence, tests); **T4 open**, and nothing is device-verified
 > **Milestone:** [M5](../milestones/M5-hardening-and-beta.md) · **Priority:** P1 · **Complexity:** M · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [S-11](../../01-product/screens.md#s-11--settings) · [Security § data deletion](../../02-architecture/security.md#data-deletion) · [Flow F](../../01-product/user-flows.md#flow-f--account-management)
 
@@ -25,12 +25,12 @@ As a user leaving PawID, I want my account and personal data genuinely gone — 
 
 ## Tasks
 
-- [ ] **F014-T1** — S-11 settings: identity, display-name edit (updates `users/{uid}`, reflected in attributions), sign out, version, links *(S)*
-- [ ] **F014-T2** — Deletion UX: explanation copy (what goes, what persists and why), type-DELETE confirmation, progress, terminal state → sign-in *(M)*
-- [ ] **F014-T3** — Deletion sequence: scans docs + scan photos → `users/{uid}` → strip `registeredBy` across their dogs → Auth record; ordered, resumable-on-retry, each step logged *(M)*
-  - [ ] recent-login requirement handled: prompt re-auth when Firebase demands it
+- [x] **F014-T1** — S-11 settings: identity, display-name edit (updates `users/{uid}`, reflected in attributions), sign out, version, links *(S)*
+- [x] **F014-T2** — Deletion UX: explanation copy (what goes, what persists and why), type-DELETE confirmation, progress, terminal state → sign-in *(M)*
+- [x] **F014-T3** — Deletion sequence: scans docs + scan photos → `users/{uid}` → strip `registeredBy` across their dogs → Auth record; ordered, resumable-on-retry, each step logged *(M)*
+  - [x] recent-login requirement handled: prompt re-auth when Firebase demands it
 - [ ] **F014-T4** — Verification tooling: a dev checklist/script asserting post-deletion state (no scans, no user doc, dogs attributed "a neighbor", Auth login impossible) *(S)*
-- [ ] **F014-T5** — Tests: sequence units with fakes (incl. mid-sequence failure → retry converges); rules re-checks for the stripped-attribution state *(M)*
+- [x] **F014-T5** — Tests: sequence units with fakes (incl. mid-sequence failure → retry converges); rules re-checks for the stripped-attribution state *(M)*
 
 ## Acceptance criteria
 

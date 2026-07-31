@@ -32,6 +32,11 @@ enum AuthFailureKind {
   /// Offline or the request couldn't reach Firebase.
   network,
 
+  /// Firebase refuses a sensitive operation (account deletion) because the
+  /// session is old. Not a failure to show as an error — the UI must ask the
+  /// person to prove it is still them, then retry (F014-AC5).
+  requiresRecentLogin,
+
   unknown,
 }
 
@@ -82,6 +87,22 @@ abstract class AuthRepository {
 
   /// Signs out.
   Future<void> signOut();
+
+  /// Updates the Auth profile's display name (S-11). The `users/{uid}` mirror
+  /// is `UserRepository`'s job, so this layer stays Firestore-free.
+  Future<void> updateDisplayName(String displayName);
+
+  /// Deletes the Firebase Auth record — **the irreversible last step** of
+  /// account deletion, run only after every Firestore/Storage step succeeded.
+  ///
+  /// Throws `AuthFailure(requiresRecentLogin)` when the session is too old;
+  /// the caller re-authenticates and calls again.
+  Future<void> deleteAccount();
+
+  /// Proves the person is still themselves, for a sensitive operation.
+  /// [password] is required for password accounts and ignored by providers
+  /// that re-prompt natively (Google).
+  Future<void> reauthenticate({String? password});
 }
 
 /// In-memory fake used by widget tests (and only tests — `main()` wires the
@@ -146,6 +167,32 @@ class FakeAuthRepository implements AuthRepository {
   Future<void> signOut() async {
     _user = null;
   }
+
+  /// When true, the next [deleteAccount] throws `requiresRecentLogin` and then
+  /// clears the flag — so a test can drive the re-auth path and its retry.
+  bool requiresRecentLoginOnce = false;
+
+  /// Set by [deleteAccount]; lets tests assert Auth deletion happened *last*.
+  bool accountDeleted = false;
+
+  @override
+  Future<void> updateDisplayName(String displayName) async {
+    final user = _user;
+    if (user != null) _user = AppUser(uid: user.uid, displayName: displayName);
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    if (requiresRecentLoginOnce) {
+      requiresRecentLoginOnce = false;
+      throw const AuthFailure(AuthFailureKind.requiresRecentLogin);
+    }
+    accountDeleted = true;
+    _user = null;
+  }
+
+  @override
+  Future<void> reauthenticate({String? password}) async {}
 }
 
 /// Must be overridden in a `ProviderScope`: the real `FirebaseAuthRepository`

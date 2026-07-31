@@ -83,6 +83,9 @@ class _NamedUserRepository implements UserRepository {
 
   @override
   Future<String?> displayNameOf(String uid) async => names[uid];
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 Widget _app(

@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../auth/application/auth_controller.dart';
 import '../../my_dogs/application/my_dogs_providers.dart';
 
 /// HOME (S-04). The hub: scan a dog you've met, register a new one, talk to
@@ -55,11 +54,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: const Text('PawID'),
         actions: [
+          // Settings replaces the bare sign-out button: sign out still lives
+          // there, alongside the account deletion both stores require to be
+          // reachable in-app (F-014).
           IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).signOut(),
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_rounded),
+            onPressed: () => context.push('/settings'),
           ),
         ],
       ),

@@ -1,5 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// The app's marketing version, shown on the settings screen so a tester can
+/// say *which* build they are describing.
+///
+/// Kept in step with `pubspec.yaml`'s `version:` by hand. That is a real
+/// duplication, chosen over adding `package_info_plus` for one string
+/// (dependencies.md rule 1: a dependency needs to earn its place). A release
+/// bumps both — ADR-0015's versioning step names this file.
+const kAppVersion = '1.0.0';
+
 /// The build-time environment the app was compiled for, selected by
 /// `--dart-define=ENV=dev|prod` (environments-and-secrets.md). Everything that
 /// differs between the two Firebase projects — Firebase options, the AI service
