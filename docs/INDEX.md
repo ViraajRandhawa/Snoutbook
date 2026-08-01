@@ -13,7 +13,7 @@
 | **Working on AI** | [AI Overview](03-ai/overview.md) → [Identification Pipeline](03-ai/identification-pipeline.md) → [Model Registry](03-ai/model-registry.md) → relevant ADRs |
 | **Reviewing the product** | [Vision](01-product/vision.md) → [Principles](01-product/product-principles.md) → [User Flows](01-product/user-flows.md) → [Screens](01-product/screens.md) → [Goals & Metrics](01-product/goals-and-metrics.md) |
 | **Understanding a decision** | [Decision Log](07-tracking/decision-log.md) → the linked [ADR](02-architecture/decisions/README.md) |
-| **About to ship** | [Release Checklist](06-operations/release-checklist.md) → [Deployment](06-operations/deployment.md) |
+| **About to ship** | [Release Checklist](06-operations/release-checklist.md) → [Deployment](06-operations/deployment.md) → [Store Submission](06-operations/store-submission/README.md) |
 
 ## 00-meta — the Dev OS itself
 
@@ -91,6 +91,7 @@
 |---|---|
 | [deployment.md](06-operations/deployment.md) | Ship paths per component + rollback |
 | [release-checklist.md](06-operations/release-checklist.md) | The V1 gate, executed into a devlog entry |
+| [store-submission/](06-operations/store-submission/README.md) | The submission pack: [iOS runbook](06-operations/store-submission/app-store-runbook.md), listing copy, privacy policy, console declarations, signing — plus what still blocks submission |
 | [beta-testing.md](06-operations/beta-testing.md) | Tester-facing guide: install, what to test, what's real vs. demo, reporting |
 | [costs.md](06-operations/costs.md) | Cost model, budget ($15/mo), alarms, cost smells |
 
