@@ -185,6 +185,10 @@ flutter build appbundle --release --dart-define=ENV=prod
 
 Output: `app/build/app/outputs/bundle/release/app-release.aab`
 
+> ⚠️ **Do not run `flutter test` while a bundle build is running.** Both contend on `.dart_tool/`, and the build dies with a bare *"Check your code and dependencies to fix the compilation error(s)"* and **no file or line** — on a tree where `flutter analyze` is clean and every test passes. Measured 2026-08-01: the identical command succeeded on retry with nothing changed. If a release build reports a compilation error it cannot name, re-run it alone before believing it.
+
+> **A rebuild is not optional after *any* source change, and the artifact does not tell you.** The 18:22 bundle on 2026-08-01 had correct environment wiring and was still wrong: a fix landed at 18:36 and the bundle could not contain it. Before uploading, compare the `.aab`'s mtime against the newest file under `app/lib` — if the bundle is older, it is stale no matter how it was built.
+
 ### 5.2 Verify the signature before uploading — every time
 
 A debug-signed upload is rejected outright, and the fallback in [build.gradle.kts](../../../app/android/app/build.gradle.kts) signs with the *debug* key whenever `key.properties` is absent. That fallback is deliberate (so `flutter run --release` works on a fresh clone) and it is exactly what would sneak past you.
