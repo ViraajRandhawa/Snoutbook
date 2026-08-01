@@ -307,6 +307,26 @@ service cloud.firestore {
       }
     }
 
+    // Collection-group read for `messages` — required by account deletion.
+    //
+    // The nested `/chatRooms/{roomId}/messages/{messageId}` rules above do NOT
+    // govern `collectionGroup('messages')` queries. Firestore evaluates a
+    // collection-group read only against a `/{path=**}/` match, so without this
+    // rule `_deattributeMessages` (F-014 step 3) is denied for EVERY user —
+    // including a guest with no messages at all, because the denial lands on the
+    // query itself, not on its results. The symptom is account deletion failing
+    // at "Removing your name from your messages…" with PERMISSION_DENIED, which
+    // the UI reports as "not fully deleted". The `messages.authorId` index
+    // override in `firestore.indexes.json` was in place; the matching rule was
+    // the missing half, and an index without a rule still denies.
+    //
+    // Read-only and no broader than the nested rule it mirrors (`signedIn()`).
+    // The de-attribution *writes* need nothing here: they address each message
+    // by document path, which the nested `validDeattribution` update covers.
+    match /{path=**}/messages/{messageId} {
+      allow read: if signedIn();
+    }
+
     // --- Reports ---------------------------------------------------------
     // A write-only drop box. NO read rule exists at any uid — not for the
     // reporter, not for the reported. Maintainer triages via the Admin SDK.

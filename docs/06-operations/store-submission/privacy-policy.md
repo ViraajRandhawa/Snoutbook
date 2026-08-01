@@ -1,24 +1,22 @@
 # PawID — Privacy Policy
 
 > **Purpose:** The public privacy policy. Both stores require this to be reachable at a public URL *before* submission, and the URL is entered in App Store Connect and the Play Console.
-> **Class:** Stable (published artifact) · **Status:** Draft — needs owner review before publishing
+> **Class:** Stable (published artifact) · **Status:** Placeholders filled — needs one owner read-through and the scan-history fix below, then publishing
 > **Up:** [Store Submission](README.md) · **Canonical source of the facts stated here:** [Security § privacy commitments](../../02-architecture/security.md#privacy-commitments)
 
 ---
 
-> **⚠️ Before publishing, the owner must fill these in and confirm the whole text is true:**
-> - `[EFFECTIVE DATE]` — the date this goes live
-> - `[CONTACT EMAIL]` — currently assumed `viraajrandhawa27@gmail.com`
-> - `[ENTITY]` — the person or company that legally operates PawID
-> - `[JURISDICTION]` — governing law (assumed India below)
+> **Owner decisions filled 2026-08-01:** operator = Navneet Randhawa as an individual, jurisdiction = India, contact = `viraajrandhawa27@gmail.com`, effective date = 2026-08-01. Bump the effective date if publication slips. The operator name came from the repo's git author; the contact address is a different name (`viraaj…`), so confirm the legal operator is right before publishing.
+>
+> **⚠️ One statement below is not yet true of the code — resolve before publishing.** "Deleting your data" promises we delete *your scan history and scan photos*, and the collection table lists *Scan history* as data we hold. Neither is implemented: nothing writes the `scans` collection yet (F-011), and when it does, `_deleteScans` deletes from Cloud Storage, which `storage.rules` denies outright (`allow update, delete: if false`) — deletion would fail at its first step. Either land F-011 plus a Storage rule that permits a user to delete their own scan photos, or cut the two scan claims from this policy until it ships.
 >
 > This is written to match what the code actually does as of 2026-07-31. If the app's data behaviour changes, this file changes in the same commit. Nothing here is legal advice — if PawID takes payments, adds analytics, or expands beyond a pilot, have a lawyer read it.
 
 ---
 
-**Effective date:** `[EFFECTIVE DATE]`
-**Who runs PawID:** `[ENTITY]` ("we", "us")
-**Contact:** `[CONTACT EMAIL]`
+**Effective date:** 1 August 2026
+**Who runs PawID:** Navneet Randhawa ("we", "us")
+**Contact:** viraajrandhawa27@gmail.com
 
 ## The short version
 
@@ -74,7 +72,7 @@ We use **no** analytics SDK, **no** crash-reporting SDK, **no** advertising SDK,
 
 ## Deleting your data
 
-You can delete your account from inside the app (Settings → Delete account) or by emailing `[CONTACT EMAIL]`.
+You can delete your account from inside the app (Settings → Delete account) or by emailing `viraajrandhawa27@gmail.com`.
 
 When you delete your account, we delete:
 
@@ -97,7 +95,7 @@ Data is transmitted over HTTPS and stored in Google Cloud. Access to dog and use
 
 ## Your rights
 
-Depending on where you live, you may have the right to access, correct, export, or delete your personal data, and to object to certain processing. Email `[CONTACT EMAIL]` and we will respond within 30 days. You may also complain to your local data-protection authority.
+Depending on where you live, you may have the right to access, correct, export, or delete your personal data, and to object to certain processing. Email `viraajrandhawa27@gmail.com` and we will respond within 30 days. You may also complain to your local data-protection authority.
 
 ## Changes
 
@@ -105,5 +103,5 @@ We will update this policy when the app's data behaviour changes and update the 
 
 ## Contact
 
-`[ENTITY]` — `[CONTACT EMAIL]`
-Governing law: `[JURISDICTION]`
+Navneet Randhawa — viraajrandhawa27@gmail.com
+Governing law: India

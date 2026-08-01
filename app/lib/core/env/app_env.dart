@@ -48,34 +48,58 @@ FirebaseOptions firebaseOptionsFor(AppEnv env) {
   };
 }
 
+/// The deployed AI service for each environment (api-spec.md).
+///
+/// These exist because for a long time they did not, and `AI_BASE_URL` was
+/// required on every single run. The original reasoning — "the URL varies by
+/// how the device reaches the dev box (physical iPhone → LAN IP, Android
+/// emulator → `10.0.2.2`), so there is no safe default" — was right when the
+/// service only ran on a laptop. Both environments now have permanent Cloud Run
+/// URLs, and *that* is the safe default; the LAN-IP case is still served, as an
+/// **override**, which is what it always was.
+///
+/// Baking these in is not a secret leak: they are public HTTPS endpoints whose
+/// every route requires a Firebase ID token (`AUTH_ENABLED=true`).
+String defaultAiBaseUrlFor(AppEnv env) {
+  return switch (env) {
+    AppEnv.prod => 'https://pawid-ai-91690328901.asia-south1.run.app',
+    AppEnv.dev => 'https://pawid-ai-dev-176910634345.asia-south1.run.app',
+  };
+}
+
 /// Resolved build-time configuration — the single home for values that vary by
 /// environment (coding-standards.md: no inline URLs or magic tunables).
 ///
-/// Firebase options are selected off [env] once `flutterfire configure` has
-/// generated `firebase_options_{dev,prod}.dart` — that half of F001-T2 is
-/// blocked on the Firebase projects existing. This class is that seam's stable
-/// input.
+/// **One define selects a whole environment.** `--dart-define=ENV=prod` picks
+/// the prod Firebase project *and* the prod AI service. That total is the point:
+/// on 2026-08-01 a prod build with `ENV` set and `AI_BASE_URL` unset registered
+/// a dog into prod Firestore perfectly and then failed every scan with
+/// "Something went wrong", because the AI client had an empty base URL. A
+/// half-switched environment is worse than an unswitched one — it works far
+/// enough to write real data before it breaks.
 class EnvConfig {
   const EnvConfig({required this.env, required this.aiBaseUrl});
 
   /// Reads configuration from the compile-time environment. Pure and
   /// side-effect-free so it is trivially testable without Firebase.
   factory EnvConfig.fromEnvironment() {
+    const env = String.fromEnvironment('ENV', defaultValue: 'dev');
+    const override = String.fromEnvironment('AI_BASE_URL');
+    final resolved = AppEnv.fromName(env);
     return EnvConfig(
-      env: AppEnv.fromName(
-        const String.fromEnvironment('ENV', defaultValue: 'dev'),
-      ),
-      aiBaseUrl: const String.fromEnvironment('AI_BASE_URL'),
+      env: resolved,
+      aiBaseUrl: override.isEmpty ? defaultAiBaseUrlFor(resolved) : override,
     );
   }
 
   final AppEnv env;
 
-  /// Base URL of the AI service (api-spec.md), supplied per-device via
-  /// `--dart-define=AI_BASE_URL=...`. It varies by how the device reaches the
-  /// dev box (physical iPhone → LAN IP, Android emulator → `10.0.2.2`), so
-  /// there is no safe default: it is empty until the AI client (a later
-  /// feature) needs it and a run supplies it. See environments-and-secrets.md.
+  /// Base URL of the AI service (api-spec.md).
+  ///
+  /// Defaults to [env]'s deployed service. `--dart-define=AI_BASE_URL=...`
+  /// overrides it for the cases that genuinely vary — a laptop-hosted service
+  /// on a LAN IP, `10.0.2.2` from an Android emulator, or a candidate revision.
+  /// Never empty: an empty base URL is a build that cannot scan.
   final String aiBaseUrl;
 }
 

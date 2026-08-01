@@ -34,6 +34,50 @@ void main() {
     );
   });
 
+  // The 2026-08-01 prod incident: ENV=prod switched Firebase and NOT the AI
+  // service, because AI_BASE_URL had no default. Registration wrote a real dog
+  // into prod Firestore and every scan then failed with "Something went wrong".
+  // A half-switched environment is worse than an unswitched one.
+  group('an environment is switched as a whole, or not at all', () {
+    test('every env has a non-empty AI service URL', () {
+      for (final env in AppEnv.values) {
+        final config = EnvConfig(env: env, aiBaseUrl: '');
+        // The default is what `fromEnvironment` substitutes for an empty
+        // override; assert on the resolver so no env can be added without one.
+        expect(
+          EnvConfig(env: env, aiBaseUrl: defaultAiBaseUrlFor(env)).aiBaseUrl,
+          isNotEmpty,
+          reason: '${env.name} has no deployed AI service URL',
+        );
+        expect(config.env, env);
+      }
+    });
+
+    test('dev and prod do not share an AI service', () {
+      expect(
+        defaultAiBaseUrlFor(AppEnv.prod),
+        isNot(defaultAiBaseUrlFor(AppEnv.dev)),
+      );
+    });
+
+    test('the prod AI service belongs to the prod project', () {
+      // Catches the copy-paste that would point prod builds at the dev service
+      // while everything else looked correct.
+      final prodProjectNumber =
+          firebaseOptionsFor(AppEnv.prod).messagingSenderId;
+      expect(defaultAiBaseUrlFor(AppEnv.prod), contains(prodProjectNumber));
+
+      final devProjectNumber = firebaseOptionsFor(AppEnv.dev).messagingSenderId;
+      expect(defaultAiBaseUrlFor(AppEnv.dev), contains(devProjectNumber));
+    });
+
+    test('every default is https', () {
+      for (final env in AppEnv.values) {
+        expect(defaultAiBaseUrlFor(env), startsWith('https://'));
+      }
+    });
+  });
+
   test('an unrecognised ENV fails safe toward dev, never toward prod', () {
     // `EnvConfig.fromEnvironment` reads a compile-time define that a test
     // cannot set, so the resolution rule itself is what gets pinned here.

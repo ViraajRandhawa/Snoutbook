@@ -29,7 +29,16 @@ void main() {
       // `flutter test` runs with no ENV define, so this pins the safe default.
       final config = EnvConfig.fromEnvironment();
       expect(config.env, AppEnv.dev);
-      expect(config.aiBaseUrl, isEmpty);
+    });
+
+    // This assertion used to read `expect(config.aiBaseUrl, isEmpty)` — it
+    // pinned BUG-033 as though it were the specification. An empty base URL is
+    // not a neutral default, it is a build that cannot scan: on 2026-08-01 a
+    // prod build registered a real dog into prod Firestore and then failed
+    // every scan with "Something went wrong", because ENV switched Firebase
+    // while AI_BASE_URL stayed unset. A resolved environment is now total.
+    test('a build always has an AI service to talk to', () {
+      expect(EnvConfig.fromEnvironment().aiBaseUrl, isNotEmpty);
     });
   });
 }

@@ -152,4 +152,4 @@ flutter build ipa --release \
   --dart-define=AI_BASE_URL=https://pawid-ai-91690328901.asia-south1.run.app
 ```
 
-`ENV` selects the Firebase project **and** the AI service, from one define. `AppEnv.fromName` resolves anything unrecognised — including a typo like `production` or `PROD` — to **dev**, so a mistyped define lands on the disposable project rather than on prod. `test/env_firebase_selection_test.dart` pins that, and pins that the two projects are genuinely different (the copy-paste failure a single-project assertion would miss).
+`ENV` selects the Firebase project **and** the AI service, from one define — true since [BUG-033](../../07-tracking/bugs.md) was fixed, and *not* true for the few hours before it, which is what BUG-033 was. `AI_BASE_URL` is now an override, not a requirement. `AppEnv.fromName` resolves anything unrecognised — including a typo like `production` or `PROD` — to **dev**, so a mistyped define lands on the disposable project rather than on prod. `test/env_firebase_selection_test.dart` pins that, and pins that the two projects are genuinely different (the copy-paste failure a single-project assertion would miss).

@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "91690328901",
+    "project_id": "pawid-app-prod2",
+    "storage_bucket": "pawid-app-prod2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:91690328901:android:df04f5886c60fbb5c4d42c",
+        "android_client_info": {
+          "package_name": "com.pawid.pawid"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "91690328901-a4t1hisd9ca5bl8r7mr6tk8fagikbsge.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.pawid.pawid",
+            "certificate_hash": "fac7397b96627ff88dff8f6f9eee8df3938cb684"
+          }
+        },
+        {
+          "client_id": "91690328901-2s33ggcmgpp7l9j01g08ij9nscttrcd3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCCLe7ZbEQ-cxsT5ROM-hxSr42lPXKSMKg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "91690328901-2s33ggcmgpp7l9j01g08ij9nscttrcd3.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "91690328901-ns72954kjgspfcfp60gthrert4ep5bt0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.pawid.pawid"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
