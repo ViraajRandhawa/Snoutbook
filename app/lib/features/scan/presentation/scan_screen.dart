@@ -9,6 +9,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/scan/scan_result.dart';
 import '../application/scan_controller.dart';
@@ -119,10 +120,10 @@ class _ScanBody extends StatelessWidget {
         Expanded(
           child: state.when(
             loading: () => const _Analyzing(),
-            error: (_, _) => _ResultMessage(
+            error: (error, _) => _ResultMessage(
               emoji: '😵',
               title: 'Something went wrong',
-              subtitle: 'Give it another go?',
+              subtitle: failureSubtitle(error),
               onReset: onReset,
             ),
             data: (result) => result == null
@@ -134,6 +135,23 @@ class _ScanBody extends StatelessWidget {
     );
   }
 }
+
+/// Why the scan failed, in the words the client already chose.
+///
+/// This screen used to render *every* failure as the same two lines and throw
+/// the exception away (`error: (_, _)`). On 2026-08-01 that cost a whole
+/// debugging session: a build with an empty AI base URL (BUG-033) threw before
+/// any network call, and the screen said exactly what it says for a dropped
+/// connection — so the app looked like it had a broken *model*, while the
+/// service it was accused of had never received a single request.
+///
+/// [AiClientException] already carries a precise, human-readable reason
+/// ("Not signed in.", "Could not reach the AI service: …"). Surfacing it costs
+/// nothing and makes a field report diagnosable; anything else stays generic,
+/// because an unrecognised exception has no message worth showing a stranger.
+@visibleForTesting
+String failureSubtitle(Object error) =>
+    error is AiClientException ? error.message : 'Give it another go?';
 
 class _Analyzing extends StatelessWidget {
   const _Analyzing();
