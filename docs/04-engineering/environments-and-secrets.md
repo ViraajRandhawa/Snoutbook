@@ -23,8 +23,12 @@ Two real Firebase projects — not one project with name prefixes — so quota, 
 | Key | dev | prod |
 |---|---|---|
 | `ENV` | `dev` | `prod` |
-| Firebase options | `firebase_options_dev.dart` | `firebase_options_prod.dart` |
-| `AI_BASE_URL` | physical iPhone → `http://<dev-box-LAN-IP>:8000` · Android emulator → `http://10.0.2.2:8000` · or dev Cloud Run URL | prod Cloud Run URL |
+| Firebase options | `firebase_options.dart` | `firebase_options_prod.dart` |
+| `AI_BASE_URL` | **optional override.** Defaults to the dev Cloud Run service. Pass it for a laptop-hosted service (`http://<dev-box-LAN-IP>:8000`), an Android emulator (`http://10.0.2.2:8000`), or a candidate revision | **optional override.** Defaults to the prod Cloud Run service |
+
+**`ENV` selects a whole environment — Firebase project *and* AI service — from one define.** Both halves live in `core/env/app_env.dart` (`firebaseOptionsFor`, `defaultAiBaseUrlFor`), and `AppEnv.fromName` resolves anything unrecognised to `dev`, so a typo lands on the disposable project rather than on prod.
+
+That totality is not cosmetic. `AI_BASE_URL` used to be *required*, on the reasoning that a laptop-hosted service has no stable address and therefore "no safe default" — sound while the service only ran on a dev box, and false once both environments had permanent Cloud Run URLs. In the gap between those two facts, a prod build with `ENV` set and `AI_BASE_URL` unset registered a real dog into prod Firestore and then failed every scan: a **half-switched environment**, which is worse than an unswitched one because it works far enough to write real user data before it breaks. See [BUG-033](../07-tracking/bugs.md). Pinned by `app/test/env_firebase_selection_test.dart`.
 
 ### AI service (env vars; full defaults in `ai-service/.env.example`)
 

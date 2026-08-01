@@ -8,7 +8,7 @@ Written 2026-08-01, when the production backend was built out as far as credenti
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.
 
-**Cleared since this was written:** item 2 (Admin-SDK credentials) turned out not to be a blocker at all — see below.
+**Cleared since this was written (all on 2026-08-01):** item 2 (Admin-SDK credentials — never actually a blocker, and now granted anyway) and item 3 (Google Sign-In on prod). **Item 1 is the only red left.**
 
 ---
 
@@ -47,7 +47,9 @@ Still worth running at some point, because it is one command and it makes the Ad
 
 **Why not automatable:** turning on the Google provider creates an OAuth 2.0 client and, first time, an OAuth consent screen. That requires accepting Google's OAuth branding terms — a click-through legal acceptance, not an API call. The Identity Toolkit admin API will accept a provider config but cannot mint the client or accept the terms.
 
-Firebase console → **pawid-app-prod2** → Build → Authentication → Sign-in method → **Google** → Enable → set the public-facing name and a support email → Save.
+**Done by the owner on 2026-08-01** and verified independently: `defaultSupportedIdpConfigs` reports `google.com | enabled: True` on `pawid-app-prod2`. All three providers the app uses — Anonymous, Email/Password, Google — are live on prod.
+
+*(For reference, the route was: Firebase console → **pawid-app-prod2** → Build → Authentication → Sign-in method → **Google** → Enable → public-facing name + support email → Save.)*
 
 Already done for you on prod, so don't redo these: **Anonymous** and **Email/Password** are enabled, and the Android upload key's SHA-1 *and* SHA-256 are registered on the prod Android app.
 

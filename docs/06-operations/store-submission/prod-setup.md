@@ -27,7 +27,7 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 - ✅ **APIs**: Cloud Run, Artifact Registry, Cloud Build, Firestore, Firebase Storage, Identity Toolkit, Firebase Rules, Billing Budgets
 - ✅ **Firestore rules + indexes** deployed from the repo
 - ✅ **Storage bucket** created in `ASIA-SOUTH1` with `storage.rules` deployed
-- ✅ **Firebase Auth initialized**, with **Anonymous** and **Email/Password** enabled
+- ✅ **Firebase Auth initialized**, with **Anonymous**, **Email/Password** and **Google** enabled (Google added by the owner 2026-08-01; the other two headless — see below)
 - ✅ **Android SHA-1 and SHA-256** of the upload key registered on the prod Android app
 - ✅ **Artifact Registry** repo `pawid` in `asia-south1`
 - ✅ **`firebase_options_prod.dart`** written, and `main.dart` now selects it off `--dart-define=ENV`
@@ -38,11 +38,9 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 
 ## What is not, and why
 
-| Missing | Why | Who |
-|---|---|---|
-| **`chatRooms` seeded** — see the row below; this table is otherwise empty | | |
+**Nothing.** As of 2026-08-01 this table is empty — the last two entries, `chatRooms` seeding and the Google Sign-In provider, are both done and both listed above.
 
-**Google Sign-In was the other entry here, and it is now done** (owner, 2026-08-01) — enabled in the console and verified working on the iPhone 12 against prod. Verify it without a device:
+**Google Sign-In** was enabled by the owner on 2026-08-01 and verified working on the iPhone 12 against prod. Verify it without a device:
 
 ```bash
 curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=AIzaSyAsravQ6o4VqLtfEmp_Sh5kAHxjfMOD56U" \
@@ -50,7 +48,7 @@ curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUr
   -d '{"providerId":"google.com","continueUri":"https://pawid-app-prod2.firebaseapp.com/__/auth/handler"}'
 ```
 
-An `authUri` containing a `client_id` means it is on; `OPERATION_NOT_ALLOWED : The identity provider configuration is not found.` means it is off. That one call is the difference between knowing and guessing — the app reports this state as a generic "Something went wrong signing in" ([BUG-037](../../07-tracking/bugs.md)), so the console is not observable from the phone.
+An `authUri` containing a `client_id` means it is on; `OPERATION_NOT_ALLOWED : The identity provider configuration is not found.` means it is off. That one call is the difference between knowing and guessing — the app reports this state as a generic "Something went wrong signing in" ([BUG-038](../../07-tracking/bugs.md)), so the console is not observable from the phone.
 
 Enabling it minted the prod OAuth clients and prompted downloads of `GoogleService-Info.plist` / `google-services.json`. **Do not add those to the app.** Firebase is configured from `firebase_options_prod.dart` selected by `--dart-define=ENV`; a static config file in the iOS bundle pins one project and defeats that. Their values were diffed against the Dart config and matched.
 
