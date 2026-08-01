@@ -65,6 +65,22 @@ Widened the set 5 → 13 at the owner's request, tilted toward **category** room
 
 Every `breedId` used is checked against `breed_knowledge.json`; emoji are restricted to pre-Unicode-9 codepoints after the 🦴-renders-as-tofu incident.
 
+## The first real prod incident, same day
+
+The owner registered a dog on prod and every scan returned "Something went wrong".
+
+**Diagnosis, from three facts rather than a guess:** the dog was in prod Firestore with all 5 photos in Storage; *neither* AI service — prod or dev — had logged a single request; and no photo document carried `indexed` or `embeddingVersion`. Only a client that reached no service at all produces that combination.
+
+`AI_BASE_URL` had no default, and `ENV` had been given power over the Firebase project earlier the same day. So `ENV=prod` with no `AI_BASE_URL` produced a **half-switched environment** — real writes to prod, an AI client with an empty base URL. Filed [BUG-033](../bugs.md), S1, fixed with `defaultAiBaseUrlFor(env)`.
+
+Verified against the deployed service rather than reasoned: minted an anonymous prod ID token from the Identity Toolkit REST API, pushed one of the dog's own photos through `/v1/analyze`, and got `dogConfidence 0.9939`, a real breed distribution, and `band: low` with no candidates. Every part correct — the empty candidate list being the *downstream* half of the same bug.
+
+`app_env_test.dart` had asserted `expect(config.aiBaseUrl, isEmpty)`. **The test was pinning the bug as the specification.** That is the second time in one day a check existed and asserted the wrong thing (`AppEnv.prod` had a test too).
+
+**Recovery hit [BUG-034](../bugs.md):** the dog had also been de-attributed (`registeredBy: ''`), and the backfill refused all 3 photos with `NotFound: No such dog` while successfully refreshing her breed — which is what proved the store connection was fine and the registrant check was the blocker. Never-indexed *plus* de-attributed is unreachable by every repair path; each half is correct on its own. An Admin-SDK re-attribution was proposed, declined in favour of re-registering, and the finding filed rather than patched — the obvious fixes each re-open something worse.
+
+How the dog came to be de-attributed was **not** established. The best-fitting shape is a partial account deletion: F-014 de-attributes dogs before it touches messages, and the messages step needs a collection-group rule that was missing at the time. Recorded as a hypothesis, not a conclusion.
+
 ## Architectural decisions
 
 Five decision-log rows: prod exists and `ENV` selects it; BUG-032 ships open by owner decision; both redirect schemes live in `Info.plist` together; the room set widened 5 → 13 tilted toward categories; privileged Firestore seeding runs over REST. No ADR — none of these changes an architecture, and the one that would (BUG-010's shared index) is still unwritten. The room-set change stays *inside* ADR-0018 rather than amending it: invariant 6 makes the set a curated constant, and curating it is exactly what happened.
@@ -74,6 +90,8 @@ Five decision-log rows: prod exists and `ENV` selects it; BUG-032 ships open by 
 - **A seam that exists reads as a seam that works.** `AppEnv.prod` had a resolver, an `isProd` getter, a doc comment and a test — everything except a consumer. Four sessions of store-readiness review looked straight past it. The check that would have caught it is the one now in `env_firebase_selection_test.dart`: assert on the *resolved value*, not on the existence of the mechanism.
 - **Ask about money, don't infer authorization from a broad instruction.** "Set up prod as much as you can" plausibly covers linking a billing account. It was still the right call to stop and ask, and it cost one turn.
 - **"Needs interactive credentials" deserves one attempt at disproof before it goes in a blocker list.** Chat-room seeding was written into owner-tasks.md as ADC-blocked and disproved twenty minutes later by trying the REST API with a token the machine already had. The failure mode is filing owner work that isn't owner work — which is worse than the reverse, because the owner has no way to check.
+- **A test that asserts the current behaviour is not the same as a test that asserts the intended one.** `app_env_test.dart` pinned `aiBaseUrl` as empty and `env_firebase_selection_test.dart` did not exist; both gaps shipped a defect to the owner within hours of each other. When writing a config test, ask what the value should be *in production*, not what it happens to be under `flutter test`.
+- **Three cheap facts beat one plausible theory.** "Scanning is broken" invites debugging the scanner. Checking the service logs, the dog document, and the photo flags took two minutes and pointed at config instead — the pipeline was never touched.
 - **A feature can be shipped, tested, documented and still never turned on.** Paw Pack Chats had zero rooms in *dev*, through every session that reviewed it. Nothing asserts on seeded data, so nothing failed.
 
 ## Technical debt

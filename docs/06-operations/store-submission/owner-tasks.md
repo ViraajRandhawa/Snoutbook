@@ -43,7 +43,7 @@ Still worth running at some point, because it is one command and it makes the Ad
 
 ---
 
-## 3. 🔴 Enable Google Sign-In on the prod Firebase project
+## 3. ✅ Enable Google Sign-In on the prod Firebase project — **DONE 2026-08-01**
 
 **Why not automatable:** turning on the Google provider creates an OAuth 2.0 client and, first time, an OAuth consent screen. That requires accepting Google's OAuth branding terms — a click-through legal acceptance, not an API call. The Identity Toolkit admin API will accept a provider config but cannot mint the client or accept the terms.
 
@@ -51,9 +51,9 @@ Firebase console → **pawid-app-prod2** → Build → Authentication → Sign-i
 
 Already done for you on prod, so don't redo these: **Anonymous** and **Email/Password** are enabled, and the Android upload key's SHA-1 *and* SHA-256 are registered on the prod Android app.
 
-**After you enable it, tell a session.** There is a follow-up only a session should do: iOS needs the prod reversed-client-ID URL scheme in `Info.plist`, and the value doesn't exist until the OAuth client does. The Firebase-app-ID redirect scheme for prod is **already added** (`app-1-91690328901-ios-56d2a5301cd17aa1c4d42c`) — that is the one `signInWithProvider` actually calls back on, and its absence was [BUG-003](../../07-tracking/bugs.md), a native `fatalError()` with nothing in the Dart console.
+**Done by the owner on 2026-08-01, and Google sign-in was then confirmed working on prod on the iPhone 12.** Enabling it minted the prod OAuth clients; the console offers `GoogleService-Info.plist` / `google-services.json` downloads at that point, which **this project does not use and must not install** — Firebase is configured from `firebase_options_prod.dart`, selected at runtime by `--dart-define=ENV`, and a static config file in the bundle would hardcode one project and undo that switch. Their values were checked against the Dart config and matched (`GOOGLE_APP_ID`, `PROJECT_ID`, `BUNDLE_ID`).
 
-**Cost of skipping:** "Continue with Google" fails on prod. Email/password and guest sign-in still work, so it is not a hard launch blocker — but it is the button most people press first.
+> **Correction — the follow-up this section used to demand does not exist.** It previously said "iOS needs the prod reversed-client-ID URL scheme in `Info.plist`". It does not: prod sign-in was verified working on device with **no** prod reversed-client-ID registered, which proves `signInWithProvider` calls back on the Firebase-app-ID scheme (`app-1-91690328901-ios-56d2a5301cd17aa1c4d42c`, already present) and nothing else. The dev reversed-client-ID still sitting at `Info.plist:46` is therefore **vestigial**, left from the pre-[BUG-003](../../07-tracking/bugs.md) GIDSignIn-era setup — harmless, but it is not load-bearing and should not be mirrored for prod. **No rebuild was needed** to pick up the change; enabling the provider was sufficient.
 
 ---
 
