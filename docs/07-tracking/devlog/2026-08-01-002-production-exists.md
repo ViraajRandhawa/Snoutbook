@@ -20,6 +20,7 @@
 - Added the prod Google-redirect URL scheme to `Info.plist`
 - Wrote [owner-tasks.md](../../06-operations/store-submission/owner-tasks.md) and [prod-setup.md](../../06-operations/store-submission/prod-setup.md); rewrote the runbook's Phase 0/1
 - Armed a ₹1,300/month budget alert on the prod project
+- Widened the Paw Pack room set to 13 and seeded it to **both** projects (neither had any)
 
 ## Features progressed
 
@@ -36,6 +37,7 @@ None to the canonical docs. `firebaseOptionsFor(AppEnv)` in `core/env/app_env.da
 - `app/ios/Runner/Info.plist` — prod redirect scheme
 - `docs/06-operations/store-submission/{owner-tasks,prod-setup}.md` (new), `{README,app-store-runbook}.md`
 - `docs/07-tracking/{bugs,decision-log,dashboard}.md`
+- `tools/seed_chat_rooms.js` — room set 5 → 13, plus a `--rest` credential path
 
 ## Problems encountered → solutions
 
@@ -49,16 +51,30 @@ None to the canonical docs. `firebaseOptionsFor(AppEnv)` in `core/env/app_env.da
 
 - **Problem:** `firebase deploy --only storage` refused with "Firebase Storage has not been set up… click Get Started", which reads like a console-only action. → **Solution:** `POST firebasestorage.googleapis.com/v1beta/projects/…/defaultBucket` is the API behind that button and works headless. Worth knowing generally: several Firebase "console-only" steps have an API, and the error text never mentions it.
 
+- **Problem:** Seeding chat rooms was filed in this session's own owner-tasks.md as blocked on `gcloud auth application-default login` — an interactive browser flow. → **Solution:** It never needed ADC. The Firestore REST API accepts a plain `gcloud auth print-access-token`, which this machine already had, and `updateMask` gives the same merge semantics as an Admin SDK batch. Added `--rest` to the seeder and corrected the owner task in the same session it was written. Generalises: "needs ADC" is often "needs a token", and the two have very different costs.
+
 - **Problem:** The release checklist requires "`breeds` seeded and spot-checked", and nothing seeds it. → **Solution:** Nothing should. [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset read through `rootBundle`; the checklist line predates the ADR. Noted in prod-setup.md rather than "fixed" by writing a pointless seeder.
+
+## Late addition — Paw Pack Chats
+
+Asked mid-session how the chat rooms are set up. They are backend: a Firestore `chatRooms` collection, writable only by privileged code because [ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) invariant 6 makes the room set a curated constant and `firestore.rules` denies every client write.
+
+**Both projects had zero rooms.** `tools/seed_chat_rooms.js` had never been run anywhere — so Paw Pack Chats has been an empty screen in dev this whole time, not just missing on prod.
+
+Widened the set 5 → 13 at the owner's request, tilted toward **category** rooms (street care, puppies, seniors, monsoon/summer, care & worries) over breed rooms. The reasoning is in the file: a category room draws from every dog in the neighbourhood while a breed room only fills where that breed lives, and in India that asymmetry is severe. The seeder's old note — "five rooms with people in them beat thirty empty ones" — is kept in the file rather than deleted, because ADR-0018's revisit trigger (c) is *rooms sit empty → delete the feature*, and room count is the first lever to pull before drawing any conclusion about the feature itself.
+
+Every `breedId` used is checked against `breed_knowledge.json`; emoji are restricted to pre-Unicode-9 codepoints after the 🦴-renders-as-tofu incident.
 
 ## Architectural decisions
 
-Three decision-log rows: prod exists and `ENV` selects it; BUG-032 ships open by owner decision; both redirect schemes live in `Info.plist` together. No ADR — none of these changes an architecture, and the one that would (BUG-010's shared index) is still unwritten.
+Five decision-log rows: prod exists and `ENV` selects it; BUG-032 ships open by owner decision; both redirect schemes live in `Info.plist` together; the room set widened 5 → 13 tilted toward categories; privileged Firestore seeding runs over REST. No ADR — none of these changes an architecture, and the one that would (BUG-010's shared index) is still unwritten. The room-set change stays *inside* ADR-0018 rather than amending it: invariant 6 makes the set a curated constant, and curating it is exactly what happened.
 
 ## Lessons learned
 
 - **A seam that exists reads as a seam that works.** `AppEnv.prod` had a resolver, an `isProd` getter, a doc comment and a test — everything except a consumer. Four sessions of store-readiness review looked straight past it. The check that would have caught it is the one now in `env_firebase_selection_test.dart`: assert on the *resolved value*, not on the existence of the mechanism.
 - **Ask about money, don't infer authorization from a broad instruction.** "Set up prod as much as you can" plausibly covers linking a billing account. It was still the right call to stop and ask, and it cost one turn.
+- **"Needs interactive credentials" deserves one attempt at disproof before it goes in a blocker list.** Chat-room seeding was written into owner-tasks.md as ADC-blocked and disproved twenty minutes later by trying the REST API with a token the machine already had. The failure mode is filing owner work that isn't owner work — which is worse than the reverse, because the owner has no way to check.
+- **A feature can be shipped, tested, documented and still never turned on.** Paw Pack Chats had zero rooms in *dev*, through every session that reviewed it. Nothing asserts on seeded data, so nothing failed.
 
 ## Technical debt
 

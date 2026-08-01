@@ -33,6 +33,7 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 - ✅ **`firebase_options_prod.dart`** written, and `main.dart` now selects it off `--dart-define=ENV`
 - ✅ **iOS prod redirect URL scheme** added to `Info.plist` (`app-1-91690328901-ios-56d2a5301cd17aa1c4d42c`)
 - ✅ **AI service** at `https://pawid-ai-91690328901.asia-south1.run.app`, revision `pawid-ai-00001-tqd`, image `…/pawid-ai:d01933e`, `--max-instances 1`, auth enforced (no token → 401)
+- ✅ **`chatRooms` seeded** — 13 rooms, same set as dev (`tools/seed_chat_rooms.js --rest`)
 - ✅ **Budget alert** — ₹1,300/month (≈US$15, the [costs.md](../costs.md) budget) scoped to the prod project, alerting at 50 / 90 / 100 %. The billing account is denominated in **INR**; a USD budget request fails with a bare `INVALID_ARGUMENT` that names nothing
 
 ## What is not, and why
@@ -40,7 +41,7 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 | Missing | Why | Who |
 |---|---|---|
 | **Google Sign-In provider** | Enabling it mints an OAuth client and requires accepting Google's OAuth branding terms — a click-through, not an API call | [Owner task 3](owner-tasks.md#3--enable-google-sign-in-on-the-prod-firebase-project) |
-| **`chatRooms` seeded** | Rooms are Admin-SDK-only by design ([ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) — `firestore.rules` denies every client write). Needs application-default credentials, whose login is a browser flow | [Owner task 2](owner-tasks.md#2--give-this-machine-admin-sdk-credentials), then a session runs it |
+
 
 
 `breeds` deliberately needs **no** seeding: [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset (`app/assets/breeds/breed_knowledge.json`), read through `rootBundle`. The [Release Checklist](../release-checklist.md)'s "`breeds` seeded and spot-checked" line predates that ADR.

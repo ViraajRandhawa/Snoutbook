@@ -13,6 +13,8 @@
 > - 🔴 **`Info.plist` carried only the dev Google-redirect scheme**, and a missing one is a native `fatalError()` — [BUG-003](bugs.md)'s exact shape, invisible to the Dart console. Both environments' schemes are now registered.
 > - **Everything a session can do without you is done.** The four remaining blockers are all human, each with the reason it cannot be automated: [owner-tasks.md](../06-operations/store-submission/owner-tasks.md). Next session, "let's publish now" starts at the [runbook's decision table](../06-operations/store-submission/app-store-runbook.md#next-time-you-say-lets-publish-now).
 > - **[BUG-032](bugs.md) ships open by owner decision**, patched after release. Recorded as an *accepted* risk, not an overlooked one.
+> - **Paw Pack Chats had zero rooms — on *both* projects.** The seeder had never been run anywhere, so the feature was an empty screen in dev too. Room set widened 5 → **13**, tilted toward category rooms over breed rooms (a category room draws from every dog in the lane; a breed room only fills where that breed lives, and in India that asymmetry is severe). Seeded to dev **and** prod.
+> - **"Needs ADC" was wrong.** Seeding was filed as blocked on an interactive `gcloud auth application-default login`; the Firestore REST API takes a plain `gcloud auth print-access-token`, which this machine already had. `seed_chat_rooms.js --rest` is that path, with `updateMask` giving the same merge semantics.
 > - Gates: app **120/120** (+4 new), analyze clean, prod `/v1/healthz` ok.
 >
 > **Previous (2026-08-01, session 001) — the publishing cycle got a written procedure.**

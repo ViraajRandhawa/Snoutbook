@@ -8,6 +8,8 @@ Written 2026-08-01, when the production backend was built out as far as credenti
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.
 
+**Cleared since this was written:** item 2 (Admin-SDK credentials) turned out not to be a blocker at all — see below.
+
 ---
 
 ## 1. 🔴 Apple Developer Program — US$99/year
@@ -26,25 +28,18 @@ Ordered by lead time, not by effort. Item 1 has a queue measured in days; the re
 
 ---
 
-## 2. 🔴 Give this machine Admin-SDK credentials
+## 2. 🟢 *(Cleared 2026-08-01 — no longer needed for chat rooms)* Admin-SDK credentials
 
-**Why not automatable:** `gcloud auth application-default login` opens a browser and completes an OAuth consent flow. A session cannot click through it.
+**Originally filed as a blocker, and it was wrong.** Seeding `chatRooms` was assumed to require application-default credentials, whose login is an interactive browser flow. It does not: the Firestore **REST API** accepts a plain `gcloud auth print-access-token`, which this machine already has, and writes with the same merge semantics as the Admin SDK. `tools/seed_chat_rooms.js --rest` uses that path, and both projects are now seeded with 13 rooms.
 
-Run it yourself — in this session you can just type:
+Still worth running at some point, because it is one command and it makes the Admin-SDK path work directly:
 
 ```
 ! gcloud auth application-default login
-```
-
-Then, so the quota project is right:
-
-```
 ! gcloud auth application-default set-quota-project pawid-app-prod2
 ```
 
-**Blocks:** seeding the prod `chatRooms` collection (`tools/seed_chat_rooms.js`, ADR-0018 — rooms are Admin-SDK-only by design because `firestore.rules` denies every client write to them), and any run of `ai-service/scripts/backfill_embeddings.py` against prod. Both are one-command jobs a session can run **the moment this credential exists**.
-
-**Cost of skipping:** prod launches with no chat rooms, and Paw Pack Chats is an empty screen.
+`ai-service/scripts/backfill_embeddings.py` still wants ADC. That only matters on a model swap, not before launch.
 
 ---
 

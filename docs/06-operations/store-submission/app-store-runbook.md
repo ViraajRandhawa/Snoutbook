@@ -16,7 +16,6 @@ A session picks up here. In order: read [owner-tasks.md](owner-tasks.md) and che
 |---|---|
 | `security find-identity -v -p codesigning` lists an **Apple Distribution** identity | Phase 2.3 → 3 → 4. You are actually shipping |
 | It lists only **Apple Development** | Stop. [Owner task 1](owner-tasks.md#1--apple-developer-program--us99year) has not cleared; nothing else unblocks it |
-| `gcloud auth application-default print-access-token` succeeds | Seed prod chat rooms: `node tools/seed_chat_rooms.js --project pawid-app-prod2` |
 | Google Sign-In now shows enabled on prod | Add the prod reversed-client-ID URL scheme to `ios/Runner/Info.plist` ([owner task 3](owner-tasks.md#3--enable-google-sign-in-on-the-prod-firebase-project)) |
 | The privacy policy resolves at a public URL | Fill it into App Store Connect, Phase 5 |
 
@@ -79,19 +78,11 @@ Nothing else in this runbook can complete until this clears. Start it before rea
 
 Full inventory, the exact commands, and how to re-verify: **[prod-setup.md](prod-setup.md)**.
 
-Two pieces remain, both waiting on a credential rather than on work:
+`chatRooms` is seeded on both projects (13 rooms). `breeds` needs no seeding — [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset, and the release checklist's "`breeds` seeded" line predates that ADR.
 
-### 1.1 Seed the prod chat rooms — *needs [owner task 2](owner-tasks.md#2--give-this-machine-admin-sdk-credentials)*
+One verification remains:
 
-```bash
-node tools/seed_chat_rooms.js --project pawid-app-prod2
-```
-
-Rooms are Admin-SDK-only by design ([ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)): `firestore.rules` denies every client write to `chatRooms`. Without this, Paw Pack Chats launches empty.
-
-`breeds` needs no seeding — [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset. The release checklist's "`breeds` seeded" line predates that ADR.
-
-### 1.2 Run the deletion verification against prod
+### 1.1 Run the deletion verification against prod
 
 On a real device, against the prod project, with a throwaway account: register a dog, post a message, delete the account, then confirm **all five**:
 
@@ -111,7 +102,7 @@ cd app && flutter run --release \
   --dart-define=AI_BASE_URL=https://pawid-ai-91690328901.asia-south1.run.app
 ```
 
-### 1.3 BUG-032 — shipping with it open, on the record
+### 1.2 BUG-032 — shipping with it open, on the record
 
 [BUG-032](../../07-tracking/bugs.md): a scan card named a dog the service never ranked. Observed once in sixteen, never reproduced, mechanism unestablished. A *confident wrong identification* is [R-001](../../07-tracking/risks.md) — the outcome this product least wants.
 
