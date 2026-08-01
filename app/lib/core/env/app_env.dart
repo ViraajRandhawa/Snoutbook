@@ -1,4 +1,8 @@
+import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../firebase_options.dart';
+import '../../firebase_options_prod.dart';
 
 /// The app's marketing version, shown on the settings screen so a tester can
 /// say *which* build they are describing.
@@ -28,6 +32,20 @@ enum AppEnv {
   }
 
   bool get isProd => this == AppEnv.prod;
+}
+
+/// The Firebase project this build talks to, resolved from [AppEnv].
+///
+/// This is the seam F001-T2 described and left empty until 2026-08-01: before
+/// it existed, `main.dart` hard-wired the dev options, so a *release* build
+/// signed for the App Store would still have written every real user's dogs
+/// into `pawid-app-dev2`. Selecting here rather than at the call site keeps the
+/// two option classes interchangeable and the choice in one place.
+FirebaseOptions firebaseOptionsFor(AppEnv env) {
+  return switch (env) {
+    AppEnv.prod => ProdFirebaseOptions.currentPlatform,
+    AppEnv.dev => DefaultFirebaseOptions.currentPlatform,
+  };
 }
 
 /// Resolved build-time configuration — the single home for values that vary by

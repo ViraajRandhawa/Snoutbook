@@ -3,17 +3,21 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/env/app_env.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
-import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  // Which Firebase project this build talks to is decided here and nowhere
+  // else, off the same `--dart-define=ENV` that picks the AI service URL
+  // (app_env.dart). `AppEnv.fromName` resolves anything unrecognised to `dev`,
+  // so a mistyped or missing define lands on the disposable project — never on
+  // prod. Wired 2026-08-01; before that `AppEnv.prod` was a seam with nothing
+  // behind it and every build, release included, ran against dev.
+  await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   runApp(
     ProviderScope(
       overrides: [

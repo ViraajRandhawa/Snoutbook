@@ -2,11 +2,25 @@
 
 > **Purpose:** The ordered sequence that takes PawID from this repo to a live App Store listing — every console click, every command, and the specific rejections this app is exposed to.
 > **Class:** Stable (procedure) · **Status:** Active
-> **Up:** [Store Submission Pack](README.md) · **Related:** [Release Checklist](../release-checklist.md) (the *gate*) · [Listing Copy](listing-copy.md) (the *words*) · [Data Declarations](data-declarations.md) (the *forms*) · [Release Signing](release-signing.md) (the *keys*)
+> **Up:** [Store Submission Pack](README.md) · **Related:** [Owner Tasks](owner-tasks.md) (the *human* steps) · [Prod Setup](prod-setup.md) (the *environment*) · [Release Checklist](../release-checklist.md) (the *gate*) · [Listing Copy](listing-copy.md) (the *words*) · [Data Declarations](data-declarations.md) (the *forms*) · [Release Signing](release-signing.md) (the *keys*)
 
-This is the **how**. What to paste into each field lives in [listing-copy.md](listing-copy.md) and [data-declarations.md](data-declarations.md); this document never repeats them, it says *when* to open them.
+This is the **how**. What to paste into each field lives in [listing-copy.md](listing-copy.md) and [data-declarations.md](data-declarations.md); this document never repeats them, it says *when* to open them. The steps that need *you* rather than a session are collected in [owner-tasks.md](owner-tasks.md), with the reason each one can't be automated.
 
 Verified against the repo on **2026-08-01**. Phase numbers are dependency order, not preference — Phase 3 cannot start before Phase 0 has cleared Apple's queue.
+
+## Next time you say "let's publish now"
+
+A session picks up here. In order: read [owner-tasks.md](owner-tasks.md) and check which items are still open, then
+
+| If this is true | Do |
+|---|---|
+| `security find-identity -v -p codesigning` lists an **Apple Distribution** identity | Phase 2.3 → 3 → 4. You are actually shipping |
+| It lists only **Apple Development** | Stop. [Owner task 1](owner-tasks.md#1--apple-developer-program--us99year) has not cleared; nothing else unblocks it |
+| `gcloud auth application-default print-access-token` succeeds | Seed prod chat rooms: `node tools/seed_chat_rooms.js --project pawid-app-prod2` |
+| Google Sign-In now shows enabled on prod | Add the prod reversed-client-ID URL scheme to `ios/Runner/Info.plist` ([owner task 3](owner-tasks.md#3--enable-google-sign-in-on-the-prod-firebase-project)) |
+| The privacy policy resolves at a public URL | Fill it into App Store Connect, Phase 5 |
+
+Everything a session *could* do without you is already done. [prod-setup.md](prod-setup.md) is the record of what exists.
 
 ---
 
@@ -16,18 +30,19 @@ Green, measured today, not remembered:
 
 | | |
 |---|---|
-| Flutter tests | 116/116 pass |
+| Flutter tests | 120/120 pass |
 | `flutter analyze lib test integration_test test_driver` | no issues |
 | AI service | 108 pytest pass · `ruff` clean · `mypy` clean on 30 files |
-| Deployed pipeline | `/v1/healthz` → `cascade-ssdlite-frcnn-v1` + `dinov2-s-v2`, `indexSize: 22`, `2026-07-e` |
+| Deployed pipeline | dev and prod both `/v1/healthz` ok → `cascade-ssdlite-frcnn-v1` + `dinov2-s-v2`, `2026-07-e` |
 | iOS bundle | `com.pawid.pawid`, display name `PawID`, deployment target 13.0, iPhone-only |
+| Prod backend | **Live** — `pawid-app-prod2` fully provisioned, AI service at `https://pawid-ai-91690328901.asia-south1.run.app` ([prod-setup.md](prod-setup.md)) |
 | Privacy manifest | `PrivacyInfo.xcprivacy` present in the built bundle |
 | Export compliance | `ITSAppUsesNonExemptEncryption=false` — no per-upload question |
 | Permission strings | camera / photos / when-in-use location, all written in plain words |
 | Account deletion | built and reachable at Settings → Delete my account |
 | Screenshots | 8 real ones at 1320 × 2868 (6.9") in `assets/screenshots/` |
 
-**The build is not what is blocking you.** Five things are, and they are listed in Phase 0.
+**Neither the build nor the backend is blocking you any more.** Four things are, all in Phase 0, and [owner-tasks.md](owner-tasks.md) says why each needs a human.
 
 ---
 
@@ -49,59 +64,34 @@ Nothing else in this runbook can complete until this clears. Start it before rea
 
 ### 0.3 Publish the privacy policy at a public URL
 
-[privacy-policy.md](privacy-policy.md) is written but carries three placeholders: `[CONTACT EMAIL]`, `[ENTITY]`, and the deletion route. Fill them, then publish. GitHub Pages on a small public repo is free and sufficient; the URL must resolve for an anonymous visitor — App Review checks it, and a 404 is a rejection.
+[privacy-policy.md](privacy-policy.md) is written but carries three placeholders: `[CONTACT EMAIL]`, `[ENTITY]`, and the deletion route. The decision behind each, and the cheapest way to host it, are in [owner task 4](owner-tasks.md#4--decide-and-publish-the-privacy-policy). The URL must resolve for an anonymous visitor — App Review checks it, and a 404 is a rejection.
 
-### 0.4 Stand up a production backend · *engineering, can run in parallel*
+### 0.4 Verify account deletion on a real throwaway account
 
-Today the app is compiled against `pawid-ai-dev` in **`pawid-app-dev2`**. Shipping that to the App Store means every real user writes into the disposable dev project.
-
-`pawid-app-prod2` exists with a Firestore database in `asia-south1`, and that is all — Cloud Run is not enabled on it, and there is no `app/lib/firebase_options_prod.dart`. See Phase 1.
-
-### 0.5 Verify account deletion on a real throwaway account
-
-[F014-T4](../../05-planning/features/F-014-account-management.md). The flow has passed against fakes and the emulator and has **never been run against a live account**. App Review tests this specifically under Guideline 5.1.1(v), and this project has twice declared something done from code review and been wrong. See Phase 1.4.
+[F014-T4](../../05-planning/features/F-014-account-management.md). The flow has passed against fakes and the emulator and has **never been run against a live account**. App Review tests this specifically under Guideline 5.1.1(v), and this project has twice declared something done from code review and been wrong. See Phase 1.2 — it can now run against real prod.
 
 ---
 
-## Phase 1 — production infrastructure
+## Phase 1 — production infrastructure ✅ *done 2026-08-01*
 
-Do this while Apple processes the enrolment.
+`pawid-app-prod2` is fully provisioned and the prod AI service is live at
+**`https://pawid-ai-91690328901.asia-south1.run.app`** (`/v1/healthz` → cascade detector, `dinov2-s-v2`, `2026-07-e`, `indexSize: 0`, auth enforced).
 
-### 1.1 Provision `pawid-app-prod2`
+Full inventory, the exact commands, and how to re-verify: **[prod-setup.md](prod-setup.md)**.
 
-```bash
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
-  cloudbuild.googleapis.com --project=pawid-app-prod2
+Two pieces remain, both waiting on a credential rather than on work:
 
-firebase use prod
-firebase deploy --only firestore:rules,firestore:indexes,storage
-```
-
-Then seed `breeds` and spot-check it — an empty `breeds` collection makes every dog profile read as unknown.
-
-### 1.2 Deploy the AI service to prod
+### 1.1 Seed the prod chat rooms — *needs [owner task 2](owner-tasks.md#2--give-this-machine-admin-sdk-credentials)*
 
 ```bash
-cd ai-service
-gcloud builds submit --project=pawid-app-prod2 --tag \
-  asia-south1-docker.pkg.dev/pawid-app-prod2/pawid/pawid-ai:$(git rev-parse --short HEAD)
+node tools/seed_chat_rooms.js --project pawid-app-prod2
 ```
 
-Deploy with **`--max-instances 1`**. This is not a cost tweak: [BUG-010](../../07-tracking/bugs.md) leaves the FAISS index process-local, and a single instance is what makes today's design correct. Raising it silently splits the gallery.
+Rooms are Admin-SDK-only by design ([ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)): `firestore.rules` denies every client write to `chatRooms`. Without this, Paw Pack Chats launches empty.
 
-Confirm `/v1/healthz` returns the same `modelIds` and `pipelineVersion` as dev before going further.
+`breeds` needs no seeding — [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset. The release checklist's "`breeds` seeded" line predates that ADR.
 
-### 1.3 Generate `firebase_options_prod.dart`
-
-```bash
-cd app
-flutterfire configure --project=pawid-app-prod2 \
-  --out=lib/firebase_options_prod.dart --ios-bundle-id=com.pawid.pawid
-```
-
-Then wire the `AppEnv.prod` branch in `lib/core/env/app_env.dart` — the enum and the seam already exist; only the options selection is missing.
-
-### 1.4 Run the deletion verification against prod
+### 1.2 Run the deletion verification against prod
 
 On a real device, against the prod project, with a throwaway account: register a dog, post a message, delete the account, then confirm **all five**:
 
@@ -113,13 +103,21 @@ On a real device, against the prod project, with a throwaway account: register a
 
 Log the outcome in the devlog. Anything less and the F014-T4 checkbox stays open.
 
-### 1.5 Close BUG-032, or decide to ship with it open
+Build the test app against prod:
 
-[BUG-032](../../07-tracking/bugs.md) is the one substantive product risk left: a scan card named a dog the service never ranked. Observed once in sixteen, never reproduced, mechanism unestablished. A *confident wrong identification* is [R-001](../../07-tracking/risks.md) — the single outcome this product cannot have.
+```bash
+cd app && flutter run --release \
+  --dart-define=ENV=prod \
+  --dart-define=AI_BASE_URL=https://pawid-ai-91690328901.asia-south1.run.app
+```
 
-The next step is instrumentation, not more scanning: log the resolved `dogId` alongside the rendered name and re-run the loop until it recurs. The leading hypothesis is the scan screen retaining the previous result while a new request is in flight, which is a small fix if confirmed.
+### 1.3 BUG-032 — shipping with it open, on the record
 
-Shipping to TestFlight with it open is defensible. Shipping to the public store with it open is a decision to write down, not one to drift into.
+[BUG-032](../../07-tracking/bugs.md): a scan card named a dog the service never ranked. Observed once in sixteen, never reproduced, mechanism unestablished. A *confident wrong identification* is [R-001](../../07-tracking/risks.md) — the outcome this product least wants.
+
+**Decided 2026-08-01: it ships open and gets patched after release.** Recorded here rather than left implicit, because the difference between an accepted risk and an overlooked one only becomes visible when it recurs in front of a user.
+
+If it does recur, the next step is instrumentation rather than more scanning: log the resolved `dogId` alongside the rendered name and re-run `live_register_scan_loop_test.dart` until it reproduces. Leading hypothesis is the scan screen retaining the previous result while a new request is in flight.
 
 ---
 
@@ -168,8 +166,10 @@ The iOS distribution certificate is regenerable from the Apple account, so it is
 cd app
 flutter build ipa --release \
   --dart-define=ENV=prod \
-  --dart-define=AI_BASE_URL=https://<prod-service>.run.app
+  --dart-define=AI_BASE_URL=https://pawid-ai-91690328901.asia-south1.run.app
 ```
+
+`ENV=prod` now selects the Firebase project **and** the AI service from one define (wired 2026-08-01). Anything unrecognised — `production`, `PROD`, a missing define — resolves to **dev**, so a typo lands on the disposable project rather than on prod.
 
 Output: `build/ios/ipa/pawid.ipa`.
 
