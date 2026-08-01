@@ -40,7 +40,19 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 
 | Missing | Why | Who |
 |---|---|---|
-| **Google Sign-In provider** | Enabling it mints an OAuth client and requires accepting Google's OAuth branding terms — a click-through, not an API call | [Owner task 3](owner-tasks.md#3--enable-google-sign-in-on-the-prod-firebase-project) |
+| **`chatRooms` seeded** — see the row below; this table is otherwise empty | | |
+
+**Google Sign-In was the other entry here, and it is now done** (owner, 2026-08-01) — enabled in the console and verified working on the iPhone 12 against prod. Verify it without a device:
+
+```bash
+curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=AIzaSyAsravQ6o4VqLtfEmp_Sh5kAHxjfMOD56U" \
+  -H "Content-Type: application/json" \
+  -d '{"providerId":"google.com","continueUri":"https://pawid-app-prod2.firebaseapp.com/__/auth/handler"}'
+```
+
+An `authUri` containing a `client_id` means it is on; `OPERATION_NOT_ALLOWED : The identity provider configuration is not found.` means it is off. That one call is the difference between knowing and guessing — the app reports this state as a generic "Something went wrong signing in" ([BUG-037](../../07-tracking/bugs.md)), so the console is not observable from the phone.
+
+Enabling it minted the prod OAuth clients and prompted downloads of `GoogleService-Info.plist` / `google-services.json`. **Do not add those to the app.** Firebase is configured from `firebase_options_prod.dart` selected by `--dart-define=ENV`; a static config file in the iOS bundle pins one project and defeats that. Their values were diffed against the Dart config and matched.
 
 
 
