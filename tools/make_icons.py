@@ -49,11 +49,24 @@ def _toe(size: int, cx: float, cy: float, rw: float, rh: float, tilt: float, ink
     return layer
 
 
-def draw_master(size: int = MASTER * SS, *, bg: bool = True) -> Image.Image:
+def draw_master(
+    size: int = MASTER * SS,
+    *,
+    bg: bool = True,
+    ink: tuple[int, int, int] | None = None,
+    ridge: tuple[int, int, int] | None = None,
+    scale: float | None = None,
+) -> Image.Image:
     """The paw mark. ``bg=False`` yields a transparent-background foreground
     layer for Android's adaptive icon.
 
     Laid out in fractions of the canvas so the proportions hold at any size.
+
+    ``ink``, ``ridge`` and ``scale`` override the colours and the safe-zone
+    inset for callers that need the mark on some other field — the Play feature
+    graphic wants a cream paw with honey ridges on honey, which is neither of
+    the two icon cases. Defaults reproduce the icon behaviour exactly, so the
+    icon pipeline is unaffected.
     """
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -63,11 +76,14 @@ def draw_master(size: int = MASTER * SS, *, bg: bool = True) -> Image.Image:
         for y in range(size):
             d.line([(0, y), (size, y)], fill=(*_lerp(HONEY, HONEY_DEEP, y / size), 255))
 
-    ink = CREAM if bg else HONEY
-    ridge_col = HONEY_DEEP if bg else CREAM
+    if ink is None:
+        ink = CREAM if bg else HONEY
+    if ridge is None:
+        ridge = HONEY_DEEP if bg else CREAM
+    ridge_col = ridge
     # Adaptive icons are masked to a circle (and launchers may crop further), so
     # the foreground layer is drawn smaller and centred in the 108dp safe zone.
-    k = 1.0 if bg else 0.70
+    k = scale if scale is not None else (1.0 if bg else 0.70)
     mid = 0.5
 
     def px(fx: float, fy: float) -> tuple[float, float]:

@@ -8,7 +8,12 @@ Written 2026-08-01, when the production backend was built out as far as credenti
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.
 
-**Cleared since this was written (all on 2026-08-01):** item 2 (Admin-SDK credentials — never actually a blocker, and now granted anyway) and item 3 (Google Sign-In on prod). **Item 1 is the only red left.**
+**Cleared since this was written (all on 2026-08-01):** item 2 (Admin-SDK credentials — never actually a blocker, and now granted anyway), item 3 (Google Sign-In on prod), and item 8 (Play feature graphic — drawn, see [assets/play/](assets/play/)).
+
+> **⚠️ Re-scoped 2026-08-01 (session 004): the Mac is gone, and the project pivoted to Android.** Two consequences you need to know about:
+>
+> - **Item 6 changed meaning.** The keystore it told you to back up was lost with the Mac. A new one was generated on Windows — safe *only* because nothing had ever been uploaded to Play. Backing it up is now the most urgent item on this page, not a housekeeping note.
+> - **Item 1 (Apple) is no longer the critical path.** It still blocks iOS entirely, but nothing on the Android route waits for it. The lead-time item for Android is **item 7**, below.
 
 ---
 
@@ -108,39 +113,71 @@ Record the answer in [open-questions.md](../../07-tracking/open-questions.md) ei
 
 ---
 
-## 6. 🟡 Back up the Android upload keystore — *do this before the first upload, not after*
+## 6. 🔴 Back up the Android upload keystore — **the most urgent item on this page**
 
 **Why not automatable:** a session must not copy signing material to any location it chose, and cannot reach your password manager or external drive.
 
-Two files, both currently on this Mac only:
+**This already went wrong once.** The keystore this section used to describe lived only on the Mac, was never backed up, and is gone. It cost nothing because nothing had been uploaded to Play yet — a replacement was generated on Windows on 2026-08-01. **That grace period ends at the first upload.**
 
-- `~/.pawid-keys/pawid-upload.jks`
-- `/Users/navneetrandhawa/PawID/app/android/key.properties` (holds the passwords; gitignored, correctly)
+Two files, both on the Windows box only:
 
-**Losing the keystore means PawID can never be updated under `com.pawid.pawid` on Play.** No support ticket recovers it. Copy both to encrypted storage — a password manager's file attachment is ideal because the passwords travel with the keystore.
+- `C:\Users\Viraaj\.pawid-keys\pawid-upload.jks`
+- `C:\Users\Viraaj\Downloads\DogScanning\app\android\key.properties` (holds the passwords; gitignored, verified)
 
-For reference, the fingerprints already registered on prod Firebase:
+**After the first upload, losing these means PawID can never be updated under `com.pawid.pawid`.** Copy both into a password manager — attach the `.jks` to the entry so the passwords travel with it.
+
+Current fingerprints, already registered on prod Firebase:
 
 ```
-SHA-1   FA:C7:39:7B:96:62:7F:F8:8D:FF:8F:6F:9E:EE:8D:F3:93:8C:B6:84
-SHA-256 10:53:6A:CC:2F:0E:23:0F:D1:CD:0C:EF:52:AD:FF:52:C5:C0:36:FD:6C:C5:EF:E5:6D:EA:B8:BB:8B:52:39:D6
+SHA-1   33:2A:05:64:D5:D2:CF:14:AD:18:03:EB:96:8B:6F:A2:46:C4:0E:F6
+SHA-256 5C:33:9E:3E:68:6D:39:CA:F8:67:04:98:72:8A:B5:57:FF:E4:73:3B:FE:0F:46:84:25:D2:43:BC:3F:2C:A2:A2
 ```
+
+*(The old `FA:C7:39:7B…` pair is still registered and is inert — see [release-signing.md](release-signing.md).)*
+
+**Tick "Use Play App Signing" at the first upload.** It converts an unrecoverable key loss into a support ticket — and it has one consequence that will otherwise look like a bug in the app: see item 7a.
 
 ---
 
-## 7. 🟢 Google Play Developer account — US$25 one-off
+## 7. 🔴 Google Play Developer account — is the 12-tester clock running?
 
-**Why not automatable:** payment and identity verification.
+**Why not automatable:** the account state is behind your login, and only you can see the dashboard.
 
-<https://play.google.com/console/signup>. Only needed when you want Android on the store; iOS does not wait for it. Google now also requires identity verification and, for personal accounts created recently, a **12-tester / 14-day closed test** before production access — worth starting early precisely because of that delay.
+You have paid the US$25. What a session cannot determine is whether Google is requiring the **closed-testing gate**: personal (individual) developer accounts created after November 2023 must run a closed test with **at least 12 testers opted in for 14 continuous days** before they may apply for production access. Organisation accounts are exempt.
+
+<https://play.google.com/console> → the dashboard says so plainly.
+
+**If it applies, this is the Android critical path** — fourteen days is a floor, the clock only runs while twelve testers are simultaneously opted in, and it restarts if you drop below twelve. Recruit fifteen. Everything else on the Android route can be finished during that fortnight.
+
+Sequence: [play-store-runbook.md](play-store-runbook.md).
+
+### 7a. After the first upload — one console copy-paste that prevents a fake bug
+
+Play App Signing re-signs your bundle with **Google's** key, so what testers install carries a fingerprint Firebase has never seen. **Google Sign-In will work perfectly on your machine and fail for every tester.**
+
+Play Console → *Test and release → Setup → App integrity → App signing* → copy the **app signing key**'s SHA-1 and SHA-256, then hand them to a session (or run the `firebase apps:android:sha:create` commands in [runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-add-plays-app-signing-sha-1-to-firebase)). It takes a minute and it is not optional.
 
 ---
 
-## 8. 🟢 Play feature graphic — 1024 × 500
+## 8. ✅ Play feature graphic — **DONE 2026-08-01**
 
-**Why not automatable:** it is a design artefact, and a generated one will look generated. Play makes it mandatory; the App Store does not ask for it.
+Drawn from the app's own paw mark and palette by `tools/make_play_assets.py`, so the listing and the launcher icon cannot drift apart: `assets/play/feature-graphic-1024x500.png`.
 
-The 1024 icon (`assets/app-icon-1024.png`) and the eight screenshots are done. If you want, a session can draft a feature graphic from the existing paw mark and palette — say so and it will.
+The same script produced the 512 × 512 Play icon and re-canvassed the eight screenshots to **1434 × 2868**. That last one was not cosmetic — the 6.9" iPhone captures are 1:2.173, and **Play rejects any phone screenshot taller than 2:1**. They are padded, not cropped, so no pixel of the app was lost.
+
+Still missing, deliberately: **a scan-result screenshot.** It needs a genuine scan, and staging one with an invented confidence is the over-claiming [Principle 5](../../01-product/product-principles.md) forbids. Capture it on a real field test.
+
+---
+
+## 9. 🟡 Publish the public site — three URLs, one push
+
+**Why not automatable:** it needs a public repo under your account, and a session must not publish to the internet on your behalf.
+
+Every page is written and checked in at [site/](site/README.md) — support, privacy policy, and the account-deletion page Play requires *in addition to* the in-app route. No build step, no external requests.
+
+The `gh repo create` → copy → push → enable Pages sequence is in [site/README.md](site/README.md); it takes about two minutes. **Then open all three in a private window** — both consoles fetch them signed-out, and a 404 is a rejection.
+
+Two things to check before you push, both explained in that README: the operator name must match the legal name on your Play account, and the scan-history claims were deliberately removed because the code does not do that yet.
 
 ---
 
