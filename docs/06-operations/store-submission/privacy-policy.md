@@ -6,7 +6,9 @@
 
 ---
 
-> **Owner decisions filled 2026-08-01:** operator = Navneet Randhawa as an individual, jurisdiction = India, contact = `viraajrandhawa27@gmail.com`, effective date = 2026-08-01. Bump the effective date if publication slips. The operator name came from the repo's git author; the contact address is a different name (`viraaj…`), so confirm the legal operator is right before publishing.
+> **Owner decisions filled 2026-08-01, operator name corrected 2026-08-07:** operator = **Viraaj Randhawa** as an individual, jurisdiction = India, contact = `viraajrandhawa27@gmail.com`, effective date = 2026-08-07 (bumped when publication slipped from 1 August). Bump it again if publication slips further.
+>
+> ⚠️ **The name this file carried until 2026-08-07 was wrong.** It read *Navneet Randhawa*, taken from the repo's git author rather than from the Play account — the note that flagged the mismatch ("the contact address is a different name") was correct, and the answer was that the git author, not the contact address, was the odd one out. The legal name on the Google Play Developer account is **Viraaj Randhawa**, confirmed by the owner. Play publishes that name on the listing, so a policy naming anyone else is a controller mismatch, not a typo. If this file is ever edited to name a different operator, check the Play account first.
 >
 > **⚠️ One statement below is not yet true of the code — resolve before publishing.** "Deleting your data" promises we delete *your scan history and scan photos*, and the collection table lists *Scan history* as data we hold. Neither is implemented: nothing writes the `scans` collection yet (F-011), and when it does, `_deleteScans` deletes from Cloud Storage, which `storage.rules` denies outright (`allow update, delete: if false`) — deletion would fail at its first step. Either land F-011 plus a Storage rule that permits a user to delete their own scan photos, or cut the two scan claims from this policy until it ships.
 >
@@ -14,8 +16,8 @@
 
 ---
 
-**Effective date:** 1 August 2026
-**Who runs PawID:** Navneet Randhawa ("we", "us")
+**Effective date:** 7 August 2026
+**Who runs PawID:** Viraaj Randhawa ("we", "us")
 **Contact:** viraajrandhawa27@gmail.com
 
 ## The short version
@@ -103,5 +105,5 @@ We will update this policy when the app's data behaviour changes and update the 
 
 ## Contact
 
-Navneet Randhawa — viraajrandhawa27@gmail.com
+Viraaj Randhawa — viraajrandhawa27@gmail.com
 Governing law: India

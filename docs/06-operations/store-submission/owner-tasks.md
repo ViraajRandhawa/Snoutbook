@@ -169,15 +169,21 @@ Still missing, deliberately: **a scan-result screenshot.** It needs a genuine sc
 
 ---
 
-## 9. 🟡 Publish the public site — three URLs, one push
+## 9. ✅ Publish the public site — **DONE 2026-08-07**
 
-**Why not automatable:** it needs a public repo under your account, and a session must not publish to the internet on your behalf.
+Published on the owner's instruction to <https://github.com/ViraajRandhawa/pawid-site> (public), GitHub Pages serving from `main` at `/`. All four paths verified **200 to an unauthenticated client**, with a `404` control confirming the check was real:
 
-Every page is written and checked in at [site/](site/README.md) — support, privacy policy, and the account-deletion page Play requires *in addition to* the in-app route. No build step, no external requests.
+| URL | Console field it satisfies |
+|---|---|
+| <https://viraajrandhawa.github.io/pawid-site/> | App Store Connect **Support URL** |
+| <https://viraajrandhawa.github.io/pawid-site/privacy.html> | **Privacy Policy URL** — both stores |
+| <https://viraajrandhawa.github.io/pawid-site/delete-account.html> | Play **Data deletion URL** |
 
-The `gh repo create` → copy → push → enable Pages sequence is in [site/README.md](site/README.md); it takes about two minutes. **Then open all three in a private window** — both consoles fetch them signed-out, and a 404 is a rejection.
+> 🔴 **The operator name in the policy was wrong, and it was caught by asking rather than by reading.** Every page said **Navneet Randhawa**, inherited from the repo's git author when the placeholders were filled on 2026-08-01. The legal name on the Google Play Developer account is **Viraaj Randhawa** — Play publishes that name on the listing, so shipping it as written would have put a *different controller* in the privacy policy than on the store record. That is a compliance mismatch, not a typo, and both consoles compare the two. Corrected in `site/privacy.html` (the only page that names an operator) and in the canonical [privacy-policy.md](privacy-policy.md) before the first push, so the wrong name was never public.
+>
+> The effective date was also bumped 1 → **7 August 2026**, publication having slipped six days.
 
-Two things to check before you push, both explained in that README: the operator name must match the legal name on your Play account, and the scan-history claims were deliberately removed because the code does not do that yet.
+**Still yours to do:** open all three on a **phone, in a private window**. `curl` proves they resolve anonymously; it does not prove they *read* well on the device a reviewer will use.
 
 ---
 

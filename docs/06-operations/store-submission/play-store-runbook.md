@@ -77,7 +77,7 @@ Open <https://play.google.com/console> → the dashboard states plainly whether 
 
 ### 0.3 Confirm the legal name on the Play account
 
-Play publishes the developer's legal name on the listing, and the [privacy policy](site/privacy.html) names **Navneet Randhawa** as the operator. These two must agree. If the Play account is in a different name, fix the site pages before publishing them — see [site/README.md](site/README.md).
+Play publishes the developer's legal name on the listing, and the [privacy policy](site/privacy.html) names **Viraaj Randhawa** as the operator. **Confirmed by the owner on 2026-08-07** — the pages previously said *Navneet Randhawa*, inherited from the repo's git author, and were corrected before publishing. These two must agree; if the Play account ever changes name, fix the site pages first — see [site/README.md](site/README.md).
 
 ---
 
