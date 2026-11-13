@@ -145,7 +145,7 @@ class FirestoreCommentsRepository implements CommentsRepository {
     await _db.collection('reports').add({
       'targetType': target.wireValue,
       'dogId': dogId,
-      if (commentId != null) 'commentId': commentId,
+      'commentId': ?commentId,
       // Omitted, not null, once the person has left: the rules accept a
       // missing authorId but not a null one.
       if (authorId != null && authorId.isNotEmpty) 'authorId': authorId,
