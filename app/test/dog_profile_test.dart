@@ -126,7 +126,7 @@ void main() {
     test('composes known fields with separators', () {
       expect(
         identityLine(_dog(sex: 'female', ageBand: 'puppy', earNotch: 'yes')),
-        'Female · Puppy · Ear-notched ✂️',
+        'Female · Puppy · Ear-notched',
       );
     });
 

@@ -1,7 +1,7 @@
 import '../../../data/dogs/dog.dart';
 
 /// Composes S-08's one-line identity summary — e.g. "Female · Adult ·
-/// Ear-notched ✂️ · Collared". Graceful with missing/unknown fields: an
+/// Ear-notched · Collared". Graceful with missing/unknown fields: an
 /// 'unknown' never renders as the word "unknown" on a profile (F006-T2).
 ///
 /// Breed joins the line when M2 starts writing `breedEstimate`; until then the
