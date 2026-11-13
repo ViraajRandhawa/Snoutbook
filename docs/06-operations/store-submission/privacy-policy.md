@@ -35,10 +35,10 @@ Snoutbook gives community dogs — especially India's street dogs — a lasting 
 |---|---|---|
 | Email address | To create and secure your account (via Google Firebase Authentication or Google Sign-In) | Only you and us |
 | Account ID | To link the dogs you register and the scans you make to your account | Only you and us |
-| Display name | Shown as the attribution on dogs you register ("Registered by …") and next to your chat messages | Everyone using Snoutbook |
+| Display name | Shown as the attribution on dogs you register ("Registered by …") and next to your comments | Everyone using Snoutbook |
 | Photos of dogs | To create a dog's profile and to recognise that dog again | Dog photos are **public**; photos you take during a scan are private to you |
 | Approximate area | To tell apart look-alike dogs in different neighbourhoods | A dog's rough area is public; your scan location is never stored |
-| Chat messages | To run neighbourhood "Paw Pack" chat rooms | Everyone in that room |
+| Comments | To show what people have said about a dog on its profile | Everyone signed in to Snoutbook |
 | Scan history | So you can look back at dogs you have met | **Private to you** |
 
 We do **not** collect: precise/GPS location, contacts, your photo library beyond the images you pick, health data, financial data, advertising identifiers, or any tracking identifier.
@@ -62,9 +62,9 @@ This is the part people most often get wrong about apps like this, so here it is
 - Please **photograph the dog, not people.** We ask you to fill the frame with the dog. If a person is incidentally in a photo you upload for a dog profile, that photo is public. If you upload something you shouldn't have, contact us and we will remove it.
 - We may use photos submitted to Snoutbook to improve the accuracy of our dog-recognition models. We do not use them for any other purpose, and we do not sell them.
 
-## Chat rooms
+## Comments
 
-Snoutbook has neighbourhood chat rooms. Anything you post is visible to everyone in that room. Do not post personal information about yourself or anyone else. Display names are **not verified**, so treat identity in chat with the same caution as any public forum. You can delete your own messages, block other users, and report messages to us.
+You can leave comments on a dog's profile. Anyone signed in to Snoutbook can read them. Do not post personal information about yourself or anyone else. Display names are **not verified**, so treat them with the same caution as any public forum. You can delete your own comments, block other people, and report comments or dog profiles to us. We review every report and remove what breaks the comment rules.
 
 ## Who else is involved
 
@@ -85,7 +85,7 @@ When you delete your account, we delete:
 **Two things deliberately survive, and you are told this before you confirm:**
 
 1. **Dogs you registered stay.** A dog is a community identity, not your personal content — if a dog's profile vanished when its registrant left, the neighbourhood would lose the dog. Your name is removed from it; the attribution becomes "a neighbor".
-2. **The text of your chat messages stays, with your name removed.** Deleting message bodies would tear holes in other people's conversations. If you need specific messages gone, delete them yourself *before* deleting your account, or email us.
+2. **Your comments are removed.** Their text and your name are deleted. The comment shows as "Comment deleted." under the dog.
 
 ## Children
 

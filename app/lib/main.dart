@@ -21,16 +21,16 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
-        // REAL AUTH (2026-07-15, ADR-0018). Paw Pack Chats is a user-generated
-        // content surface: messages must be attributable to a real, stable uid,
-        // and `firestore.rules` enforces `authorId == request.auth.uid`. A demo
+        // REAL AUTH (2026-07-15, ADR-0018; comments since ADR-0021). Comments
+        // are user-generated content: each must be attributable to a real,
+        // stable uid, and `firestore.rules` enforces `authorId == request.auth.uid`. A demo
         // identity cannot satisfy that, so `FakeAuthRepository` is gone from the
         // app and survives only in tests.
         //
         // !! THIS REQUIRES A HUMAN CONSOLE ACTION (TD-BETA-AUTH) !!
         // Until Anonymous sign-in is enabled on the Firebase project, sign-in
         // fails and the app holds at the sign-in screen — by design: failing
-        // visibly beats a fake identity writing to a chat room.
+        // visibly beats a fake identity writing comments.
         //
         //   Firebase console → pawid-app-dev2 → Build → Authentication
         //   → Get started → Sign-in method → Anonymous → Enable → Save

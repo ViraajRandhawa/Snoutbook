@@ -9,8 +9,8 @@ import '../../../data/account/account_deletion_repository.dart';
 import '../application/account_deletion_controller.dart';
 
 /// DELETE ACCOUNT (F014-T2). The explanation comes *before* the confirmation,
-/// and it says plainly what survives — dogs keep their identities, message text
-/// stays with the name stripped off. Both are deliberate
+/// and it says plainly what survives: dogs keep their identities. That is
+/// deliberate
 /// ([Security § data deletion](../../../../docs/02-architecture/security.md#data-deletion)),
 /// and a person deserves to know before they commit, not after.
 class DeleteAccountScreen extends ConsumerStatefulWidget {
@@ -69,19 +69,16 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 'Your account. You won’t be able to sign in again.',
                 'Your scan history and scan photos.',
                 'Your profile and block list.',
+                'Your comments.',
               ]),
               const SizedBox(height: AppSpace.m),
               Text('What stays', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Dogs you registered stay, so others can still find them. '
-                    'Your name is removed and they show “Registered by a '
+                'The dogs you registered stay, so people can still find them. '
+                    'Your name comes off and they’ll show “Registered by a '
                     'neighbour”.',
                 'After that, nobody can edit them.',
-                'The text of your chat messages stays, with your name removed. '
-                    'Deleting the words would tear holes in other people\'s '
-                    'conversations. If you want specific messages gone, delete '
-                    'them yourself first, then come back here.',
               ]),
               const SizedBox(height: AppSpace.l),
               Text('Type $_phrase to confirm', style: text.labelLarge),

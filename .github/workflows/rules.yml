@@ -1,0 +1,44 @@
+# Firestore rules suite (tools/rules_suite.js) against the local emulator.
+#
+# berry, where the Snoutbook agents work, has no Java, so the emulator cannot
+# run there; this job is the only place the suite runs. It touches no Firebase
+# project: the emulator is hermetic and the project id is a dummy.
+
+name: Firestore rules
+
+on:
+  pull_request:
+    paths: ["firestore.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
+  push:
+    branches: [main]
+    paths: ["firestore.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
+
+concurrency:
+  group: rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: rules suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ hashFiles('tools/package-lock.json') }}
+      - run: npm ci
+      - run: npm run test:rules

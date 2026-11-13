@@ -15,7 +15,7 @@ class FirebaseAuthRepository implements AuthRepository {
   AppUser? _map(User? user) => user == null
       ? null
       // Anonymous sign-in carries no displayName, so we derive a stable
-      // pseudonym (F-015: chat needs a name to attribute messages to). A real
+      // pseudonym (comments need a name to attribute posts to). A real
       // displayName from account creation or Google wins when present.
       : AppUser(
           uid: user.uid,

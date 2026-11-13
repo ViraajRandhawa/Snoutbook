@@ -22,6 +22,7 @@ Status column is updated by the session-end protocol; detailed progress (task ch
 | [F-012](F-012-breed-knowledge.md) | Breed knowledge & interaction advice | [M4](../milestones/M4-knowledge-and-history.md) | product | P1 | Planned |
 | [F-013](F-013-my-dogs-and-history.md) | My Dogs & scan history | [M4](../milestones/M4-knowledge-and-history.md) | product | P2 | Planned |
 | [F-014](F-014-account-management.md) | Account management & deletion | [M5](../milestones/M5-hardening-and-beta.md) | product | P1 | Planned |
-| [F-015](F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | [M1](../milestones/M1-registration.md) | product | P1 | Active (**live** — T1–T9 done incl. emulator suite; T10 field test open) |
+| [F-015](F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | [M1](../milestones/M1-registration.md) | product | P1 | Superseded by F-016 (2026-11-13, [ADR-0021](../../02-architecture/decisions/ADR-0021-dog-comments-replace-chat.md)) |
+| [F-016](F-016-dog-comments.md) | Comments on dog profiles; report a dog | [M1](../milestones/M1-registration.md) | product | P1 | Active (built on PR #8; not deployed) |
 
-Next available ID: **F-016**.
+Next available ID: **F-017**.

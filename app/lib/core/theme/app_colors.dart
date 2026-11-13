@@ -41,7 +41,7 @@ abstract final class AppColors {
   static const honey = Color(0xFFE07A3F);
   static const honeySoft = Color(0xFFFFE2C9);
 
-  /// Secondary. Sage — calm, natural, the "chat" colour.
+  /// Secondary. Sage — calm, natural.
   static const sage = Color(0xFF7C9A72);
   static const sageSoft = Color(0xFFDFEBD8);
 
