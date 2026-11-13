@@ -1,4 +1,4 @@
-# PawID AI service — dev/test tooling. Install:  pip install -r requirements-dev.txt
+# Snoutbook AI service — dev/test tooling. Install:  pip install -r requirements-dev.txt
 # Pulls the torch-free runtime layer too, so the whole fast gate (ruff + mypy +
 # pytest, including the FAISS index and integration tests) runs without torch.
 -r requirements.txt

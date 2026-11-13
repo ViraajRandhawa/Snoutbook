@@ -666,7 +666,7 @@ class _ConfirmStep extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.m),
         Text(
-          'This creates a public profile any PawID user can see — that’s the '
+          'This creates a public profile any Snoutbook user can see — that’s the '
           'point: whoever meets ${wizard.name.trim()} next will know who '
           'they are.',
           style: theme.textTheme.bodySmall

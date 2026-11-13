@@ -6,7 +6,7 @@
 
 Everything here is written against [Principle 5 — honest machine, humble claims](../../01-product/product-principles.md). Recognition on real Indian street dogs is **not yet validated** (the `field-v1` bake-off has not run), so no copy below promises that a scan will identify a dog. It says the app *tries*, and shows how sure it is. **Do not "improve" this copy by adding confidence it hasn't earned** — over-claiming here is also the fastest route to a rejection under Apple 2.3 (accurate metadata).
 
-> **Blocked on [Q-002](../../07-tracking/open-questions.md):** "PawID" has not been checked for trademark conflicts or name availability on either store. Do that before pasting any of this in — a rename is cheap now and expensive after screenshots exist.
+> **Blocked on [Q-002](../../07-tracking/open-questions.md):** "Snoutbook" has not been checked for trademark conflicts or name availability on either store. Do that before pasting any of this in — a rename is cheap now and expensive after screenshots exist.
 
 ---
 
@@ -14,7 +14,7 @@ Everything here is written against [Principle 5 — honest machine, humble claim
 
 **App name** (≤ 30 chars) — 5 used
 ```
-PawID
+Snoutbook
 ```
 
 **Short description** (≤ 80 chars) — 74 used
@@ -26,14 +26,14 @@ Give a street dog a name that sticks. Register once, recognise them again.
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
-PawID gives community dogs a lasting identity.
+Snoutbook gives community dogs a lasting identity.
 
 Register a dog once — a few photos, a name, roughly where they hang around — and that dog now exists. The next person who meets them can point their phone at them and find out who they are, who named them, and what's known about them.
 
 WHAT YOU CAN DO
 
 • Register a dog — a short guided flow: photos, a name, an approximate area.
-• Scan a dog — take a photo and PawID looks for the closest match among dogs already registered nearby.
+• Scan a dog — take a photo and Snoutbook looks for the closest match among dogs already registered nearby.
 • Read a dog's profile — their name, who registered them, roughly where they're usually seen, and a breed estimate.
 • Learn how to behave around them — practical DOs and DON'Ts, with the sources cited, so you can tell where the advice came from.
 • Talk to your neighbours — Paw Pack rooms for the people looking after the same dogs.
@@ -42,7 +42,7 @@ HOW HONEST IT IS
 
 Recognising an individual street dog from a photo is genuinely hard, and we would rather tell you that than pretend otherwise.
 
-• PawID shows you how confident it is. A strong match, a possible match, and "here's the closest dog we found, but we're not sure" are three different screens, and you always know which one you're looking at.
+• Snoutbook shows you how confident it is. A strong match, a possible match, and "here's the closest dog we found, but we're not sure" are three different screens, and you always know which one you're looking at.
 • A scan never claims certainty it doesn't have.
 • It only recognises dogs that somebody already registered. An unregistered dog cannot be identified — by us or by anyone.
 • It works better on clear, close photos of the dog in daylight, and worse on dark, distant, or cluttered ones.
@@ -51,7 +51,7 @@ Treat a match as a strong hint, not proof.
 
 YOUR PRIVACY
 
-• We never store your precise location. PawID records only a rough area — about a 5 km square — so look-alike dogs in different neighbourhoods can be told apart. Location is optional.
+• We never store your precise location. Snoutbook records only a rough area — about a 5 km square — so look-alike dogs in different neighbourhoods can be told apart. Location is optional.
 • Photos are stripped of EXIF data, including any embedded GPS, on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
 • No ads. No trackers. No analytics SDKs. We do not sell your data.
@@ -59,7 +59,7 @@ YOUR PRIVACY
 
 A NOTE ON SAFETY
 
-The interaction advice in PawID is general guidance, not veterinary or medical advice. Community dogs are animals, not exhibits. Do not approach a dog that is eating, sleeping, injured, or with puppies. If you are bitten or scratched, wash the wound and see a doctor — in India, contact the nearest anti-rabies clinic immediately.
+The interaction advice in Snoutbook is general guidance, not veterinary or medical advice. Community dogs are animals, not exhibits. Do not approach a dog that is eating, sleeping, injured, or with puppies. If you are bitten or scratched, wash the wound and see a doctor — in India, contact the nearest anti-rabies clinic immediately.
 ```
 
 **Category:** Lifestyle *(alternative: Social — Lifestyle fits the "know your neighbourhood" framing better)*
@@ -73,7 +73,7 @@ The interaction advice in PawID is general guidance, not veterinary or medical a
 
 **App name** (≤ 30 chars) — 5 used
 ```
-PawID
+Snoutbook
 ```
 
 **Subtitle** (≤ 30 chars) — 29 used
@@ -101,7 +101,7 @@ street dog,stray,community,rescue,animal,pet id,dog scan,neighbourhood,indie,par
 ### App Review notes (paste into "Notes" in App Store Connect)
 
 ```
-PawID identifies individual community/street dogs from photographs.
+Snoutbook identifies individual community/street dogs from photographs.
 
 DEMO ACCOUNT
 Email:    [REVIEW ACCOUNT EMAIL]

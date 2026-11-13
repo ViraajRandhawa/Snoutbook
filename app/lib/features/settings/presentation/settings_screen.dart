@@ -107,7 +107,7 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: AppSpace.l),
           Center(
             child: Text(
-              'PawID $kAppVersion',
+              'Snoutbook $kAppVersion',
               style: text.bodySmall?.copyWith(color: AppColors.mocha),
             ),
           ),

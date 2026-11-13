@@ -7,7 +7,7 @@
 
 ## Purpose
 
-PawID's writes (register, scan records) need accountable identities; its reads mostly don't ([ADR-0012](../../02-architecture/decisions/ADR-0012-public-read-dog-profiles.md)). This feature delivers the minimum honest account system: two sign-in methods, a user profile document, and a gate that routes by auth state.
+Snoutbook's writes (register, scan records) need accountable identities; its reads mostly don't ([ADR-0012](../../02-architecture/decisions/ADR-0012-public-read-dog-profiles.md)). This feature delivers the minimum honest account system: two sign-in methods, a user profile document, and a gate that routes by auth state.
 
 ## User story
 

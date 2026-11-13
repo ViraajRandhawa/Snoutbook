@@ -1,6 +1,6 @@
 # F-015: Paw Pack Chats
 
-> **Purpose:** Specifies breed-scoped chat rooms — the one place in PawID where people talk to people — and the moderation floor that is inseparable from them.
+> **Purpose:** Specifies breed-scoped chat rooms — the one place in Snoutbook where people talk to people — and the moderation floor that is inseparable from them.
 > **Class:** Living · **Status:** Active (built 2026-07-15; **live** since 2026-07-16 — auth on, rooms seeded, verified end-to-end)
 > **Milestone:** [M1](../milestones/M1-registration.md) · **Priority:** P1 · **Complexity:** L · **Type:** product
 > **Up:** [Feature Index](README.md) · **Related:** [ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md) · [Security § UGC](../../02-architecture/security.md#user-generated-content-paw-pack-chats) · [Data Model](../../02-architecture/data-model.md#chatroomsroomid) · [F-002](F-002-accounts-and-auth.md)

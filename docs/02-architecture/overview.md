@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> **Purpose:** The system-level map of PawID — components, responsibilities, data flows, and environments — and the entry point to all deeper architecture docs.
+> **Purpose:** The system-level map of Snoutbook — components, responsibilities, data flows, and environments — and the entry point to all deeper architecture docs.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Frontend](frontend.md) · [Backend](backend.md) · [AI Overview](../03-ai/overview.md) · [Data Model](data-model.md) · [API Spec](api-spec.md)
 

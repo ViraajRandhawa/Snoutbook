@@ -1,4 +1,4 @@
-# Tooling configuration for the PawID AI service.
+# Tooling configuration for the Snoutbook AI service.
 # Dependency pins live in requirements.txt (docs/04-engineering/dependencies.md);
 # this file holds only ruff / mypy / pytest config (Coding Standards).
 

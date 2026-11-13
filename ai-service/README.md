@@ -1,4 +1,4 @@
-# PawID AI Service
+# Snoutbook AI Service
 
 FastAPI service for dog identification. The **M2 pipeline is built** (2026-07-17):
 detection + quality gate → embedding → breed estimate → FAISS search → confidence

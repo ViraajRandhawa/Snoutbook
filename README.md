@@ -1,8 +1,8 @@
-# PawID
+# Snoutbook
 
 **Give every dog a name.**
 
-PawID is a mobile application that gives dogs — especially India's community dogs — a persistent digital identity. Anyone can register a dog with photos and a nose print. Later, anyone else can scan that dog and be introduced to it.
+Snoutbook is a mobile application that gives dogs — especially India's community dogs — a persistent digital identity. Anyone can register a dog with photos and a nose print. Later, anyone else can scan that dog and be introduced to it.
 
 ```
 See Dog  →  Scan Dog  →  Meet Dog

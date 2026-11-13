@@ -10,8 +10,8 @@ Add a term the first time any document would otherwise need to explain it inline
 
 | Term | Definition |
 |---|---|
-| **Community dog** | A free-roaming dog living in a neighborhood without a single owner, often cared for informally by residents. The primary subject of PawID in India. |
-| **Indie / Pariah dog** | The Indian native landrace dog (Indian Pariah Dog) and its street mixes. Treated as a first-class "breed" in PawID, not an "unknown." |
+| **Community dog** | A free-roaming dog living in a neighborhood without a single owner, often cared for informally by residents. The primary subject of Snoutbook in India. |
+| **Indie / Pariah dog** | The Indian native landrace dog (Indian Pariah Dog) and its street mixes. Treated as a first-class "breed" in Snoutbook, not an "unknown." |
 | **Ear notch** | A small, deliberate cut in a street dog's ear made under India's Animal Birth Control (ABC) programs to mark the dog as sterilized and (usually) rabies-vaccinated. Captured as a profile field. |
 | **Registration** | Creating a dog's identity: photos + nose print + basic details. See [F-003](../05-planning/features/F-003-dog-registration.md). |
 | **Scan** | Pointing the camera at a dog to identify it. The core loop: *See Dog → Scan Dog → Meet Dog*. |
@@ -34,7 +34,7 @@ Add a term the first time any document would otherwise need to explain it inline
 | **Margin** | Score gap between the best and second-best candidate dog; low margin demotes `high` to `mid`. |
 | **Soft signal** | A factor (breed estimate, coarse location) that re-ranks candidates but never excludes them. See [ADR-0008](../02-architecture/decisions/ADR-0008-soft-candidate-filtering.md). |
 | **Breed estimate** | Top-k breed labels with confidences. An estimate for display and ranking, never an identity claim. |
-| **Re-identification (re-ID)** | Recognizing a specific individual (this dog), as opposed to classification (a dog / this breed). PawID's core CV problem. |
+| **Re-identification (re-ID)** | Recognizing a specific individual (this dog), as opposed to classification (a dog / this breed). Snoutbook's core CV problem. |
 | **Backbone** | The pretrained neural network producing embeddings or classifications. Tracked in the [Model Registry](../03-ai/model-registry.md). |
 | **Quality gate** | Pipeline step rejecting unusable photos (no dog, too small, too blurry) before matching. |
 

@@ -1,4 +1,4 @@
-"""PawID AI service package.
+"""Snoutbook AI service package.
 
 Walking skeleton (F001-T5): FastAPI factory, config, and the unauthenticated
 health endpoint. Pipeline/search/firebase modules arrive with the AI milestone

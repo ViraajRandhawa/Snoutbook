@@ -71,7 +71,7 @@ jobs:
         working-directory: app
     env:
       APP_ENV: ${{ inputs.env }}
-      BUNDLE_ID: com.pawid.pawid
+      BUNDLE_ID: com.snoutbook.app
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -207,12 +207,12 @@ jobs:
           echo "$auth"
           case "$auth" in *"Apple Distribution"*) ;; *) echo "::error::not signed for distribution"; exit 1;; esac
           # Guards BUG-003: a missing Google redirect scheme is a native fatalError at sign-in.
-          plutil -p "$plist" | grep -q "app-1-91690328901-ios-56d2a5301cd17aa1c4d42c" \
+          plutil -p "$plist" | grep -q "app-1-91690328901-ios-e8434abbe97757c6c4d42c" \
             || { echo "::error::prod Google sign-in URL scheme missing"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pawid-ios-${{ inputs.env }}-${{ env.BUILD_NUMBER }}
+          name: snoutbook-ios-${{ inputs.env }}-${{ env.BUILD_NUMBER }}
           path: app/build/ios/ipa/*.ipa
           retention-days: 14
 

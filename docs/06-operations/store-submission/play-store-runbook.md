@@ -1,6 +1,6 @@
 # Play Store Runbook — Android, first submission
 
-> **Purpose:** The ordered sequence that takes PawID from this repo to a live Google Play listing — every console step, every command, and the specific rejections this app is exposed to.
+> **Purpose:** The ordered sequence that takes Snoutbook from this repo to a live Google Play listing — every console step, every command, and the specific rejections this app is exposed to.
 > **Class:** Stable (procedure) · **Status:** Active
 > **Up:** [Store Submission Pack](README.md) · **Related:** [App Store Runbook](app-store-runbook.md) (the iOS twin) · [Owner Tasks](owner-tasks.md) (the *human* steps) · [Release Signing](release-signing.md) (the *keys*) · [Listing Copy](listing-copy.md) (the *words*) · [Data Declarations](data-declarations.md) (the *forms*) · [site/](site/README.md) (the *URLs Play requires*)
 
@@ -43,7 +43,7 @@ Green, measured on 2026-08-01 on this machine, not remembered:
 
 ### The Android smoke test, 2026-08-01
 
-Until this date **PawID had never been run on an Android device or emulator** — [ADR-0017](../../02-architecture/decisions/ADR-0017-ios-first-testing.md) made iOS the test platform and Windows only ever ran gates. A debug build (`ENV=dev`, so nothing touched prod) was installed on an `android-37` emulator and driven through:
+Until this date **Snoutbook had never been run on an Android device or emulator** — [ADR-0017](../../02-architecture/decisions/ADR-0017-ios-first-testing.md) made iOS the test platform and Windows only ever ran gates. A debug build (`ENV=dev`, so nothing touched prod) was installed on an `android-37` emulator and driven through:
 
 | Checked | Result |
 |---|---|
@@ -71,9 +71,9 @@ Open <https://play.google.com/console> → the dashboard states plainly whether 
 
 > If it applies, the practical order is: finish Phase 1–4 today, get the closed test live, recruit testers, and do the listing polish during the fortnight rather than before it.
 
-### 0.2 Answer Q-002 — is "PawID" the name you are shipping?
+### 0.2 Answer Q-002 — is "Snoutbook" the name you are shipping?
 
-[Q-002](../../07-tracking/open-questions.md) is still open and the trademark is unchecked. The package name `com.pawid.pawid` is **permanent from the first upload** — it can never be changed or reused on Play, and the keystore carries `CN=PawID`. Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and Play for "PawID" before Phase 4.
+[Q-002](../../07-tracking/open-questions.md) was answered on 2026-11-13: the app is **Snoutbook** ("PawID" was taken on the App Store). The package name stays `com.pawid.pawid`, which users never see and which is **permanent from the first upload**; the keystore carries `CN=PawID`. Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and Play for "Snoutbook" before Phase 4.
 
 ### 0.3 Confirm the legal name on the Play account
 
@@ -125,7 +125,7 @@ Play Console → **Create app**.
 
 | Field | Value |
 |---|---|
-| App name | `PawID` (≤ 30 chars — [listing-copy.md](listing-copy.md)) |
+| App name | `Snoutbook` (≤ 30 chars — [listing-copy.md](listing-copy.md)) |
 | Default language | English (United Kingdom) — the copy uses British spelling ("recognise", "neighbourhood") |
 | App or game | App |
 | Free or paid | **Free** — this cannot be changed to paid later |

@@ -14,9 +14,9 @@ Built 2026-08-01. Before that date `pawid-app-prod2` held one empty Firestore da
 | Project number | 176910634345 | 91690328901 |
 | Firestore | `asia-south1` | `asia-south1` |
 | Storage bucket | `pawid-app-dev2.firebasestorage.app` | `pawid-app-prod2.firebasestorage.app` (`ASIA-SOUTH1`) |
-| iOS app id | `1:176910634345:ios:abb53710c73506c86641f8` | `1:91690328901:ios:56d2a5301cd17aa1c4d42c` |
+| iOS app id (`com.snoutbook.app`, 2026-11-13) | `1:176910634345:ios:569e0bf4823655876641f8` | `1:91690328901:ios:e8434abbe97757c6c4d42c` |
 | Android app id | `1:176910634345:android:ebb8def30d96c3ad6641f8` | `1:91690328901:android:df04f5886c60fbb5c4d42c` |
-| Bundle / package | `com.pawid.pawid` | `com.pawid.pawid` |
+| Bundle / package | iOS `com.snoutbook.app` · Android `com.pawid.pawid` | iOS `com.snoutbook.app` · Android `com.pawid.pawid` |
 | Billing account | `016F74-DD03A4-AD60CC` | `016F74-DD03A4-AD60CC` (linked 2026-08-01) |
 
 Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_options_prod.dart`. They are public by design — a Firebase client key identifies a project, it does not authorize anything. Access is decided by `firestore.rules` and `storage.rules`, which is why those are the audited artefacts.
@@ -31,7 +31,7 @@ Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_op
 - ✅ **Android SHA-1 and SHA-256** of the upload key registered on the prod Android app
 - ✅ **Artifact Registry** repo `pawid` in `asia-south1`
 - ✅ **`firebase_options_prod.dart`** written, and `main.dart` now selects it off `--dart-define=ENV`
-- ✅ **iOS prod redirect URL scheme** added to `Info.plist` (`app-1-91690328901-ios-56d2a5301cd17aa1c4d42c`)
+- ✅ **iOS prod redirect URL scheme** added to `Info.plist` (`app-1-91690328901-ios-e8434abbe97757c6c4d42c`)
 - ✅ **AI service** at `https://pawid-ai-91690328901.asia-south1.run.app`, revision `pawid-ai-00001-tqd`, image `…/pawid-ai:d01933e`, `--max-instances 1`, auth enforced (no token → 401)
 - ✅ **`chatRooms` seeded** — 13 rooms, same set as dev (`tools/seed_chat_rooms.js --rest`)
 - ✅ **Budget alert** — ₹1,300/month (≈US$15, the [costs.md](../costs.md) budget) scoped to the prod project, alerting at 50 / 90 / 100 %. The billing account is denominated in **INR**; a USD budget request fails with a bare `INVALID_ARGUMENT` that names nothing
@@ -106,7 +106,7 @@ firebase apps:android:sha:create <ANDROID_APP_ID> <SHA256> --project pawid-app-p
 curl -X POST \
   "https://billingbudgets.googleapis.com/v1/billingAccounts/<ACCOUNT>/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"displayName":"PawID prod monthly",
+  -d '{"displayName":"Snoutbook prod monthly",
        "budgetFilter":{"projects":["projects/91690328901"]},
        "amount":{"specifiedAmount":{"currencyCode":"INR","units":"1300"}},
        "thresholdRules":[{"thresholdPercent":0.5},{"thresholdPercent":0.9},

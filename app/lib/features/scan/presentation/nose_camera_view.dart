@@ -317,7 +317,7 @@ class _CameraProblem extends StatelessWidget {
     final (emoji, title, subtitle) = switch (reason) {
       'denied' => (
           '🔒',
-          'PawID can’t see',
+          'Snoutbook can’t see',
           'Camera access is off. Turn it on in Settings, or pick a photo you’ve '
               'already taken.',
         ),

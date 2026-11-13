@@ -1,4 +1,4 @@
-# PawID AI service image (F007-T5). CPU-only, Cloud Run target (ADR-0013).
+# Snoutbook AI service image (F007-T5). CPU-only, Cloud Run target (ADR-0013).
 # Layers are ordered cheapest-changing first so rebuilds hit the cache: torch,
 # then deps, then app code, then the model-weights bake. Weights are pulled at
 # build time and baked in (Model Registry) so cold start loads them from disk.

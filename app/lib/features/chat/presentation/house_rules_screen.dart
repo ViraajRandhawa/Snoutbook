@@ -61,7 +61,7 @@ class HouseRulesScreen extends StatelessWidget {
             Text('How we talk here', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 6),
             Text(
-              'Paw Pack Chats is the one place in PawID where people talk to '
+              'Paw Pack Chats is the one place in Snoutbook where people talk to '
               'people. That makes it the one place people can get hurt — so it '
               'has rules.',
               style: theme.textTheme.bodyMedium

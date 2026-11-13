@@ -24,8 +24,8 @@ Ordered by lead time, not by effort. Item 1 has a queue measured in days; the re
 <https://developer.apple.com/programs/enroll>
 
 - Enrol with **`viraajrandhawa27@gmail.com`** — that Apple ID already holds the Development certificate and team `CHU4DVSB5W`, so nothing downstream needs migrating.
-- Choose **Individual** unless PawID is a registered company. Individual is usually approved in 24–48 hours; **Organization needs a D-U-N-S number and takes one to three weeks.**
-- ⚠️ Individual enrolment publishes the app under your **legal personal name** on the store listing. If PawID must appear under a brand, that is Organization enrolment — decide before you pay, because switching later means a new account.
+- Choose **Individual** unless Snoutbook is a registered company. Individual is usually approved in 24–48 hours; **Organization needs a D-U-N-S number and takes one to three weeks.**
+- ⚠️ Individual enrolment publishes the app under your **legal personal name** on the store listing. If Snoutbook must appear under a brand, that is Organization enrolment — decide before you pay, because switching later means a new account.
 
 **How you'll know it worked:** `security find-identity -v -p codesigning` starts listing an **`Apple Distribution:`** identity alongside the existing `Apple Development:` one. Until then, no App Store build can be signed, and runbook Phases 2–6 cannot start.
 
@@ -100,12 +100,12 @@ Google Play's Data deletion policy wants a **publicly reachable URL** describing
 
 ---
 
-## 5. 🟡 Answer Q-002 — is "PawID" the name you're shipping?
+## 5. 🟡 Answer Q-002 — is "Snoutbook" the name you're shipping?
 
 **Why not automatable:** a trademark judgement and a branding decision.
 
-- Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and the App Store / Play for "PawID".
-- **This stopped being a "should decide" on 2026-08-01.** A bundle ID is permanent from the first upload: `com.pawid.pawid` can never be changed or reused, on either store. The keystore also carries `CN=PawID`.
+- Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and the App Store / Play for "Snoutbook".
+- **This stopped being a "should decide" on 2026-08-01.** A package name is permanent from the first upload: Android's `com.pawid.pawid` can never be changed or reused on Play once uploaded (iOS moved to `com.snoutbook.app` on 2026-11-13, before any upload). The keystore also carries `CN=PawID`, which no user sees.
 
 Record the answer in [open-questions.md](../../07-tracking/open-questions.md) either way. "We checked and it's fine" is a result worth writing down.
 
@@ -124,7 +124,7 @@ Two files, both on the Windows box only:
 - `C:\Users\Viraaj\.pawid-keys\pawid-upload.jks`
 - `C:\Users\Viraaj\Downloads\DogScanning\app\android\key.properties` (holds the passwords; gitignored, verified)
 
-**After the first upload, losing these means PawID can never be updated under `com.pawid.pawid`.** Copy both into a password manager — attach the `.jks` to the entry so the passwords travel with it.
+**After the first upload, losing these means Snoutbook can never be updated under `com.pawid.pawid`.** Copy both into a password manager — attach the `.jks` to the entry so the passwords travel with it.
 
 Current fingerprints, already registered on prod Firebase:
 

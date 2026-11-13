@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
     settings = settings or get_settings()
     setup_logging(settings.env)
-    app = FastAPI(title="PawID AI Service", version=settings.pipeline_version, lifespan=lifespan)
+    app = FastAPI(title="Snoutbook AI Service", version=settings.pipeline_version, lifespan=lifespan)
 
     register_error_handlers(app)
     _install_request_id(app)

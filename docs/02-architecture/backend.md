@@ -1,6 +1,6 @@
 # Backend Architecture
 
-> **Purpose:** Defines how PawID uses Firebase — which services, why, how data and files are organized, and the platform's limits we design around.
+> **Purpose:** Defines how Snoutbook uses Firebase — which services, why, how data and files are organized, and the platform's limits we design around.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Overview](overview.md) · [Data Model](data-model.md) · [Security](security.md) · [ADR-0004](decisions/ADR-0004-firebase-backend.md)
 

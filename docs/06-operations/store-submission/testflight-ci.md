@@ -1,6 +1,6 @@
 # TestFlight without a Mac — the CI path
 
-> **Purpose:** How an iOS build of PawID gets from this repo to TestFlight now that no Mac exists: signing material made through the App Store Connect API, the build on a GitHub-hosted macOS runner.
+> **Purpose:** How an iOS build of Snoutbook gets from this repo to TestFlight now that no Mac exists: signing material made through the App Store Connect API, the build on a GitHub-hosted macOS runner.
 > **Class:** Stable (procedure) · **Status:** Active (written 2026-11-13; first run pending)
 > **Up:** [Store Submission Pack](README.md) · **Related:** [App Store Runbook](app-store-runbook.md) (replaces its Phases 2.2 and 3) · [Owner Tasks](owner-tasks.md) · [Release Signing](release-signing.md)
 
@@ -8,7 +8,7 @@ The [App Store runbook](app-store-runbook.md) was written for a Mac: Xcode creat
 
 | Piece | Where | What it does |
 |---|---|---|
-| `tools/asc_signing.py` | any machine with Python (`pyjwt`, `cryptography`) | `check` / `setup` / `builds` against the App Store Connect API. `setup` registers the bundle ID, creates an **Apple Distribution** certificate from a key generated locally, and creates the App Store profile `PawID App Store` |
+| `tools/asc_signing.py` | any machine with Python (`pyjwt`, `cryptography`) | `check` / `setup` / `builds` against the App Store Connect API. `setup` registers the bundle ID, creates an **Apple Distribution** certificate from a key generated locally, and creates the App Store profile `Snoutbook App Store` |
 | `.github/workflows/ios-testflight.yml` | GitHub Actions, `macos-26` | `checks` (analyze + test, Linux) runs on PRs and on `main`. `testflight` runs **only when started by hand**: it installs the signing material, switches the Runner target to manual signing *on the runner only*, runs `flutter build ipa`, checks the IPA, and uploads it with `altool` |
 
 ## One-time setup
@@ -21,7 +21,7 @@ The [App Store runbook](app-store-runbook.md) was written for a Mac: Xcode creat
    python3 tools/asc_signing.py setup     # bundle ID + certificate + profile
    ```
    It prints the **team ID** read from the new certificate. If that ID is not `CHU4DVSB5W` (the personal team's ID in `project.pbxproj`), the paid team has a different ID. CI overrides the team on the runner anyway, so the pbxproj value only affects local builds.
-3. **Create the app record** (owner; the API cannot create apps). App Store Connect → Apps → **+** → New App: iOS, name `PawID`, bundle ID `com.pawid.pawid` (it appears in the list after step 2), SKU `pawid-ios-001`. This is [runbook Phase 5](app-store-runbook.md#phase-5--the-app-store-connect-record)'s first line; the rest of Phase 5 can wait until after TestFlight.
+3. **Create the app record** (owner; the API cannot create apps). App Store Connect → Apps → **+** → New App: iOS, name `Snoutbook`, bundle ID `com.snoutbook.app` (it appears in the list after step 2), SKU `pawid-ios-001`. This is [runbook Phase 5](app-store-runbook.md#phase-5--the-app-store-connect-record)'s first line; the rest of Phase 5 can wait until after TestFlight.
 4. **Repository secrets.** On a *personal-account* repo only the owner can set these, at Settings → Secrets and variables → Actions:
 
    | Secret | Value |
@@ -30,7 +30,7 @@ The [App Store runbook](app-store-runbook.md) was written for a Mac: Xcode creat
    | `ASC_ISSUER_ID` | Issuer ID |
    | `ASC_KEY_P8` | full text of `AuthKey_<KEYID>.p8`, including the BEGIN/END lines |
    | `APPLE_TEAM_ID` | printed by `setup` (also in `team-id`) |
-   | `IOS_PROFILE_NAME` | `PawID App Store` |
+   | `IOS_PROFILE_NAME` | `Snoutbook App Store` |
    | `IOS_DIST_P12_BASE64` | `base64 -w0 pawid-distribution.p12` |
    | `IOS_DIST_P12_PASSWORD` | contents of `pawid-distribution.p12.password` |
    | `IOS_PROFILE_BASE64` | `base64 -w0 pawid-appstore.mobileprovision` |

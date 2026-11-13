@@ -46,7 +46,7 @@ Future<void> main() async {
   );
 }
 
-/// Root of the PawID app. Renders the `go_router` config, whose redirect is the
+/// Root of the Snoutbook app. Renders the `go_router` config, whose redirect is the
 /// auth gate (frontend.md). Riverpod `ProviderScope` supplies all dependencies.
 class PawIdApp extends ConsumerWidget {
   const PawIdApp({super.key});
@@ -55,7 +55,7 @@ class PawIdApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
-      title: 'PawID',
+      title: 'Snoutbook',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       routerConfig: router,

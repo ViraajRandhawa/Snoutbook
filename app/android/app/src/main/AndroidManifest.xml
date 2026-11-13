@@ -5,7 +5,7 @@
          would request a precision the app deliberately throws away. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The `camera` plugin merges RECORD_AUDIO into the manifest unconditionally,
-         even though PawID builds its CameraController with `enableAudio: false`
+         even though Snoutbook builds its CameraController with `enableAudio: false`
          (nose_camera_view.dart) and never records sound. Shipping it would ask
          users for a microphone the app cannot use, and Play flags permissions
          that no feature justifies. Removed at merge time rather than tolerated —
@@ -14,7 +14,7 @@
          bump, since a new plugin can reintroduce it silently. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <application
-        android:label="PawID"
+        android:label="Snoutbook"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

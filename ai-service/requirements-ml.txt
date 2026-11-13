@@ -1,4 +1,4 @@
-# PawID AI service — heavy ML runtime deps (baked into the Docker image only).
+# Snoutbook AI service — heavy ML runtime deps (baked into the Docker image only).
 # NOT installed by the fast test gate (the pipeline uses lazy imports + stub mode,
 # so unit/contract/index tests never need these). Install alongside torch:
 #

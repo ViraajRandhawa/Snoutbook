@@ -52,4 +52,4 @@ Standard DoD + F005-T5's field notes written (they are this feature's real deliv
 
 ## Expected outcome
 
-Every cooperative registered dog contributes to a growing, well-captured nose-print archive — and by M2 we have honest field data on whether this biometric has a future in PawID.
+Every cooperative registered dog contributes to a growing, well-captured nose-print archive — and by M2 we have honest field data on whether this biometric has a future in Snoutbook.

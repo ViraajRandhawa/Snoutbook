@@ -1,4 +1,4 @@
-# PawID Documentation Index
+# Snoutbook Documentation Index
 
 > **Purpose:** The master map of the Development OS — every document, its one-line job, and reading paths by intent.
 > **Class:** Derived (updated whenever a file is added/moved; never holds content) · **Status:** Active

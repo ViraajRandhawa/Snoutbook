@@ -1,6 +1,6 @@
 # Breed Classification
 
-> **Purpose:** Specifies how PawID estimates a dog's breed — model approach, label space, the Indie mapping problem, and how estimates are used and displayed.
+> **Purpose:** Specifies how Snoutbook estimates a dog's breed — model approach, label space, the Indie mapping problem, and how estimates are used and displayed.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Identification Pipeline](identification-pipeline.md) · [Breed Knowledge Base](breed-knowledge-base.md) · [ADR-0008](../02-architecture/decisions/ADR-0008-soft-candidate-filtering.md)
 
@@ -10,7 +10,7 @@ Breed is an **estimate with two consumers**: a display fact ("Looks mostly Indie
 
 Every accessible breed classifier is trained on Western purebred datasets (Stanford Dogs' 120 classes, ImageNet's ~120 dog classes, Tsinghua Dogs). **The Indian Pariah dog is not a class in any of them.** A classifier shown an Indie confidently outputs its nearest purebred neighbors — historically `dingo`, `basenji`, `Carolina dog`-alikes, or pale `kelpie`/`podenco`-family guesses. Two consequences shape the whole design:
 
-1. Raw classifier output would mislabel the *majority* of PawID's subjects — unacceptable for display in an Indie-first product ([Principle 4](../01-product/product-principles.md#4-indies-are-first-class)).
+1. Raw classifier output would mislabel the *majority* of Snoutbook's subjects — unacceptable for display in an Indie-first product ([Principle 4](../01-product/product-principles.md#4-indies-are-first-class)).
 2. Any *hard* use of breed for candidate filtering would be least reliable for the most common dogs — why [ADR-0008](../02-architecture/decisions/ADR-0008-soft-candidate-filtering.md) inverted the original breed-filter sketch.
 
 ## V1 approach: pretrained classifier + label mapping

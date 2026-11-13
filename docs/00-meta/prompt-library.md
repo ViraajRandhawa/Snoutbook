@@ -9,7 +9,7 @@
 ## P-01 · Start a standard session
 
 ```text
-Start a PawID session. Follow docs/00-meta/session-workflow.md §1:
+Start a Snoutbook session. Follow docs/00-meta/session-workflow.md §1:
 read the dashboard, the roadmap + active milestone, the latest devlog entry,
 and open questions. Then propose a one-line session objective based on the
 dashboard's next actions, and wait for my confirmation before implementing.

@@ -5,15 +5,15 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>PawID uses the camera to photograph a dog so it can be registered or identified.</string>
+	<string>Snoutbook uses the camera to photograph a dog so it can be registered or identified.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>PawID lets you choose a dog photo from your library to register or identify a dog.</string>
+	<string>Snoutbook lets you choose a dog photo from your library to register or identify a dog.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>PawID notes roughly which neighbourhood a dog was seen in, so scans can tell apart look-alike dogs from different areas. Only a coarse area is ever saved — never your exact location, and never a history of where you have been.</string>
+	<string>Snoutbook notes roughly which neighbourhood a dog was seen in, so scans can tell apart look-alike dogs from different areas. Only a coarse area is ever saved — never your exact location, and never a history of where you have been.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>PawID</string>
+	<string>Snoutbook</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,8 +21,8 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>PawID</string>
-	<!-- PawID uses only HTTPS (Firebase + the AI service), which is exempt
+	<string>Snoutbook</string>
+	<!-- Snoutbook uses only HTTPS (Firebase + the AI service), which is exempt
 	     encryption. Declaring it here means App Store Connect stops asking the
 	     export-compliance question on every single upload. If the app ever adds
 	     its own cryptography beyond standard TLS, this must be revisited. -->
@@ -43,7 +43,8 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.176910634345-5shr42tc0rr7ugme39adbebha4lr3h4h</string>
+				<string>com.googleusercontent.apps.176910634345-pedp1lrrkdrlknmd6sle4fnnh7oqe0og</string>
+				<string>com.googleusercontent.apps.91690328901-4o6cq3j1hkl03jmp5cpd9nl1j9aoa0nt</string>
 			</array>
 		</dict>
 		<dict>
@@ -61,13 +62,14 @@
 			     BUG-003 to the App Store — the dev entry alone was here until
 			     2026-08-01, when ENV=prod first selected a different Firebase app.
 
-			     dev  = 1:176910634345:ios:abb53710c73506c86641f8 (pawid-app-dev2)
-			     prod = 1:91690328901:ios:56d2a5301cd17aa1c4d42c  (pawid-app-prod2)
+			     dev  = 1:176910634345:ios:569e0bf4823655876641f8 (pawid-app-dev2)
+			     prod = 1:91690328901:ios:e8434abbe97757c6c4d42c  (pawid-app-prod2)
+			     (re-registered 2026-11-13 for the bundle ID com.snoutbook.app)
 			     Keep in step with firebase_options{,_prod}.dart. -->
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>app-1-176910634345-ios-abb53710c73506c86641f8</string>
-				<string>app-1-91690328901-ios-56d2a5301cd17aa1c4d42c</string>
+				<string>app-1-176910634345-ios-569e0bf4823655876641f8</string>
+				<string>app-1-91690328901-ios-e8434abbe97757c6c4d42c</string>
 			</array>
 		</dict>
 	</array>

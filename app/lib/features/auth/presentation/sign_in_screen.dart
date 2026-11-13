@@ -94,7 +94,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ),
                   const SizedBox(height: 18),
                   Center(
-                    child: Text('PawID', style: theme.textTheme.displaySmall),
+                    child: Text('Snoutbook', style: theme.textTheme.displaySmall),
                   ),
                   const SizedBox(height: 6),
                   Center(
@@ -200,7 +200,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ],
                   ),
                   const SizedBox(height: AppSpace.m),
-                  // The beta's zero-friction path survives F-002: trying PawID
+                  // The beta's zero-friction path survives F-002: trying Snoutbook
                   // must never require a form first.
                   TextButton(
                     onPressed: busy
@@ -272,7 +272,7 @@ class AuthErrorCard extends StatelessWidget {
       AuthFailureKind.cancelled => ('🐾', 'Sign-in was cancelled.'),
       AuthFailureKind.network => (
           '📡',
-          'Couldn’t reach PawID. Check your connection and try again.',
+          'Couldn’t reach Snoutbook. Check your connection and try again.',
         ),
       // Only account deletion asks for a recent login, and that flow handles
       // this kind itself with its own re-auth screen. It cannot reach sign-in —

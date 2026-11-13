@@ -1,6 +1,6 @@
 # App Store Runbook — iOS, first submission
 
-> **Purpose:** The ordered sequence that takes PawID from this repo to a live App Store listing — every console click, every command, and the specific rejections this app is exposed to.
+> **Purpose:** The ordered sequence that takes Snoutbook from this repo to a live App Store listing — every console click, every command, and the specific rejections this app is exposed to.
 > **Class:** Stable (procedure) · **Status:** Active
 > **Up:** [Store Submission Pack](README.md) · **Related:** [Owner Tasks](owner-tasks.md) (the *human* steps) · [Prod Setup](prod-setup.md) (the *environment*) · [Release Checklist](../release-checklist.md) (the *gate*) · [Listing Copy](listing-copy.md) (the *words*) · [Data Declarations](data-declarations.md) (the *forms*) · [Release Signing](release-signing.md) (the *keys*)
 
@@ -35,7 +35,7 @@ Green, measured today, not remembered:
 | `flutter analyze lib test integration_test test_driver` | no issues |
 | AI service | 108 pytest pass · `ruff` clean · `mypy` clean on 30 files |
 | Deployed pipeline | dev and prod both `/v1/healthz` ok → `cascade-ssdlite-frcnn-v1` + `dinov2-s-v2`, `2026-07-e` |
-| iOS bundle | `com.pawid.pawid`, display name `PawID`, deployment target 13.0, iPhone-only |
+| iOS bundle | `com.snoutbook.app`, display name `Snoutbook`, deployment target 13.0, iPhone-only |
 | Prod backend | **Live** — `pawid-app-prod2` fully provisioned, AI service at `https://pawid-ai-91690328901.asia-south1.run.app` ([prod-setup.md](prod-setup.md)) |
 | Privacy manifest | `PrivacyInfo.xcprivacy` present in the built bundle |
 | Export compliance | `ITSAppUsesNonExemptEncryption=false` — no per-upload question |
@@ -53,15 +53,15 @@ Green, measured today, not remembered:
 
 <https://developer.apple.com/programs/enroll> — US$99/year.
 
-Choose **Individual**, not Organization, unless PawID is already a registered company. Organization enrolment requires a D-U-N-S number and takes one to three *weeks*; Individual is usually approved in 24–48 hours, sometimes same-day. Enrol with the Apple ID `viraajrandhawa27@gmail.com` — that account already holds the Development certificate and team `CHU4DVSB5W`, so everything downstream lines up without a migration.
+Choose **Individual**, not Organization, unless Snoutbook is already a registered company. Organization enrolment requires a D-U-N-S number and takes one to three *weeks*; Individual is usually approved in 24–48 hours, sometimes same-day. Enrol with the Apple ID `viraajrandhawa27@gmail.com` — that account already holds the Development certificate and team `CHU4DVSB5W`, so everything downstream lines up without a migration.
 
 Nothing else in this runbook can complete until this clears. Start it before reading further.
 
-> Individual enrolment publishes under your **legal personal name** on the store listing. If PawID should appear under a brand, that is an Organization enrolment and a different (longer) timeline — decide now, because changing it later means a new account.
+> Individual enrolment publishes under your **legal personal name** on the store listing. If Snoutbook should appear under a brand, that is an Organization enrolment and a different (longer) timeline — decide now, because changing it later means a new account.
 
-### 0.2 Answer Q-002 — is "PawID" the name you are shipping?
+### 0.2 Answer Q-002 — is "Snoutbook" the name you are shipping?
 
-[Q-002](../../07-tracking/open-questions.md) is still open and the trademark is unchecked. The App Store name, the bundle ID `com.pawid.pawid`, and the keystore's `CN=PawID` all bake it in. A bundle ID **can never be changed or reused** after the first upload. Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and the App Store for "PawID" before Phase 2.
+[Q-002](../../07-tracking/open-questions.md) was answered on 2026-11-13: "PawID" was already taken on the App Store, so the app is **Snoutbook**, with the iOS bundle ID `com.snoutbook.app`. A bundle ID **can never be changed or reused** after the first upload. The trademark is still unchecked: search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) for "Snoutbook" before the store listing goes public.
 
 ### 0.3 Publish the privacy policy at a public URL
 
@@ -120,9 +120,9 @@ If it does recur, the next step is instrumentation rather than more scanning: lo
 
 <https://developer.apple.com/account/resources/identifiers> → **+** → App IDs → App.
 
-- Description: `PawID`
-- Bundle ID: **Explicit** → `com.pawid.pawid`
-- Capabilities: leave everything off. PawID uses no push, no HealthKit, no App Groups. Google Sign-In needs no entitlement — only the URL scheme already in `Info.plist`.
+- Description: `Snoutbook`
+- Bundle ID: **Explicit** → `com.snoutbook.app`
+- Capabilities: leave everything off. Snoutbook uses no push, no HealthKit, no App Groups. Google Sign-In needs no entitlement — only the URL scheme already in `Info.plist`.
 
 ### 2.2 Let Xcode create the distribution certificate
 
@@ -141,7 +141,7 @@ If only the Development identity appears, the membership has not finished activa
 
 ### 2.3 Back up what you cannot regenerate
 
-The Android upload keystore at `~/.pawid-keys/pawid-upload.jks` is outside the repo and **losing it means PawID can never be updated under `com.pawid.pawid` on Play** — no support ticket recovers it. Copy it and `app/android/key.properties` to encrypted offline storage before the first upload, not after.
+The Android upload keystore at `~/.pawid-keys/pawid-upload.jks` is outside the repo and **losing it means Snoutbook can never be updated under `com.pawid.pawid` on Play** — no support ticket recovers it. Copy it and `app/android/key.properties` to encrypted offline storage before the first upload, not after.
 
 The iOS distribution certificate is regenerable from the Apple account, so it is a lesser worry — but export the `.p12` while you are there.
 
@@ -207,7 +207,7 @@ This is also where the [Release Checklist](../release-checklist.md) § 4 device 
 
 ## Phase 5 — the App Store Connect record
 
-<https://appstoreconnect.apple.com> → Apps → **+** → New App. Platform iOS, bundle ID `com.pawid.pawid`, SKU `pawid-ios-001`.
+<https://appstoreconnect.apple.com> → Apps → **+** → New App. Platform iOS, bundle ID `com.snoutbook.app`, SKU `pawid-ios-001`.
 
 Fill in this order — the questionnaires gate the submit button:
 
@@ -249,7 +249,7 @@ Ranked by how likely they are here, not by how common they are in general.
 
 **Guideline 5.1.2 / privacy strings.** Yours are already written in human sentences rather than boilerplate, which is the usual failure. The location string in particular explains *why* coarse location is taken — keep it that way.
 
-**Guideline 2.3 — Accurate Metadata.** This is where PawID's honesty discipline pays. The listing must not promise recognition accuracy the system has not demonstrated. `field-v1` does not exist; every accuracy number measured so far comes from web photos of Western pedigree dogs, not Indian street dogs. Do not put a percentage in the description.
+**Guideline 2.3 — Accurate Metadata.** This is where Snoutbook's honesty discipline pays. The listing must not promise recognition accuracy the system has not demonstrated. `field-v1` does not exist; every accuracy number measured so far comes from web photos of Western pedigree dogs, not Indian street dogs. Do not put a percentage in the description.
 
 **Guideline 1.4.1 / 5.1.1 — safety.** An app about approaching stray animals invites a health-and-safety question. The safety notice in Settings (rabies, when to leave a dog alone, "not veterinary advice") is the answer to it, and is deliberately kept — it is why it survived when the testing banner was removed.
 

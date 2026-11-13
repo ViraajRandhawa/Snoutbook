@@ -1,4 +1,4 @@
-# The public PawID site — source
+# The public Snoutbook site — source
 
 > **Purpose:** The three pages both stores require to be reachable by an anonymous visitor, ready to publish. This folder is the *source*; the published copy lives in a separate **public** repo.
 > **Class:** Stable (published artifact) · **Status:** Written 2026-08-01, **not yet published**
@@ -18,12 +18,12 @@ Three static pages, no build step, no Jekyll, no external requests:
 This repo is **private and must stay private** — it holds the whole Dev OS including the bug registry. Publish to a separate public repo:
 
 ```bash
-gh repo create pawid-site --public --description "PawID — support, privacy and account deletion"
+gh repo create pawid-site --public --description "Snoutbook — support, privacy and account deletion"
 cd /tmp && git clone https://github.com/<user>/pawid-site && cd pawid-site
 cp <this-repo>/docs/06-operations/store-submission/site/*.html .
 cp <this-repo>/docs/06-operations/store-submission/site/style.css .
 touch .nojekyll          # serve the files verbatim; no Jekyll build
-git add -A && git commit -m "PawID public site" && git push
+git add -A && git commit -m "Snoutbook public site" && git push
 gh api -X POST repos/<user>/pawid-site/pages -f 'source[branch]=main' -f 'source[path]=/'
 ```
 

@@ -1,6 +1,6 @@
 # Release Checklist — V1
 
-> **Purpose:** The gate between "M5 looks done" and "strangers are using PawID" — every check that must pass before a release ships, in order.
+> **Purpose:** The gate between "M5 looks done" and "strangers are using Snoutbook" — every check that must pass before a release ships, in order.
 > **Class:** Stable (checklist definition; each execution is copied into a devlog entry) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [M5](../05-planning/milestones/M5-hardening-and-beta.md) · [Deployment](deployment.md) · [Goals & Metrics](../01-product/goals-and-metrics.md)
 

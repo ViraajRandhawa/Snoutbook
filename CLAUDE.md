@@ -1,6 +1,6 @@
 # CLAUDE.md — Session Bootstrap
 
-PawID: Flutter + Firebase + Python/FastAPI app giving dogs (especially Indian community dogs) a persistent digital identity. `docs/` is the single source of truth for everything.
+Snoutbook: Flutter + Firebase + Python/FastAPI app giving dogs (especially Indian community dogs) a persistent digital identity. `docs/` is the single source of truth for everything.
 
 ## At the start of every session, sync git BEFORE reading anything
 
