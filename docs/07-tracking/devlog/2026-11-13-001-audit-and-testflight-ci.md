@@ -23,6 +23,7 @@
 
 - `Info.plist` allowed landscape on iPhone. No screen was designed or tested rotated, so it is now **portrait only**.
 - **Guideline 4.8 (login services).** The app offers Google sign-in. App Review requires an equivalent privacy-preserving login (in practice, Sign in with Apple) alongside a third-party login, and the runbook's list of likely rejections does not mention it. It does not affect internal TestFlight. It should be decided before App Store submission.
+- **Flutter has moved on.** Current stable is 3.50.0, and since 3.47 it deprecates `package:flutter/material.dart` for `package:material_ui`, which turns all 33 imports into analyzer infos and fails `flutter analyze`. CI is pinned to **3.44.6**, the version the project was built on. Migrating is a separate change.
 - **FlutterFire is a major behind** (`firebase_core` 3.15.2 → Firebase iOS SDK 11.x). The first CI run will show whether it still builds cleanly under Xcode 26. Upgrade only if it does not.
 - Unchanged, and still open from August: Android keystore backup (owner task 6), Q-002 name/trademark, [BUG-032](../bugs.md) accepted, prod's orphaned test dog *Fofo*.
 
