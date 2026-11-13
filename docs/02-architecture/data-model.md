@@ -83,54 +83,38 @@ Private record of one scan attempt, written by the app after the [`/v1/analyze`]
 
 Curated content, seeded from the repo — schema and content rules owned by the [Breed Knowledge Base](../03-ai/breed-knowledge-base.md); stored fields mirror its content schema (`name`, `aliases`, `summary`, `traits`, `interaction`, `safetyNotes`, `indiaContext`, `funFacts`). **Writes:** never from clients (seed script via Admin SDK). **Reads:** public.
 
-## chatRooms/{roomId}
+## dogs/{dogId}/comments/{commentId}
 
-Added by [ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md). One breed-scoped Paw Pack Chat room. Document ID = a stable slug (`indie`, `labrador`, `pariah-mix`, …), **not** auto — so rooms are addressable, seedable, and idempotent to re-seed.
-
-| Field | Type | Notes |
-|---|---|---|
-| `name` | string | Display name, e.g. "Indie Pack" |
-| `breedId` | string? | References `breeds/{breedId}` where one exists; absent for general rooms |
-| `description` | string | One line shown under the room title |
-| `emoji` | string | Room avatar glyph — cheap identity, no image hosting |
-| `sortOrder` | number | Fixed room ordering; **not** an activity ranking ([ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) invariant 4: no ranked feed) |
-
-**Writes:** never from clients — rooms are seeded via Admin SDK (`tools/seed_chat_rooms.dart` / Admin script). **Reads:** any signed-in user.
-
-**Invariant:** the room set is a curated constant. Users cannot create rooms ([ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) invariant 6).
-
-**Deliberately absent:** `memberCount`, `messageCount`, `lastMessageAt`. Denormalized counters would need either Cloud Functions (excluded by [ADR-0004](decisions/ADR-0004-firebase-backend.md)) or client writes to a shared doc (an abuse vector: any client could forge activity). They are also engagement numbers, which invariant 1 forbids. Room previews are read with a 1-document query instead.
-
-## chatRooms/{roomId}/messages/{messageId}
-
-One message. Document ID: auto.
+Added by [ADR-0021](decisions/ADR-0021-dog-comments-replace-chat.md), replacing the chat collections of ADR-0018 (removed 2026-11-13). One comment on a dog's profile. Document ID: auto.
 
 | Field | Type | Notes |
 |---|---|---|
-| `body` | string | 1–1000 chars; cleared to `''` on tombstone |
-| `authorId` | string? | userId; **removed** on account deletion (attribution becomes "a neighbor") — mirrors `dogs.registeredBy` |
-| `authorName` | string? | Denormalized display name at post time; removed on account deletion. Denormalized because rendering a room must not fan out a `users/` read per message |
-| `createdAt` | timestamp | server-set; the only ordering |
-| `deletedAt` | timestamp? | Tombstone. Set by the author (delete-own) or maintainer. Body is cleared; the row is retained so report trails and conversation shape survive |
+| `body` | string | 1–500 chars, not blank; cleared to `''` on tombstone |
+| `authorId` | string | userId of the poster; set to `''` when the poster deletes their account |
+| `authorName` | string | Display name at post time, 1–60 chars. Copied in so showing a dog's comments needs no `users/` read per comment. Set to `a neighbor` on account deletion |
+| `createdAt` | timestamp | server-set; the only ordering (oldest first) |
+| `deletedAt` | timestamp? | Tombstone. Set when the author deletes the comment or deletes their account. The row stays so report trails survive |
 
-**Writes:** create by any signed-in user with `authorId == uid`; **update denied** (messages are not editable — an edited message defeats a report trail); delete = tombstone by author or maintainer. **Reads:** any signed-in user — **not public**, unlike dogs.
+**Writes:** create by any signed-in user with `authorId == uid`, on a dog that exists. **No edits**: the only updates are the author's tombstone and the account-deletion clear (text and name both removed). No hard deletes. **Reads:** any signed-in user, **not public**, unlike the dog. A collection-group read rule on `comments` exists for account deletion.
 
-**Invariants:** no reactions, no reply-threading, no read receipts, no edit history ([ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) invariant 1). A tombstoned message renders as "message deleted", never as its old body.
+**Invariants** ([ADR-0021](decisions/ADR-0021-dog-comments-replace-chat.md)): no likes, counts, replies or mentions; no list of comments across dogs. A tombstone renders as "Comment deleted.", never its old body.
 
 ## reports/{reportId}
 
-A write-only drop box for UGC reports. Document ID: auto.
+A write-only drop box for reports. Document ID: auto.
 
 | Field | Type | Notes |
 |---|---|---|
-| `reporterId` | string | userId; must equal the caller's uid |
-| `roomId` / `messageId` | string | What is being reported |
-| `authorId` | string? | Copied from the message at report time — survives the author deleting it |
-| `bodySnapshot` | string | Copy of the body at report time; the evidence, retained if the message is tombstoned |
+| `targetType` | string | `comment` \| `dog` |
+| `dogId` | string | The dog, or the dog the comment is on; must exist |
+| `commentId` | string? | Present only when `targetType == 'comment'` |
+| `authorId` | string? | The comment's author or the dog's registrant at report time; absent if that person has deleted their account |
+| `bodySnapshot` | string | ≤ 1000 chars. The comment text, or the dog's name, area and notes, copied at report time: the evidence, kept if the comment is deleted |
 | `reason` | string | `spam` \| `harassment` \| `hate` \| `unsafe-advice` \| `personal-info` \| `other` |
+| `reporterId` | string | userId; must equal the caller's uid |
 | `createdAt` | timestamp | server-set |
 
-**Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid** — a reporter must not be able to enumerate reports, and a reported user must never learn who reported them. Maintainer reads via Admin SDK.
+**Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid**. A reporter must not be able to list reports, and a reported person must never learn who reported them. The maintainer reads them via the Admin SDK.
 
 ## users/{userId}/blocks/{blockedUserId}
 
@@ -140,7 +124,7 @@ A client-side mute list. Document ID = the blocked userId.
 |---|---|---|
 | `createdAt` | timestamp | server-set |
 
-**Writes/Reads:** owner only. **Semantics:** blocking filters the blocked author's messages from the blocker's view *on the client*. It is not a relationship, produces no signal to the blocked user, and does not stop them posting ([ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) invariant 3). An honest limitation: a determined blocked user is still readable by anyone else, and the blocker's own client is what enforces the mute.
+**Writes/Reads:** owner only. **Semantics:** blocking hides the blocked person's comments from the blocker *on the client*. It is not a relationship, the blocked person is not told, and it does not stop them posting ([ADR-0021](decisions/ADR-0021-dog-comments-replace-chat.md)). Anyone else can still read them, and the blocker's own app is what enforces the mute.
 
 ## Cloud Storage layout
 
@@ -154,10 +138,10 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `chatRooms.sortOrder`, and `messages.createdAt` (per-room subcollection ordering). Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **chat messages persist with `authorId`/`authorName` removed** — the body survives, de-attributed. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Dog deletion:** V1 has none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.

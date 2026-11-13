@@ -25,8 +25,9 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0015](ADR-0015-versioning-scheme.md) | Versioning: app semver · API /v1 · model registry IDs · milestone tags | Accepted |
 | [ADR-0016](ADR-0016-riverpod-state-management.md) | Flutter state management: Riverpod | Accepted (confirmed at M0, F001-T3) |
 | [ADR-0017](ADR-0017-ios-first-testing.md) | iOS-first development testing, built on a Mac (dev on Windows); amends ADR-0003 workflow | Accepted |
-| [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Paw Pack Chats (breed chat rooms) enter V1; community dog directory removed; amends [Principle 1](../../01-product/product-principles.md#1-identity-not-social) | Accepted |
+| [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Paw Pack Chats (breed chat rooms) enter V1; community dog directory removed; amends [Principle 1](../../01-product/product-principles.md#1-identity-not-social) | Superseded by [ADR-0021](ADR-0021-dog-comments-replace-chat.md) (chat only; the directory removal stands) |
 | [ADR-0019](ADR-0019-background-normalized-banding.md) | Confidence bands read the top score against the field, not a fixed number; extends [ADR-0010](ADR-0010-confidence-bands.md) | Accepted |
 | [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md) | Scans always surface the closest dog; `low` band hedges instead of dead-ending; amends [ADR-0010](ADR-0010-confidence-bands.md)'s payload | Accepted |
+| [ADR-0021](ADR-0021-dog-comments-replace-chat.md) | Comments on dog profiles replace Paw Pack Chats; moderation floor for guideline 1.2; supersedes [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Accepted |
 
-Next available number: **ADR-0021**.
+Next available number: **ADR-0022**.

@@ -14,7 +14,7 @@ Deliver the write half of the product: a stranger with a phone gives a street do
 2. **Phase 2 — Capture:** [F-004](../features/F-004-photo-capture-upload.md) (photo pipeline) → [F-005](../features/F-005-nose-print-capture.md) (nose capture, builds on F-004's pipeline)
 3. **Phase 3 — The wizard:** [F-003](../features/F-003-dog-registration.md) (registration flow composing capture + details)
 4. **Phase 4 — The payoff:** [F-006](../features/F-006-dog-profile.md) (profile screen rendering what was registered)
-5. **Phase 5 — The pack:** [F-015](../features/F-015-paw-pack-chats.md) (breed chat rooms — added to M1 by [ADR-0018](../../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md); lands here because it shares F-002's identity and nothing else depends on it)
+5. **Phase 5 — Comments:** [F-016](../features/F-016-dog-comments.md) (comments on dog profiles, [ADR-0021](../../02-architecture/decisions/ADR-0021-dog-comments-replace-chat.md); replaced [F-015](../features/F-015-paw-pack-chats.md) breed chat rooms, added to M1 by ADR-0018)
 
 ## Features
 
@@ -25,7 +25,8 @@ Deliver the write half of the product: a stranger with a phone gives a street do
 | [F-005](../features/F-005-nose-print-capture.md) | Nose print capture | P1 | Active — wizard step/skip/nudge done 2026-07-17; field test (T5) remains |
 | [F-003](../features/F-003-dog-registration.md) | Dog registration flow | P1 | Active — 4-step wizard + atomic completion done 2026-07-17; real-dog registrations remain |
 | [F-006](../features/F-006-dog-profile.md) | Dog profile screen | P1 | Active — code done 2026-07-17; on-device check remains |
-| [F-015](../features/F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | P1 | Active — **live** since 2026-07-16; T9 emulator suite done 2026-07-17; T10 field test remains |
+| [F-015](../features/F-015-paw-pack-chats.md) | Paw Pack Chats (breed chat rooms) | P1 | Superseded by F-016 (2026-11-13) |
+| [F-016](../features/F-016-dog-comments.md) | Comments on dog profiles; report a dog | P1 | Active — built on PR #8, not deployed |
 
 ## Milestone-level work
 

@@ -58,7 +58,7 @@ For every type below: **Linked to the user = Yes**, **Used for tracking = No**, 
 | Identifiers | User ID | Firebase UID |
 | Location | Coarse Location | geohash-5 (~5 km); scan-time value discarded after ranking |
 | User Content | Photos or Videos | Dog photos; EXIF stripped client-side |
-| User Content | Other User Content | Chat messages, dog profiles, scan records |
+| User Content | Other User Content | Comments, dog profiles, scan records |
 
 Do **not** declare: Precise Location, Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Usage Data, Diagnostics, Advertising Data, Sensitive Info.
 
@@ -87,14 +87,14 @@ Answer honestly; the answers below reflect the app as built.
 | Question | Answer |
 |---|---|
 | Violence, sexual content, profanity, drugs, gambling | No to all |
-| **Does the app allow users to interact or exchange content?** | **Yes** — Paw Pack chat rooms |
+| **Does the app allow users to interact or exchange content?** | **Yes** — comments on dog profiles |
 | Can users share their location with other users? | **Yes, approximately** — a dog's rough area is public. No user's own location is ever shared |
 | Does the app allow purchase of digital goods? | No |
 | Is there user-generated content that is not moderated? | **Yes** — moderation is manual (report + block + maintainer triage). No automated filtering in V1 |
 
 Expected outcomes: **Play — Teen/PEGI 12** (user interaction + UGC push it above Everyone); **Apple — 12+**.
 
-> Answering "no user interaction" because chat feels minor is the single most common cause of a post-launch rating dispute. Chat exists; declare it.
+> Answering "no user interaction" because comments feel minor is the single most common cause of a post-launch rating dispute. Chat exists; declare it.
 
 ---
 
