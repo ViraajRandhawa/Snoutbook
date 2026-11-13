@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 
 API = "https://commons.wikimedia.org/w/api.php"
-UA = "PawID-fieldtest/1.0 (recognition evaluation; contact: viraajrandhawa27@gmail.com)"
+UA = "Snoutbook-fieldtest/1.0 (recognition evaluation; contact: viraajrandhawa27@gmail.com)"
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "dogset")
 
 # Individual dogs: folder -> (commons category, other-dog words that disqualify a file)

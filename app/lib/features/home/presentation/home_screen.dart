@@ -52,7 +52,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('PawID'),
+        title: const Text('Snoutbook'),
         actions: [
           // Settings replaces the bare sign-out button: sign out still lives
           // there, alongside the account deletion both stores require to be

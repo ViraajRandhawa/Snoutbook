@@ -1,4 +1,4 @@
-# PawID Flutter analyzer configuration.
+# Snoutbook Flutter analyzer configuration.
 # flutter_lints base + project strictness. `flutter analyze` must be clean —
 # warnings are treated as errors at commit time (docs/04-engineering/coding-standards.md).
 include: package:flutter_lints/flutter.yaml

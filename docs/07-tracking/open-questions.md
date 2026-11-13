@@ -10,7 +10,6 @@ Add a row the moment "we'll figure that out later" is said out loud — the row 
 
 | ID | Question | Needed by | What it unblocks / notes |
 |---|---|---|---|
-| **Q-002** | Final product name — is "PawID" the release name, or a working title? (Check trademark/Play availability before M5 listing work.) | **M5** (store listing) | Store listing, app icon/branding; a rename is cheap until screenshots exist |
 | **Q-003** | Which embedder wins the bake-off — `megadesc-t-v1` or `dinov2-s-v1` (or neither at target)? | **M2** (F-010-T2) | The entire matching stack; also resolves risk R-004 by measurement |
 | **Q-004** | Which breed classifier source — Stanford-Dogs fine-tune or ImageNet-dog-classes — behaves best under the Indie mapping? | **M2** (F-009-T4) | Breed display + soft signal quality; content label-space sync |
 | **Q-005** | Dog deletion/dispute semantics: what happens when someone demands a dog profile's removal (wrong info, contested "ownership", deceased dog)? V1 has archive-only + us as manual moderators — is that enough for the pilot? | **M5** (before strangers use it) | Deletion policy copy, moderation stance; likely a small ADR |
@@ -22,4 +21,5 @@ Add a row the moment "we'll figure that out later" is said out loud — the row 
 
 | ID | Question | Answer |
 |---|---|---|
+| **Q-002** | Final product name — is "PawID" the release name, or a working title? | **Snoutbook (2026-11-13).** "PawID" was already taken on the App Store. Chosen from names with no App Store match in India/US; the iOS bundle ID became `com.snoutbook.app` (new Firebase iOS apps in both projects). Internal names stay PawID: the repo, Firebase projects, Dart package, Android package `com.pawid.pawid`. A trademark search is still owed before the listings go public. [decision-log](decision-log.md) |
 | **Q-001** | Confirm Riverpod as state management | **Yes — confirmed at F001-T3 (2026-07-13).** All three [ADR-0016 confirmation criteria](../02-architecture/decisions/ADR-0016-riverpod-state-management.md#confirmation-criteria-to-flip-proposed--accepted-at-m0) met; ADR-0016 flipped to Accepted; [decision-log](decision-log.md) line recorded |

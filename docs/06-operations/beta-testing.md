@@ -6,7 +6,7 @@
 
 ## What this beta is
 
-PawID gives dogs — especially Indian community dogs — a persistent digital identity. The beta exercises the full V1 surface as it exists today: **introduce a friend, see the friends you've named, scan someone to find out who they are (real recognition), and talk to other caretakers in Paw Pack Chats.**
+Snoutbook gives dogs — especially Indian community dogs — a persistent digital identity. The beta exercises the full V1 surface as it exists today: **introduce a friend, see the friends you've named, scan someone to find out who they are (real recognition), and talk to other caretakers in Paw Pack Chats.**
 
 No account setup is needed: tapping **Get started** signs you in anonymously. Your identity persists on the device.
 
@@ -41,7 +41,7 @@ Known, accepted gaps are listed in [Known Limitations](../07-tracking/known-limi
 
 ## Building for iPhone (owner, on a Mac)
 
-The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `app/lib/firebase_options.dart` (`iosBundleId: com.pawid.pawid` — no `GoogleService-Info.plist` needed), camera/photo permission strings are in `Info.plist`, and the deployment target is iOS 13.0. What the Mac adds is Xcode, signing, and the cable.
+The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `app/lib/firebase_options.dart` (`iosBundleId: com.snoutbook.app` — no `GoogleService-Info.plist` needed), camera/photo permission strings are in `Info.plist`, and the deployment target is iOS 13.0. What the Mac adds is Xcode, signing, and the cable.
 
 ### One-time Mac setup (~45 min, mostly downloads)
 
@@ -70,7 +70,7 @@ The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `
 5. `open ios/Runner.xcworkspace` (the **workspace**, never the `.xcodeproj`).
 6. Xcode ▸ **Settings ▸ Accounts ▸ +** ▸ sign in with your Apple ID.
 7. Select **Runner** in the sidebar ▸ **Signing & Capabilities** tab ▸ tick **Automatically manage signing** ▸ **Team:** *your name (Personal Team)*.
-8. If Xcode complains the bundle ID `com.pawid.pawid` can't be registered (already claimed by another team), change it — e.g. `com.pawid.pawid.<yourname>` — signing is the only thing that cares; Firebase Dart-only config does not check the bundle ID at runtime.
+8. If Xcode complains the bundle ID `com.snoutbook.app` can't be registered (already claimed by another team), change it — e.g. `com.snoutbook.app.<yourname>` — signing is the only thing that cares; Firebase Dart-only config does not check the bundle ID at runtime.
 
 ### iPhone prep
 
@@ -90,5 +90,5 @@ The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `
 ### Free-Apple-ID caveats
 
 - The install **expires after 7 days** — re-run `flutter run` to re-sign. A paid Apple Developer account ($99/yr) extends this to a year and unlocks TestFlight, which is the right handover path the moment there's more than one iPhone tester ([Q-007](../07-tracking/open-questions.md) owns that decision).
-- Max 3 sideloaded apps per free team; no push entitlements (PawID doesn't use push — [scope-v1](../01-product/scope-v1.md)).
-- This produces a device run, not a distributable `.ipa` — every iPhone you want PawID on has to meet the Mac and cable once.
+- Max 3 sideloaded apps per free team; no push entitlements (Snoutbook doesn't use push — [scope-v1](../01-product/scope-v1.md)).
+- This produces a device run, not a distributable `.ipa` — every iPhone you want Snoutbook on has to meet the Mac and cable once.

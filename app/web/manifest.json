@@ -1,6 +1,6 @@
 {
-    "name": "pawid",
-    "short_name": "pawid",
+    "name": "Snoutbook",
+    "short_name": "Snoutbook",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

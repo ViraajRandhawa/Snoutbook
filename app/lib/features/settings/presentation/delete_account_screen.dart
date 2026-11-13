@@ -74,7 +74,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               Text('What stays, and why', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Dogs you registered stay in PawID. A dog is a community '
+                'Dogs you registered stay in Snoutbook. A dog is a community '
                     'identity, not your content — if a dog disappeared when '
                     'the person who named it left, the neighbourhood would '
                     'lose the dog. Your name comes off; they will read '

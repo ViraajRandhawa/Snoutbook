@@ -1,6 +1,6 @@
 /// Geohash encoding — pure Dart, no plugin, so it is unit-testable in the VM.
 ///
-/// PawID only ever encodes at **precision 5** (~4.9 km cell). That coarseness is
+/// Snoutbook only ever encodes at **precision 5** (~4.9 km cell). That coarseness is
 /// the privacy design, not a limitation: a geohash-5 says "this part of town" and
 /// cannot say more, so the app never holds a trackable position for a dog or a
 /// person ([ADR-0008], [security.md](../../../../docs/02-architecture/security.md)
@@ -10,7 +10,7 @@ library;
 
 const String _base32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
-/// The one precision PawID uses. Changing it changes what the product promises
+/// The one precision Snoutbook uses. Changing it changes what the product promises
 /// about location, so it is a constant with a decision behind it, not a default.
 const int kGeohashPrecision = 5;
 

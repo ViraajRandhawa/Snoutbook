@@ -1,4 +1,4 @@
-# PawID AI service — runtime dependencies (docs/04-engineering/dependencies.md).
+# Snoutbook AI service — runtime dependencies (docs/04-engineering/dependencies.md).
 # Exact pins (==); upgrades are deliberate chore commits reviewed against changelogs.
 # Python 3.11.  Install:  pip install -r requirements.txt
 #

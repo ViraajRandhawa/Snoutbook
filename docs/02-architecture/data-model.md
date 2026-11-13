@@ -1,6 +1,6 @@
 # Data Model
 
-> **Purpose:** The authoritative definition of every collection, document, and field in PawID — schemas, invariants, and who writes what.
+> **Purpose:** The authoritative definition of every collection, document, and field in Snoutbook — schemas, invariants, and who writes what.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Backend](backend.md) · [API Spec](api-spec.md) · [Security](security.md)
 

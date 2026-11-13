@@ -78,7 +78,7 @@ abstract class AuthRepository {
   Future<AppUser> signInWithGoogle();
 
   /// Anonymous guest session — the beta's zero-friction path, kept alongside
-  /// F-002's named accounts so a stranger can still try PawID in seconds.
+  /// F-002's named accounts so a stranger can still try Snoutbook in seconds.
   Future<AppUser> signInAsGuest();
 
   /// Fires Firebase's standard password-reset email. Completes normally even

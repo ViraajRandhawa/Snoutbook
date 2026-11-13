@@ -84,7 +84,7 @@ def _refresh_breeds(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Backfill PawID embeddings")
+    parser = argparse.ArgumentParser(description="Backfill Snoutbook embeddings")
     parser.add_argument("--limit", type=int, default=0, help="max photos (0 = all)")
     parser.add_argument("--dry-run", action="store_true", help="list photos, write nothing")
     parser.add_argument(

@@ -1,6 +1,6 @@
 # Vision
 
-> **Purpose:** States the problem PawID solves, for whom, and the experience it creates — the document every other document ultimately traces to.
+> **Purpose:** States the problem Snoutbook solves, for whom, and the experience it creates — the document every other document ultimately traces to.
 > **Class:** Permanent · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Product Principles](product-principles.md) · [Goals & Metrics](goals-and-metrics.md) · [Scope V1](scope-v1.md)
 
@@ -33,7 +33,7 @@ See Dog  →  Scan Dog  →  Meet Dog
 
 ## Who it is for
 
-| User | Situation | What PawID gives them |
+| User | Situation | What Snoutbook gives them |
 |---|---|---|
 | **The curious passerby** | Meets a dog on their street or campus | A name and a safe way to interact — familiarity instead of wariness |
 | **The community caretaker** | Feeds and watches over local dogs | A way to give "their" dogs durable identities others can discover |
@@ -41,7 +41,7 @@ See Dog  →  Scan Dog  →  Meet Dog
 
 Version 1 targets India first: the density of community dogs, the caretaker culture, and ABC-program context (ear-notching) make it the strongest validation environment. See [Goals & Metrics](goals-and-metrics.md).
 
-## What PawID is not
+## What Snoutbook is not
 
 Not a social network, not a lost-pet service, not an adoption marketplace, not a medical record. Those may earn a place in [Future Ideas](future-ideas.md); Version 1 is **identity, recognition, and discovery only** — enforced by [Scope V1](scope-v1.md).
 
@@ -49,7 +49,7 @@ Not a social network, not a lost-pet service, not an adoption marketplace, not a
 
 - On-device cameras plus modern visual embeddings make individual-animal re-identification practical without special hardware.
 - Firebase-class backends make a two-sided "register / discover" system buildable by one person.
-- India's ABC programs have normalized the idea that street dogs are *managed, known* animals — PawID makes that knowledge visible to everyone.
+- India's ABC programs have normalized the idea that street dogs are *managed, known* animals — Snoutbook makes that knowledge visible to everyone.
 
 ## The bet
 

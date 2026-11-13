@@ -334,7 +334,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Couldn’t reach PawID'), findsOneWidget);
+    expect(find.textContaining('Couldn’t reach Snoutbook'), findsOneWidget);
   });
 }
 

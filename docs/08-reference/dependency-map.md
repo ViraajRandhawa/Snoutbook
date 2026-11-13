@@ -1,6 +1,6 @@
 # Dependency Map
 
-> **Purpose:** Enumerates everything PawID depends on outside this repository — services, artifacts, accounts — with failure impact and exit options.
+> **Purpose:** Enumerates everything Snoutbook depends on outside this repository — services, artifacts, accounts — with failure impact and exit options.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Architecture Overview](../02-architecture/overview.md) · [Dependencies](../04-engineering/dependencies.md) · [Risks](../07-tracking/risks.md)
 
@@ -9,7 +9,7 @@ Package-level policy/rationale lives in [Dependencies](../04-engineering/depende
 ## Dependency graph
 
 ```
-                    ┌────────────── PawID app (device) ──────────────┐
+                    ┌────────────── Snoutbook app (device) ──────────────┐
                     │                                                 │
               Firebase Auth ── Firestore ── Cloud Storage       AI service (Cloud Run)
                     │              │              │                   │

@@ -1,10 +1,10 @@
 # Store Submission Pack
 
-> **Purpose:** Everything needed to submit PawID to the App Store and Google Play — the copy, the declarations, the signing, and an honest list of what still blocks submission.
+> **Purpose:** Everything needed to submit Snoutbook to the App Store and Google Play — the copy, the declarations, the signing, and an honest list of what still blocks submission.
 > **Class:** Derived (index + status) · **Status:** Active
 > **Up:** [Operations](../) · **Related:** [Release Checklist](../release-checklist.md) — the *gate*; this pack is the *paperwork*
 
-Assembled 2026-07-31. The [Release Checklist](../release-checklist.md) decides whether PawID is *fit* to ship; this pack is what the two consoles ask for once it is.
+Assembled 2026-07-31. The [Release Checklist](../release-checklist.md) decides whether Snoutbook is *fit* to ship; this pack is what the two consoles ask for once it is.
 
 ## Contents
 
@@ -74,7 +74,7 @@ Still outstanding: there is **no scan-result shot**, deliberately — it needs a
 
 None of this blocks **TestFlight**, and TestFlight with real users on real streets is the fastest honest way to answer R-004. It is the *public* launch this argues against.
 
-Also unanswered and needed *before* listing work: [Q-002](../../07-tracking/open-questions.md) (is "PawID" the release name? trademark unchecked), Q-005 (deletion/dispute semantics), Q-006 (scan-photo retention consent wording), Q-007 (iOS-first, Android-first, or both).
+Also unanswered and needed *before* listing work: [Q-002](../../07-tracking/open-questions.md) (is "Snoutbook" the release name? trademark unchecked), Q-005 (deletion/dispute semantics), Q-006 (scan-photo retention consent wording), Q-007 (iOS-first, Android-first, or both).
 
 ## What is ready
 
@@ -82,7 +82,7 @@ Also unanswered and needed *before* listing work: [Q-002](../../07-tracking/open
 - ✅ iOS privacy manifest `PrivacyInfo.xcprivacy`, wired into the Xcode target
 - ✅ `ITSAppUsesNonExemptEncryption=false` — stops the export question on every upload
 - ✅ Real app icons on both platforms, iOS alpha-free (stock Flutter icons are a rejection)
-- ✅ App metadata: bundle display name `PawID`, real pubspec description
+- ✅ App metadata: bundle display name `Snoutbook`, real pubspec description
 - ✅ Listing copy, privacy policy, and every console declaration, drafted from what the code does
 - ✅ iOS release builds clean (`Runner.app`, 48.9 MB); signed Android App Bundle builds and verifies as `CN=PawID`
 - ✅ **In-app account deletion** (F-014) with a typed-DELETE confirmation that states what survives before you commit

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// The cozy palette — the app's colour vocabulary in one place.
 ///
-/// Replaces the original teal utility scheme (2026-07-15). The brief: PawID is
+/// Replaces the original teal utility scheme (2026-07-15). The brief: Snoutbook is
 /// an app about dogs, and a sterile clinical surface is the wrong emotional
 /// register for "you just met a street dog and want to know who they are".
 ///

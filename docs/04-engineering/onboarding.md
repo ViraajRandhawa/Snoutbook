@@ -26,7 +26,7 @@ Read in order: [Vision](../01-product/vision.md) → [Scope V1](../01-product/sc
 ## 3. Repository & access
 
 ```powershell
-git clone <repo-url> PawID ; cd PawID
+git clone <repo-url> Snoutbook ; cd Snoutbook
 ```
 
 Access you need granted (ask the project owner): Firebase `pawid-app-dev2` project (Editor), and — for local AI-service runs — a `pawid-app-dev2` service-account key JSON. Save it **outside the repo** (e.g. `%USERPROFILE%\keys\pawid-app-dev2.json`); it must never be committed ([Environments & Secrets](environments-and-secrets.md#secrets-rules)).

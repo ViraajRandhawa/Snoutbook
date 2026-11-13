@@ -32,7 +32,7 @@ _DEFAULT_DOG_URL = "https://raw.githubusercontent.com/pytorch/hub/master/images/
 
 
 def _download(url: str, dest: Path) -> Path:
-    request = urllib.request.Request(url, headers={"User-Agent": "PawID-smoke/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Snoutbook-smoke/1.0"})
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 — fixed test URL
         dest.write_bytes(response.read())
     return dest
@@ -53,7 +53,7 @@ def _load_pipeline(settings: Settings) -> tuple[RealPipeline, InMemoryAdminStore
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="PawID real-model pipeline smoke")
+    parser = argparse.ArgumentParser(description="Snoutbook real-model pipeline smoke")
     parser.add_argument("images", nargs="*", help="dog photo paths (default: download one)")
     parser.add_argument("--detector", default="ssdlite-mnv3-v1")
     parser.add_argument("--embedder", default="dinov2-s-v1")

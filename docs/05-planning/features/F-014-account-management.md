@@ -11,7 +11,7 @@ Complete the account lifecycle honestly. Deletion is a Google Play policy requir
 
 ## User story
 
-As a user leaving PawID, I want my account and personal data genuinely gone — while the dogs I named keep their identities for the neighborhood.
+As a user leaving Snoutbook, I want my account and personal data genuinely gone — while the dogs I named keep their identities for the neighborhood.
 
 ## Scope
 
@@ -50,4 +50,4 @@ Client-driven multi-step deletion is interruptible → T3's ordering puts irreve
 
 ## Expected outcome
 
-Leaving PawID is clean and honest — and Bruno keeps his name even when the person who gave it moves on. Release-blocking compliance: satisfied.
+Leaving Snoutbook is clean and honest — and Bruno keeps his name even when the person who gave it moves on. Release-blocking compliance: satisfied.

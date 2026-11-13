@@ -64,10 +64,11 @@ class DefaultFirebaseOptions {
   );
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyDh7xpTOoShnfb6JOM3zMGeWX2V8VKRffQ',
-    appId: '1:176910634345:ios:abb53710c73506c86641f8',
+    appId: '1:176910634345:ios:569e0bf4823655876641f8',
     messagingSenderId: '176910634345',
     projectId: 'pawid-app-dev2',
     storageBucket: 'pawid-app-dev2.firebasestorage.app',
-    iosBundleId: 'com.pawid.pawid',
+    iosClientId: '176910634345-pedp1lrrkdrlknmd6sle4fnnh7oqe0og.apps.googleusercontent.com',
+    iosBundleId: 'com.snoutbook.app',
   );
 }

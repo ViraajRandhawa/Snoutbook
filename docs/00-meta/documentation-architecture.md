@@ -1,6 +1,6 @@
 # Documentation Architecture
 
-> **Purpose:** Defines how the PawID Development Operating System is structured — which documents exist, what each owns, how they connect, and how they change.
+> **Purpose:** Defines how the Snoutbook Development Operating System is structured — which documents exist, what each owns, how they connect, and how they change.
 > **Class:** Stable · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Documentation Standards](documentation-standards.md) · [Session Workflow](session-workflow.md) · [ADR-0001](../02-architecture/decisions/ADR-0001-docs-as-code-development-os.md)
 

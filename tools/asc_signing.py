@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""iOS signing for PawID without a Mac, through the App Store Connect API.
+"""iOS signing for Snoutbook without a Mac, through the App Store Connect API.
 
 The Mac is gone (2026-08-01), and with it Xcode's "Automatic signing". This
 script does the same three things Xcode did, from any machine with Python:
 
   check   Prove the API key works; show the bundle ID, distribution
           certificates, App Store profiles and the app record that exist.
-  setup   Register com.pawid.pawid if missing, create an Apple Distribution
+  setup   Register com.snoutbook.app if missing, create an Apple Distribution
           certificate from a key generated HERE, create an App Store
           provisioning profile, and write everything the CI workflow needs
           into OUT_DIR (default ~/.config/pawid-signing, chmod 700).
@@ -45,9 +45,9 @@ from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
 API = "https://api.appstoreconnect.apple.com/v1"
-BUNDLE_ID = "com.pawid.pawid"
-APP_NAME = "PawID"
-PROFILE_NAME = "PawID App Store"
+BUNDLE_ID = "com.snoutbook.app"
+APP_NAME = "Snoutbook"
+PROFILE_NAME = "Snoutbook App Store"
 
 
 def env(name: str) -> str:
@@ -127,8 +127,9 @@ def cmd_setup(args: argparse.Namespace) -> None:
     out.mkdir(parents=True, exist_ok=True)
     out.chmod(0o700)
     p12_path = out / "pawid-distribution.p12"
-    if p12_path.exists() and not args.force:
-        sys.exit(f"error: {p12_path} already exists; a second certificate is rarely what you want. --force to proceed.")
+    # With a certificate already made here, reuse it: a rename (new bundle ID)
+    # only needs a new profile. --force makes a fresh certificate instead.
+    reuse = p12_path.exists() and (out / "certificate-id").exists() and not args.force
 
     b = find_bundle_id()
     if not b:
@@ -138,33 +139,39 @@ def cmd_setup(args: argparse.Namespace) -> None:
     else:
         print(f"bundle ID {BUNDLE_ID} already registered ({b['id']})")
 
-    # The private key is born here and never leaves this machine except inside
-    # the password-protected .p12 that becomes a GitHub secret.
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    csr = (x509.CertificateSigningRequestBuilder()
-           .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "PawID Distribution"),
-                                    x509.NameAttribute(NameOID.COUNTRY_NAME, "IN")]))
-           .sign(key, hashes.SHA256()))
-    csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode()
-    cert = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {
-        "certificateType": "DISTRIBUTION", "csrContent": csr_pem}}})["data"]
-    der = base64.b64decode(cert["attributes"]["certificateContent"])
-    team = team_id_of(cert["attributes"]["certificateContent"])
-    print(f"created Apple Distribution certificate {cert['id']} for team {team}")
+    if reuse:
+        cert = call("GET", f"/certificates/{(out / 'certificate-id').read_text().strip()}")["data"]
+        team = team_id_of(cert["attributes"]["certificateContent"])
+        print(f"reusing Apple Distribution certificate {cert['id']} (team {team}, "
+              f"expires {cert['attributes']['expirationDate'][:10]})")
+    else:
+        # The private key is born here and never leaves this machine except inside
+        # the password-protected .p12 that becomes a GitHub secret.
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        csr = (x509.CertificateSigningRequestBuilder()
+               .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Snoutbook Distribution"),
+                                        x509.NameAttribute(NameOID.COUNTRY_NAME, "IN")]))
+               .sign(key, hashes.SHA256()))
+        csr_pem = csr.public_bytes(serialization.Encoding.PEM).decode()
+        cert = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {
+            "certificateType": "DISTRIBUTION", "csrContent": csr_pem}}})["data"]
+        der = base64.b64decode(cert["attributes"]["certificateContent"])
+        team = team_id_of(cert["attributes"]["certificateContent"])
+        print(f"created Apple Distribution certificate {cert['id']} for team {team}")
 
-    password = secrets.token_urlsafe(24)
-    # macOS `security import` cannot read OpenSSL-3-style PKCS#12 (AES/PBKDF2);
-    # the legacy SHA1/3DES encoding is the one it accepts.
-    enc = (serialization.PrivateFormat.PKCS12.encryption_builder()
-           .kdf_rounds(50000)
-           .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
-           .hmac_hash(hashes.SHA1())
-           .build(password.encode()))
-    p12 = pkcs12.serialize_key_and_certificates(
-        b"PawID Distribution", key, x509.load_der_x509_certificate(der), None, enc)
+        password = secrets.token_urlsafe(24)
+        # macOS `security import` cannot read OpenSSL-3-style PKCS#12 (AES/PBKDF2);
+        # the legacy SHA1/3DES encoding is the one it accepts.
+        enc = (serialization.PrivateFormat.PKCS12.encryption_builder()
+               .kdf_rounds(50000)
+               .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
+               .hmac_hash(hashes.SHA1())
+               .build(password.encode()))
+        p12 = pkcs12.serialize_key_and_certificates(
+            b"Snoutbook Distribution", key, x509.load_der_x509_certificate(der), None, enc)
 
     # An existing profile with this name would be tied to an older certificate.
-    for p in call("GET", f"/profiles?filter[name]={urllib.request.quote(PROFILE_NAME)}")["data"]:
+    for p in call("GET", f"/profiles?filter[name]={urllib.request.quote(PROFILE_NAME)}")["data"]:  # same name, older cert
         call("DELETE", f"/profiles/{p['id']}")
         print(f"deleted stale profile {p['id']}")
     prof = call("POST", "/profiles", {"data": {"type": "profiles",
@@ -175,12 +182,15 @@ def cmd_setup(args: argparse.Namespace) -> None:
     print(f"created profile '{PROFILE_NAME}' ({prof['id']}), expires {prof['attributes']['expirationDate'][:10]}")
 
     files = {
-        "pawid-distribution.p12": p12,
-        "pawid-distribution.p12.password": password.encode(),
         "pawid-appstore.mobileprovision": base64.b64decode(prof["attributes"]["profileContent"]),
         "team-id": team.encode(),
-        "certificate-id": cert["id"].encode(),
     }
+    if not reuse:
+        files.update({
+            "pawid-distribution.p12": p12,
+            "pawid-distribution.p12.password": password.encode(),
+            "certificate-id": cert["id"].encode(),
+        })
     for name, data in files.items():
         f = out / name
         f.write_bytes(data)

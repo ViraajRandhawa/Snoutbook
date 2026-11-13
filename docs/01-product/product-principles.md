@@ -8,7 +8,7 @@ When two options both seem reasonable, the option that better satisfies an earli
 
 ## 1. Identity, not social
 
-PawID gives dogs identities; it does not give humans an audience. No feeds, likes, comments, followers, or engagement mechanics — in V1 or in any feature that quietly reintroduces them. A dog's profile is about the dog.
+Snoutbook gives dogs identities; it does not give humans an audience. No feeds, likes, comments, followers, or engagement mechanics — in V1 or in any feature that quietly reintroduces them. A dog's profile is about the dog.
 
 > **Amended 2026-07-15 by [ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)** (the non-quiet path this principle demands). Breed-scoped chat rooms (Paw Pack Chats) are in V1: humans get a *place to talk*, still not an *audience*. The amendment is bounded by six invariants — no likes/reactions/counts, no user profiles, no DMs, no feed or ranking, **no comments on dog profiles ever**, and rooms are seeded not user-created. The clause that still binds absolutely: **a dog's profile is about the dog.** Anything beyond those bounds needs its own ADR.
 
@@ -16,7 +16,7 @@ PawID gives dogs identities; it does not give humans an audience. No feeds, like
 
 A wrong or overconfident answer about a street dog can get someone bitten. Therefore:
 
-- Interaction advice is always conservative; PawID never tells a user a specific dog is "safe."
+- Interaction advice is always conservative; Snoutbook never tells a user a specific dog is "safe."
 - Identification uncertainty is shown honestly (the `mid` band asks, never asserts — see [ADR-0010](../02-architecture/decisions/ADR-0010-confidence-bands.md)).
 - Rabies awareness is first-class content in India, not fine print. See [Breed Knowledge Base](../03-ai/breed-knowledge-base.md).
 

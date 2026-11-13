@@ -1,4 +1,4 @@
-"""Generate the Google Play store graphics PawID's listing is missing.
+"""Generate the Google Play store graphics Snoutbook's listing is missing.
 
 Play asks for three things the App Store does not, and refuses the listing
 without them:
@@ -141,7 +141,7 @@ def build_feature_graphic(master: Image.Image) -> Path:
     text_x = mark_x + mark_px + int(w * 0.04)
     avail = w - text_x - margin
 
-    name = "PawID"
+    name = "Snoutbook"
     # Wording tracks listing-copy.md's short description rather than inventing a
     # new claim (Principle 5 — no confidence the app has not earned).
     tag1 = "Give a street dog a name that sticks."

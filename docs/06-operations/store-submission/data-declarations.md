@@ -100,7 +100,7 @@ Expected outcomes: **Play — Teen/PEGI 12** (user interaction + UGC push it abo
 
 ## Export compliance
 
-`ITSAppUsesNonExemptEncryption = false` is now set in `app/ios/Runner/Info.plist`. PawID uses only standard HTTPS/TLS, which is exempt. This stops App Store Connect asking on every upload. If PawID ever ships its own cryptography, this must be revisited.
+`ITSAppUsesNonExemptEncryption = false` is now set in `app/ios/Runner/Info.plist`. Snoutbook uses only standard HTTPS/TLS, which is exempt. This stops App Store Connect asking on every upload. If Snoutbook ever ships its own cryptography, this must be revisited.
 
 ---
 

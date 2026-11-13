@@ -11,7 +11,7 @@
 //
 //   dart pub global activate flutterfire_cli
 //   flutterfire configure --project=pawid-app-prod2 \
-//     --out=lib/firebase_options_prod.dart --ios-bundle-id=com.pawid.pawid
+//     --out=lib/firebase_options_prod.dart --ios-bundle-id=com.snoutbook.app
 //
 // These are client API keys. They are public by design — a Firebase web/mobile
 // API key identifies the project, it does not authorize anything. Access is
@@ -36,7 +36,7 @@ class ProdFirebaseOptions {
         return ios;
       default:
         throw UnsupportedError(
-          'PawID prod is configured for iOS, Android and web only — '
+          'Snoutbook prod is configured for iOS, Android and web only — '
           '$defaultTargetPlatform has no registered Firebase app.',
         );
     }
@@ -61,10 +61,11 @@ class ProdFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyD6HQML3_OWjZOXrYZPPL2yvpHZisklTzo',
-    appId: '1:91690328901:ios:56d2a5301cd17aa1c4d42c',
+    appId: '1:91690328901:ios:e8434abbe97757c6c4d42c',
     messagingSenderId: '91690328901',
     projectId: 'pawid-app-prod2',
     storageBucket: 'pawid-app-prod2.firebasestorage.app',
-    iosBundleId: 'com.pawid.pawid',
+    iosClientId: '91690328901-4o6cq3j1hkl03jmp5cpd9nl1j9aoa0nt.apps.googleusercontent.com',
+    iosBundleId: 'com.snoutbook.app',
   );
 }

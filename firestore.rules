@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// PawID security rules. Aligned with docs/02-architecture/data-model.md access
+// Snoutbook security rules. Aligned with docs/02-architecture/data-model.md access
 // columns and docs/02-architecture/security.md.
 //
 // The client is untrusted (security.md § trust boundary): these rules must hold

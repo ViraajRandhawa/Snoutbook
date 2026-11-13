@@ -128,7 +128,7 @@ Verified 2026-07-31: `Runner.app`, 48.7 MB. This compiles and links the exact re
 ### Once the membership exists
 
 1. In Xcode → Settings → Accounts, sign in and let Xcode create the Apple Distribution certificate.
-2. Register the bundle ID `com.pawid.pawid` on developer.apple.com (it is already set in the project).
+2. Register the bundle ID `com.snoutbook.app` on developer.apple.com (done 2026-11-13 by `tools/asc_signing.py setup`).
 3. Create the app record in App Store Connect.
 4. Build and upload:
 

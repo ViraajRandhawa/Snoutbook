@@ -52,4 +52,4 @@ Standard DoD + the privacy assertion (AC1) wired into the standard test suite so
 
 ## Expected outcome
 
-Every image PawID ever uploads is small, fast, and metadata-clean by construction — and three features share one tested pipeline instead of three divergent ones.
+Every image Snoutbook ever uploads is small, fast, and metadata-clean by construction — and three features share one tested pipeline instead of three divergent ones.

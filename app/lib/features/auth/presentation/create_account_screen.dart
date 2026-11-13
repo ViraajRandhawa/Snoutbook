@@ -60,7 +60,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                 children: [
                   Text(
                     'Your name is how neighbours see you — “Registered by …” '
-                    'on the dogs you give a home in PawID.',
+                    'on the dogs you give a home in Snoutbook.',
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: AppColors.mocha, height: 1.4),
                   ),

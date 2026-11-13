@@ -5,7 +5,7 @@
 	<!--
 	  App-level privacy manifest (Apple requires one to submit; App Store Connect
 	  builds the Privacy Nutrition Label from this plus each SDK's own manifest).
-	  Plugins ship their own — this file declares only what PawID itself collects
+	  Plugins ship their own — this file declares only what Snoutbook itself collects
 	  and which required-reason APIs the app target calls.
 
 	  Keep this in step with docs/06-operations/store-submission/ (the Play Data

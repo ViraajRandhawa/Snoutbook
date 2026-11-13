@@ -1,6 +1,6 @@
 # Reference Material
 
-> **Purpose:** Curated pointers to external knowledge — papers, datasets, platform docs, and domain sources — with a note on why each matters to PawID.
+> **Purpose:** Curated pointers to external knowledge — papers, datasets, platform docs, and domain sources — with a note on why each matters to Snoutbook.
 > **Class:** Living · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Model Registry](../03-ai/model-registry.md) · [AI Roadmap](../03-ai/ai-roadmap.md) · [Breed Knowledge Base](../03-ai/breed-knowledge-base.md)
 

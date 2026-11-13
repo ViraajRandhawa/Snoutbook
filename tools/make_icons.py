@@ -1,4 +1,4 @@
-"""Generate the PawID app-icon set for iOS and Android from one drawn master.
+"""Generate the Snoutbook app-icon set for iOS and Android from one drawn master.
 
 Replaces Flutter's stock icon, which both stores flag (and Apple rejects). The
 mark is a paw whose main pad carries fingerprint ridges — paw + fingerprint is
