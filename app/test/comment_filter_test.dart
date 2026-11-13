@@ -52,6 +52,6 @@ void main() {
 
   test('the message does not repeat the word', () {
     expect(kFilteredCommentMessage, 'Your comment has words we don’t allow. '
-        'Please change it.');
+        'Please change them and try again.');
   });
 }

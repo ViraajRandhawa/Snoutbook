@@ -336,8 +336,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Before you comment'), findsOneWidget);
       expect(find.textContaining(kCommentsContactEmail), findsOneWidget);
-      await tester.ensureVisible(find.text('Agree'));
-      await tester.tap(find.text('Agree'));
+      await tester.ensureVisible(find.text('I agree'));
+      await tester.tap(find.text('I agree'));
       await tester.pumpAndSettle();
       expect(repo.posted.single.body, 'Fed him today');
       expect(rules.agreed, {'me'});
@@ -391,7 +391,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.reports.single.commentId, 'c1');
       expect(repo.reports.single.reason, ReportReason.harassment);
-      expect(find.text('Report sent. We will review it.'), findsOneWidget);
+      expect(find.text('Thanks for letting us know. We’ll review it.'), findsOneWidget);
     });
 
     testWidgets('long-press someone else\'s comment to block them',

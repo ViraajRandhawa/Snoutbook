@@ -122,7 +122,7 @@ class _ScanBody extends StatelessWidget {
             loading: () => const _Analyzing(),
             error: (error, _) => _ResultMessage(
               emoji: '😵',
-              title: 'Something went wrong',
+              title: 'Sorry, something went wrong',
               subtitle: failureSubtitle(error),
               onReset: onReset,
             ),
@@ -185,22 +185,22 @@ class _ScanResultView extends StatelessWidget {
       final (emoji, title, subtitle) = switch (result.rejectionReason) {
         RejectionReason.noDog => (
           '🔍',
-          'No dog found',
-          'Couldn’t find a dog in that photo. Try getting closer.',
+          'We can’t see a dog',
+          'We couldn’t find a dog in that photo. Try getting a little closer.',
         ),
         RejectionReason.tooBlurry => (
           '📸',
-          'Too blurry',
-          'Hold the camera steady and try again.',
+          'That’s a bit blurry',
+          'Hold your phone steady and try again.',
         ),
         RejectionReason.tooSmall => (
           '🔍',
-          'Too far away',
+          'That’s a bit far away',
           'Get closer so the dog fills more of the frame.',
         ),
         _ => (
           '🤔',
-          'Couldn’t read that photo',
+          'We couldn’t read that photo',
           'Try again.',
         ),
       };
@@ -220,15 +220,15 @@ class _ScanResultView extends StatelessWidget {
       return result.serviceHadCandidates
           ? _ResultMessage(
               emoji: '🔄',
-              title: 'Couldn’t load the match',
-              subtitle: 'We found possible matches but couldn’t load their '
+              title: 'Sorry, we couldn’t load the match',
+              subtitle: 'We found dogs that might be them but couldn’t load their '
                   'profiles. Check your connection and try again.',
               onReset: onReset,
             )
           : _ResultMessage(
               emoji: '🐾',
-              title: 'No match',
-              subtitle: 'No dogs are registered around here yet.',
+              title: 'We don’t know this one yet',
+              subtitle: 'Register them so others can find them.',
               onReset: onReset,
               extraAction: _registerButton(context),
             );
@@ -245,19 +245,19 @@ class _ScanResultView extends StatelessWidget {
     final (emoji, heading, blurb) = switch (result.outcome) {
       ScanOutcome.match => (
         '🎉',
-        'Match found',
-        'This is very likely the same dog.',
+        'We know this dog',
+        'This is very likely ${dog.name}.',
       ),
       ScanOutcome.weak => (
         '🤔',
-        'Closest match',
-        'The closest registered dog, but the likeness is weak. Treat it as a '
-            'maybe.',
+        'Not sure about this one',
+        '${dog.name} is the closest we have, but they don’t look very alike. '
+            'Treat it as a maybe.',
       ),
       _ => (
         '🤔',
-        'Possible match',
-        'This might be the same dog. Compare the photos.',
+        'Looks like a match',
+        'This might be ${dog.name}. Compare the photos to be sure.',
       ),
     };
 
@@ -361,8 +361,7 @@ class _ScanResultView extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'This may be a different dog. If it’s new, register it so it’s '
-              'recognised next time.',
+              'Not the same dog? Register them so they’re recognised next time.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppColors.cocoa,
               ),

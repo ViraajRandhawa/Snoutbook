@@ -317,8 +317,8 @@ class _CameraProblem extends StatelessWidget {
     final (emoji, title, subtitle) = switch (reason) {
       'denied' => (
           '🔒',
-          'Camera access is off',
-          'Turn it on in Settings, or choose a photo.',
+          'We can’t use your camera',
+          'Turn on camera access in Settings, or choose a photo instead.',
         ),
       'no-camera' => (
           '📷',
@@ -327,7 +327,7 @@ class _CameraProblem extends StatelessWidget {
         ),
       _ => (
           '😵',
-          'The camera didn’t open',
+          'Sorry, the camera didn’t open',
           'Try again, or choose a photo.',
         ),
     };

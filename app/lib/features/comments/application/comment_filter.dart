@@ -15,7 +15,7 @@ library;
 
 /// Shown when a comment is blocked. Plain, and does not repeat the word.
 const kFilteredCommentMessage =
-    'Your comment has words we don’t allow. Please change it.';
+    'Your comment has words we don’t allow. Please change them and try again.';
 
 /// Whole words. A comment is blocked if any word in it is one of these.
 const _words = <String>[

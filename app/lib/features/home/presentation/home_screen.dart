@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/auth/app_user.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../my_dogs/application/my_dogs_providers.dart';
 
 /// HOME (S-04). The hub: scan a dog you've met, register a new one, or look
@@ -12,6 +14,16 @@ import '../../my_dogs/application/my_dogs_providers.dart';
 /// [Principle 3](docs/01-product/product-principles.md) governs this screen —
 /// the scan is the product, so it gets the hero and everything else is a peer
 /// below it.
+/// The first name to greet [user] by, or null when there is no real name:
+/// signed out, or only the generated pseudonym ("Sunny Neighbour"), which
+/// would read as "Hi, Sunny".
+String? greetingName(AppUser? user) {
+  if (user == null) return null;
+  final name = user.displayName.trim();
+  if (name.isEmpty || name == pseudonymFor(user.uid)) return null;
+  return name.split(RegExp(r'\s+')).first;
+}
+
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -26,6 +38,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           data: (dogs) => dogs.length,
           orElse: () => null,
         );
+    final firstName = greetingName(ref.watch(authControllerProvider).value);
 
     return Scaffold(
       appBar: AppBar(
@@ -46,6 +59,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.xl),
           children: [
+            if (firstName != null) ...[
+              Text(
+                'Hi, $firstName',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: AppSpace.m),
+            ],
             const _ScanHero(),
             const SizedBox(height: 14),
             _ActionCard(
@@ -120,7 +140,7 @@ class _ScanHero extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'See if it’s already registered.',
+                        'See if someone has registered them already.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.white.withValues(alpha: 0.92),
                         ),

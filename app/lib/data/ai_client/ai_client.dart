@@ -92,7 +92,7 @@ class AiClient {
       streamed = await _httpClient.send(request);
     } on Exception catch (e) {
       throw AiClientException(
-        'Couldn’t connect. Check your connection and try again. '
+        'Sorry, we couldn’t connect. Check your connection and try again. '
         '(${e.runtimeType})',
       );
     }
@@ -108,7 +108,7 @@ class AiClient {
         body = jsonDecode(response.body) as Map<String, dynamic>;
       } on Object {
         throw const AiClientException(
-          'The server sent a reply the app couldn’t read. Try again.',
+          'Sorry, we got a reply we couldn’t read. Try again.',
         );
       }
       return _toScanResult(body, candidates);
@@ -149,7 +149,7 @@ class AiClient {
     }
 
     throw AiClientException(
-      'Something went wrong on our side (${response.statusCode}'
+      'Sorry, something went wrong on our side (${response.statusCode}'
       '${error != null ? ' ${error.code}' : ''}). Try again in a minute.',
     );
   }

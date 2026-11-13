@@ -54,7 +54,7 @@ class DogProfileScreen extends ConsumerWidget {
       body: dog.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const _NotFound(
-          message: 'Couldn’t load this dog right now. '
+          message: 'Sorry, we couldn’t load this dog right now. '
               'Check your connection and try again.',
         ),
         data: (d) => d == null
@@ -175,8 +175,8 @@ class _Profile extends ConsumerWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'People have marked this dog as one to avoid. Don’t '
-                    'approach it or feed it by hand.',
+                    'People have marked this dog as one to avoid. Please don’t '
+                    'approach them or feed them by hand.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onErrorContainer,
                       height: 1.4,
@@ -423,7 +423,8 @@ class _NoseNudge extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'No nose print yet. Adding one helps identify this dog later.',
+              'No nose print yet. Nose prints aren’t used to identify dogs '
+              'today. We’re saving them so a future version can.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
             ),
           ),
@@ -576,7 +577,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Couldn’t save — check your connection.')),
+              content: Text('Sorry, that didn’t save. Check your connection and try again.')),
         );
       }
     }

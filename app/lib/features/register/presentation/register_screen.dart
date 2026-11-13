@@ -100,7 +100,7 @@ class _SubmitButton extends ConsumerWidget {
           await ref.read(registerControllerProvider.notifier).submit(draft);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${draft.details.name} registered')),
+        SnackBar(content: Text('${draft.details.name} is registered. Thank you!')),
       );
       context.pushReplacement('/dog/$id');
     } catch (_) {
@@ -147,7 +147,7 @@ class _PhotosStep extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       children: [
         Text(
-          'Add 2–5 clear photos: whole body, face and any markings.',
+          'Add 2–5 clear photos of them: whole body, face and any markings.',
           style: theme.textTheme.bodyMedium
               ?.copyWith(color: AppColors.mocha, height: 1.4),
         ),
@@ -282,11 +282,11 @@ class _NoseStep extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Skip the nose print?'),
-        // Honest copy (F-005 T4): helps future identification — no overclaim
-        // about what today's app does with it.
+        // Honest copy (F-005 T4, ADR-0009): nose prints are stored now and
+        // matched later; nothing today identifies a dog by its nose.
         content: const Text(
-          'A nose print helps identify this dog later. You can add one from '
-          'the profile at any time.',
+          'Nose prints aren’t used to identify dogs yet. We’re saving them so '
+          'a future version can. You can add one from their profile any time.',
         ),
         actions: [
           TextButton(
@@ -316,7 +316,8 @@ class _NoseStep extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       children: [
         Text(
-          'Take up to 3 close-ups of the nose, filling the frame.',
+          'Get close and take up to 3 photos of their nose. Let it fill the '
+          'frame.',
           style: theme.textTheme.bodyMedium
               ?.copyWith(color: AppColors.mocha, height: 1.4),
         ),
@@ -602,8 +603,8 @@ class _ConfirmStep extends ConsumerWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'Couldn’t register. Check your connection and try again. What '
-              'you entered is still here.',
+              'Sorry, that didn’t go through. Check your connection and try '
+              'again. Everything you entered is still here.',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onErrorContainer),
             ),
@@ -639,7 +640,7 @@ class _ConfirmStep extends ConsumerWidget {
         _SummaryRow(
           'Nose print',
           wizard.nosePhotos.isEmpty
-              ? 'Skipped. Add it later from the profile.'
+              ? 'Skipped. You can add it later from their profile.'
               : '${wizard.nosePhotos.length} photo${wizard.nosePhotos.length == 1 ? '' : 's'}',
         ),
         if (wizard.temperamentTags.isNotEmpty)

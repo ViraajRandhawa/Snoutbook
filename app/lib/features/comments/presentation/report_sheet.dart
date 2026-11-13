@@ -57,8 +57,8 @@ Future<void> reportWithReason(
     SnackBar(
       content: Text(
         ok
-            ? 'Report sent. We will review it.'
-            : 'Couldn’t send the report. Try again.',
+            ? 'Thanks for letting us know. We’ll review it.'
+            : 'Sorry, your report didn’t go through. Try again.',
       ),
     ),
   );

@@ -61,7 +61,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         _ => ListView(
             padding: const EdgeInsets.all(AppSpace.l),
             children: [
-              Text('This cannot be undone.', style: text.titleMedium),
+              Text('You can’t undo this.', style: text.titleMedium),
               const SizedBox(height: AppSpace.m),
               Text('What gets deleted', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
@@ -187,7 +187,7 @@ class _Reauth extends StatelessWidget {
         Text('One last check', style: text.titleMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'Your data has been deleted. Confirm it’s you to close the account.',
+          'Your data is deleted. Confirm it’s you and we’ll close your account.',
           style: text.bodyMedium?.copyWith(color: AppColors.mocha),
         ),
         const SizedBox(height: AppSpace.m),

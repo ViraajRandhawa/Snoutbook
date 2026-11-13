@@ -37,11 +37,11 @@ class CommentRulesSheet extends StatelessWidget {
   const CommentRulesSheet({super.key});
 
   static const rules = <String>[
-    'Be decent to people, including when you disagree.',
+    'Be kind to people, even when you disagree.',
     'No abuse, slurs, threats or spam.',
     'Don’t post anyone’s phone number, address or other personal details, '
         'including your own.',
-    'Don’t tell people a dog is safe. Say what happened to you instead.',
+    'Don’t tell people a dog is safe. Share your own experience instead.',
     'Anyone can report a comment. We review every report and remove comments '
         'that break these rules.',
     'Press and hold a comment to report it or to block the person who wrote '
@@ -78,12 +78,12 @@ class CommentRulesSheet extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: AppSpace.xs),
-              Text('Questions or problems: $kCommentsContactEmail',
+              Text('Questions or problems? Write to $kCommentsContactEmail',
                   style: body),
               const SizedBox(height: AppSpace.l),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Agree'),
+                child: const Text('I agree'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, false),

@@ -30,7 +30,7 @@ class MyDogsScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => const _Message(
           emoji: '🌧️',
-          title: 'Couldn’t load your dogs',
+          title: 'Sorry, we couldn’t load your dogs',
           subtitle: 'Check your connection and try again.',
         ),
         data: (list) {
@@ -38,7 +38,7 @@ class MyDogsScreen extends ConsumerWidget {
             return _Message(
               emoji: '🐕',
               title: 'No dogs yet',
-              subtitle: 'Dogs you register show up here.',
+              subtitle: 'Dogs you register will show up here.',
               action: FilledButton.icon(
                 onPressed: () => context.push('/register'),
                 icon: const Icon(Icons.add_rounded),

@@ -267,7 +267,7 @@ class AuthErrorCard extends StatelessWidget {
       // their afternoon.
       AuthFailureKind.signInDisabled => (
           '🔌',
-          'This sign-in option isn’t available right now. Try another one.',
+          'Sorry, this sign-in option isn’t available right now. Try another one.',
         ),
       AuthFailureKind.invalidCredentials => (
           '🔑',
@@ -290,7 +290,7 @@ class AuthErrorCard extends StatelessWidget {
       AuthFailureKind.cancelled => ('🐾', 'Sign-in was cancelled.'),
       AuthFailureKind.network => (
           '📡',
-          'Couldn’t reach Snoutbook. Check your connection and try again.',
+          'Sorry, we couldn’t reach Snoutbook. Check your connection and try again.',
         ),
       // Only account deletion asks for a recent login, and that flow handles
       // this kind itself with its own re-auth screen. It cannot reach sign-in —
@@ -302,7 +302,7 @@ class AuthErrorCard extends StatelessWidget {
         ),
       AuthFailureKind.unknown => (
           '😵',
-          'Something went wrong signing in. Try again.',
+          'Sorry, something went wrong signing in. Try again.',
         ),
     };
 

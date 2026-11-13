@@ -39,7 +39,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'Shown on dogs you register.',
+                  'Others see this on dogs you register.',
                   style: text.bodySmall?.copyWith(color: AppColors.mocha),
                 ),
                 const SizedBox(height: AppSpace.s),
@@ -65,8 +65,8 @@ class SettingsScreen extends ConsumerWidget {
             title: 'Safety',
             child: Text(
               'The tips in Snoutbook are general guidance, not veterinary or '
-              'medical advice. Leave a dog alone if it’s eating, sleeping, '
-              'hurt or with puppies. If you’re bitten or scratched, wash the '
+              'medical advice. Please give a dog space if they’re eating, '
+              'sleeping, hurt or with puppies. If you’re bitten or scratched, wash the '
               'wound well and go to an anti-rabies clinic or a doctor straight '
               'away.',
               style: text.bodySmall?.copyWith(color: AppColors.mocha),

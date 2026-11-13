@@ -55,7 +55,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
         setState(() => _error = kFilteredCommentMessage);
       case PostResult.failed:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Couldn’t post your comment. Try again.')),
+          const SnackBar(content: Text('Sorry, your comment didn’t go through. Try again.')),
         );
       case PostResult.invalid:
         break;
@@ -81,7 +81,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
             padding: EdgeInsets.symmetric(vertical: AppSpace.s),
             child: LinearProgressIndicator(),
           ),
-          error: (_, _) => Text('Couldn’t load comments.', style: quiet),
+          error: (_, _) => Text('Sorry, we couldn’t load comments.', style: quiet),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
               : Column(
@@ -191,7 +191,7 @@ class _CommentTile extends ConsumerWidget {
                 leading: const Icon(Icons.delete_outline_rounded,
                     color: AppColors.danger),
                 title: const Text('Delete comment'),
-                subtitle: const Text('It will show as deleted.'),
+                subtitle: const Text('It’ll show as deleted.'),
                 onTap: () => Navigator.pop(sheetContext, _CommentAction.delete),
               )
             else ...[
@@ -207,7 +207,7 @@ class _CommentTile extends ConsumerWidget {
                       const Icon(Icons.block_rounded, color: AppColors.mocha),
                   title: Text('Block $_name'),
                   subtitle: const Text(
-                      'You won’t see their comments. They are not told.'),
+                      'You won’t see their comments, and they won’t be told.'),
                   onTap: () =>
                       Navigator.pop(sheetContext, _CommentAction.block),
                 ),
@@ -226,7 +226,7 @@ class _CommentTile extends ConsumerWidget {
       case _CommentAction.delete:
         final ok = await controller.deleteOwn(comment.id);
         if (!ok && context.mounted) {
-          _say(context, 'Couldn’t delete your comment. Try again.');
+          _say(context, 'Sorry, we couldn’t delete your comment. Try again.');
         }
       case _CommentAction.block:
         final ok = await controller.block(comment.authorId!);
@@ -235,7 +235,7 @@ class _CommentTile extends ConsumerWidget {
             context,
             ok
                 ? 'Blocked. You won’t see their comments.'
-                : 'Couldn’t block. Try again.',
+                : 'Sorry, that didn’t work. Try again.',
           );
         }
     }

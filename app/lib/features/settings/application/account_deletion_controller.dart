@@ -64,11 +64,11 @@ class AccountDeletionController extends Notifier<DeletionState> {
       state = switch (e.kind) {
         AuthFailureKind.requiresRecentLogin => const DeletionNeedsReauth(),
         AuthFailureKind.network => const DeletionFailed(
-            'Couldn’t connect. Your account hasn’t been deleted. Check your '
+            'Sorry, we couldn’t connect. Your account hasn’t been deleted. Check your '
             'connection and try again.',
           ),
         _ => const DeletionFailed(
-            'Something went wrong. Your account isn’t fully deleted yet. Try '
+            'Sorry, something went wrong. Your account isn’t fully deleted yet. Try '
             'again.',
           ),
       };
@@ -77,7 +77,7 @@ class AccountDeletionController extends Notifier<DeletionState> {
       // the honest phrasing: some steps may have succeeded, and retrying is
       // both safe and the right move.
       state = const DeletionFailed(
-        'Something went wrong. Your account isn’t fully deleted yet. Try '
+        'Sorry, something went wrong. Your account isn’t fully deleted yet. Try '
         'again and it will continue where it stopped.',
       );
     }
