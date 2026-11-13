@@ -22,8 +22,8 @@ enum DeletionStep {
   /// community identities that outlive their registrant (ADR-0012).
   dogs,
 
-  /// Chat messages keep their body and lose their author (ADR-0018).
-  messages,
+  /// Comments lose both their text and their author (F-016).
+  comments,
 
   /// `users/{uid}` and its private `blocks/*` subcollection.
   profile,
@@ -37,7 +37,7 @@ extension DeletionStepCopy on DeletionStep {
   String get label => switch (this) {
         DeletionStep.scans => 'Deleting your scan history…',
         DeletionStep.dogs => 'Removing your name from dogs you registered…',
-        DeletionStep.messages => 'Removing your name from your messages…',
+        DeletionStep.comments => 'Deleting your comments…',
         DeletionStep.profile => 'Deleting your profile…',
         DeletionStep.authRecord => 'Closing your account…',
       };
@@ -67,8 +67,9 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   /// Firestore caps a batch at 500 writes; stay clear of it.
   static const _batchLimit = 400;
 
-  /// What a de-attributed dog or message shows instead of a name. The dog
-  /// profile and chat UIs render this; it is not a magic value they parse.
+  /// What a de-attributed dog or comment shows instead of a name. The dog
+  /// profile and comments UIs render this; it is not a magic value they parse.
+  /// Mirrored in `firestore.rules` (validDeattribution on comments).
   static const deletedAttribution = 'a neighbor';
 
   @override
@@ -82,8 +83,8 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
     onProgress?.call(DeletionStep.dogs);
     await _deattributeDogs(uid);
 
-    onProgress?.call(DeletionStep.messages);
-    await _deattributeMessages(uid);
+    onProgress?.call(DeletionStep.comments);
+    await _deleteComments(uid);
 
     onProgress?.call(DeletionStep.profile);
     await _deleteProfile(uid);
@@ -124,17 +125,24 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
     );
   }
 
-  /// Messages keep their body and lose their author. A collection-group query,
-  /// because messages live under `chatRooms/{roomId}/messages` — it needs the
-  /// `messages.authorId` index override in `firestore.indexes.json`.
-  Future<void> _deattributeMessages(String uid) async {
+  /// Comments lose their text and their author, including comments the user
+  /// had already deleted (those still carry the name). They are tombstoned,
+  /// not hard-deleted, so reports keep pointing at something; the rules allow
+  /// exactly this change (`validCommentDeattribution`). A collection-group
+  /// query, because comments live under each dog: it needs the
+  /// `comments.authorId` index override in `firestore.indexes.json` and the
+  /// `/{path=**}/comments` read rule.
+  Future<void> _deleteComments(String uid) async {
     final snap =
-        await _db.collectionGroup('messages').where('authorId', isEqualTo: uid).get();
+        await _db.collectionGroup('comments').where('authorId', isEqualTo: uid).get();
     await _commitInBatches(
       snap.docs.map(
         (d) => (
           d.reference,
-          <String, Object?>{'authorId': '', 'authorName': deletedAttribution},
+          commentDeletionUpdate(
+            alreadyDeleted: d.data().containsKey('deletedAt'),
+            deletedAt: FieldValue.serverTimestamp(),
+          ),
         ),
       ),
     );
@@ -168,6 +176,20 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
     if (n > 0) await batch.commit();
   }
 }
+
+/// The update account deletion writes to one of the user's comments. A comment
+/// already deleted keeps its original `deletedAt` (the rules refuse a new one);
+/// a live one is stamped with [deletedAt], normally the server timestamp.
+Map<String, Object?> commentDeletionUpdate({
+  required bool alreadyDeleted,
+  required Object deletedAt,
+}) =>
+    {
+      'body': '',
+      'authorId': '',
+      'authorName': FirestoreAccountDeletionRepository.deletedAttribution,
+      if (!alreadyDeleted) 'deletedAt': deletedAt,
+    };
 
 /// Real repo by default; tests override with a fake.
 final accountDeletionRepositoryProvider = Provider<AccountDeletionRepository>(

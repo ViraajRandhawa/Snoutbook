@@ -69,6 +69,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 'Your account — you will not be able to sign in again.',
                 'Your scan history and the photos you took while scanning.',
                 'Your profile and your block list.',
+                'Your comments.',
               ]),
               const SizedBox(height: AppSpace.m),
               Text('What stays, and why', style: text.labelLarge),
@@ -81,10 +82,6 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                     '"Registered by a neighbor".',
                 'Because nobody is attached to those dogs any more, they can '
                     'no longer be edited by anyone.',
-                'The text of your chat messages stays, with your name removed. '
-                    'Deleting the words would tear holes in other people\'s '
-                    'conversations. If you want specific messages gone, delete '
-                    'them yourself first, then come back here.',
               ]),
               const SizedBox(height: AppSpace.l),
               Text('Type $_phrase to confirm', style: text.labelLarge),

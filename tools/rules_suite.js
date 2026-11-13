@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Hermetic Firestore rules suite (F015-T9, F002-T5, F003-T7 rules slices).
+ * Hermetic Firestore rules suite (F002-T5, F003-T7, F-014, F-016 rules slices).
  *
  * Runs `firestore.rules` against the LOCAL EMULATOR — no network beyond the
  * one-time emulator download, no live project, no seeded prod data, repeatable
- * on every rules change. This is the regression suite TD-CHAT-RULES owed;
- * `tools/probe_chat_rules.js` remains as an occasional smoke test that the
- * DEPLOYED rules match this file.
+ * on every rules change. CI runs it on every PR that touches firestore.rules
+ * or tools/ (.github/workflows/rules.yml).
  *
  * Run via the gate script (starts/stops the emulator around it):
  *
@@ -14,7 +13,7 @@
  *
  * Covers every collection in the M1 access table
  * (docs/02-architecture/security.md#authorization-firestore--storage-rules):
- * dogs + photos, users + blocks, scans, breeds, chatRooms + messages, reports.
+ * dogs + photos + comments, users + blocks, scans, breeds, reports.
  */
 
 const fs = require('node:fs');
@@ -34,6 +33,9 @@ const {
   updateDoc,
   deleteDoc,
   writeBatch,
+  query,
+  where,
+  collectionGroup,
   serverTimestamp,
 } = require('firebase/firestore');
 
@@ -67,8 +69,6 @@ async function expectAllowed(name, fn) {
   }
 }
 
-const ROOM = 'everyone';
-
 async function main() {
   // Under `firebase emulators:exec` the emulator address arrives in the
   // environment; fail loudly if someone runs this bare against nothing.
@@ -95,17 +95,11 @@ async function main() {
   });
   await testEnv.clearFirestore();
 
-  // Fixtures the rules read: a seeded room (message create checks the room
-  // exists), dogs owned by alice (one already carrying AI output), a breed.
+  // Fixtures the rules read: dogs owned by alice (one already carrying AI
+  // output; comment and report create check the dog exists), a breed.
   // Seeded exactly as the Admin SDK would — rules disabled.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'chatRooms', ROOM), {
-      name: 'Everyone',
-      description: 'seed',
-      emoji: '🐾',
-      sortOrder: 1,
-    });
     await setDoc(doc(db, 'dogs', 'dog-alice'), {
       name: 'Bruno',
       status: 'active',
@@ -475,175 +469,250 @@ async function main() {
     setDoc(doc(alice, 'breeds', 'rogue'), { name: 'Rogue' })
   );
 
-  console.log('\n— Chat rooms & messages —');
-  await expectAllowed('signed-in user can read the room list', () =>
+  console.log('\n— Chat is gone (ADR-0021) —');
+  await expectDenied('old chat rooms are closed to reads', () =>
     getDocs(collection(alice, 'chatRooms'))
   );
-  await expectDenied('signed-out user cannot read rooms (not public)', () =>
-    getDocs(collection(anon, 'chatRooms'))
-  );
-  await expectDenied('client cannot create a room (invariant 6: seeded only)', () =>
-    setDoc(doc(alice, 'chatRooms', 'rogue-room'), { name: 'Rogue', sortOrder: 99 })
+  await expectDenied('old chat rooms are closed to new messages', () =>
+    addDoc(collection(alice, 'chatRooms', 'everyone', 'messages'), {
+      body: 'hello?',
+      authorId: 'alice',
+      authorName: 'Alice',
+      createdAt: serverTimestamp(),
+    })
   );
 
-  const messagesA = collection(alice, 'chatRooms', ROOM, 'messages');
-  const good = await expectAllowed('user can post as themselves', () =>
-    addDoc(messagesA, {
-      body: 'hello from alice',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-    })
+  console.log('\n— Comments —');
+  const newComment = (over = {}) => ({
+    body: 'Bruno was by the tea stall again',
+    authorId: 'alice',
+    authorName: 'Alice',
+    createdAt: serverTimestamp(),
+    ...over,
+  });
+  const commentsA = collection(alice, 'dogs', 'dog-alice', 'comments');
+  const commentsB = collection(bob, 'dogs', 'dog-alice', 'comments');
+
+  const good = await expectAllowed('user can comment as themselves', () =>
+    addDoc(commentsA, newComment())
   );
-  await expectDenied('AC5: user CANNOT post as another uid (spoofing)', () =>
-    addDoc(messagesA, {
-      body: 'forged author',
-      authorId: 'bob',
-      authorName: 'Bob',
-      createdAt: serverTimestamp(),
-    })
+  await expectAllowed("anyone signed in can comment on someone else's dog", () =>
+    addDoc(commentsB, newComment({ authorId: 'bob', authorName: 'Bob', body: 'Saw him too' }))
   );
-  await expectDenied('AC5: body over 1000 chars rejected', () =>
-    addDoc(messagesA, {
-      body: 'x'.repeat(1001),
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-    })
+  await expectAllowed('a 500-character comment is accepted', () =>
+    addDoc(commentsA, newComment({ body: 'x'.repeat(500) }))
   );
-  await expectDenied('AC5: empty body rejected', () =>
-    addDoc(messagesA, {
-      body: '',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-    })
+  await expectDenied('user CANNOT comment as another uid (spoofing)', () =>
+    addDoc(commentsA, newComment({ authorId: 'bob', authorName: 'Bob' }))
+  );
+  await expectDenied('signed-out user cannot comment', () =>
+    addDoc(collection(anon, 'dogs', 'dog-alice', 'comments'), newComment())
+  );
+  await expectDenied('a 501-character comment is rejected', () =>
+    addDoc(commentsA, newComment({ body: 'x'.repeat(501) }))
+  );
+  await expectDenied('empty comment rejected', () =>
+    addDoc(commentsA, newComment({ body: '' }))
+  );
+  await expectDenied('whitespace-only comment rejected', () =>
+    addDoc(commentsA, newComment({ body: '   \n ' }))
+  );
+  await expectDenied('empty author name rejected', () =>
+    addDoc(commentsA, newComment({ authorName: '' }))
   );
   await expectDenied('backdating createdAt rejected', () =>
-    addDoc(messagesA, {
-      body: 'backdated',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: new Date(2020, 0, 1),
-    })
+    addDoc(commentsA, newComment({ createdAt: new Date(2020, 0, 1) }))
   );
-  await expectDenied('unknown extra field rejected (no engagement fields)', () =>
-    addDoc(messagesA, {
-      body: 'extra',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-      likes: 99,
-    })
+  await expectDenied('unknown extra field rejected (no likes, no replies)', () =>
+    addDoc(commentsA, newComment({ likes: 99 }))
   );
-  await expectDenied('posting into a nonexistent room rejected', () =>
-    addDoc(collection(alice, 'chatRooms', 'ghost-room', 'messages'), {
-      body: 'is anybody there',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-    })
+  await expectDenied('a comment arriving pre-tombstoned is rejected', () =>
+    addDoc(commentsA, newComment({ deletedAt: serverTimestamp() }))
+  );
+  await expectDenied('commenting on a dog that does not exist rejected', () =>
+    addDoc(collection(alice, 'dogs', 'ghost-dog', 'comments'), newComment())
+  );
+  await expectAllowed('signed-in user can read comments', () =>
+    getDocs(commentsB)
+  );
+  await expectDenied('signed-out user cannot read comments (not public)', () =>
+    getDocs(collection(anon, 'dogs', 'dog-alice', 'comments'))
+  );
+  await expectAllowed(
+    'collection-group query on own comments works (account deletion needs it)',
+    () =>
+      getDocs(
+        query(collectionGroup(alice, 'comments'), where('authorId', '==', 'alice'))
+      )
+  );
+  await expectDenied('signed-out collection-group query on comments denied', () =>
+    getDocs(query(collectionGroup(anon, 'comments'), where('authorId', '==', 'alice')))
   );
 
   if (good) {
-    const msgAlice = doc(alice, 'chatRooms', ROOM, 'messages', good.id);
-    const msgBob = doc(bob, 'chatRooms', ROOM, 'messages', good.id);
-    await expectDenied("AC5: stranger cannot edit someone else's message", () =>
-      updateDoc(msgBob, { body: 'rewritten by bob' })
+    const cA = doc(alice, 'dogs', 'dog-alice', 'comments', good.id);
+    const cB = doc(bob, 'dogs', 'dog-alice', 'comments', good.id);
+    await expectDenied("stranger cannot edit someone else's comment", () =>
+      updateDoc(cB, { body: 'rewritten by bob' })
     );
-    await expectDenied("AC5: stranger cannot delete someone else's message", () =>
-      deleteDoc(msgBob)
+    await expectDenied("stranger cannot tombstone someone else's comment", () =>
+      updateDoc(cB, { body: '', deletedAt: serverTimestamp() })
     );
-    await expectDenied('author cannot edit their own message (report trail)', () =>
-      updateDoc(msgAlice, { body: 'edited by author' })
+    await expectDenied("stranger cannot delete someone else's comment", () =>
+      deleteDoc(cB)
+    );
+    await expectDenied('author cannot edit their own comment (report trail)', () =>
+      updateDoc(cA, { body: 'edited by author' })
     );
     await expectDenied('author cannot hard-delete (tombstone only)', () =>
-      deleteDoc(msgAlice)
+      deleteDoc(cA)
     );
-    await expectAllowed('author CAN tombstone their own message', () =>
-      updateDoc(msgAlice, { body: '', deletedAt: serverTimestamp() })
+    await expectDenied('a tombstone cannot also change the name', () =>
+      updateDoc(cA, { body: '', deletedAt: serverTimestamp(), authorName: 'Zed' })
+    );
+    await expectDenied('a tombstone cannot be backdated', () =>
+      updateDoc(cA, { body: '', deletedAt: new Date(2020, 0, 1) })
+    );
+    await expectAllowed('author CAN tombstone their own comment', () =>
+      updateDoc(cA, { body: '', deletedAt: serverTimestamp() })
     );
     await expectDenied('a tombstone cannot be re-deleted or altered', () =>
-      updateDoc(msgAlice, { body: '', deletedAt: serverTimestamp() })
+      updateDoc(cA, { body: '', deletedAt: serverTimestamp() })
     );
   }
 
-  // --- Account deletion: message de-attribution (F-014) ------------------
-  // A leaving author strips their name and leaves the words. Needs its own
-  // message: the one above is already a tombstone.
-  const leaving = await expectAllowed('a message to de-attribute', () =>
-    addDoc(messagesA, {
-      body: 'Bruno was by the tea stall again',
-      authorId: 'alice',
-      authorName: 'Alice',
-      createdAt: serverTimestamp(),
-    })
+  // --- Account deletion: comments lose text AND name (F-014 via F-016) ---
+  console.log('\n— Comments: account deletion —');
+  const live = await expectAllowed('a live comment to de-attribute', () =>
+    addDoc(commentsA, newComment({ body: 'He likes the biscuit man' }))
   );
-  if (leaving) {
-    const mineA = doc(alice, 'chatRooms', ROOM, 'messages', leaving.id);
-    const mineB = doc(bob, 'chatRooms', ROOM, 'messages', leaving.id);
-    await expectDenied("stranger cannot de-attribute someone else's message", () =>
-      updateDoc(mineB, { authorId: '', authorName: 'a neighbor' })
+  if (live) {
+    const lA = doc(alice, 'dogs', 'dog-alice', 'comments', live.id);
+    const lB = doc(bob, 'dogs', 'dog-alice', 'comments', live.id);
+    const wipe = { body: '', authorId: '', authorName: 'a neighbor' };
+    await expectDenied("stranger cannot de-attribute someone else's comment", () =>
+      updateDoc(lB, { ...wipe, deletedAt: serverTimestamp() })
     );
-    await expectDenied('de-attribution cannot also rewrite the body', () =>
-      updateDoc(mineA, {
-        authorId: '',
-        authorName: 'a neighbor',
-        body: 'something else entirely',
-      })
+    await expectDenied('de-attribution must also clear the text', () =>
+      updateDoc(lA, { authorId: '', authorName: 'a neighbor', deletedAt: serverTimestamp() })
+    );
+    await expectDenied('de-attribution must stamp deletedAt on a live comment', () =>
+      updateDoc(lA, wipe)
     );
     await expectDenied('de-attribution cannot set an arbitrary author name', () =>
-      updateDoc(mineA, { authorId: '', authorName: 'Someone Else' })
+      updateDoc(lA, { ...wipe, authorName: 'Someone Else', deletedAt: serverTimestamp() })
     );
-    await expectAllowed('author CAN de-attribute their own message', () =>
-      updateDoc(mineA, { authorId: '', authorName: 'a neighbor' })
+    await expectAllowed('author CAN blank and de-attribute a live comment', () =>
+      updateDoc(lA, { ...wipe, deletedAt: serverTimestamp() })
     );
-    // One-way: with authorId blanked, neither de-attribution nor tombstoning
-    // can ever fire on this message again. Stated as a test because it is the
-    // reason the deletion copy tells people to delete messages first.
-    await expectDenied('a de-attributed message cannot then be tombstoned', () =>
-      updateDoc(mineA, { body: '', deletedAt: serverTimestamp() })
+    // One-way: with authorId blanked nothing can fire on it again.
+    await expectDenied('a de-attributed comment cannot be touched again', () =>
+      updateDoc(lA, { body: '', deletedAt: serverTimestamp() })
+    );
+  }
+
+  const gone = await expectAllowed('an already-deleted comment to de-attribute', async () => {
+    const ref = await addDoc(commentsA, newComment({ body: 'oops' }));
+    await updateDoc(ref, { body: '', deletedAt: serverTimestamp() });
+    return ref;
+  });
+  if (gone) {
+    const gA = doc(alice, 'dogs', 'dog-alice', 'comments', gone.id);
+    await expectDenied("de-attribution cannot restamp a tombstone's deletedAt", () =>
+      updateDoc(gA, {
+        body: '',
+        authorId: '',
+        authorName: 'a neighbor',
+        deletedAt: serverTimestamp(),
+      })
+    );
+    await expectAllowed('author CAN strip their name from a tombstoned comment', () =>
+      updateDoc(gA, { body: '', authorId: '', authorName: 'a neighbor' })
     );
   }
 
   console.log('\n— Reports —');
-  const report = await expectAllowed('user can file a report', () =>
-    addDoc(collection(bob, 'reports'), {
-      reporterId: 'bob',
-      roomId: ROOM,
-      messageId: 'msg-1',
-      authorId: 'alice',
-      bodySnapshot: 'snapshot',
-      reason: 'harassment',
-      createdAt: serverTimestamp(),
-    })
+  const reportsB = collection(bob, 'reports');
+  const commentReport = (over = {}) => ({
+    targetType: 'comment',
+    dogId: 'dog-alice',
+    commentId: 'c-1',
+    authorId: 'alice',
+    bodySnapshot: 'snapshot',
+    reason: 'harassment',
+    reporterId: 'bob',
+    createdAt: serverTimestamp(),
+    ...over,
+  });
+  const dogReport = (over = {}) => ({
+    targetType: 'dog',
+    dogId: 'dog-alice',
+    authorId: 'alice',
+    bodySnapshot: 'Bruno. Lives by the tea stall',
+    reason: 'other',
+    reporterId: 'bob',
+    createdAt: serverTimestamp(),
+    ...over,
+  });
+  const report = await expectAllowed('user can report a comment', () =>
+    addDoc(reportsB, commentReport())
   );
+  await expectAllowed('user can report a dog profile', () =>
+    addDoc(reportsB, dogReport())
+  );
+  await expectAllowed('report without authorId accepted (author has left)', () => {
+    const r = commentReport();
+    delete r.authorId;
+    return addDoc(reportsB, r);
+  });
   await expectDenied('report with a forged reporterId rejected', () =>
-    addDoc(collection(bob, 'reports'), {
-      reporterId: 'alice',
-      roomId: ROOM,
+    addDoc(reportsB, commentReport({ reporterId: 'alice' }))
+  );
+  await expectDenied('signed-out user cannot report', () =>
+    addDoc(collection(anon, 'reports'), commentReport({ reporterId: 'anon' }))
+  );
+  await expectDenied('report with an invalid reason rejected', () =>
+    addDoc(reportsB, commentReport({ reason: 'because-i-said-so' }))
+  );
+  await expectDenied('report with an unknown target type rejected', () =>
+    addDoc(reportsB, commentReport({ targetType: 'user' }))
+  );
+  await expectDenied('comment report without a commentId rejected', () => {
+    const r = commentReport();
+    delete r.commentId;
+    return addDoc(reportsB, r);
+  });
+  await expectDenied('dog report carrying a commentId rejected', () =>
+    addDoc(reportsB, dogReport({ commentId: 'c-1' }))
+  );
+  await expectDenied('report about a dog that does not exist rejected', () =>
+    addDoc(reportsB, dogReport({ dogId: 'ghost-dog' }))
+  );
+  await expectDenied('report with an extra field rejected', () =>
+    addDoc(reportsB, commentReport({ note: 'anything' }))
+  );
+  await expectDenied('report with a null authorId rejected (omit it instead)', () =>
+    addDoc(reportsB, commentReport({ authorId: null }))
+  );
+  await expectDenied('oversized evidence snapshot rejected', () =>
+    addDoc(reportsB, commentReport({ bodySnapshot: 'x'.repeat(1001) }))
+  );
+  await expectDenied('old chat-shaped report rejected', () =>
+    addDoc(reportsB, {
+      reporterId: 'bob',
+      roomId: 'everyone',
       messageId: 'msg-1',
       bodySnapshot: 'snapshot',
       reason: 'spam',
       createdAt: serverTimestamp(),
     })
   );
-  await expectDenied('report with an invalid reason rejected', () =>
-    addDoc(collection(bob, 'reports'), {
-      reporterId: 'bob',
-      roomId: ROOM,
-      messageId: 'msg-1',
-      bodySnapshot: 'snapshot',
-      reason: 'because-i-said-so',
-      createdAt: serverTimestamp(),
-    })
-  );
-  await expectDenied('AC3: NOBODY can list reports (not even the reporter)', () =>
-    getDocs(collection(bob, 'reports'))
+  await expectDenied('NOBODY can list reports (not even the reporter)', () =>
+    getDocs(reportsB)
   );
   if (report) {
     const reportRef = doc(bob, 'reports', report.id);
-    await expectDenied('AC3: reporter cannot re-read their own report', () =>
+    await expectDenied('reporter cannot re-read their own report', () =>
       getDoc(reportRef)
     );
     await expectDenied('reporter cannot amend a filed report', () =>

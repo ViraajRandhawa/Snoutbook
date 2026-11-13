@@ -100,7 +100,7 @@ void main() {
       final auth = FakeAuthRepository(
         initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
       );
-      final repo = _RecordingDeletionRepository(auth, failAt: DeletionStep.messages);
+      final repo = _RecordingDeletionRepository(auth, failAt: DeletionStep.comments);
       final container = _container(auth, repo);
       await container.read(authControllerProvider.future);
 
@@ -178,10 +178,8 @@ void main() {
       // AC2: dog persistence is stated up front, not discovered afterwards.
       expect(find.textContaining('Dogs you registered stay'), findsOneWidget);
       expect(find.textContaining('Registered by a neighbor'), findsOneWidget);
-      expect(
-        find.textContaining('text of your chat messages stays'),
-        findsOneWidget,
-      );
+      // Comments go entirely (F-016), so they are listed as deleted.
+      expect(find.text('Your comments.'), findsOneWidget);
       // And the irreversibility of freezing those dogs is not hidden.
       expect(find.textContaining('no longer be edited'), findsOneWidget);
     });

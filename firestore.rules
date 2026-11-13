@@ -182,6 +182,72 @@ service cloud.firestore {
                       && get(/databases/$(database)/documents/dogs/$(dogId))
                            .data.registeredBy == request.auth.uid;
       }
+
+      // --- Comments (dogs/{dogId}/comments/{commentId}, F-016, ADR-0021) -
+      // Comments on a dog's profile replaced Paw Pack Chats. They are a
+      // person's words, not a community identity, so unlike the dog they are
+      // NOT public: signed-in read only (security.md).
+      match /comments/{commentId} {
+        function validNewComment() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['body', 'authorId', 'authorName', 'createdAt'])
+                 && d.body is string
+                 && d.body.trim().size() >= 1        // no blank comments
+                 && d.body.size() <= 500
+                 && d.authorId == request.auth.uid   // no posting as anyone else
+                 && d.authorName is string
+                 && d.authorName.size() >= 1
+                 && d.authorName.size() <= 60
+                 && d.createdAt == request.time      // no backdating
+                 // No comments hanging off a dog that was never registered.
+                 && exists(/databases/$(database)/documents/dogs/$(dogId));
+        }
+
+        // A tombstone is the ONLY update an author may make: body cleared,
+        // deletedAt stamped, everything else byte-identical. Comments are
+        // otherwise immutable: an editable comment defeats the report trail,
+        // since an author could rewrite the evidence after being reported.
+        function validTombstone() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return before.authorId == request.auth.uid
+                 && !('deletedAt' in before)          // can't re-delete
+                 && after.deletedAt == request.time
+                 && after.body == ''
+                 && after.diff(before).affectedKeys()
+                      .hasOnly(['body', 'deletedAt']);
+        }
+
+        // Account deletion (F-014, as changed by F-016): a leaving author's
+        // comments lose BOTH the text and the name. (Chat kept the text so
+        // other people's conversations had no holes; a comment under a dog has
+        // no such neighbours, so it goes.) Applies to comments the author had
+        // already tombstoned too, so no name survives anywhere: those keep
+        // their original deletedAt, live ones get stamped now.
+        //
+        // One-way by construction: afterwards `authorId` is '' and matches no
+        // uid, so neither this rule nor validTombstone can fire again.
+        function validCommentDeattribution() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return before.authorId == request.auth.uid
+                 && after.body == ''
+                 && after.authorId == ''
+                 && after.authorName == 'a neighbor'
+                 && ('deletedAt' in before
+                       ? after.deletedAt == before.deletedAt
+                       : after.deletedAt == request.time)
+                 && after.diff(before).affectedKeys()
+                      .hasOnly(['body', 'authorId', 'authorName', 'deletedAt']);
+        }
+
+        allow read: if signedIn();
+        allow create: if signedIn() && validNewComment();
+        allow update: if signedIn() && validTombstone();
+        allow update: if signedIn() && validCommentDeattribution();
+        // Hard deletes would let a reported author destroy the evidence.
+        allow delete: if false;
+      }
     }
 
     // --- Scans -----------------------------------------------------------
@@ -227,7 +293,8 @@ service cloud.firestore {
       // Account deletion (F-014) removes the profile doc client-side.
       allow delete: if isUser(userId);
 
-      // Block list: a private, client-side mute (ADR-0018 invariant 3). Nobody
+      // Block list: a private, client-side mute (ADR-0018 invariant 3, kept
+      // for comments by ADR-0021). Nobody
       // but the owner may read it — a blocked person must never be able to
       // learn they were blocked.
       match /blocks/{blockedUserId} {
@@ -235,112 +302,55 @@ service cloud.firestore {
       }
     }
 
-    // --- Paw Pack Chats (ADR-0018) ---------------------------------------
-    // Rooms are seeded via the Admin SDK; clients never write them (invariant 6:
-    // the room set is a curated constant, not user-created space).
-    match /chatRooms/{roomId} {
-      allow read: if signedIn();
-      allow write: if false;
-
-      match /messages/{messageId} {
-        function validNewMessage() {
-          let d = request.resource.data;
-          return d.keys().hasOnly(['body', 'authorId', 'authorName', 'createdAt'])
-                 && d.body is string
-                 && d.body.size() >= 1
-                 && d.body.size() <= 1000
-                 && d.authorId == request.auth.uid   // no posting as anyone else
-                 && d.authorName is string
-                 && d.authorName.size() >= 1
-                 && d.authorName.size() <= 60
-                 && d.createdAt == request.time      // no backdating
-                 // Rooms are a curated constant — no posting into ghost rooms.
-                 && exists(/databases/$(database)/documents/chatRooms/$(roomId));
-        }
-
-        // A tombstone is the ONLY permitted update: body cleared, deletedAt
-        // stamped, everything else byte-identical. Messages are otherwise
-        // immutable — an editable message defeats the report trail, since an
-        // author could rewrite the evidence after being reported.
-        function validTombstone() {
-          let before = resource.data;
-          let after = request.resource.data;
-          return before.authorId == request.auth.uid
-                 && !('deletedAt' in before)          // can't re-delete
-                 && after.deletedAt == request.time
-                 && after.body == ''
-                 && after.authorId == before.authorId
-                 && after.authorName == before.authorName
-                 && after.createdAt == before.createdAt
-                 && after.keys().hasOnly(
-                      ['body', 'authorId', 'authorName', 'createdAt', 'deletedAt']);
-        }
-
-        // Not public, unlike dogs: a dog is a community identity, a person's
-        // sentence is not (security.md).
-        // Account deletion (F-014): the author strips their own name off a
-        // message they are leaving behind. Body and timestamp survive
-        // de-attributed — hard-deleting them would tear holes in other people's
-        // conversations and destroy the report trail (security.md § data
-        // deletion states this compromise plainly, and so does the in-app copy).
-        //
-        // One-way by construction: after this, `authorId` matches no uid, so
-        // neither this rule nor `validTombstone` can ever fire on the message
-        // again. Someone who wants specific words gone must delete them
-        // *before* deleting their account.
-        function validDeattribution() {
-          let before = resource.data;
-          let after = request.resource.data;
-          return before.authorId == request.auth.uid
-                 && after.authorId == ''
-                 && after.authorName == 'a neighbor'
-                 && after.diff(before).affectedKeys()
-                      .hasOnly(['authorId', 'authorName']);
-        }
-
-        allow read: if signedIn();
-        allow create: if signedIn() && validNewMessage();
-        allow update: if signedIn() && validTombstone();
-        allow update: if signedIn() && validDeattribution();
-        // Hard deletes would let a reported author destroy the evidence.
-        allow delete: if false;
-      }
-    }
-
-    // Collection-group read for `messages` — required by account deletion.
+    // Collection-group read for `comments`, required by account deletion.
     //
-    // The nested `/chatRooms/{roomId}/messages/{messageId}` rules above do NOT
-    // govern `collectionGroup('messages')` queries. Firestore evaluates a
-    // collection-group read only against a `/{path=**}/` match, so without this
-    // rule `_deattributeMessages` (F-014 step 3) is denied for EVERY user —
-    // including a guest with no messages at all, because the denial lands on the
-    // query itself, not on its results. The symptom is account deletion failing
-    // at "Removing your name from your messages…" with PERMISSION_DENIED, which
-    // the UI reports as "not fully deleted". The `messages.authorId` index
-    // override in `firestore.indexes.json` was in place; the matching rule was
-    // the missing half, and an index without a rule still denies.
+    // The nested `/dogs/{dogId}/comments/{commentId}` rules do NOT govern
+    // `collectionGroup('comments')` queries: Firestore evaluates those only
+    // against a `/{path=**}/` match. Without this rule account deletion's
+    // comments step is denied for EVERY user, even one with no comments,
+    // because the denial lands on the query itself (this exact bug shipped
+    // once for chat `messages`). It also needs the `comments.authorId` field
+    // override in firestore.indexes.json; an index without a rule still denies.
     //
-    // Read-only and no broader than the nested rule it mirrors (`signedIn()`).
-    // The de-attribution *writes* need nothing here: they address each message
-    // by document path, which the nested `validDeattribution` update covers.
-    match /{path=**}/messages/{messageId} {
+    // Read-only and no broader than the nested rule (`signedIn()`). The
+    // de-attribution writes address each comment by path, which the nested
+    // validCommentDeattribution covers.
+    match /{path=**}/comments/{commentId} {
       allow read: if signedIn();
     }
 
     // --- Reports ---------------------------------------------------------
     // A write-only drop box. NO read rule exists at any uid — not for the
     // reporter, not for the reported. Maintainer triages via the Admin SDK.
+    //
+    // Two targets (F-016): a comment, or a dog profile itself (guideline 1.2
+    // asks for reporting on all user content, and a profile's name, notes and
+    // photo are user content). `bodySnapshot` is the evidence, copied at
+    // report time because an author can tombstone a comment the moment they
+    // are reported. `authorId` is the comment's author or the dog's
+    // registrant, and is absent once that person has deleted their account.
     match /reports/{reportId} {
       function validReport() {
         let d = request.resource.data;
         return d.reporterId == request.auth.uid
-               && d.roomId is string
-               && d.messageId is string
+               && d.targetType in ['comment', 'dog']
+               && d.dogId is string
+               && exists(/databases/$(database)/documents/dogs/$(d.dogId))
                && d.bodySnapshot is string
                && d.bodySnapshot.size() <= 1000
+               && optStr(d, 'authorId', 128)
                && d.reason in ['spam', 'harassment', 'hate', 'unsafe-advice',
                                'personal-info', 'other']
-               && d.createdAt == request.time;
+               && d.createdAt == request.time
+               && (d.targetType == 'comment'
+                     ? (d.keys().hasOnly(['targetType', 'dogId', 'commentId',
+                                          'authorId', 'bodySnapshot', 'reason',
+                                          'reporterId', 'createdAt'])
+                        && d.commentId is string
+                        && d.commentId.size() <= 128)
+                     : d.keys().hasOnly(['targetType', 'dogId', 'authorId',
+                                         'bodySnapshot', 'reason',
+                                         'reporterId', 'createdAt']));
       }
 
       allow read: if false;
