@@ -32,7 +32,7 @@ void main() {
       expect(c.id, 'c1');
       expect(c.body, 'Saw him by the tea stall');
       expect(c.authorId, 'alice');
-      expect(c.createdAt, when);
+      expect(c.createdAt!.toUtc(), when);
       expect(c.isDeleted, isFalse);
     });
 
