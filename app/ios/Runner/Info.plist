@@ -55,7 +55,7 @@
 			     That was BUG-003.
 
 			     BOTH environments are listed because Info.plist is baked at build
-			     time and cannot read --dart-define. Registering an extra scheme is
+			     time and cannot read a dart-define. Registering an extra scheme is
 			     inert: iOS only ever dispatches the one the SDK actually calls back
 			     on. Omitting the prod one, on the other hand, would have shipped
 			     BUG-003 to the App Store — the dev entry alone was here until
@@ -98,11 +98,11 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+	<!-- Portrait only on iPhone: every screen, and the nose-print camera overlay
+	     in particular, is laid out for portrait and was never tested rotated. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
