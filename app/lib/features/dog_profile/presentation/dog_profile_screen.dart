@@ -16,6 +16,8 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../comments/presentation/dog_comments_section.dart';
+import '../../comments/presentation/report_sheet.dart';
 import '../application/identity_line.dart';
 import 'breed_knowledge_block.dart';
 
@@ -45,7 +47,10 @@ class DogProfileScreen extends ConsumerWidget {
     final dog = ref.watch(dogByIdProvider(dogId));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dog profile')),
+      appBar: AppBar(
+        title: const Text('Dog profile'),
+        actions: [if (dog.value case final d?) ReportDogMenu(dog: d)],
+      ),
       body: dog.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const _NotFound(
@@ -219,6 +224,7 @@ class _Profile extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
+        DogCommentsSection(dogId: dog.id),
       ],
     );
   }

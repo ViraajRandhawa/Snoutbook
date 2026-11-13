@@ -86,11 +86,6 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
     await shot('05-scan');
 
-    // --- neighbourhood chats ---------------------------------------------
-    go('/chats');
-    await tester.pumpAndSettle(const Duration(seconds: 2));
-    await shot('06-chats');
-
     // --- settings + the deletion flow both stores require -----------------
     go('/settings');
     await tester.pumpAndSettle(const Duration(seconds: 2));

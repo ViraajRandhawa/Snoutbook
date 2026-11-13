@@ -5,9 +5,6 @@ import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
-import '../../features/chat/presentation/chat_room_screen.dart';
-import '../../features/chat/presentation/house_rules_screen.dart';
-import '../../features/chat/presentation/paw_pack_chats_screen.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
@@ -69,21 +66,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/delete-account',
         builder: (context, state) => const DeleteAccountScreen(),
-      ),
-      GoRoute(
-        path: '/chats',
-        builder: (context, state) => const PawPackChatsScreen(),
-      ),
-      // Declared before '/chats/:roomId' — go_router matches in order, and
-      // 'house-rules' must not be read as a room slug.
-      GoRoute(
-        path: '/chats/house-rules',
-        builder: (context, state) => const HouseRulesScreen(),
-      ),
-      GoRoute(
-        path: '/chats/:roomId',
-        builder: (context, state) =>
-            ChatRoomScreen(roomId: state.pathParameters['roomId']!),
       ),
       GoRoute(
         path: '/dog/:dogId',

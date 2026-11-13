@@ -9,8 +9,8 @@ import '../../../data/account/account_deletion_repository.dart';
 import '../application/account_deletion_controller.dart';
 
 /// DELETE ACCOUNT (F014-T2). The explanation comes *before* the confirmation,
-/// and it says plainly what survives — dogs keep their identities, message text
-/// stays with the name stripped off. Both are deliberate
+/// and it says plainly what survives: dogs keep their identities. That is
+/// deliberate
 /// ([Security § data deletion](../../../../docs/02-architecture/security.md#data-deletion)),
 /// and a person deserves to know before they commit, not after.
 class DeleteAccountScreen extends ConsumerStatefulWidget {

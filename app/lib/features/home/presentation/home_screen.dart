@@ -7,12 +7,12 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../my_dogs/application/my_dogs_providers.dart';
 
-/// HOME (S-04). The hub: scan a dog you've met, register a new one, talk to
-/// your pack, or look back at the dogs you've registered.
+/// HOME (S-04). The hub: scan a dog you've met, register a new one, or look
+/// back at the dogs you've registered.
 ///
 /// [Principle 3](docs/01-product/product-principles.md) governs this screen —
 /// the scan is the product, so it gets the hero and everything else is a peer
-/// below it. Chat is deliberately *not* the first thing you see (ADR-0018).
+/// below it.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -91,15 +91,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               title: 'Introduce a friend',
               subtitle: 'Give a new pup a name of their own.',
               onTap: () => context.push('/register'),
-            ),
-            const SizedBox(height: 12),
-            _ActionCard(
-              icon: Icons.chat_bubble_rounded,
-              color: AppColors.sage,
-              background: AppColors.sageSoft,
-              title: 'Paw Pack Chats',
-              subtitle: 'Chat with the neighbours who look out for them too.',
-              onTap: () => context.push('/chats'),
             ),
             const SizedBox(height: 12),
             _ActionCard(
