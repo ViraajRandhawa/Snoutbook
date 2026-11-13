@@ -23,6 +23,10 @@ class _CancellingAuthRepository extends FakeAuthRepository {
   @override
   Future<AppUser> signInWithGoogle() =>
       throw const AuthFailure(AuthFailureKind.cancelled);
+
+  @override
+  Future<AppUser> signInWithApple() =>
+      throw const AuthFailure(AuthFailureKind.cancelled);
 }
 
 class _BrokenProfileRepository implements UserRepository {
@@ -60,6 +64,27 @@ void main() {
     final state = container.read(authControllerProvider);
     // Backing out of a chooser is not a failure to explain; the person is
     // simply back where they were.
+    expect(state.hasError, isFalse);
+    expect(state.value, isNull);
+  });
+
+  test('Sign in with Apple signs the person in', () async {
+    final container = _container(FakeAuthRepository());
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signInWithApple();
+
+    expect(container.read(authControllerProvider).value?.uid, 'apple-uid');
+  });
+
+  test('closing the Apple sheet returns to idle, not an error state',
+      () async {
+    final container = _container(_CancellingAuthRepository());
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signInWithApple();
+
+    final state = container.read(authControllerProvider);
     expect(state.hasError, isFalse);
     expect(state.value, isNull);
   });

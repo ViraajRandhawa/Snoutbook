@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -109,6 +110,26 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   if (auth.hasError) ...[
                     AuthErrorCard(error: auth.error),
                     const SizedBox(height: AppSpace.m),
+                  ],
+                  // Sign in with Apple, iOS only (guideline 4.8: required
+                  // beside Google, at least as prominent). Black with the Apple
+                  // logo, as Apple's button guidelines ask.
+                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ...[
+                    FilledButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => ref
+                              .read(authControllerProvider.notifier)
+                              .signInWithApple(),
+                      icon: const Icon(Icons.apple, size: 22),
+                      label: const Text('Sign in with Apple'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.black,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(52),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s),
                   ],
                   // Google leads: the account most people already have (F-002
                   // risk note — email forms are where sign-ups go to die).

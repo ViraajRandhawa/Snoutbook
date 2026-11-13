@@ -206,6 +206,10 @@ jobs:
           auth=$(codesign -dvv "$APP" 2>&1 | grep '^Authority=' | head -1)
           echo "$auth"
           case "$auth" in *"Apple Distribution"*) ;; *) echo "::error::not signed for distribution"; exit 1;; esac
+          # Sign in with Apple needs the entitlement in the signed binary, or the
+          # button fails at runtime and App Review rejects under 4.8.
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.developer.applesignin" \
+            || { echo "::error::Sign in with Apple entitlement missing from the signed app"; exit 1; }
           # Guards BUG-003: a missing Google redirect scheme is a native fatalError at sign-in.
           plutil -p "$plist" | grep -q "app-1-91690328901-ios-e8434abbe97757c6c4d42c" \
             || { echo "::error::prod Google sign-in URL scheme missing"; exit 1; }

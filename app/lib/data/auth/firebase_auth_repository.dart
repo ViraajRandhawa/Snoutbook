@@ -5,7 +5,7 @@ import 'app_user.dart';
 import 'auth_repository.dart';
 
 /// Real [AuthRepository] backed by `firebase_auth` (F-002): email/password,
-/// Google, and the beta's anonymous guest path. Maps the Firebase `User` to the
+/// Google, Apple, and the beta's anonymous guest path. Maps the Firebase `User` to the
 /// app's domain [AppUser] so no `firebase_*` type leaks past the data layer.
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository(this._auth);
@@ -81,6 +81,17 @@ class FirebaseAuthRepository implements AuthRepository {
       });
 
   @override
+  Future<AppUser> signInWithApple() => _run(() async {
+        // Native Apple sheet on iOS, through firebase_auth like Google. Apple
+        // sends the user's name only on the very first sign-in, and Firebase
+        // does not keep it, so a new Apple account starts with a pseudonym
+        // (changeable in Settings). Asking for a name again would go against
+        // guideline 4.8.
+        final credential = await _auth.signInWithProvider(_appleProvider());
+        return _map(credential.user)!;
+      });
+
+  @override
   Future<AppUser> signInAsGuest() => _run(() async {
         final credential = await _auth.signInAnonymously();
         return _map(credential.user)!;
@@ -103,6 +114,22 @@ class FirebaseAuthRepository implements AuthRepository {
         // Already gone (a retry after a partial run) is success, not an error —
         // the sequence must converge when re-run (F014-AC3).
         if (user == null) return;
+        // Guideline 5.1.1(v): deleting an account that used Sign in with Apple
+        // must also revoke its Apple tokens. Revoking needs a fresh
+        // authorization code, so Apple users confirm once more here. That
+        // re-authentication also satisfies Firebase's recent-login check.
+        if (!kIsWeb && _hasProvider(user, 'apple.com')) {
+          final fresh = await user.reauthenticateWithProvider(_appleProvider());
+          final code = fresh.additionalUserInfo?.authorizationCode;
+          if (code != null) {
+            try {
+              await _auth.revokeTokenWithAuthorizationCode(code);
+            } on FirebaseAuthException {
+              // Revocation is best effort: it needs the Sign in with Apple key
+              // configured in Firebase. The account is deleted either way.
+            }
+          }
+        }
         await user.delete();
       });
 
@@ -124,13 +151,22 @@ class FirebaseAuthRepository implements AuthRepository {
           );
           return;
         }
-        final provider = GoogleAuthProvider();
+        final AuthProvider provider = _hasProvider(user, 'apple.com')
+            ? _appleProvider()
+            : GoogleAuthProvider();
         if (kIsWeb) {
           await user.reauthenticateWithPopup(provider);
         } else {
           await user.reauthenticateWithProvider(provider);
         }
       });
+
+  static bool _hasProvider(User user, String providerId) =>
+      user.providerData.any((p) => p.providerId == providerId);
+
+  static AppleAuthProvider _appleProvider() => AppleAuthProvider()
+    ..addScope('email')
+    ..addScope('name');
 
   /// Translates at the boundary so no `firebase_*` type escapes the data
   /// layer, and so the UI can say something true about *why* (frontend.md).
@@ -181,7 +217,10 @@ AuthFailureKind _kindFor(FirebaseAuthException e) {
   if (has('POPUP-CLOSED-BY-USER') ||
       has('CANCELLED-POPUP-REQUEST') ||
       has('USER-CANCELLED') ||
-      has('WEB-CONTEXT-CANCELED')) {
+      has('WEB-CONTEXT-CANCELED') ||
+      // Closing the native Apple sheet: ASAuthorizationError.canceled (1001).
+      has('CANCELED') ||
+      raw.contains('ERROR 1001')) {
     return AuthFailureKind.cancelled;
   }
   if (has('NETWORK-REQUEST-FAILED')) return AuthFailureKind.network;

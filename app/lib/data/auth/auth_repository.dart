@@ -77,6 +77,10 @@ abstract class AuthRepository {
   /// Google sign-in (S-02, the first-placed button).
   Future<AppUser> signInWithGoogle();
 
+  /// Sign in with Apple (S-02). iOS only. App Review guideline 4.8 requires it
+  /// next to Google sign-in.
+  Future<AppUser> signInWithApple();
+
   /// Anonymous guest session — the beta's zero-friction path, kept alongside
   /// F-002's named accounts so a stranger can still try Snoutbook in seconds.
   Future<AppUser> signInAsGuest();
@@ -150,6 +154,11 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<AppUser> signInWithGoogle() async {
     return _user = const AppUser(uid: 'google-uid', displayName: 'Google User');
+  }
+
+  @override
+  Future<AppUser> signInWithApple() async {
+    return _user = const AppUser(uid: 'apple-uid', displayName: 'Apple User');
   }
 
   @override

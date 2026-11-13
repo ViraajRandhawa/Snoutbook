@@ -368,6 +368,9 @@ class _FailingAuthRepository implements AuthRepository {
   Future<AppUser> signInWithGoogle() => throw AuthFailure(kind);
 
   @override
+  Future<AppUser> signInWithApple() => throw AuthFailure(kind);
+
+  @override
   Future<AppUser> signInAsGuest() => throw AuthFailure(kind);
 
   @override

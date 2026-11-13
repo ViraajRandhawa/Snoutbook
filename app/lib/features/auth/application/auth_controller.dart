@@ -35,6 +35,9 @@ class AuthController extends AsyncNotifier<AppUser?> {
   Future<void> signInWithGoogle() =>
       _signIn(() => ref.read(authRepositoryProvider).signInWithGoogle());
 
+  Future<void> signInWithApple() =>
+      _signIn(() => ref.read(authRepositoryProvider).signInWithApple());
+
   Future<void> signInAsGuest() =>
       _signIn(() => ref.read(authRepositoryProvider).signInAsGuest());
 
