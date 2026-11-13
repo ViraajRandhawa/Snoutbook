@@ -36,7 +36,6 @@ class RegisterController extends AsyncNotifier<void> {
             DogDraft(
               details: draft.details,
               bodyPhotos: draft.bodyPhotos,
-              nosePhotos: draft.nosePhotos,
               geohash: geohash,
             ),
             registeredBy: user.uid,

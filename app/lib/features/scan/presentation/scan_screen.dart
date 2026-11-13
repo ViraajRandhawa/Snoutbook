@@ -13,14 +13,14 @@ import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/scan/scan_result.dart';
 import '../application/scan_controller.dart';
-import 'nose_camera_view.dart';
+import 'scan_camera_view.dart';
 
-/// SCAN (S-05/S-06). Aim at a dog's nose, hold steady, and the frame freezes
-/// itself and scans — the product's reason to exist.
+/// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
+/// photo is scanned — the product's reason to exist.
 ///
 /// Two honesty notes that outrank any UI polish here:
-///  1. The freeze is triggered by **stillness**, not nose detection — nothing
-///     on-device can recognise a nose yet (F-008, M2 · TD-BETA-NOSE).
+///  1. Capture is **manual**: nothing on-device detects a dog, so the person
+///     decides when to shoot (see `scan_camera_view.dart`).
 ///  2. Recognition is **real** (F-011: the photo is sent to the deployed AI
 ///     service and matched against registered dogs' embeddings) but its
 ///     accuracy is **not yet validated** on the target population — thresholds
@@ -31,7 +31,7 @@ import 'nose_camera_view.dart';
 ///     asserts. Those three strings are load-bearing, not decoration: they are
 ///     what stands between this screen and a false identification
 ///     ([Principle 5](docs/01-product/product-principles.md), ADR-0019).
-///     Nose prints are captured but never matched in V1 (ADR-0009).
+///     Nose prints are no longer collected (ADR-0022).
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -80,7 +80,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             children: [
               Expanded(
                 child: _photo == null
-                    ? NoseCameraView(
+                    ? ScanCameraView(
                         onCaptured: _onCaptured,
                         onPickGallery: _pickFromGallery,
                       )

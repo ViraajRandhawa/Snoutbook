@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'image_capture.dart';
 
 /// F-004: the one image pipeline every capture flow uses (registration photos,
-/// nose prints, scan captures). Centralizing it makes ADR-0014's privacy
+/// profile photos, scan captures). Centralizing it makes ADR-0014's privacy
 /// guarantee — EXIF/GPS never leaves the device — a property of *code
 /// structure*, not developer discipline.
 

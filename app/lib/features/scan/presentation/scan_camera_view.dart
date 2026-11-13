@@ -6,20 +6,21 @@ import 'package:flutter/material.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import 'nose_overlay.dart';
 
-/// Live viewfinder with the dog-nose reticle. Line the nose up in the outline
-/// and tap the shutter — capture is **always manual**.
+/// Live viewfinder with a framing guide. Fit the dog in the frame and tap the
+/// shutter — capture is **always manual**.
 ///
-/// There is no on-device dog/nose detector (F-008 lands server-side at M2,
-/// and even then isn't necessarily portable on-device) — nothing here can
-/// tell a nose from a doorknob, so the reticle is a pure aiming guide and the
-/// human decides when to shoot (Principle 5 · TD-BETA-NOSE). An earlier
+/// The AI service detects and crops the dog server-side (identification
+/// pipeline stage 1), so the photo should hold the whole dog, face visible.
+/// An earlier version drew a nose outline; nose capture was dropped on
+/// 2026-11-13 (ADR-0022), and a nose close-up fails the server's dog detector.
+/// Nothing here detects anything: the frame is a pure aiming guide and the
+/// human decides when to shoot (Principle 5). An earlier
 /// version auto-captured on frame-to-frame stillness, which fired on *any*
 /// held-still scene (a wall, a hand) with no relation to what was actually
 /// framed — removed 2026-07-25 after real field testing showed exactly that.
-class NoseCameraView extends StatefulWidget {
-  const NoseCameraView({
+class ScanCameraView extends StatefulWidget {
+  const ScanCameraView({
     required this.onCaptured,
     required this.onPickGallery,
     super.key,
@@ -29,10 +30,10 @@ class NoseCameraView extends StatefulWidget {
   final VoidCallback onPickGallery;
 
   @override
-  State<NoseCameraView> createState() => _NoseCameraViewState();
+  State<ScanCameraView> createState() => _ScanCameraViewState();
 }
 
-class _NoseCameraViewState extends State<NoseCameraView>
+class _ScanCameraViewState extends State<ScanCameraView>
     with WidgetsBindingObserver {
   CameraController? _controller;
 
@@ -78,7 +79,7 @@ class _NoseCameraViewState extends State<NoseCameraView>
       );
       final controller = CameraController(
         back,
-        // Enough detail for nose ridges without a 4K buffer per frame.
+        // Enough detail for the dog crop without a 4K buffer per frame.
         ResolutionPreset.high,
         enableAudio: false,
       );
@@ -170,7 +171,7 @@ class _NoseCameraViewState extends State<NoseCameraView>
               child: CameraPreview(controller),
             ),
           ),
-          const CustomPaint(painter: NoseOverlayPainter()),
+          const CustomPaint(painter: _FramePainter()),
           Positioned(
             left: 0,
             right: 0,
@@ -213,7 +214,7 @@ class _CaptureHud extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.chip),
           ),
           child: Text(
-            capturing ? 'Captured' : 'Line up the nose, then tap',
+            capturing ? 'Captured' : 'Fit the dog in the frame, then tap',
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -362,4 +363,40 @@ class _CameraProblem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The scan viewfinder overlay: a dimming scrim with a rounded-rectangle hole
+/// and a white outline. **Purely static**: nothing detects a dog, so nothing
+/// changes it (Principle 5).
+class _FramePainter extends CustomPainter {
+  const _FramePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height * 0.42),
+      width: size.width * 0.84,
+      height: size.height * 0.56,
+    );
+    final frame = RRect.fromRectAndRadius(rect, const Radius.circular(24));
+
+    canvas.saveLayer(Offset.zero & size, Paint());
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = Colors.black.withValues(alpha: 0.45),
+    );
+    canvas.drawRRect(frame, Paint()..blendMode = BlendMode.clear);
+    canvas.restore();
+
+    canvas.drawRRect(
+      frame,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = Colors.white.withValues(alpha: 0.95),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter oldDelegate) => false;
 }

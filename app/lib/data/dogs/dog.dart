@@ -49,7 +49,9 @@ class Dog {
   final String earNotch; // yes | no | unsure (ABC sterilization marker)
   final String collar; // yes | no | unsure
   final List<String> temperamentTags; // subset of kTemperamentVocab
-  final String? nosePrintStatus; // captured | skipped | null (pre-M1 dogs)
+  /// captured | skipped | null. Read-only now: the app stopped collecting nose
+  /// prints (ADR-0022), so new dogs leave it unset.
+  final String? nosePrintStatus;
   final String? areaLabel;
 
   /// `approxLocation.geohash` — the dog's coarse home area (precision 5, ~4.9 km),

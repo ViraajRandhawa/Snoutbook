@@ -100,7 +100,7 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
-	<!-- Portrait only on iPhone: every screen, and the nose-print camera overlay
+	<!-- Portrait only on iPhone: every screen, and the scan camera overlay
 	     in particular, is laid out for portrait and was never tested rotated. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>

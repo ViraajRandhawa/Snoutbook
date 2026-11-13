@@ -71,10 +71,6 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
-
-  @override
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
 }
 
 class _NamedUserRepository implements UserRepository {
@@ -185,14 +181,14 @@ void main() {
       expect(find.text('Add photo'), findsNothing);
     });
 
-    testWidgets('registrant sees the edit controls and the nose nudge',
+    testWidgets('registrant sees the edit controls, and no nose nudge',
         (tester) async {
       await pump(tester, _app(_dog(), viewerUid: 'alice'));
 
       expect(find.byTooltip('Edit details'), findsOneWidget);
       expect(find.text('Add photo'), findsOneWidget);
-      // nosePrintStatus is null (pre-M1 dog) → nudge shows for the registrant.
-      expect(find.textContaining('No nose print yet'), findsOneWidget);
+      // Nose capture was dropped (ADR-0022): no nudge, even with no nose print.
+      expect(find.textContaining('nose print'), findsNothing);
     });
 
     testWidgets('avoid tag renders the caution banner prominently (AC2)',

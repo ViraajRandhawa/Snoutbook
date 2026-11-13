@@ -217,11 +217,6 @@ class _Profile extends ConsumerWidget {
           Text(dog.notes!,
               style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
         ],
-        // Nose nudge (F-005 T4): registrant-only, and only while un-captured.
-        if (isRegistrant && dog.nosePrintStatus != 'captured') ...[
-          const SizedBox(height: AppSpace.m),
-          _NoseNudge(dog: dog),
-        ],
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
         DogCommentsSection(dogId: dog.id),
@@ -266,6 +261,7 @@ class _Gallery extends ConsumerWidget {
     final bodyPhotos = photos.maybeWhen(
       data: (docs) => [
         for (final doc in docs)
+          // Nose photos stored before 2026-11-13 stay out of the gallery.
           if (doc.type != 'nose') doc,
       ],
       orElse: () => const <DogPhotoDoc>[],
@@ -387,53 +383,6 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
           errorBuilder: (_, _, _) => _broken,
         );
       },
-    );
-  }
-}
-
-class _NoseNudge extends ConsumerWidget {
-  const _NoseNudge({required this.dog});
-
-  final Dog dog;
-
-  Future<void> _capture(WidgetRef ref) async {
-    final me = ref.read(currentUserProvider);
-    if (me == null) return;
-    final bytes =
-        await ref.read(imageCaptureProvider)(ImageSource.camera);
-    if (bytes == null) return;
-    await ref
-        .read(dogRepositoryProvider)
-        .addNosePhotos(dog.id, [bytes], uploadedBy: me.uid);
-    ref.invalidate(dogByIdProvider(dog.id));
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.honeySoft,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      child: Row(
-        children: [
-          const Text('👃', style: TextStyle(fontSize: 20)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'No nose print yet. Nose prints aren’t used to identify dogs '
-              'today. We’re saving them so a future version can.',
-              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-            ),
-          ),
-          TextButton(
-            onPressed: () => _capture(ref),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -16,7 +16,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0006](ADR-0006-pretrained-models-only.md) | Pretrained models only — no custom training in V1 | Accepted |
 | [ADR-0007](ADR-0007-faiss-firestore-canonical.md) | FAISS in-process; Firestore is the canonical embedding store | Accepted |
 | [ADR-0008](ADR-0008-soft-candidate-filtering.md) | Breed & coarse location are soft ranking signals, never hard filters | Accepted |
-| [ADR-0009](ADR-0009-nose-print-capture-now.md) | Nose prints: capture and store now, match later | Accepted |
+| [ADR-0009](ADR-0009-nose-print-capture-now.md) | Nose prints: capture and store now, match later | Superseded by [ADR-0022](ADR-0022-drop-nose-print-capture.md) (capture dropped; stored data stays) |
 | [ADR-0010](ADR-0010-confidence-bands.md) | Three confidence bands decide scan UX; service owns the policy (`low`-band payload amended by [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md)) | Accepted |
 | [ADR-0011](ADR-0011-curated-breed-knowledge.md) | Breed knowledge is curated static content — no RAG in V1 | Accepted |
 | [ADR-0012](ADR-0012-public-read-dog-profiles.md) | Dog profiles public-read; registrants minimally exposed | Accepted |
@@ -29,5 +29,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0019](ADR-0019-background-normalized-banding.md) | Confidence bands read the top score against the field, not a fixed number; extends [ADR-0010](ADR-0010-confidence-bands.md) | Accepted |
 | [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md) | Scans always surface the closest dog; `low` band hedges instead of dead-ending; amends [ADR-0010](ADR-0010-confidence-bands.md)'s payload | Accepted |
 | [ADR-0021](ADR-0021-dog-comments-replace-chat.md) | Comments on dog profiles replace Paw Pack Chats; moderation floor for guideline 1.2; supersedes [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Accepted |
+| [ADR-0022](ADR-0022-drop-nose-print-capture.md) | Stop collecting nose prints; scan frames the whole dog; stored nose data left alone; supersedes [ADR-0009](ADR-0009-nose-print-capture-now.md) | Accepted |
 
 Next available number: **ADR-0022**.

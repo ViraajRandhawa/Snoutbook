@@ -15,7 +15,7 @@ import '../../../data/dogs/dog.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 
-/// REGISTER WIZARD (S-07a–d, F-003): photos → nose → details → confirm.
+/// REGISTER WIZARD (S-07a–d, F-003): photos → details → confirm.
 /// Nothing is written until the confirm step's single atomic batch, so backing
 /// out at any point leaves zero public artifacts (AC2).
 class RegisterScreen extends ConsumerWidget {
@@ -30,7 +30,6 @@ class RegisterScreen extends ConsumerWidget {
     final stepIndex = WizardStep.values.indexOf(wizard.step);
     final stepTitle = switch (wizard.step) {
       WizardStep.photos => 'Photos',
-      WizardStep.nose => 'Nose print',
       WizardStep.details => 'Details',
       WizardStep.confirm => 'Confirm',
     };
@@ -62,7 +61,6 @@ class RegisterScreen extends ConsumerWidget {
             Expanded(
               child: switch (wizard.step) {
                 WizardStep.photos => const _PhotosStep(),
-                WizardStep.nose => const _NoseStep(),
                 WizardStep.details => const _DetailsStep(),
                 WizardStep.confirm => const _ConfirmStep(),
               },
@@ -265,175 +263,7 @@ class _RemoveBadge extends StatelessWidget {
   }
 }
 
-// --- Step 2: nose print (S-07b, composes F-005) ----------------------------
-
-class _NoseStep extends ConsumerWidget {
-  const _NoseStep();
-
-  Future<void> _add(WidgetRef ref, ImageSource source) async {
-    final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes != null) {
-      ref.read(registerWizardProvider.notifier).addNosePhoto(bytes);
-    }
-  }
-
-  Future<void> _skip(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Skip the nose print?'),
-        // Honest copy (F-005 T4, ADR-0009): nose prints are stored now and
-        // matched later; nothing today identifies a dog by its nose.
-        content: const Text(
-          'Nose prints aren’t used to identify dogs yet. We’re saving them so '
-          'a future version can. You can add one from their profile any time.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep trying'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Skip for now'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed ?? false) {
-      ref.read(registerWizardProvider.notifier)
-        ..skipNose()
-        ..next();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        Text(
-          'Get close and take up to 3 photos of their nose. Let it fill the '
-          'frame.',
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
-        ),
-        const SizedBox(height: AppSpace.m),
-        // Capture tips (F005-T1): always visible here — this screen IS the
-        // first-use surface, and it stays reachable on every visit.
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.sageSoft,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Tips', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              Text(
-                '• Daylight, not flash\n'
-                '• About 10 cm away, held steady\n'
-                '• Wait until the dog is calm\n'
-                '• Zoom in: the ridges should be sharp',
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.m),
-        if (wizard.nosePhotos.isNotEmpty) ...[
-          _NoseShotRow(
-            photos: wizard.nosePhotos,
-            onRemove: (i) =>
-                ref.read(registerWizardProvider.notifier).removeNosePhoto(i),
-          ),
-          const SizedBox(height: AppSpace.m),
-        ],
-        if (wizard.nosePhotos.length < WizardState.maxNosePhotos)
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery'),
-                ),
-              ),
-            ],
-          ),
-        const SizedBox(height: AppSpace.s),
-        if (wizard.nosePhotos.isEmpty)
-          TextButton(
-            onPressed: () => _skip(context, ref),
-            child: const Text('Skip nose print'),
-          ),
-      ],
-    );
-  }
-}
-
-class _NoseShotRow extends StatelessWidget {
-  const _NoseShotRow({required this.photos, required this.onRemove});
-
-  final List<Uint8List> photos;
-  final void Function(int) onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < photos.length; i++) ...[
-          Expanded(
-            child: Stack(
-              children: [
-                GestureDetector(
-                  // Zoomed review (F005-T2): ridges visible or retake.
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => Dialog(
-                      child: InteractiveViewer(
-                        maxScale: 8,
-                        child: Image.memory(photos[i]),
-                      ),
-                    ),
-                  ),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(photos[i], fit: BoxFit.cover),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: _RemoveBadge(onTap: () => onRemove(i)),
-                ),
-              ],
-            ),
-          ),
-          if (i < photos.length - 1) const SizedBox(width: 8),
-        ],
-      ],
-    );
-  }
-}
-
-// --- Step 3: details (S-07c) ------------------------------------------------
+// --- Step 2: details (S-07c) ------------------------------------------------
 
 class _DetailsStep extends ConsumerWidget {
   const _DetailsStep();
@@ -581,7 +411,7 @@ class _DetailsStep extends ConsumerWidget {
       };
 }
 
-// --- Step 4: confirm (S-07d) ------------------------------------------------
+// --- Step 3: confirm (S-07d) ------------------------------------------------
 
 class _ConfirmStep extends ConsumerWidget {
   const _ConfirmStep();
@@ -637,12 +467,6 @@ class _ConfirmStep extends ConsumerWidget {
         _SummaryRow('Collar', _cap(wizard.collar)),
         if (wizard.breedLabel != null)
           _SummaryRow('Breed', breedDisplayName(wizard.breedLabel)),
-        _SummaryRow(
-          'Nose print',
-          wizard.nosePhotos.isEmpty
-              ? 'Skipped. You can add it later from their profile.'
-              : '${wizard.nosePhotos.length} photo${wizard.nosePhotos.length == 1 ? '' : 's'}',
-        ),
         if (wizard.temperamentTags.isNotEmpty)
           _SummaryRow('Temperament', wizard.temperamentTags.join(', ')),
         if (wizard.areaLabel.trim().isNotEmpty)

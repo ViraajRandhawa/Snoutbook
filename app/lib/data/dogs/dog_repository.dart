@@ -50,21 +50,17 @@ class DogDraft {
   const DogDraft({
     required this.details,
     this.bodyPhotos = const [],
-    this.nosePhotos = const [],
     this.geohash,
   });
 
   final DogDetails details;
   final List<Uint8List> bodyPhotos;
-  final List<Uint8List> nosePhotos;
 
   /// Where this dog was registered, as a precision-5 geohash (~4.9 km cell), or
   /// null when the device wouldn't give a location. Stored on the dog as its
   /// approximate home area and used as a soft ranking signal on later scans
   /// (ADR-0008); never a precise position, never a history.
   final String? geohash;
-
-  String get nosePrintStatus => nosePhotos.isEmpty ? 'skipped' : 'captured';
 }
 
 /// The app's view of dog storage. Presentation/application depend only on this
@@ -88,11 +84,6 @@ abstract class DogRepository {
 
   /// Adds body photos from the profile's edit mode (F-006 / F-004).
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy});
-
-  /// Nose re-capture from the profile (F-005 T4): stores the shots and flips
-  /// `nosePrintStatus` to `captured` in one batch.
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
 }
 
@@ -134,18 +125,16 @@ class FirestoreDogRepository implements DogRepository {
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-  /// `dogs/{dogId}/photos/{photoId}.jpg` for body/face, `dogs/{dogId}/nose/…`
-  /// for nose prints (data-model.md § Cloud Storage layout). Uploaded before
+  /// `dogs/{dogId}/photos/{photoId}.jpg` (data-model.md § Cloud Storage
+  /// layout; the app no longer writes `nose/`, ADR-0022). Uploaded before
   /// any Firestore write so a failed upload leaves nothing public, matching
   /// the batch's own all-or-nothing intent.
   Future<String> _uploadPhoto(
     Uint8List bytes, {
     required String dogId,
     required String photoId,
-    required String type,
   }) async {
-    final folder = type == 'nose' ? 'nose' : 'photos';
-    final path = 'dogs/$dogId/$folder/$photoId.jpg';
+    final path = 'dogs/$dogId/photos/$photoId.jpg';
     await _storage
         .ref(path)
         .putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
@@ -183,18 +172,10 @@ class FirestoreDogRepository implements DogRepository {
     final bodyRefs = [
       for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
     ];
-    final noseRefs = [
-      for (final _ in draft.nosePhotos) dogRef.collection('photos').doc(),
-    ];
     final bodyPaths = <String>[];
     for (var i = 0; i < draft.bodyPhotos.length; i++) {
       bodyPaths.add(await _uploadPhoto(draft.bodyPhotos[i],
-          dogId: dogRef.id, photoId: bodyRefs[i].id, type: 'body'));
-    }
-    final nosePaths = <String>[];
-    for (var i = 0; i < draft.nosePhotos.length; i++) {
-      nosePaths.add(await _uploadPhoto(draft.nosePhotos[i],
-          dogId: dogRef.id, photoId: noseRefs[i].id, type: 'nose'));
+          dogId: dogRef.id, photoId: bodyRefs[i].id));
     }
 
     final hero = draft.bodyPhotos.isEmpty
@@ -206,7 +187,6 @@ class FirestoreDogRepository implements DogRepository {
       ..._detailFields(draft.details),
       'status': 'active',
       if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
-      'nosePrintStatus': draft.nosePrintStatus,
       // Denormalized hero for list cards; the full gallery lives in photo docs.
       // A *thumbnail*, never the full photo — see BUG-015 and `makeThumbnail`.
       // The old comment here claimed the full photo could fail the batch
@@ -226,12 +206,6 @@ class FirestoreDogRepository implements DogRepository {
           bodyRefs[i],
           _photoFields(
               storagePath: bodyPaths[i], type: 'body', uploadedBy: registeredBy));
-    }
-    for (var i = 0; i < noseRefs.length; i++) {
-      batch.set(
-          noseRefs[i],
-          _photoFields(
-              storagePath: nosePaths[i], type: 'nose', uploadedBy: registeredBy));
     }
 
     // One commit = the whole identity or none of it. Killing the app mid-wizard
@@ -296,7 +270,7 @@ class FirestoreDogRepository implements DogRepository {
     final paths = <String>[];
     for (var i = 0; i < photos.length; i++) {
       paths.add(await _uploadPhoto(photos[i],
-          dogId: dogId, photoId: refs[i].id, type: 'body'));
+          dogId: dogId, photoId: refs[i].id));
     }
 
     final batch = _db.batch();
@@ -310,34 +284,6 @@ class FirestoreDogRepository implements DogRepository {
       for (var i = 0; i < refs.length; i++)
         _aiClient.indexPhoto(dogId, refs[i].id, paths[i]),
     ]);
-  }
-
-  @override
-  Future<void> addNosePhotos(
-    String dogId,
-    List<Uint8List> photos, {
-    required String uploadedBy,
-  }) async {
-    if (photos.isEmpty) return;
-    final dogRef = _dogs.doc(dogId);
-    final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
-    final paths = <String>[];
-    for (var i = 0; i < photos.length; i++) {
-      paths.add(await _uploadPhoto(photos[i],
-          dogId: dogId, photoId: refs[i].id, type: 'nose'));
-    }
-
-    final batch = _db.batch();
-    for (var i = 0; i < refs.length; i++) {
-      batch.set(refs[i],
-          _photoFields(storagePath: paths[i], type: 'nose', uploadedBy: uploadedBy));
-    }
-    batch.update(dogRef, {
-      'nosePrintStatus': 'captured',
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    await batch.commit();
-    // Nose photos are never indexed (ADR-0009: nose matching stays out of V1).
   }
 }
 

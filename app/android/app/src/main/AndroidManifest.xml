@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The `camera` plugin merges RECORD_AUDIO into the manifest unconditionally,
          even though Snoutbook builds its CameraController with `enableAudio: false`
-         (nose_camera_view.dart) and never records sound. Shipping it would ask
+         (scan_camera_view.dart) and never records sound. Shipping it would ask
          users for a microphone the app cannot use, and Play flags permissions
          that no feature justifies. Removed at merge time rather than tolerated —
          verify with the merged-manifest check in

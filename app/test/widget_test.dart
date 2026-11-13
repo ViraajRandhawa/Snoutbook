@@ -51,10 +51,6 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
-
-  @override
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
 }
 
 /// Records `ensureProfile` calls so tests can assert the `users/{uid}`

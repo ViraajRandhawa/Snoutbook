@@ -13,7 +13,7 @@ import '../../../data/dogs/dog_repository.dart';
 const bool kDuplicateGuardEnabled = false;
 
 /// The wizard's steps, in order (S-07a–d).
-enum WizardStep { photos, nose, details, confirm }
+enum WizardStep { photos, details, confirm }
 
 /// Everything the wizard holds before confirm. Immutable; lives only in memory
 /// — abandoning the wizard (back out, kill the app) discards it and leaves
@@ -23,8 +23,6 @@ class WizardState {
   const WizardState({
     this.step = WizardStep.photos,
     this.bodyPhotos = const [],
-    this.nosePhotos = const [],
-    this.noseSkipped = false,
     this.name = '',
     this.sex = 'unknown',
     this.ageBand = 'adult',
@@ -41,11 +39,6 @@ class WizardState {
 
   final WizardStep step;
   final List<Uint8List> bodyPhotos;
-  final List<Uint8List> nosePhotos;
-
-  /// True when the person explicitly chose to skip the nose step (F-005 T4);
-  /// distinct from "hasn't captured yet".
-  final bool noseSkipped;
 
   final String name;
   final String sex;
@@ -75,7 +68,6 @@ class WizardState {
   final bool breedChosenByUser;
 
   static const int maxBodyPhotos = 5;
-  static const int maxNosePhotos = 3;
 
   /// Gate for the Next button, per step. Kept here (not in the widget) so the
   /// state machine is unit-testable without pumping a single widget.
@@ -83,8 +75,6 @@ class WizardState {
         // At least one photo: a profile the scanner can't recognize anyone
         // from isn't an identity. 2–5 recommended in UI copy.
         WizardStep.photos => bodyPhotos.isNotEmpty,
-        // Leaving the nose step requires a decision: shots or an explicit skip.
-        WizardStep.nose => nosePhotos.isNotEmpty || noseSkipped,
         WizardStep.details => nameValid && notesValid,
         WizardStep.confirm => true,
       };
@@ -111,16 +101,11 @@ class WizardState {
           breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
         ),
         bodyPhotos: bodyPhotos,
-        // An explicit skip discards nothing — there is nothing to discard; the
-        // draft's nosePrintStatus derives from the list being empty.
-        nosePhotos: nosePhotos,
       );
 
   WizardState copyWith({
     WizardStep? step,
     List<Uint8List>? bodyPhotos,
-    List<Uint8List>? nosePhotos,
-    bool? noseSkipped,
     String? name,
     String? sex,
     String? ageBand,
@@ -137,8 +122,6 @@ class WizardState {
       WizardState(
         step: step ?? this.step,
         bodyPhotos: bodyPhotos ?? this.bodyPhotos,
-        nosePhotos: nosePhotos ?? this.nosePhotos,
-        noseSkipped: noseSkipped ?? this.noseSkipped,
         name: name ?? this.name,
         sex: sex ?? this.sex,
         ageBand: ageBand ?? this.ageBand,
@@ -168,9 +151,8 @@ class RegisterWizardController extends Notifier<WizardState> {
     final i = steps.indexOf(state.step);
     if (i < steps.length - 1) state = state.copyWith(step: steps[i + 1]);
     // The details step is where the breed field is, so that is where the guess
-    // has to be ready. Asking as the person leaves the photos step means the
-    // round-trip overlaps the nose step instead of making anyone wait on it.
-    if (state.step == WizardStep.nose) unawaited(suggestBreed());
+    // has to be ready: ask as the person leaves the photos step.
+    if (state.step == WizardStep.details) unawaited(suggestBreed());
   }
 
   /// Asks the AI service what the captured photos look like and pre-fills the
@@ -225,22 +207,6 @@ class RegisterWizardController extends Notifier<WizardState> {
     final photos = [...state.bodyPhotos]..removeAt(index);
     state = state.copyWith(bodyPhotos: photos);
   }
-
-  void addNosePhoto(Uint8List bytes) {
-    if (state.nosePhotos.length >= WizardState.maxNosePhotos) return;
-    state = state.copyWith(
-      nosePhotos: [...state.nosePhotos, bytes],
-      noseSkipped: false,
-    );
-  }
-
-  void removeNosePhoto(int index) {
-    final photos = [...state.nosePhotos]..removeAt(index);
-    state = state.copyWith(nosePhotos: photos);
-  }
-
-  void skipNose() =>
-      state = state.copyWith(noseSkipped: true, nosePhotos: const []);
 
   void setName(String v) => state = state.copyWith(name: v);
   void setSex(String v) => state = state.copyWith(sex: v);

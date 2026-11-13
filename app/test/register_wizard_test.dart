@@ -72,10 +72,6 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
-
-  @override
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or
@@ -135,7 +131,7 @@ void main() {
       wizard.addBodyPhoto(_fakePhoto());
       expect(state().canProceed, isTrue);
       wizard.next();
-      expect(state().step, WizardStep.nose);
+      expect(state().step, WizardStep.details);
     });
 
     test('photo count is capped at 5', () {
@@ -145,26 +141,8 @@ void main() {
       expect(state().bodyPhotos.length, WizardState.maxBodyPhotos);
     });
 
-    test('nose step requires shots OR an explicit skip', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      expect(state().step, WizardStep.nose);
-      expect(state().canProceed, isFalse, reason: 'no decision made yet');
-
-      wizard.skipNose();
-      expect(state().canProceed, isTrue);
-      expect(state().toDraft().nosePrintStatus, 'skipped');
-
-      // Capturing a shot after a skip un-skips.
-      wizard.addNosePhoto(_fakePhoto());
-      expect(state().noseSkipped, isFalse);
-      expect(state().toDraft().nosePrintStatus, 'captured');
-    });
-
     test('details step blocks on empty name and over-long notes', () {
       wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      wizard.skipNose();
       wizard.next();
       expect(state().step, WizardStep.details);
       expect(state().canProceed, isFalse, reason: 'name is required');
@@ -181,13 +159,10 @@ void main() {
     test('back walks steps in reverse without losing the draft', () {
       wizard.addBodyPhoto(_fakePhoto());
       wizard.next();
-      wizard.skipNose();
-      wizard.next();
       wizard.setName('Laddu');
       wizard.next();
       expect(state().step, WizardStep.confirm);
 
-      wizard.back();
       wizard.back();
       wizard.back();
       expect(state().step, WizardStep.photos);
@@ -199,7 +174,6 @@ void main() {
       wizard
         ..addBodyPhoto(_fakePhoto(1))
         ..addBodyPhoto(_fakePhoto(2))
-        ..addNosePhoto(_fakePhoto(3))
         ..setName('  Laddu  ')
         ..setSex('female')
         ..setAgeBand('puppy')
@@ -215,8 +189,6 @@ void main() {
       expect(draft.details.sex, 'female');
       expect(draft.details.temperamentTags, ['friendly', 'avoid']);
       expect(draft.bodyPhotos, hasLength(2));
-      expect(draft.nosePhotos, hasLength(1));
-      expect(draft.nosePrintStatus, 'captured');
     });
 
     test('abandoning the wizard (provider disposal) discards the draft', () async {
@@ -273,7 +245,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('full happy path: photos → nose → details → confirm → done',
+    testWidgets('full happy path: photos → details → confirm → done',
         (tester) async {
       final repo = _FakeDogRepository();
       await pump(tester, app(repo));
@@ -286,12 +258,8 @@ void main() {
       await tester.tap(next);
       await tester.pumpAndSettle();
 
-      // S-07b: capture one nose shot.
-      expect(find.textContaining('photos of their nose'), findsOneWidget);
-      await tester.tap(find.text('Camera'));
-      await tester.pumpAndSettle();
-      await tester.tap(next);
-      await tester.pumpAndSettle();
+      // No nose step any more (ADR-0022): straight to details.
+      expect(find.textContaining('nose'), findsNothing);
 
       // S-07c: name + a temperament tag.
       await tester.enterText(
@@ -303,7 +271,7 @@ void main() {
 
       // S-07d: everything captured is on the summary.
       expect(find.text('Laddu'), findsOneWidget);
-      expect(find.text('1 photo'), findsOneWidget);
+      expect(find.textContaining('Nose print'), findsNothing);
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
 
@@ -312,10 +280,9 @@ void main() {
       expect(draft.details.name, 'Laddu');
       expect(draft.details.temperamentTags, ['friendly']);
       expect(draft.bodyPhotos, hasLength(1));
-      expect(draft.nosePrintStatus, 'captured');
     });
 
-    testWidgets('skip path warns, and a failed submit keeps the draft (AC6)',
+    testWidgets('a failed submit keeps the draft (AC6)',
         (tester) async {
       final repo = _FakeDogRepository(failFirstRegister: true);
       await pump(tester, app(repo));
@@ -325,20 +292,11 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
 
-      // Skip the nose: warning dialog, honest copy, advances on confirm.
-      await tester.tap(find.text('Skip nose print'));
-      await tester.pumpAndSettle();
-      expect(find.text('Skip the nose print?'), findsOneWidget);
-      await tester.tap(find.text('Skip for now'));
-      await tester.pumpAndSettle();
-
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
-
-      expect(find.textContaining('Skipped. You can add it later'), findsOneWidget);
 
       // First submit fails (offline): designed failure state, draft intact.
       await tester.tap(find.text('Register'));
@@ -351,7 +309,6 @@ void main() {
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       expect(repo.registered, hasLength(1));
-      expect(repo.registered.single.nosePrintStatus, 'skipped');
     });
   });
 }
