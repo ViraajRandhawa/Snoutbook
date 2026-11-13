@@ -198,7 +198,7 @@ Never submit a first build straight to review.
 
 1. App Store Connect → your app → **TestFlight**
 2. Add yourself as an **Internal Tester** (up to 100, no Beta App Review, available minutes after processing)
-3. Install through the TestFlight app on a real iPhone and run the whole loop: create account → introduce a friend → scan → meet → delete account
+3. Install through the TestFlight app on a real iPhone and run the whole loop: create account → register a dog → scan → match → delete account
 4. Only then add External Testers, which requires a Beta App Review (~24h) and a filled-in "What to Test"
 
 This is also where the [Release Checklist](../release-checklist.md) § 4 device sweep happens — fresh install, permission denial, airplane mode, cold start.

@@ -37,7 +37,7 @@ class RegisterScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Introducing · $stepTitle'),
+        title: Text('Register · $stepTitle'),
         leading: BackButton(
           onPressed: () {
             if (wizard.step == WizardStep.photos) {
@@ -100,7 +100,7 @@ class _SubmitButton extends ConsumerWidget {
           await ref.read(registerControllerProvider.notifier).submit(draft);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${draft.details.name} registered 🐾')),
+        SnackBar(content: Text('${draft.details.name} registered')),
       );
       context.pushReplacement('/dog/$id');
     } catch (_) {
@@ -120,7 +120,7 @@ class _SubmitButton extends ConsumerWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.check),
-      label: Text(submitting ? 'Introducing…' : 'Introduce them'),
+      label: Text(submitting ? 'Registering…' : 'Register'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
   }
@@ -146,12 +146,8 @@ class _PhotosStep extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       children: [
-        Text('Who are we meeting?', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 6),
         Text(
-          'Clear photos are how neighbours — and later the scanner — will '
-          'recognise them. 2–5 shots work best: whole body, face, anything '
-          'distinctive.',
+          'Add 2–5 clear photos: whole body, face and any markings.',
           style: theme.textTheme.bodyMedium
               ?.copyWith(color: AppColors.mocha, height: 1.4),
         ),
@@ -212,7 +208,7 @@ class _PhotoGrid extends StatelessWidget {
               children: [
                 Icon(Icons.pets, size: 44, color: scheme.outline),
                 const SizedBox(height: 8),
-                Text('Add the first photo',
+                Text('Add a photo',
                     style: TextStyle(color: scheme.onSurfaceVariant)),
               ],
             ),
@@ -289,9 +285,8 @@ class _NoseStep extends ConsumerWidget {
         // Honest copy (F-005 T4): helps future identification — no overclaim
         // about what today's app does with it.
         content: const Text(
-          'A nose print is as unique as a fingerprint. Capturing it now helps '
-          'us recognise them later — but if they aren’t up for a close-up '
-          'today, you can add it from their profile whenever.',
+          'A nose print helps identify this dog later. You can add one from '
+          'the profile at any time.',
         ),
         actions: [
           TextButton(
@@ -320,11 +315,8 @@ class _NoseStep extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       children: [
-        Text('The nose knows', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 6),
         Text(
-          'Up to 3 close-ups of their nose, filling the frame. Zoom in on '
-          'each shot — if you can see the little ridges, it’s a keeper.',
+          'Take up to 3 close-ups of the nose, filling the frame.',
           style: theme.textTheme.bodyMedium
               ?.copyWith(color: AppColors.mocha, height: 1.4),
         ),
@@ -340,14 +332,13 @@ class _NoseStep extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Tips for a good nose shot',
-                  style: theme.textTheme.titleSmall),
+              Text('Tips', style: theme.textTheme.titleSmall),
               const SizedBox(height: 6),
               Text(
-                '☀️ Daylight beats flash\n'
-                '🤳 About 10 cm away, hold steady\n'
-                '🧘 Wait for a calm moment — let them sniff your hand first\n'
-                '🔍 Check the shot: ridges visible?',
+                '• Daylight, not flash\n'
+                '• About 10 cm away, held steady\n'
+                '• Wait until the dog is calm\n'
+                '• Zoom in: the ridges should be sharp',
                 style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
               ),
             ],
@@ -386,7 +377,7 @@ class _NoseStep extends ConsumerWidget {
         if (wizard.nosePhotos.isEmpty)
           TextButton(
             onPressed: () => _skip(context, ref),
-            child: const Text('They aren’t up for it — skip'),
+            child: const Text('Skip nose print'),
           ),
       ],
     );
@@ -452,10 +443,8 @@ class _DetailsStep extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('What’s an ear notch?'),
         content: const Text(
-          'A small, healed notch cut into one ear — the standard marker that a '
-          'street dog has been sterilised and vaccinated under an Animal Birth '
-          'Control (ABC) programme. It’s the single most useful thing to record '
-          'about a community dog’s care.',
+          'A small V-shaped cut in one ear. It means the dog was sterilised '
+          'and vaccinated under an Animal Birth Control (ABC) programme.',
         ),
         actions: [
           TextButton(
@@ -482,7 +471,6 @@ class _DetailsStep extends ConsumerWidget {
           maxLength: 40,
           decoration: const InputDecoration(
             labelText: 'Name *',
-            hintText: 'What do people call them?',
             border: OutlineInputBorder(),
             counterText: '',
           ),
@@ -575,7 +563,7 @@ class _DetailsStep extends ConsumerWidget {
           maxLines: 3,
           decoration: const InputDecoration(
             labelText: 'Notes',
-            hintText: 'Distinguishing marks, feeding spot, story…',
+            hintText: 'Markings, feeding spot…',
             border: OutlineInputBorder(),
           ),
           onChanged: controller.setNotes,
@@ -587,7 +575,7 @@ class _DetailsStep extends ConsumerWidget {
   static String _tagLabel(String tag) => switch (tag) {
         'food-loving' => 'Food-loving',
         'keeps-distance' => 'Keeps distance',
-        'avoid' => 'Avoid ⚠️',
+        'avoid' => 'Avoid',
         _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
       };
 }
@@ -614,15 +602,15 @@ class _ConfirmStep extends ConsumerWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'Couldn’t register just now — check your connection and try '
-              'again. Everything you entered is still here.',
+              'Couldn’t register. Check your connection and try again. What '
+              'you entered is still here.',
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onErrorContainer),
             ),
           ),
           const SizedBox(height: AppSpace.m),
         ],
-        Text('Meet ${wizard.name.trim()}', style: theme.textTheme.headlineSmall),
+        Text(wizard.name.trim(), style: theme.textTheme.headlineSmall),
         const SizedBox(height: AppSpace.m),
         SizedBox(
           height: 96,
@@ -651,8 +639,8 @@ class _ConfirmStep extends ConsumerWidget {
         _SummaryRow(
           'Nose print',
           wizard.nosePhotos.isEmpty
-              ? 'Skipped — add later from the profile'
-              : '${wizard.nosePhotos.length} shot${wizard.nosePhotos.length == 1 ? '' : 's'} captured',
+              ? 'Skipped. Add it later from the profile.'
+              : '${wizard.nosePhotos.length} photo${wizard.nosePhotos.length == 1 ? '' : 's'}',
         ),
         if (wizard.temperamentTags.isNotEmpty)
           _SummaryRow('Temperament', wizard.temperamentTags.join(', ')),
@@ -666,9 +654,7 @@ class _ConfirmStep extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.m),
         Text(
-          'This creates a public profile any Snoutbook user can see — that’s the '
-          'point: whoever meets ${wizard.name.trim()} next will know who '
-          'they are.',
+          'Anyone using Snoutbook can see this profile.',
           style: theme.textTheme.bodySmall
               ?.copyWith(color: AppColors.mocha, height: 1.4),
         ),

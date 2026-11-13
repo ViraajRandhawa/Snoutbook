@@ -66,21 +66,18 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               Text('What gets deleted', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Your account — you will not be able to sign in again.',
-                'Your scan history and the photos you took while scanning.',
-                'Your profile and your block list.',
+                'Your account. You won’t be able to sign in again.',
+                'Your scan history and scan photos.',
+                'Your profile and block list.',
               ]),
               const SizedBox(height: AppSpace.m),
-              Text('What stays, and why', style: text.labelLarge),
+              Text('What stays', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Dogs you registered stay in Snoutbook. A dog is a community '
-                    'identity, not your content — if a dog disappeared when '
-                    'the person who named it left, the neighbourhood would '
-                    'lose the dog. Your name comes off; they will read '
-                    '"Registered by a neighbor".',
-                'Because nobody is attached to those dogs any more, they can '
-                    'no longer be edited by anyone.',
+                'Dogs you registered stay, so others can still find them. '
+                    'Your name is removed and they show “Registered by a '
+                    'neighbour”.',
+                'After that, nobody can edit them.',
                 'The text of your chat messages stays, with your name removed. '
                     'Deleting the words would tear holes in other people\'s '
                     'conversations. If you want specific messages gone, delete '
@@ -193,8 +190,7 @@ class _Reauth extends StatelessWidget {
         Text('One last check', style: text.titleMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'Your data has been deleted. To close the account itself, please '
-          'confirm it is you — sign-ins go stale for security.',
+          'Your data has been deleted. Confirm it’s you to close the account.',
           style: text.bodyMedium?.copyWith(color: AppColors.mocha),
         ),
         const SizedBox(height: AppSpace.m),
@@ -203,7 +199,7 @@ class _Reauth extends StatelessWidget {
           obscureText: true,
           decoration: const InputDecoration(
             labelText: 'Password',
-            helperText: 'Leave blank if you signed in with Google.',
+            helperText: 'Leave blank if you signed in with Google or Apple.',
           ),
         ),
         const SizedBox(height: AppSpace.m),

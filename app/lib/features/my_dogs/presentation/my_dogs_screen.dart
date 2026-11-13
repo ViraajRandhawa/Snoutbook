@@ -25,24 +25,24 @@ class MyDogsScreen extends ConsumerWidget {
     final dogs = ref.watch(myDogsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Friends I’ve named')),
+      appBar: AppBar(title: const Text('My dogs')),
       body: dogs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => const _Message(
           emoji: '🌧️',
-          title: 'Couldn’t load your friends',
+          title: 'Couldn’t load your dogs',
           subtitle: 'Check your connection and try again.',
         ),
         data: (list) {
           if (list.isEmpty) {
             return _Message(
               emoji: '🐕',
-              title: 'No friends yet',
-              subtitle: 'Everyone you introduce will live here.',
+              title: 'No dogs yet',
+              subtitle: 'Dogs you register show up here.',
               action: FilledButton.icon(
                 onPressed: () => context.push('/register'),
                 icon: const Icon(Icons.add_rounded),
-                label: const Text('Introduce a friend'),
+                label: const Text('Register a dog'),
               ),
             );
           }

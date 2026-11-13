@@ -72,7 +72,9 @@ class AiClient {
   }) async {
     final token = await _authRepository.idToken(forceRefresh: forceRefreshToken);
     if (token == null) {
-      throw const AiClientException('Not signed in.');
+      throw const AiClientException(
+        'You’re signed out. Sign in and try again.',
+      );
     }
 
     final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/analyze');
@@ -89,7 +91,10 @@ class AiClient {
     try {
       streamed = await _httpClient.send(request);
     } on Exception catch (e) {
-      throw AiClientException('Could not reach the AI service: $e');
+      throw AiClientException(
+        'Couldn’t connect. Check your connection and try again. '
+        '(${e.runtimeType})',
+      );
     }
     final response = await http.Response.fromStream(streamed);
 
@@ -103,7 +108,7 @@ class AiClient {
         body = jsonDecode(response.body) as Map<String, dynamic>;
       } on Object {
         throw const AiClientException(
-          'The AI service sent a response this app could not read.',
+          'The server sent a reply the app couldn’t read. Try again.',
         );
       }
       return _toScanResult(body, candidates);
@@ -144,8 +149,8 @@ class AiClient {
     }
 
     throw AiClientException(
-      'AI service returned ${response.statusCode}'
-      '${error != null ? ': ${error.code} — ${error.message}' : ''}',
+      'Something went wrong on our side (${response.statusCode}'
+      '${error != null ? ' ${error.code}' : ''}). Try again in a minute.',
     );
   }
 

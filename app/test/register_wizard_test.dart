@@ -287,7 +287,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // S-07b: capture one nose shot.
-      expect(find.text('The nose knows'), findsOneWidget);
+      expect(find.textContaining('close-ups of the nose'), findsOneWidget);
       await tester.tap(find.text('Camera'));
       await tester.pumpAndSettle();
       await tester.tap(next);
@@ -302,9 +302,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // S-07d: everything captured is on the summary.
-      expect(find.text('Meet Laddu'), findsOneWidget);
-      expect(find.textContaining('1 shot captured'), findsOneWidget);
-      await tester.tap(find.text('Introduce them'));
+      expect(find.text('Laddu'), findsOneWidget);
+      expect(find.text('1 photo'), findsOneWidget);
+      await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
 
       expect(repo.registered, hasLength(1));
@@ -326,7 +326,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Skip the nose: warning dialog, honest copy, advances on confirm.
-      await tester.tap(find.textContaining('skip'));
+      await tester.tap(find.text('Skip nose print'));
       await tester.pumpAndSettle();
       expect(find.text('Skip the nose print?'), findsOneWidget);
       await tester.tap(find.text('Skip for now'));
@@ -338,17 +338,17 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Skipped — add later'), findsOneWidget);
+      expect(find.textContaining('Skipped. Add it later'), findsOneWidget);
 
       // First submit fails (offline): designed failure state, draft intact.
-      await tester.tap(find.text('Introduce them'));
+      await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       expect(find.textContaining('still here'), findsOneWidget);
-      expect(find.text('Meet Laddu'), findsOneWidget);
+      expect(find.text('Laddu'), findsOneWidget);
       expect(repo.registered, isEmpty, reason: 'atomic: nothing partial');
 
       // Retry succeeds with the same draft.
-      await tester.tap(find.text('Introduce them'));
+      await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       expect(repo.registered, hasLength(1));
       expect(repo.registered.single.nosePrintStatus, 'skipped');

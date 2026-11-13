@@ -171,7 +171,7 @@ void main() {
       ));
 
       expect(find.text('Bruno'), findsOneWidget);
-      expect(find.text('Male · Adult · Ear-notched ✂️'), findsOneWidget);
+      expect(find.text('Male · Adult · Ear-notched'), findsOneWidget);
       expect(find.text('Friendly'), findsOneWidget);
       expect(find.text('Waits outside the bakery'), findsOneWidget);
       expect(find.textContaining('Registered by Alice K'), findsOneWidget);
@@ -197,7 +197,7 @@ void main() {
         viewerUid: 'bob',
       ));
 
-      expect(find.textContaining('keep your distance'), findsOneWidget);
+      expect(find.textContaining('one to avoid'), findsOneWidget);
     });
 
     testWidgets('a dog with registeredBy removed shows "a neighbour" (AC5)',

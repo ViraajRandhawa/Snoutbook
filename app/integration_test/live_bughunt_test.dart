@@ -127,9 +127,9 @@ void main() {
     debugPrint('LIVE-D: landed on ${find.byType(Scaffold).evaluate().length} scaffold(s)');
 
     // Walk to the register screen.
-    final registerCta = find.text('Introduce a friend');
+    final registerCta = find.text('Register a dog');
     if (registerCta.evaluate().isEmpty) {
-      debugPrint('LIVE-D: no "Introduce a friend" CTA found — dumping visible text');
+      debugPrint('LIVE-D: no "Register a dog" CTA found — dumping visible text');
       for (final w in find.byType(Text).evaluate()) {
         final t = (w.widget as Text).data;
         if (t != null && t.trim().isNotEmpty) debugPrint('   • $t');

@@ -93,7 +93,7 @@ ProviderScope _app(
 
 void main() {
   setUp(() {
-    // HOME's first-run hint reads local flags on build (F002-T4).
+    // Some screens read local flags from shared_preferences.
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -127,8 +127,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
-    expect(find.text('Who’s this?'), findsOneWidget);
+    expect(find.text('Register a dog'), findsOneWidget);
+    expect(find.text('Scan a dog'), findsOneWidget);
   });
 
   testWidgets('guest sign-in navigates from welcome to home', (tester) async {
@@ -142,7 +142,7 @@ void main() {
     await tester.tap(find.text('Continue without an account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+    expect(find.text('Register a dog'), findsOneWidget);
   });
 
   testWidgets('email sign-in works and ensures the users/{uid} profile', (
@@ -167,7 +167,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+    expect(find.text('Register a dog'), findsOneWidget);
     // F002-T2: first sign-in created (or repaired) the profile doc.
     expect(users.ensured.map((u) => u.displayName), contains('Viraaj'));
   });
@@ -246,7 +246,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+    expect(find.text('Register a dog'), findsOneWidget);
     expect(auth.accounts.containsKey('viraaj@example.com'), isTrue);
   });
 
@@ -273,28 +273,6 @@ void main() {
     expect(find.textContaining('reset email is on its way'), findsOneWidget);
   });
 
-  testWidgets('first-run hint shows once and dismisses for good', (
-    tester,
-  ) async {
-    await pumpApp(
-      tester,
-      _app(
-        FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('New here?'), findsOneWidget);
-    await tester.tap(find.byTooltip('Got it'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('New here?'), findsNothing);
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('hintSeen.home'), isTrue);
-  });
-
   // Regression: with a never-failing fake, a sign-in error was invisible — the
   // router held on the splash spinner forever. Real auth fails routinely, so
   // the failure has to be visible and retryable.
@@ -315,7 +293,7 @@ void main() {
     await tester.tap(find.text('Continue without an account'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Anonymous'), findsOneWidget);
+    expect(find.textContaining('isn’t available'), findsOneWidget);
     expect(find.text('Try again as a guest'), findsOneWidget);
     // The spinner must be gone: a stuck user with no message never reports it.
     expect(find.byType(CircularProgressIndicator), findsNothing);

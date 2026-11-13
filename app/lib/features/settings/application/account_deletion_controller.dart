@@ -49,7 +49,7 @@ class AccountDeletionController extends Notifier<DeletionState> {
   Future<void> deleteAccount() async {
     final user = ref.read(authControllerProvider).value;
     if (user == null) {
-      state = const DeletionFailed('You are not signed in.');
+      state = const DeletionFailed('You’re not signed in.');
       return;
     }
     try {
@@ -64,12 +64,12 @@ class AccountDeletionController extends Notifier<DeletionState> {
       state = switch (e.kind) {
         AuthFailureKind.requiresRecentLogin => const DeletionNeedsReauth(),
         AuthFailureKind.network => const DeletionFailed(
-            "Couldn't reach the server. Your account has not been deleted — "
-            'check your connection and try again.',
+            'Couldn’t connect. Your account hasn’t been deleted. Check your '
+            'connection and try again.',
           ),
         _ => const DeletionFailed(
-            "Something went wrong and your account was not fully deleted. "
-            'Please try again.',
+            'Something went wrong. Your account isn’t fully deleted yet. Try '
+            'again.',
           ),
       };
     } catch (_) {
@@ -77,8 +77,8 @@ class AccountDeletionController extends Notifier<DeletionState> {
       // the honest phrasing: some steps may have succeeded, and retrying is
       // both safe and the right move.
       state = const DeletionFailed(
-        "Something went wrong and your account was not fully deleted. "
-        'Please try again — it will pick up where it stopped.',
+        'Something went wrong. Your account isn’t fully deleted yet. Try '
+        'again and it will continue where it stopped.',
       );
     }
   }
@@ -90,7 +90,7 @@ class AccountDeletionController extends Notifier<DeletionState> {
       await ref.read(authRepositoryProvider).reauthenticate(password: password);
     } on AuthFailure {
       state = const DeletionFailed(
-        "That didn't match. Your account has not been deleted.",
+        'That didn’t match. Your account hasn’t been deleted.',
       );
       return;
     }

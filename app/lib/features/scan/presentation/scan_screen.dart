@@ -71,7 +71,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final state = ref.watch(scanControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Who’s this?')),
+      appBar: AppBar(title: const Text('Scan')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -151,7 +151,7 @@ class _ScanBody extends StatelessWidget {
 /// because an unrecognised exception has no message worth showing a stranger.
 @visibleForTesting
 String failureSubtitle(Object error) =>
-    error is AiClientException ? error.message : 'Give it another go?';
+    error is AiClientException ? error.message : 'Try again.';
 
 class _Analyzing extends StatelessWidget {
   const _Analyzing();
@@ -165,7 +165,7 @@ class _Analyzing extends StatelessWidget {
         const SizedBox(height: 14),
         const CircularProgressIndicator(),
         const SizedBox(height: 14),
-        Text('Having a look…', style: Theme.of(context).textTheme.titleMedium),
+        Text('Checking…', style: Theme.of(context).textTheme.titleMedium),
       ],
     );
   }
@@ -185,23 +185,23 @@ class _ScanResultView extends StatelessWidget {
       final (emoji, title, subtitle) = switch (result.rejectionReason) {
         RejectionReason.noDog => (
           '🔍',
-          'No pup in frame',
-          'We couldn’t spot anyone in that photo — try getting a bit closer.',
+          'No dog found',
+          'Couldn’t find a dog in that photo. Try getting closer.',
         ),
         RejectionReason.tooBlurry => (
           '📸',
-          'A little blurry',
+          'Too blurry',
           'Hold the camera steady and try again.',
         ),
         RejectionReason.tooSmall => (
           '🔍',
-          'A little far off',
-          'Get a bit closer so they fill more of the frame.',
+          'Too far away',
+          'Get closer so the dog fills more of the frame.',
         ),
         _ => (
           '🤔',
           'Couldn’t read that photo',
-          'Give it another go?',
+          'Try again.',
         ),
       };
       return _ResultMessage(
@@ -220,17 +220,15 @@ class _ScanResultView extends StatelessWidget {
       return result.serviceHadCandidates
           ? _ResultMessage(
               emoji: '🔄',
-              title: 'Can’t quite place them',
-              subtitle: 'We found some likely friends, but this phone doesn’t '
-                  'have their details yet. Check your connection and give it '
-                  'another go in a moment.',
+              title: 'Couldn’t load the match',
+              subtitle: 'We found possible matches but couldn’t load their '
+                  'profiles. Check your connection and try again.',
               onReset: onReset,
             )
           : _ResultMessage(
               emoji: '🐾',
-              title: 'Nobody here yet',
-              subtitle: 'No one has been introduced around here. Want them to '
-                  'be the first?',
+              title: 'No match',
+              subtitle: 'No dogs are registered around here yet.',
               onReset: onReset,
               extraAction: _registerButton(context),
             );
@@ -247,20 +245,19 @@ class _ScanResultView extends StatelessWidget {
     final (emoji, heading, blurb) = switch (result.outcome) {
       ScanOutcome.match => (
         '🎉',
-        'We’ve met!',
-        'We think this is a friend you can say hello to again.',
+        'Match found',
+        'This is very likely the same dog.',
       ),
       ScanOutcome.weak => (
         '🤔',
-        'Closest we know',
-        'This is the nearest friend we have on file — but the likeness is '
-            'faint, so treat it as a maybe.',
+        'Closest match',
+        'The closest registered dog, but the likeness is weak. Treat it as a '
+            'maybe.',
       ),
       _ => (
         '🤔',
-        'Could be…',
-        'This might be someone we know — have a closer look and see what '
-            'you think.',
+        'Possible match',
+        'This might be the same dog. Compare the photos.',
       ),
     };
 
@@ -364,8 +361,8 @@ class _ScanResultView extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'We may not know this dog yet. If they’re new around here, give '
-              'them a name and they’ll be recognised next time.',
+              'This may be a different dog. If it’s new, register it so it’s '
+              'recognised next time.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppColors.cocoa,
               ),
@@ -378,7 +375,7 @@ class _ScanResultView extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: onReset,
           icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Meet someone else'),
+          label: const Text('Scan another dog'),
         ),
       ],
     );
@@ -390,7 +387,7 @@ class _ScanResultView extends StatelessWidget {
 Widget _registerButton(BuildContext context) => FilledButton.icon(
   onPressed: () => context.pushReplacement('/register'),
   icon: const Icon(Icons.favorite_rounded),
-  label: const Text('Introduce them'),
+  label: const Text('Register this dog'),
 );
 
 class _ResultMessage extends StatelessWidget {

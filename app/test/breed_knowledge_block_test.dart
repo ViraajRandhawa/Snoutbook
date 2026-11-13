@@ -164,7 +164,7 @@ void main() {
     await tester.tap(find.text('Warning signs & safety'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Where this comes from'), findsOneWidget);
+    expect(find.text('Sources'), findsOneWidget);
     expect(find.textContaining('en.wikipedia.org'), findsOneWidget);
     expect(find.textContaining('who.int'), findsOneWidget);
   });
@@ -177,7 +177,7 @@ void main() {
     // The fallback content renders...
     expect(find.text('Let the dog come to you'), findsOneWidget);
     // ...it says out loud that it is generic...
-    expect(find.textContaining('don’t have a guide for this one'),
+    expect(find.textContaining('No guide for this breed yet'),
         findsOneWidget);
     // ...and the heading still names the breed the registrant chose, rather
     // than renaming their dog after whichever entry answered.

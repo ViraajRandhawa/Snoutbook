@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -21,30 +20,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  static const _hintKey = 'hintSeen.home';
-
-  /// First-run hint (F002-T4): shown until dismissed once, tracked locally —
-  /// it's a nicety, not state worth a Firestore field.
-  bool _showHint = false;
-
-  @override
-  void initState() {
-    super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted && !(prefs.getBool(_hintKey) ?? false)) {
-        setState(() => _showHint = true);
-      }
-    });
-  }
-
-  Future<void> _dismissHint() async {
-    setState(() => _showHint = false);
-    await (await SharedPreferences.getInstance()).setBool(_hintKey, true);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final myDogCount = ref.watch(myDogsProvider).maybeWhen(
           data: (dogs) => dogs.length,
           orElse: () => null,
@@ -69,27 +46,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.xl),
           children: [
-            Text('Hello, friend 🐾', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 4),
-            Text(
-              'Give a street friend a name that sticks — or find out who you '
-              'just met.',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: AppColors.mocha, height: 1.4),
-            ),
-            if (_showHint) ...[
-              const SizedBox(height: AppSpace.m),
-              _FirstRunHint(onDismiss: _dismissHint),
-            ],
-            const SizedBox(height: AppSpace.l),
             const _ScanHero(),
             const SizedBox(height: 14),
             _ActionCard(
               icon: Icons.favorite_rounded,
               color: AppColors.blush,
               background: AppColors.blushSoft,
-              title: 'Introduce a friend',
-              subtitle: 'Give a new pup a name of their own.',
+              title: 'Register a dog',
               onTap: () => context.push('/register'),
             ),
             const SizedBox(height: 12),
@@ -106,56 +69,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.pets_rounded,
               color: AppColors.honey,
               background: AppColors.honeySoft,
-              title: 'Friends I’ve named',
+              title: 'My dogs',
               subtitle: myDogCount == null
-                  ? 'Everyone you’ve introduced.'
+                  ? null
                   : myDogCount == 1
-                      ? '1 friend you’ve introduced.'
-                      : '$myDogCount friends you’ve introduced.',
+                      ? '1 dog'
+                      : '$myDogCount dogs',
               onTap: () => context.push('/my-dogs'),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// One-time welcome (F002-T4): tells a brand-new person what the two big
-/// actions mean, then gets out of the way forever.
-class _FirstRunHint extends StatelessWidget {
-  const _FirstRunHint({required this.onDismiss});
-
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: AppColors.sageSoft,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('👋', style: TextStyle(fontSize: 18)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'New here? Just met someone — point the camera and see if we '
-              'know them. Know a pup well? Introduce them, so the whole '
-              'neighbourhood can too.',
-              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Got it',
-            icon: const Icon(Icons.close_rounded, size: 18),
-            onPressed: onDismiss,
-          ),
-        ],
       ),
     );
   }
@@ -200,13 +123,13 @@ class _ScanHero extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Who’s this?',
+                        'Scan a dog',
                         style: theme.textTheme.titleLarge
                             ?.copyWith(color: Colors.white),
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Point, hold steady, and see if we’ve met them.',
+                        'See if it’s already registered.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.white.withValues(alpha: 0.92),
                         ),
@@ -229,7 +152,7 @@ class _ActionCard extends StatelessWidget {
     required this.color,
     required this.background,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.onTap,
   });
 
@@ -237,7 +160,7 @@ class _ActionCard extends StatelessWidget {
   final Color color;
   final Color background;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
 
   @override
@@ -269,12 +192,14 @@ class _ActionCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(title, style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: AppColors.mocha),
-                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: AppColors.mocha),
+                        ),
+                      ],
                     ],
                   ),
                 ),

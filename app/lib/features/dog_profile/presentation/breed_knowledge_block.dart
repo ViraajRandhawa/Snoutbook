@@ -108,8 +108,8 @@ class _BlockState extends State<_Block> {
                     if (widget.generic) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'We don’t have a guide for this one yet — here’s how '
-                        'to read any dog you don’t know.',
+                        'No guide for this breed yet. These tips apply to any '
+                        'dog.',
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: AppColors.mocha),
                       ),
@@ -117,8 +117,8 @@ class _BlockState extends State<_Block> {
                     if (!widget.confirmed) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Our best guess from the photos. Breed estimates are '
-                        'rough, especially for Indies.',
+                        'Guessed from the photos. Breed estimates are rough, '
+                        'especially for Indies.',
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: AppColors.mocha),
                       ),
@@ -177,7 +177,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.traits.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('Typically', style: theme.textTheme.labelLarge),
+              Text('Traits', style: theme.textTheme.labelLarge),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
@@ -211,7 +211,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.sources.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('Where this comes from', style: theme.textTheme.labelLarge),
+              Text('Sources', style: theme.textTheme.labelLarge),
               const SizedBox(height: 6),
               // Shown, not just recorded: advice about behaving around an
               // animal that can hurt you should be checkable by whoever is

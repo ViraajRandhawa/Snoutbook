@@ -5,11 +5,11 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Snoutbook uses the camera to photograph a dog so it can be registered or identified.</string>
+	<string>Snoutbook uses the camera to photograph dogs you register or scan.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Snoutbook lets you choose a dog photo from your library to register or identify a dog.</string>
+	<string>Choose a dog photo from your library to register or scan.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Snoutbook notes roughly which neighbourhood a dog was seen in, so scans can tell apart look-alike dogs from different areas. Only a coarse area is ever saved — never your exact location, and never a history of where you have been.</string>
+	<string>Snoutbook saves the rough area (about 5 km) where a dog is registered or scanned, to tell look-alike dogs apart. It never saves your exact location or where you’ve been.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

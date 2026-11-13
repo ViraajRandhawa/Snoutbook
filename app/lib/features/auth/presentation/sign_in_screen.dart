@@ -42,7 +42,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     if (email.isEmpty || !email.contains('@')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter your email above first, then tap reset.'),
+          content: Text('Enter your email first.'),
         ),
       );
       return;
@@ -100,7 +100,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   const SizedBox(height: 6),
                   Center(
                     child: Text(
-                      'A lasting identity for every community dog.',
+                      'Register and identify community dogs.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge
                           ?.copyWith(color: AppColors.mocha),
@@ -267,18 +267,15 @@ class AuthErrorCard extends StatelessWidget {
       // their afternoon.
       AuthFailureKind.signInDisabled => (
           '🔌',
-          'That sign-in method isn’t switched on for this project yet. In the '
-              'Firebase console: Authentication → Sign-in method → enable it '
-              '(Anonymous, Email/Password, or Google). Then try again.',
+          'This sign-in option isn’t available right now. Try another one.',
         ),
       AuthFailureKind.invalidCredentials => (
           '🔑',
-          'That email and password don’t match. Try again, or reset your '
-              'password below.',
+          'That email and password don’t match.',
         ),
       AuthFailureKind.emailInUse => (
           '👋',
-          'There’s already an account with that email — sign in instead.',
+          'There’s already an account with that email. Sign in instead.',
         ),
       AuthFailureKind.weakPassword => (
           '🔒',
@@ -286,7 +283,7 @@ class AuthErrorCard extends StatelessWidget {
         ),
       AuthFailureKind.invalidEmail => (
           '✉️',
-          'That doesn’t look like an email address — check it and try again.',
+          'That doesn’t look like an email address.',
         ),
       // Cancelled never reaches state (controller resets), but the switch is
       // total so a future path can't fall through to a lie.
@@ -301,11 +298,11 @@ class AuthErrorCard extends StatelessWidget {
       // than a fall-through to "something went wrong signing in".
       AuthFailureKind.requiresRecentLogin => (
           '⏳',
-          'For your security, please sign in again to continue.',
+          'Sign in again to continue.',
         ),
       AuthFailureKind.unknown => (
           '😵',
-          'Something went wrong signing in. Please try again.',
+          'Something went wrong signing in. Try again.',
         ),
     };
 

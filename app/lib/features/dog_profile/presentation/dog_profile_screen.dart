@@ -170,8 +170,8 @@ class _Profile extends ConsumerWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Neighbours marked this dog as one to keep your distance '
-                    'from. Admire from afar — don’t approach or feed by hand.',
+                    'People have marked this dog as one to avoid. Don’t '
+                    'approach it or feed it by hand.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onErrorContainer,
                       height: 1.4,
@@ -226,7 +226,7 @@ class _Profile extends ConsumerWidget {
   static String _tagLabel(String tag) => switch (tag) {
         'food-loving' => 'Food-loving',
         'keeps-distance' => 'Keeps distance',
-        'avoid' => 'Avoid ⚠️',
+        'avoid' => 'Avoid',
         _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
       };
 }
@@ -417,14 +417,13 @@ class _NoseNudge extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'No nose print yet. Catch a calm moment and add one — it helps '
-              'future identification.',
+              'No nose print yet. Adding one helps identify this dog later.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
             ),
           ),
           TextButton(
             onPressed: () => _capture(ref),
-            child: const Text('Capture'),
+            child: const Text('Add'),
           ),
         ],
       ),

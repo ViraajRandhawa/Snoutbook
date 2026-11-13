@@ -6,7 +6,7 @@
 
 ## What this beta is
 
-Snoutbook gives dogs — especially Indian community dogs — a persistent digital identity. The beta exercises the full V1 surface as it exists today: **introduce a friend, see the friends you've named, scan someone to find out who they are (real recognition), and talk to other caretakers in Paw Pack Chats.**
+Snoutbook gives dogs — especially Indian community dogs — a persistent digital identity. The beta exercises the full V1 surface as it exists today: **register a dog, see the dogs you registered, scan a dog to find out whether it is already registered (real recognition), and talk to other caretakers in Paw Pack Chats.**
 
 No account setup is needed: tapping **Get started** signs you in anonymously. Your identity persists on the device.
 
@@ -19,7 +19,7 @@ No account setup is needed: tapping **Get started** signs you in anonymously. Yo
 ## What to test (the full loop)
 
 1. **Sign in** — tap *Get started*. You should land on Home in a second or two. A visible error with a retry button is a bug worth reporting; a silent hang is a worse one.
-2. **Introduce a friend** (registration) — photo first (camera or gallery), then name and details. The dog should appear under **Friends I've named** immediately and survive an app restart.
+2. **Register a dog** — photo first (camera or gallery), then name and details. The dog should appear under **My dogs** immediately and survive an app restart.
 3. **Who's this?** (scan) — point the camera at a dog, line the nose up in the reticle, hold steady; it auto-captures (a manual shutter and gallery pick are always there). **Read the result wording carefully — see below.**
 4. **Paw Pack Chats** — open a room (Indies first 🐕), read the house rules (heart icon), post something kind. Then exercise the safety floor on your own message: long-press → delete (it should tombstone to "message deleted" for everyone). Long-press someone else's → report, and block — a blocked person's messages vanish from *your* view only, and they are never told.
 5. **Try to break it** — airplane mode mid-flow, backgrounding during a scan, a 1000-character chat message, the same dog registered twice. Honest failure states are the goal; crashes and silent nothings are bugs.

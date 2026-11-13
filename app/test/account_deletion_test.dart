@@ -177,13 +177,13 @@ void main() {
 
       // AC2: dog persistence is stated up front, not discovered afterwards.
       expect(find.textContaining('Dogs you registered stay'), findsOneWidget);
-      expect(find.textContaining('Registered by a neighbor'), findsOneWidget);
+      expect(find.textContaining('Registered by a neighbour'), findsOneWidget);
       expect(
         find.textContaining('text of your chat messages stays'),
         findsOneWidget,
       );
       // And the irreversibility of freezing those dogs is not hidden.
-      expect(find.textContaining('no longer be edited'), findsOneWidget);
+      expect(find.textContaining('nobody can edit them'), findsOneWidget);
     });
 
     testWidgets('the delete button stays disabled until DELETE is typed',

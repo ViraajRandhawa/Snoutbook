@@ -10,7 +10,7 @@ String identityLine(Dog dog) {
   final parts = <String>[
     if (dog.sex != 'unknown') _cap(dog.sex),
     if (dog.ageBand != 'unknown') _cap(dog.ageBand),
-    if (dog.earNotch == 'yes') 'Ear-notched ✂️',
+    if (dog.earNotch == 'yes') 'Ear-notched',
     if (dog.collar == 'yes') 'Collared',
   ];
   return parts.join(' · ');

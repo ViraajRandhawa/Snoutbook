@@ -64,11 +64,11 @@ class BreedField extends StatelessWidget {
     final caption = switch ((loading, _showingSuggestion, value)) {
       (true, _, _) => 'Looking at your photos…',
       (_, true, _) when photosUsed != null =>
-        'Our guess from ${photosUsed == 1 ? "1 photo" : "$photosUsed photos"} — '
-            'change it if you know better.',
-      (_, true, _) => 'Our guess — change it if you know better.',
-      (_, _, null) => 'Optional. Helps us tell similar dogs apart.',
-      _ => 'Your answer.',
+        'Guessed from ${photosUsed == 1 ? "1 photo" : "$photosUsed photos"}. '
+            'Change it if it’s wrong.',
+      (_, true, _) => 'Guessed from the photos. Change it if it’s wrong.',
+      (_, _, null) => 'Optional. Helps tell similar dogs apart.',
+      _ => null,
     };
 
     return Column(
@@ -115,11 +115,13 @@ class BreedField extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          caption,
-          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
-        ),
+        if (caption != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            caption,
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
+          ),
+        ],
       ],
     );
   }
@@ -159,8 +161,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                 Text('Breed', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 4),
                 Text(
-                  'Best guess is fine — Indies and mixes are the norm around '
-                  'here, not the exception.',
+                  'A best guess is fine.',
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: AppColors.mocha),
                 ),
@@ -183,8 +184,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        'No breed by that name. “Mixed / unsure” is always a '
-                        'good answer.',
+                        'No breed by that name. Try “Mixed / unsure”.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium
                             ?.copyWith(color: AppColors.mocha),

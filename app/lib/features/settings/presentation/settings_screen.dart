@@ -39,7 +39,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'This is the name shown on friends you introduce.',
+                  'Shown on dogs you register.',
                   style: text.bodySmall?.copyWith(color: AppColors.mocha),
                 ),
                 const SizedBox(height: AppSpace.s),
@@ -58,18 +58,17 @@ class SettingsScreen extends ConsumerWidget {
             // KEPT ON PURPOSE when the "unvalidated AI" banner was removed for
             // release (2026-08-01). That one was a *testing* disclaimer about
             // unfinished software; this is a *safety* notice about rabies and
-            // about dogs that bite when startled. Its tone is now warm, but
+            // about dogs that bite when startled. It is worded plainly, and
             // every fact in it stays — none of this stops being true because
             // the app ships. Removing it would also be a poor answer to Apple's
             // and Google's health-and-safety review questions.
-            title: 'Saying hello safely',
+            title: 'Safety',
             child: Text(
-              'Our tips are friendly general guidance, not veterinary or '
-              'medical advice. Give someone space if they’re eating, sleeping, '
-              'hurt, or with puppies — that’s when even the softest pup wants '
-              'to be left alone. If you’re bitten or scratched, wash it well '
-              'and see a doctor; in India, head to the nearest anti-rabies '
-              'clinic straight away.',
+              'The tips in Snoutbook are general guidance, not veterinary or '
+              'medical advice. Leave a dog alone if it’s eating, sleeping, '
+              'hurt or with puppies. If you’re bitten or scratched, wash the '
+              'wound well and go to an anti-rabies clinic or a doctor straight '
+              'away.',
               style: text.bodySmall?.copyWith(color: AppColors.mocha),
             ),
           ),
@@ -80,9 +79,9 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'We keep only a rough area (about 5 km), never your precise '
-                  'location, and photos have their EXIF data stripped on your '
-                  'phone before they go anywhere.',
+                  'We keep only a rough area (about 5 km), never your exact '
+                  'location. Location data is removed from photos on your '
+                  'phone before upload.',
                   style: text.bodySmall?.copyWith(color: AppColors.mocha),
                 ),
                 const SizedBox(height: AppSpace.s),

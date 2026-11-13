@@ -213,7 +213,7 @@ class _CaptureHud extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.chip),
           ),
           child: Text(
-            capturing ? 'Got it! 📸' : 'Line up their nose, then tap',
+            capturing ? 'Captured' : 'Line up the nose, then tap',
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -317,19 +317,18 @@ class _CameraProblem extends StatelessWidget {
     final (emoji, title, subtitle) = switch (reason) {
       'denied' => (
           '🔒',
-          'Snoutbook can’t see',
-          'Camera access is off. Turn it on in Settings, or pick a photo you’ve '
-              'already taken.',
+          'Camera access is off',
+          'Turn it on in Settings, or choose a photo.',
         ),
       'no-camera' => (
           '📷',
-          'No camera here',
-          'This device doesn’t have a camera we can use — pick a photo instead.',
+          'No camera found',
+          'Choose a photo instead.',
         ),
       _ => (
           '😵',
-          'The camera stalled',
-          'Something went wrong opening the camera. Try again, or pick a photo.',
+          'The camera didn’t open',
+          'Try again, or choose a photo.',
         ),
     };
 
