@@ -287,7 +287,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // S-07b: capture one nose shot.
-      expect(find.textContaining('close-ups of the nose'), findsOneWidget);
+      expect(find.textContaining('photos of their nose'), findsOneWidget);
       await tester.tap(find.text('Camera'));
       await tester.pumpAndSettle();
       await tester.tap(next);
@@ -338,7 +338,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Skipped. Add it later'), findsOneWidget);
+      expect(find.textContaining('Skipped. You can add it later'), findsOneWidget);
 
       // First submit fails (offline): designed failure state, draft intact.
       await tester.tap(find.text('Register'));

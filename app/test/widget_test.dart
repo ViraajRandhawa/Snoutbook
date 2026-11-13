@@ -312,7 +312,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Couldn’t reach Snoutbook'), findsOneWidget);
+    expect(find.textContaining('couldn’t reach Snoutbook'), findsOneWidget);
   });
 }
 

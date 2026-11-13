@@ -176,7 +176,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // AC2: dog persistence is stated up front, not discovered afterwards.
-      expect(find.textContaining('Dogs you registered stay'), findsOneWidget);
+      expect(find.textContaining('The dogs you registered stay'), findsOneWidget);
       expect(find.textContaining('Registered by a neighbour'), findsOneWidget);
       // Comments go entirely (F-016), so they are listed as deleted.
       expect(find.text('Your comments.'), findsOneWidget);

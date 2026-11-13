@@ -430,7 +430,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(ReportReason.spam.label));
       await tester.pumpAndSettle();
-      expect(find.text('Couldn’t send the report. Try again.'), findsOneWidget);
+      expect(find.text('Sorry, your report didn’t go through. Try again.'), findsOneWidget);
     });
   });
 
