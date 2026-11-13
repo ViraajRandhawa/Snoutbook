@@ -10,6 +10,8 @@ Verified against the repo on **2026-08-01**. Phase numbers are dependency order,
 
 ## Next time you say "let's publish now"
 
+> **2026-11-13: there is no Mac any more.** Phases 2.2 (certificate) and 3 (build + upload) below assume Xcode on a Mac. They are replaced by **[testflight-ci.md](testflight-ci.md)**: signing through the App Store Connect API and builds on a GitHub macOS runner. The `security find-identity` row of the table below no longer applies. The Developer Program membership (owner task 1) is approved.
+
 A session picks up here. In order: read [owner-tasks.md](owner-tasks.md) and check which items are still open, then
 
 | If this is true | Do |

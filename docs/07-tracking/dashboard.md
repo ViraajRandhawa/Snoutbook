@@ -4,7 +4,16 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-08-01-004](devlog/2026-08-01-004-android-release-path.md)*
+*Last session: [2026-11-13-001](devlog/2026-11-13-001-audit-and-testflight-ci.md)*
+
+> **🔴 Start here (2026-11-13) — the Apple Developer membership is approved and iOS has a release path with no Mac, but scanning is down.**
+>
+> - 🔴 **[BUG-042](bugs.md) (S1): both AI services return 500/503** (prod and dev). Firestore is fine. The cause is unknown and needs GCP access; check billing first. Every scan fails until this is fixed, so a TestFlight build would only be half an app.
+> - **iOS → TestFlight now runs from CI**: [testflight-ci.md](../06-operations/store-submission/testflight-ci.md). `tools/asc_signing.py` creates the certificate and profile through the App Store Connect API, and `.github/workflows/ios-testflight.yml` builds on `macos-26` and uploads. **It has not run yet**, because it waits on the owner's API key, the app record and the repository secrets (steps 1, 3 and 4 there).
+> - ⚠️ **[BUG-040](bugs.md) (S2, latent):** past 200 active dogs, a scan can show the wrong dog. Fix before a public release.
+> - ⚠️ **Guideline 4.8:** Google sign-in without Sign in with Apple is a likely App Store rejection. It does not block TestFlight; decide before Phase 6.
+> - Fixed: `Info.plist` was malformed XML ([BUG-041](bugs.md)), and iPhone is now portrait only.
+> - **Not re-measured this session:** Flutter gates (no Flutter SDK on this machine). The workflow's `checks` job runs them on the first push.
 
 > **🟢 Start here (2026-08-01, session 004) — the project is going to Play, and everything a session can do is done.**
 > The Mac is gone, the Play developer account is paid, and **Android is now the release path** ([Q-007](open-questions.md) answered by circumstance). A signed `app-release.aab` (58.6 MB, verified `CN=PawID`, `targetSdk 36`) exists, every Play asset exists, the public site is written, and [play-store-runbook.md](../06-operations/store-submission/play-store-runbook.md) exists where Play had no runbook at all.
