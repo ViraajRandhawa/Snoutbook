@@ -11,6 +11,7 @@ import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/application/identity_line.dart';
+import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
@@ -92,6 +93,8 @@ Widget _app(
   String? viewerUid,
   Map<String, String> names = const {},
   String route = 'd1',
+  ThemeMode themeMode = ThemeMode.light,
+  double textScale = 1.0,
 }) {
   return ProviderScope(
     overrides: [
@@ -109,6 +112,15 @@ Widget _app(
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
     ],
     child: MaterialApp(
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: themeMode,
+      // Dynamic Type: the profile must hold at 1.5x without overflow.
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       // The real app's router resolves auth before any screen; watching the
       // controller here stands in for that so `currentUserProvider` is settled.
       home: Consumer(
@@ -209,6 +221,29 @@ void main() {
       ));
 
       expect(find.textContaining('Registered by a neighbour'), findsOneWidget);
+    });
+
+    testWidgets('the profile holds in dark mode (night page)', (tester) async {
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+        themeMode: ThemeMode.dark,
+      ));
+      expect(find.text('Bruno'), findsOneWidget);
+      expect(find.text('Waits outside the bakery'), findsOneWidget);
+    });
+
+    testWidgets('the profile holds at 1.5x Dynamic Type without overflow',
+        (tester) async {
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+        textScale: 1.5,
+      ));
+      expect(find.text('Bruno'), findsOneWidget);
+      expect(find.text('Waits outside the bakery'), findsOneWidget);
     });
 
     testWidgets('bad id lands on the designed not-found state (AC3)',
