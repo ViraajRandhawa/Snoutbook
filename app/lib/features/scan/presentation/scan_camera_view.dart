@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import '../../../core/icons/phosphor_icons.dart';
@@ -9,6 +10,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../shell/presentation/main_shell.dart';
+import 'camera_gate.dart';
 
 /// Live viewfinder with a framing guide. Fit the dog in the frame and tap the
 /// shutter — capture is **always manual**.
@@ -43,14 +45,16 @@ class _ScanCameraViewState extends State<ScanCameraView>
   bool _capturing = false;
   String? _error;
 
-  // The camera runs only while the Scan tab is showing and the app is in the
-  // foreground. Both start false; didChangeDependencies reads the tab and
-  // _sync starts the camera once it is wanted.
-  bool _tabActive = false;
-  bool _resumed = true;
+  // The camera runs only while [_gate] says so: the Scan tab is showing, the
+  // app is in the foreground, and no page is pushed over the shell. The gate
+  // starts closed; didChangeDependencies opens its inputs and _sync starts the
+  // camera once it is wanted.
+  final _gate = CameraGate();
   bool _starting = false;
 
-  bool get _wantsCamera => _tabActive && _resumed;
+  // Animation of the route covering this shell: 0 when nothing is pushed over
+  // it, rising to 1 while a page sits on top.
+  Animation<double>? _cover;
 
   @override
   void initState() {
@@ -62,28 +66,52 @@ class _ScanCameraViewState extends State<ScanCameraView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final tab = ShellTabScope.maybeIndexOf(context);
-    _tabActive = tab == null || tab == ShellTab.scan;
+    _gate.tabActive = tab == null || tab == ShellTab.scan;
+
+    // Inside the shell the cover comes from the shell route; outside it, fall
+    // back to this route's own animation.
+    final cover = ShellTabScope.coverOf(context) ??
+        ModalRoute.of(context)?.secondaryAnimation;
+    if (!identical(cover, _cover)) {
+      _cover?.removeListener(_onCover);
+      _cover = cover;
+      _cover?.addListener(_onCover);
+    }
+    _gate.coveredByRoute = (_cover?.value ?? 0) > 0;
     _sync();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cover?.removeListener(_onCover);
     _controller?.dispose();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Release the camera when backgrounded; other apps (and the OS) need it.
-    _resumed = state == AppLifecycleState.resumed;
+  void _onCover() {
+    final covered = (_cover?.value ?? 0) > 0;
+    if (covered == _gate.coveredByRoute) return;
+    _gate.coveredByRoute = covered;
     _sync();
   }
 
-  /// Brings the camera in line with [_wantsCamera]. Idempotent: it runs on
-  /// every tab, lifecycle and dependency change.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _gate.appResumed) return;
+    _gate.appResumed = resumed;
+    if (resumed && _error != null) {
+      // The permission may have been switched on in Settings: look again.
+      setState(() => _error = null);
+    }
+    _sync();
+  }
+
+  /// Brings the camera in line with the gate. Idempotent: it runs on every
+  /// tab, route, lifecycle and dependency change.
   void _sync() {
-    if (_wantsCamera) {
+    if (_gate.wanted) {
       if (_controller == null && !_starting && _error == null) _start();
     } else if (_controller != null) {
       _teardown();
@@ -110,7 +138,7 @@ class _ScanCameraViewState extends State<ScanCameraView>
         enableAudio: false,
       );
       await controller.initialize();
-      if (!mounted || !_wantsCamera) {
+      if (!mounted || !_gate.wanted) {
         await controller.dispose();
         return;
       }
@@ -161,6 +189,12 @@ class _ScanCameraViewState extends State<ScanCameraView>
       widget.onCaptured(bytes);
     } catch (_) {
       if (!mounted) return;
+      // The camera was released under the shutter (a page was pushed over the
+      // scan): not a failure, just stop waiting.
+      if (_controller == null) {
+        setState(() => _capturing = false);
+        return;
+      }
       setState(() {
         _capturing = false;
         _error = 'failed';
@@ -178,6 +212,7 @@ class _ScanCameraViewState extends State<ScanCameraView>
           _start();
         },
         onPickGallery: widget.onPickGallery,
+        onOpenSettings: () => AppSettings.openAppSettings(),
       );
     }
 
@@ -354,11 +389,13 @@ class _CameraProblem extends StatelessWidget {
     required this.reason,
     required this.onRetry,
     required this.onPickGallery,
+    required this.onOpenSettings,
   });
 
   final String reason;
   final VoidCallback onRetry;
   final VoidCallback onPickGallery;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -405,6 +442,14 @@ class _CameraProblem extends StatelessWidget {
               icon: Icon(PhosphorIcons.images()),
               label: const Text('Choose a photo'),
             ),
+            if (reason == 'denied') ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: onOpenSettings,
+                icon: Icon(PhosphorIcons.gear()),
+                label: const Text('Open Settings'),
+              ),
+            ],
             const SizedBox(height: 10),
             if (reason != 'no-camera')
               TextButton(onPressed: onRetry, child: const Text('Try again')),

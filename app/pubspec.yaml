@@ -49,6 +49,9 @@ dependencies:
   # docs/04-engineering/dependencies.md ("image_picker alone can't"); image_picker
   # stays for the gallery path.
   camera: ^0.11.0
+  # Opens this app's page in the system Settings, so a denied camera can be
+  # turned back on from the scan screen (MIT, free).
+  app_settings: ^9.0.1
   # Rounded, friendly type for the cozy visual identity (ADR-0018 session).
   # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
   # falls back to the system font (degraded, never broken).

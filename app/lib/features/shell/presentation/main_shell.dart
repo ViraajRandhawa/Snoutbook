@@ -18,19 +18,31 @@ abstract final class ShellTab {
 class ShellTabScope extends InheritedWidget {
   const ShellTabScope({
     required this.index,
+    required this.cover,
     required super.child,
     super.key,
   });
 
   final int index;
 
+  /// The shell's own route animation. It rises above 0 while a page is pushed
+  /// on the root navigator over the whole shell (a dog profile opened from a
+  /// scan, say). A tab's own route never sees that, so it must come from here.
+  final Animation<double>? cover;
+
   /// The showing tab, or null when [context] is outside the shell.
   static int? maybeIndexOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<ShellTabScope>()
       ?.index;
 
+  /// The shell's cover animation, or null outside the shell.
+  static Animation<double>? coverOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<ShellTabScope>()
+      ?.cover;
+
   @override
-  bool updateShouldNotify(ShellTabScope oldWidget) => oldWidget.index != index;
+  bool updateShouldNotify(ShellTabScope oldWidget) =>
+      oldWidget.index != index || oldWidget.cover != cover;
 }
 
 /// The frame every main screen sits in: the active tab's screen, with the
@@ -46,6 +58,8 @@ class MainShell extends StatelessWidget {
     final index = navigationShell.currentIndex;
     return ShellTabScope(
       index: index,
+      // This build sits under the root shell route, not a tab's own route.
+      cover: ModalRoute.of(context)?.secondaryAnimation,
       child: Scaffold(
         body: navigationShell,
         bottomNavigationBar: ShellMenu(

@@ -30,6 +30,8 @@ abstract final class PhosphorIcons {
       const IconData(0xeac5, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData flag() =>
       const IconData(0xeb13, fontFamily: 'PhosphorRegular', matchTextDirection: true);
+  static IconData gear() =>
+      const IconData(0xeb43, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData heart() =>
       const IconData(0xeb89, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData image() =>
