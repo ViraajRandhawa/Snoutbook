@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/snout_tokens.dart';

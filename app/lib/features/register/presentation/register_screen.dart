@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/snout_tokens.dart';

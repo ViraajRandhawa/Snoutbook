@@ -12,6 +12,7 @@ void configureNotebookFonts() {
     ('Instrument Serif', 'assets/licenses/OFL-InstrumentSerif.txt'),
     ('IBM Plex Sans', 'assets/licenses/OFL-IBMPlex.txt'),
     ('IBM Plex Mono', 'assets/licenses/OFL-IBMPlexMono.txt'),
+    ('Phosphor Icons', 'assets/licenses/MIT-Phosphor.txt'),
   ];
   LicenseRegistry.addLicense(() async* {
     for (final (family, path) in licences) {

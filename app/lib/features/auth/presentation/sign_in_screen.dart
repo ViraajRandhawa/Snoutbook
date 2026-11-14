@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';

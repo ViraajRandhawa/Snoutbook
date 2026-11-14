@@ -53,8 +53,6 @@ dependencies:
   # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
   # falls back to the system font (degraded, never broken).
   google_fonts: ^6.2.1
-  # Phosphor icons, Regular weight, the one icon set (DESIGN-notebook.md). MIT.
-  phosphor_flutter: ^2.1.0
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
@@ -101,6 +99,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  fonts:
+    - family: PhosphorRegular
+      fonts:
+        - asset: assets/icons/Phosphor-Regular.ttf
+
   assets:
     # Curated breed knowledge (F-012, ADR-0011). Bundled rather than fetched:
     # the safety content has to work with no network, on a phone standing in
@@ -111,6 +114,8 @@ flutter:
     - assets/google_fonts/
     # SIL OFL texts shown on the licences page (font_licenses.dart).
     - assets/licenses/
+    # Phosphor Regular icon font (MIT), bundled; see lib/core/icons/phosphor_icons.dart.
+    - assets/icons/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

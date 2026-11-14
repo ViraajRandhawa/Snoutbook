@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../icons/phosphor_icons.dart';
 
 import '../../theme/notebook_type.dart';
 import '../../theme/snout_tokens.dart';

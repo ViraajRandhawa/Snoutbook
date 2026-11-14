@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../icons/phosphor_icons.dart';
 
 import '../../data/dogs/dog.dart';
 import '../theme/snout_tokens.dart';
