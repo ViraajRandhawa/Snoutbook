@@ -330,7 +330,8 @@ void main() {
         _FailingAuthRepository(AuthFailureKind.network, failOnStartup: true),
       ),
     );
-    await settle(tester);
+    // Ends on sign-in, which has no shimmer, so this one can settle normally.
+    await tester.pumpAndSettle();
 
     expect(find.textContaining('couldn’t reach Snoutbook'), findsOneWidget);
   });
