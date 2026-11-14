@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'notebook_type.dart';
 import 'snout_tokens.dart';
 
-/// Corner radii. TRANSITIONAL: still the cozy values; the notebook shapes
-/// (2 pt photos, 4 pt buttons and fields, 14 pt sheet corners) land in step 3.
+/// Corner radii (DESIGN-notebook.md, Shape): 2 pt photos, rows and tags, 4 pt
+/// buttons and fields. Sheets take 14 pt top corners (see [_buildTheme]).
 abstract final class AppRadius {
   static const card = 2.0; // photos, rows, skeletons
   static const button = 4.0;
@@ -19,16 +19,6 @@ abstract final class AppSpace {
   static const l = 22.0;
   static const xl = 30.0;
 }
-
-/// TRANSITIONAL: the cozy shadow. The notebook has none except the taped photo;
-/// removed in step 4 with the last usage.
-const kCozyShadow = <BoxShadow>[
-  BoxShadow(
-    color: Color(0x14A9825F),
-    blurRadius: 18,
-    offset: Offset(0, 6),
-  ),
-];
 
 /// The day-page theme (DESIGN-notebook.md). Used when the phone is in light mode.
 ThemeData buildLightTheme() => _buildTheme(SnoutTokens.light);

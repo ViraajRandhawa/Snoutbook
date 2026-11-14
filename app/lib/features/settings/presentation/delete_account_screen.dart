@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/skeleton.dart';
 // DeletionStep and its `label` copy live with the repository that defines the
@@ -130,7 +130,7 @@ class _Bullets extends StatelessWidget {
     final style = Theme.of(context)
         .textTheme
         .bodyMedium
-        ?.copyWith(color: AppColors.mocha);
+        ?.copyWith(color: context.snout.inkMuted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -191,7 +191,7 @@ class _Reauth extends StatelessWidget {
         const SizedBox(height: AppSpace.s),
         Text(
           'Your data is deleted. Confirm it’s you and we’ll close your account.',
-          style: text.bodyMedium?.copyWith(color: AppColors.mocha),
+          style: text.bodyMedium?.copyWith(color: context.snout.inkMuted),
         ),
         const SizedBox(height: AppSpace.m),
         TextField(

@@ -4,14 +4,17 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/notebook/notebook_message.dart';
+import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
@@ -57,56 +60,25 @@ class DogProfileScreen extends ConsumerWidget {
           padding: EdgeInsets.all(AppSpace.l),
           child: Column(
             children: [
-              SkeletonBlock(height: 260, radius: AppRadius.card),
+              SkeletonBlock(height: 260, radius: 2),
               SizedBox(height: AppSpace.l),
-              SkeletonBlock(width: 180, height: 22),
+              SkeletonBlock(width: 180, height: 34),
               SizedBox(height: AppSpace.s),
-              SkeletonBlock(width: 240, height: 14),
+              SkeletonBlock(width: 240, height: 16),
             ],
           ),
         ),
-        error: (_, _) => const _NotFound(
-          message: 'Sorry, we couldn’t load this dog right now. '
-              'Check your connection and try again.',
+        error: (_, _) => const NotebookMessage(
+          error: true,
+          title: 'Sorry, we couldn’t load this dog right now.',
+          subtitle: 'Check your connection and try again.',
         ),
         data: (d) => d == null
-            ? const _NotFound(
-                message:
-                    'We couldn’t find this dog. The link may be old, or the '
-                    'profile was archived.',
+            ? const NotebookMessage(
+                title: 'We couldn’t find this dog.',
+                subtitle: 'The link may be old, or the profile was archived.',
               )
             : _Profile(dog: d),
-      ),
-    );
-  }
-}
-
-/// Designed not-found/error state (F006-T5): a dead link lands somewhere
-/// friendly, never on a stack trace.
-class _NotFound extends StatelessWidget {
-  const _NotFound({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.pets, size: 56, color: AppColors.mocha),
-            const SizedBox(height: 16),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge
-                  ?.copyWith(color: AppColors.mocha, height: 1.4),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -124,11 +96,19 @@ class _Profile extends ConsumerWidget {
     final isRegistrant =
         me != null && dog.registeredBy.isNotEmpty && me.uid == dog.registeredBy;
 
+    final t = context.snout;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
+        // The taped photo is the profile's one object detail (DESIGN-notebook.md).
         _Gallery(dog: dog),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
+        EntryLine(parts: [
+          'Entry',
+          dog.id,
+          if (dog.createdAt != null) 'since ${_since(dog.createdAt!)}',
+        ]),
+        const SizedBox(height: 4),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -140,14 +120,13 @@ class _Profile extends ConsumerWidget {
                     children: [
                       Flexible(
                         child: Text(dog.name,
-                            style: theme.textTheme.headlineMedium),
+                            style: theme.textTheme.displaySmall),
                       ),
                       if (dog.isArchived) ...[
                         const SizedBox(width: 8),
-                        const Chip(
-                          label: Text('Archived'),
-                          visualDensity: VisualDensity.compact,
-                        ),
+                        Text('ARCHIVED',
+                            style: theme.textTheme.labelSmall
+                                ?.copyWith(color: t.inkMuted)),
                       ],
                     ],
                   ),
@@ -155,8 +134,8 @@ class _Profile extends ConsumerWidget {
                     const SizedBox(height: 4),
                     Text(
                       identityLine(dog),
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: AppColors.mocha),
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(color: t.inkMuted),
                     ),
                   ],
                 ],
@@ -165,7 +144,7 @@ class _Profile extends ConsumerWidget {
             if (isRegistrant)
               IconButton(
                 tooltip: 'Edit details',
-                icon: const Icon(Icons.edit_outlined),
+                icon: Icon(PhosphorIcons.pencilSimple(), color: t.ink),
                 onPressed: () => _EditSheet.show(context, ref, dog),
               ),
           ],
@@ -177,20 +156,20 @@ class _Profile extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border.all(color: t.redPencil, width: 1),
+              borderRadius: BorderRadius.circular(4),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('⚠️', style: TextStyle(fontSize: 18)),
+                Icon(PhosphorIcons.warning(), color: t.redPencil, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'People have marked this dog as one to avoid. Please don’t '
                     'approach them or feed them by hand.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onErrorContainer,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: t.ink,
                       height: 1.4,
                     ),
                   ),
@@ -213,27 +192,37 @@ class _Profile extends ConsumerWidget {
             ],
           ),
         ],
-        const SizedBox(height: AppSpace.m),
+        const SizedBox(height: AppSpace.l),
         _Facts(dog: dog),
         // The knowledge block sits *below* the avoid banner and the dog's own
         // temperament tags, and above the softer content. Both orderings are
         // deliberate: this dog's actual tags outrank breed generalisations
         // (editorial rule 5), and safety-shaped content outranks notes and
         // attribution (rule 1 / F-006 AC2).
-        const SizedBox(height: AppSpace.m),
+        const SizedBox(height: AppSpace.l),
         BreedKnowledgeBlock(dog: dog),
         if (dog.notes != null && dog.notes!.isNotEmpty) ...[
-          const SizedBox(height: AppSpace.m),
-          Text('Notes', style: theme.textTheme.titleMedium),
+          const SizedBox(height: AppSpace.l),
+          Text('NOTES',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
           const SizedBox(height: 6),
           Text(dog.notes!,
-              style: theme.textTheme.bodyMedium?.copyWith(height: 1.4)),
+              style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
         ],
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
         DogCommentsSection(dogId: dog.id),
       ],
     );
+  }
+
+  /// "JUN 2025": the month and year the entry was made.
+  static String _since(DateTime d) {
+    const months = [
+      'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+      'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+    ];
+    return '${months[d.month - 1]} ${d.year}';
   }
 
   static String _tagLabel(String tag) => switch (tag) {
@@ -283,19 +272,19 @@ class _Gallery extends ConsumerWidget {
     if (bodyPhotos.isEmpty) {
       // Pre-wizard dogs carry only the inline hero; DogPhoto handles the
       // no-photo placeholder too.
-      gallery = Center(child: DogPhoto(dog: dog, size: 240, borderRadius: 24));
+      gallery = Center(
+        child: TapedPhoto(
+          photo: DogPhoto(dog: dog, size: 220, borderRadius: 2),
+        ),
+      );
     } else {
       gallery = SizedBox(
         height: 260,
         child: PageView(
           children: [
             for (final doc in bodyPhotos)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: _GalleryPhoto(doc: doc),
-                ),
+              TapedPhoto(
+                photo: SizedBox.expand(child: _GalleryPhoto(doc: doc)),
               ),
           ],
         ),
@@ -306,12 +295,12 @@ class _Gallery extends ConsumerWidget {
       children: [
         gallery,
         if (isRegistrant) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               onPressed: () => _addPhoto(context, ref, ImageSource.gallery),
-              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+              icon: Icon(PhosphorIcons.image(), size: 18),
               label: const Text('Add photo'),
             ),
           ),
@@ -341,10 +330,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
   /// was already on screen (BUG-025).
   late Future<String>? _url = _resolve();
 
-  static const _broken = ColoredBox(
-    color: AppColors.honeySoft,
-    child: Center(child: Icon(Icons.broken_image_outlined)),
-  );
+  static const _broken = _BrokenPhoto();
 
   Future<String>? _resolve() {
     final path = widget.doc.storagePath;
@@ -386,7 +372,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
           return const SkeletonBlock(
             width: double.infinity,
             height: double.infinity,
-            radius: 0,
+            radius: 2,
           );
         }
         return Image.network(
@@ -396,6 +382,21 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
           errorBuilder: (_, _, _) => _broken,
         );
       },
+    );
+  }
+}
+
+class _BrokenPhoto extends StatelessWidget {
+  const _BrokenPhoto();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return ColoredBox(
+      color: t.skeleton,
+      child: Center(
+        child: Icon(PhosphorIcons.imageBroken(), color: t.inkMuted),
+      ),
     );
   }
 }
@@ -420,7 +421,8 @@ class _Attribution extends ConsumerWidget {
 
     return Text(
       'Registered by ${name ?? 'a neighbour'}$when',
-      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
+      style: theme.textTheme.bodyMedium
+          ?.copyWith(color: context.snout.inkMuted),
     );
   }
 }
@@ -432,37 +434,19 @@ class _Facts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = <(IconData, String, String)>[
-      (Icons.wc, 'Sex', _cap(dog.sex)),
-      (Icons.cake_outlined, 'Age', _cap(dog.ageBand)),
-      (Icons.content_cut, 'Ear notch', _cap(dog.earNotch)),
-      (Icons.circle_outlined, 'Collar', _cap(dog.collar)),
+    final t = context.snout;
+    final value = Theme.of(context)
+        .textTheme
+        .bodyLarge
+        ?.copyWith(fontWeight: FontWeight.w600);
+    return Ledger(rows: [
+      ('Sex', Text(_cap(dog.sex), style: value)),
+      ('Age', Text(_cap(dog.ageBand), style: value)),
+      ('Ear notch', Text(_cap(dog.earNotch), style: value)),
+      ('Collar', Text(_cap(dog.collar), style: value)),
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty)
-        (Icons.place_outlined, 'Area', dog.areaLabel!),
-    ];
-    return Column(
-      children: [
-        for (final (icon, label, value) in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 12),
-                Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                const Spacer(),
-                Text(
-                  value,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
+        ('Area', Text(dog.areaLabel!, style: value)),
+    ]);
   }
 
   static String _cap(String s) =>
@@ -539,7 +523,8 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Sorry, that didn’t save. Check your connection and try again.')),
+              content: Text(
+                  'Sorry, that didn’t save. Check your connection and try again.')),
         );
       }
     }
@@ -574,7 +559,6 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             maxLength: 40,
             decoration: const InputDecoration(
               labelText: 'Name *',
-              border: OutlineInputBorder(),
               counterText: '',
             ),
             onChanged: (v) => setState(() => _name = v),
@@ -622,7 +606,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _breedLabel = v),
           ),
           const SizedBox(height: AppSpace.m),
-          Text('Temperament', style: theme.textTheme.labelLarge),
+          Text('TEMPERAMENT',
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(color: context.snout.inkMuted)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -644,7 +630,6 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
               labelText: 'Area / locality',
-              border: OutlineInputBorder(),
             ),
             onChanged: (v) => setState(() => _area = v),
           ),
@@ -655,7 +640,6 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Notes',
-              border: OutlineInputBorder(),
             ),
             onChanged: (v) => setState(() => _notes = v),
           ),

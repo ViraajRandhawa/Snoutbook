@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
@@ -51,7 +51,7 @@ class CommentRulesSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final body = text.bodyMedium?.copyWith(color: AppColors.mocha, height: 1.4);
+    final body = text.bodyMedium?.copyWith(color: context.snout.inkMuted, height: 1.4);
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -64,7 +64,7 @@ class CommentRulesSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Before you comment', style: text.titleLarge),
+              Text('Before you comment', style: text.headlineMedium),
               const SizedBox(height: AppSpace.m),
               for (final rule in rules)
                 Padding(

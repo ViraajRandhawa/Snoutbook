@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/notebook_type.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/notebook/notebook_message.dart';
+import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../application/my_dogs_providers.dart';
@@ -31,36 +35,34 @@ class MyDogsScreen extends ConsumerWidget {
         loading: () => ListView(
           padding: const EdgeInsets.all(AppSpace.l),
           children: const [
-            SkeletonBlock(height: 72, radius: AppRadius.card),
-            SizedBox(height: 12),
-            SkeletonBlock(height: 72, radius: AppRadius.card),
-            SizedBox(height: 12),
-            SkeletonBlock(height: 72, radius: AppRadius.card),
+            SkeletonBlock(height: 64, radius: 2),
+            SizedBox(height: 8),
+            SkeletonBlock(height: 64, radius: 2),
+            SizedBox(height: 8),
+            SkeletonBlock(height: 64, radius: 2),
           ],
         ),
-        error: (e, _) => const _Message(
-          emoji: '🌧️',
+        error: (e, _) => const NotebookMessage(
+          error: true,
           title: 'Sorry, we couldn’t load your dogs',
           subtitle: 'Check your connection and try again.',
         ),
         data: (list) {
           if (list.isEmpty) {
-            return _Message(
-              emoji: '🐕',
-              title: 'No dogs yet',
+            return NotebookMessage(
+              title: 'No dogs yet.',
               subtitle: 'Dogs you register will show up here.',
               action: FilledButton.icon(
                 onPressed: () => context.go('/register'),
-                icon: const Icon(Icons.add_rounded),
+                icon: Icon(PhosphorIcons.plus()),
                 label: const Text('Register a dog'),
               ),
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.all(AppSpace.l),
+          return ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
             itemCount: list.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, i) => _DogTile(dog: list[i]),
+            itemBuilder: (context, i) => _DogRow(dog: list[i]),
           );
         },
       ),
@@ -68,13 +70,16 @@ class MyDogsScreen extends ConsumerWidget {
   }
 }
 
-class _DogTile extends StatelessWidget {
-  const _DogTile({required this.dog});
+/// A catalog row: 48 pt photo, name, one muted line, the ID in mono at the
+/// right, and a hairline below. No cards.
+class _DogRow extends StatelessWidget {
+  const _DogRow({required this.dog});
 
   final Dog dog;
 
   @override
   Widget build(BuildContext context) {
+    final t = context.snout;
     final theme = Theme.of(context);
     final subtitle = [
       if (dog.ageBand != 'unknown') dog.ageBand,
@@ -82,76 +87,41 @@ class _DogTile extends StatelessWidget {
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty) dog.areaLabel!,
     ].join(' · ');
 
-    // No card: a flat row on the screen, split from its neighbours by a divider.
     return InkWell(
       onTap: () => context.push('/dog/${dog.id}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Row(
-              children: [
-                DogPhoto(dog: dog, size: 64, borderRadius: 18),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(dog.name, style: theme.textTheme.titleMedium),
-                      if (subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: AppColors.mocha),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded,
-                    color: AppColors.mocha),
-              ],
-            ),
-          ),
-    );
-  }
-}
-
-class _Message extends StatelessWidget {
-  const _Message({
-    required this.emoji,
-    required this.title,
-    required this.subtitle,
-    this.action,
-  });
-
-  final String emoji;
-  final String title;
-  final String subtitle;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+      child: Container(
+        height: 64,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: t.rule)),
+        ),
+        child: Row(
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 56)),
-            const SizedBox(height: 16),
-            Text(title, style: theme.textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style:
-                  theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha),
+            DogPhoto(dog: dog, size: 48, borderRadius: 2),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(dog.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium),
+                  if (subtitle.isNotEmpty)
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: t.inkMuted),
+                    ),
+                ],
+              ),
             ),
-            if (action != null) ...[
-              const SizedBox(height: AppSpace.l),
-              action!,
-            ],
+            const SizedBox(width: 8),
+            Text(dog.id, style: notebookData(t, size: 12)),
+            const SizedBox(width: 4),
+            Icon(PhosphorIcons.caretRight(), color: t.inkMuted, size: 18),
           ],
         ),
       ),

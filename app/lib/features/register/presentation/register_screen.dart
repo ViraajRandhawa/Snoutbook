@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
+import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/breeds/breed_labels.dart';
@@ -62,7 +64,7 @@ class RegisterScreen extends ConsumerWidget {
               child: LinearProgressIndicator(
                 value: (stepIndex + 1) / WizardStep.values.length,
                 borderRadius: BorderRadius.circular(4),
-                backgroundColor: AppColors.honeySoft,
+                backgroundColor: context.snout.grid,
               ),
             ),
             Expanded(
@@ -120,7 +122,7 @@ class _SubmitButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return FilledButton.icon(
       onPressed: submitting ? null : () => _submit(context, ref),
-      icon: const Icon(Icons.check),
+      icon: Icon(PhosphorIcons.check()),
       label: Text(submitting ? 'Registering…' : 'Register'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
@@ -150,7 +152,7 @@ class _PhotosStep extends ConsumerWidget {
         Text(
           'Add 2–5 clear photos of them: whole body, face and any markings.',
           style: theme.textTheme.bodyMedium
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
+              ?.copyWith(color: context.snout.inkMuted, height: 1.4),
         ),
         const SizedBox(height: AppSpace.l),
         _PhotoGrid(
@@ -165,7 +167,7 @@ class _PhotosStep extends ConsumerWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _add(ref, ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
+                  icon: Icon(PhosphorIcons.camera()),
                   label: const Text('Camera'),
                 ),
               ),
@@ -173,7 +175,7 @@ class _PhotosStep extends ConsumerWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _add(ref, ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
+                  icon: Icon(PhosphorIcons.images()),
                   label: const Text('Gallery'),
                 ),
               ),
@@ -195,22 +197,24 @@ class _PhotoGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (photos.isEmpty) {
-      final scheme = Theme.of(context).colorScheme;
+      final theme = Theme.of(context);
       return AspectRatio(
         aspectRatio: 4 / 3,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(20),
+            color: context.snout.raised,
+            border: Border.all(color: context.snout.rule),
+            borderRadius: BorderRadius.circular(2),
           ),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.pets, size: 44, color: scheme.outline),
+                Icon(PhosphorIcons.dog(), size: 44, color: context.snout.inkMuted),
                 const SizedBox(height: 8),
                 Text('Add a photo',
-                    style: TextStyle(color: scheme.onSurfaceVariant)),
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: context.snout.inkMuted)),
               ],
             ),
           ),
@@ -229,7 +233,7 @@ class _PhotoGrid extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(2),
                 child: Image.memory(photos[i], fit: BoxFit.cover),
               ),
               Positioned(
@@ -252,14 +256,14 @@ class _RemoveBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.black54,
+      color: context.snout.ink,
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.all(4),
-          child: Icon(Icons.close, size: 16, color: Colors.white),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Icon(PhosphorIcons.x(), size: 16, color: context.snout.onInk),
         ),
       ),
     );
@@ -341,7 +345,7 @@ class _DetailsStep extends ConsumerWidget {
           onChanged: controller.setEarNotch,
           trailing: IconButton(
             tooltip: 'What’s this?',
-            icon: const Icon(Icons.info_outline, size: 18),
+            icon: Icon(PhosphorIcons.info(), size: 18),
             onPressed: () => _explainEarNotch(context),
           ),
         ),
@@ -365,7 +369,9 @@ class _DetailsStep extends ConsumerWidget {
           onChanged: controller.setBreedLabel,
         ),
         const SizedBox(height: AppSpace.m),
-        Text('Temperament', style: theme.textTheme.labelLarge),
+        Text('TEMPERAMENT',
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: context.snout.inkMuted)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -432,19 +438,19 @@ class _ConfirmStep extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border.all(color: context.snout.redPencil),
+              borderRadius: BorderRadius.circular(4),
             ),
             child: Text(
               'Sorry, that didn’t go through. Check your connection and try '
               'again. Everything you entered is still here.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onErrorContainer),
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: context.snout.ink),
             ),
           ),
           const SizedBox(height: AppSpace.m),
         ],
-        Text(wizard.name.trim(), style: theme.textTheme.headlineSmall),
+        Text(wizard.name.trim(), style: theme.textTheme.displaySmall),
         const SizedBox(height: AppSpace.m),
         SizedBox(
           height: 96,
@@ -455,7 +461,7 @@ class _ConfirmStep extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(2),
                     child:
                         Image.memory(photo, width: 96, height: 96, fit: BoxFit.cover),
                   ),
@@ -464,27 +470,25 @@ class _ConfirmStep extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: AppSpace.m),
-        _SummaryRow('Sex', _cap(wizard.sex)),
-        _SummaryRow('Age', _cap(wizard.ageBand)),
-        _SummaryRow('Ear notch', _cap(wizard.earNotch)),
-        _SummaryRow('Collar', _cap(wizard.collar)),
-        if (wizard.breedLabel != null)
-          _SummaryRow('Breed', breedDisplayName(wizard.breedLabel)),
-        if (wizard.temperamentTags.isNotEmpty)
-          _SummaryRow('Temperament', wizard.temperamentTags.join(', ')),
-        if (wizard.areaLabel.trim().isNotEmpty)
-          _SummaryRow('Area', wizard.areaLabel.trim()),
-        if (wizard.notes.trim().isNotEmpty) ...[
-          const SizedBox(height: AppSpace.s),
-          Text('Notes', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(wizard.notes.trim(), style: theme.textTheme.bodyMedium),
-        ],
+        Ledger(rows: [
+          ('Sex', Text(_cap(wizard.sex))),
+          ('Age', Text(_cap(wizard.ageBand))),
+          ('Ear notch', Text(_cap(wizard.earNotch))),
+          ('Collar', Text(_cap(wizard.collar))),
+          if (wizard.breedLabel != null)
+            ('Breed', Text(breedDisplayName(wizard.breedLabel))),
+          if (wizard.temperamentTags.isNotEmpty)
+            ('Temperament', Text(wizard.temperamentTags.join(', '))),
+          if (wizard.areaLabel.trim().isNotEmpty)
+            ('Area', Text(wizard.areaLabel.trim())),
+          if (wizard.notes.trim().isNotEmpty)
+            ('Notes', Text(wizard.notes.trim())),
+        ]),
         const SizedBox(height: AppSpace.m),
         Text(
           'Anyone using Snoutbook can see this profile.',
           style: theme.textTheme.bodySmall
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
+              ?.copyWith(color: context.snout.inkMuted, height: 1.4),
         ),
       ],
     );
@@ -494,35 +498,3 @@ class _ConfirmStep extends ConsumerWidget {
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 }
 
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(label,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.mocha)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/env/app_env.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
@@ -40,14 +41,14 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: AppSpace.xs),
                 Text(
                   'Others see this on dogs you register.',
-                  style: text.bodySmall?.copyWith(color: AppColors.mocha),
+                  style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.s),
                 OutlinedButton.icon(
                   onPressed: user == null
                       ? null
                       : () => _editDisplayName(context, ref, user.displayName),
-                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  icon: Icon(PhosphorIcons.pencilSimple(), size: 18),
                   label: const Text('Change name'),
                 ),
               ],
@@ -69,7 +70,7 @@ class SettingsScreen extends ConsumerWidget {
               'sleeping, hurt or with puppies. If you’re bitten or scratched, wash the '
               'wound well and go to an anti-rabies clinic or a doctor straight '
               'away.',
-              style: text.bodySmall?.copyWith(color: AppColors.mocha),
+              style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
             ),
           ),
           const SizedBox(height: AppSpace.m),
@@ -82,7 +83,7 @@ class SettingsScreen extends ConsumerWidget {
                   'We keep only a rough area (about 5 km), never your exact '
                   'location. Location data is removed from photos on your '
                   'phone before upload.',
-                  style: text.bodySmall?.copyWith(color: AppColors.mocha),
+                  style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.s),
                 TextButton(
@@ -100,14 +101,14 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: AppSpace.m),
           FilledButton.tonalIcon(
             onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout_rounded),
+            icon: Icon(PhosphorIcons.signOut()),
             label: const Text('Sign out'),
           ),
           const SizedBox(height: AppSpace.l),
           Center(
             child: Text(
               'Snoutbook $kAppVersion',
-              style: text.bodySmall?.copyWith(color: AppColors.mocha),
+              style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
             ),
           ),
         ],
@@ -161,18 +162,22 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.snout;
+    // A ledger section: a 1 pt ink rule over a mono section head, no card.
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AppSpace.m),
+      padding: const EdgeInsets.only(top: 10),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: kCozyShadow,
+        border: Border(top: BorderSide(color: t.ink, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: Theme.of(context).textTheme.labelLarge),
+          Text(title.toUpperCase(),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(color: t.inkMuted)),
           const SizedBox(height: AppSpace.s),
           child,
         ],

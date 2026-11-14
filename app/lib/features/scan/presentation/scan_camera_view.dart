@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../shell/presentation/main_shell.dart';
@@ -185,33 +186,54 @@ class _ScanCameraViewState extends State<ScanCameraView>
       return const _CameraSkeleton();
     }
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          FittedBox(
-            fit: BoxFit.cover,
-            child: SizedBox(
-              width: controller.value.previewSize?.height ?? 1080,
-              height: controller.value.previewSize?.width ?? 1920,
-              child: CameraPreview(controller),
-            ),
+    final t = context.snout;
+    // Full bleed: no card, no radius. The camera is the only thing on this
+    // screen that is not paper (DESIGN-notebook.md, Scan screen).
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: controller.value.previewSize?.height ?? 1080,
+            height: controller.value.previewSize?.width ?? 1920,
+            child: CameraPreview(controller),
           ),
-          const CustomPaint(painter: _FramePainter()),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 18,
-            child: _CaptureHud(
-              capturing: _capturing,
-              onShutter: _capture,
-              onPickGallery: widget.onPickGallery,
-            ),
+        ),
+        CustomPaint(painter: _FramePainter(color: t.camInk)),
+        Positioned(
+          left: 16,
+          top: 16,
+          child: Text(
+            'NEW ENTRY · ${_todayLabel()}',
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: t.camInk),
           ),
-        ],
-      ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 18,
+          child: _CaptureHud(
+            capturing: _capturing,
+            onShutter: _capture,
+            onPickGallery: widget.onPickGallery,
+          ),
+        ),
+      ],
     );
+  }
+
+  /// "14 NOV 2026": the date only. No location is asked for.
+  static String _todayLabel() {
+    const months = [
+      'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+      'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+    ];
+    final d = DateTime.now();
+    return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
 }
 
@@ -225,14 +247,14 @@ class _CameraSkeleton extends StatelessWidget {
     return const SkeletonBlock(
       width: double.infinity,
       height: double.infinity,
-      radius: AppRadius.card,
+      radius: 0,
     );
   }
 }
 
 /// Manual shutter + gallery picker. The copy is the honest half of this
-/// feature: it tells the user what to *do* ("line up, then tap"), never what
-/// the app *knows*.
+/// feature: it tells the user what to *do* ("point, then tap"), never what the
+/// app *knows*.
 class _CaptureHud extends StatelessWidget {
   const _CaptureHud({
     required this.capturing,
@@ -246,55 +268,40 @@ class _CaptureHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.snout;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.55),
-            borderRadius: BorderRadius.circular(AppRadius.chip),
-          ),
-          child: Text(
-            capturing ? 'Captured' : 'Fit the dog in the frame, then tap',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-            ),
-          ),
+        Text(
+          capturing ? 'CAPTURED' : 'POINT AT A DOG’S FACE',
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: t.camInk),
         ),
         const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            GestureDetector(
-              onTap: capturing ? null : onShutter,
-              child: Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.22),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 3),
-                ),
-                child: Center(
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: capturing ? AppColors.clover : AppColors.honey,
-                      shape: BoxShape.circle,
-                    ),
-                    child: capturing
-                        ? const Icon(Icons.check_rounded,
-                            color: Colors.white, size: 24)
-                        : null,
-                  ),
-                ),
-              ),
+        GestureDetector(
+          onTap: capturing ? null : onShutter,
+          child: Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: t.camInk, width: 3),
             ),
-          ],
+            child: Center(
+              child: capturing
+                  ? Icon(PhosphorIcons.check(), color: t.camInk, size: 26)
+                  : Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: t.camInk,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+            ),
+          ),
         ),
         const SizedBox(height: 14),
         _GalleryButton(onTap: onPickGallery),
@@ -303,8 +310,8 @@ class _CaptureHud extends StatelessWidget {
   }
 }
 
-/// A labeled button, not a bare icon — the gallery path needs to be findable,
-/// not just present.
+/// A labelled button, framed in camera ink, not a bare icon: the gallery path
+/// needs to be findable, not just present.
 class _GalleryButton extends StatelessWidget {
   const _GalleryButton({required this.onTap});
 
@@ -312,27 +319,26 @@ class _GalleryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.snout;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.chip),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(AppRadius.chip),
+          border: Border.all(color: t.camInk, width: 1.5),
+          borderRadius: BorderRadius.circular(4),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.photo_library_rounded, color: Colors.white, size: 18),
-            SizedBox(width: 8),
+            Icon(PhosphorIcons.images(), color: t.camInk, size: 18),
+            const SizedBox(width: 8),
             Text(
               'Choose from gallery instead',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: t.camInk),
             ),
           ],
         ),
@@ -357,19 +363,20 @@ class _CameraProblem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (emoji, title, subtitle) = switch (reason) {
+    final t = context.snout;
+    final (icon, title, subtitle) = switch (reason) {
       'denied' => (
-          '🔒',
+          PhosphorIcons.lock(),
           'We can’t use your camera',
           'Turn on camera access in Settings, or choose a photo instead.',
         ),
       'no-camera' => (
-          '📷',
+          PhosphorIcons.camera(),
           'No camera found',
           'Choose a photo instead.',
         ),
       _ => (
-          '😵',
+          PhosphorIcons.warning(),
           'Sorry, the camera didn’t open',
           'Try again, or choose a photo.',
         ),
@@ -381,20 +388,21 @@ class _CameraProblem extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 52)),
+            Icon(icon, size: 40, color: t.inkMuted),
             const SizedBox(height: 14),
-            Text(title, style: theme.textTheme.titleLarge),
+            Text(title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineMedium),
             const SizedBox(height: 6),
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style:
-                  theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha),
+              style: theme.textTheme.bodyLarge?.copyWith(color: t.inkMuted),
             ),
             const SizedBox(height: AppSpace.l),
             FilledButton.icon(
               onPressed: onPickGallery,
-              icon: const Icon(Icons.photo_library_rounded),
+              icon: Icon(PhosphorIcons.images()),
               label: const Text('Choose a photo'),
             ),
             const SizedBox(height: 10),
@@ -407,11 +415,13 @@ class _CameraProblem extends StatelessWidget {
   }
 }
 
-/// The scan viewfinder overlay: a dimming scrim with a rounded-rectangle hole
-/// and a white outline. **Purely static**: nothing detects a dog, so nothing
-/// changes it (Principle 5).
+/// The viewfinder: four 2 pt corner marks and a small centre crosshair, in
+/// camera ink. **Purely static**: nothing detects a dog, so nothing changes it
+/// (Principle 5). No scrim, no outline box.
 class _FramePainter extends CustomPainter {
-  const _FramePainter();
+  const _FramePainter({required this.color});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -420,25 +430,29 @@ class _FramePainter extends CustomPainter {
       width: size.width * 0.84,
       height: size.height * 0.56,
     );
-    final frame = RRect.fromRectAndRadius(rect, const Radius.circular(24));
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
 
-    canvas.saveLayer(Offset.zero & size, Paint());
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = Colors.black.withValues(alpha: 0.45),
-    );
-    canvas.drawRRect(frame, Paint()..blendMode = BlendMode.clear);
-    canvas.restore();
+    const arm = 22.0;
+    void corner(Offset c, double dx, double dy) {
+      canvas.drawLine(c, c + Offset(dx * arm, 0), paint);
+      canvas.drawLine(c, c + Offset(0, dy * arm), paint);
+    }
 
-    canvas.drawRRect(
-      frame,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = Colors.white.withValues(alpha: 0.95),
-    );
+    corner(rect.topLeft, 1, 1);
+    corner(rect.topRight, -1, 1);
+    corner(rect.bottomLeft, 1, -1);
+    corner(rect.bottomRight, -1, -1);
+
+    final centre = rect.center;
+    const r = 6.0;
+    canvas.drawLine(centre + const Offset(-r, 0), centre + const Offset(r, 0), paint);
+    canvas.drawLine(centre + const Offset(0, -r), centre + const Offset(0, r), paint);
   }
 
   @override
-  bool shouldRepaint(_FramePainter oldDelegate) => false;
+  bool shouldRepaint(_FramePainter oldDelegate) => oldDelegate.color != color;
 }

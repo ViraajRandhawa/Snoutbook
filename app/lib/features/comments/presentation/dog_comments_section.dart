@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/comments/dog_comment.dart';
 import '../../auth/application/auth_controller.dart';
@@ -69,13 +71,15 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     final me = ref.watch(currentUserProvider);
     final comments = ref.watch(visibleCommentsProvider(widget.dogId));
     final quiet =
-        theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha);
+        theme.textTheme.bodyMedium?.copyWith(color: context.snout.inkMuted);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpace.l),
-        Text('Comments', style: theme.textTheme.titleMedium),
+        Text('COMMENTS',
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: context.snout.inkMuted)),
         const SizedBox(height: AppSpace.s),
         comments.when(
           loading: () => const Column(
@@ -123,7 +127,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               counterText: '',
               suffixIcon: IconButton(
                 tooltip: 'Post',
-                icon: const Icon(Icons.send_rounded),
+                icon: Icon(PhosphorIcons.paperPlaneRight()),
                 onPressed: _posting ? null : _post,
               ),
             ),
@@ -156,32 +160,19 @@ class _CommentTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final quiet = text.bodySmall?.copyWith(color: AppColors.mocha);
+    final quiet = text.bodyMedium?.copyWith(color: context.snout.inkMuted);
+    // A journal line: a mono stamp (date · author), then the body, hairline below.
     return InkWell(
       onLongPress: comment.isDeleted || !canAct
           ? null
           : () => _showActions(context, ref),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+      child: JournalLine(
+        stamp: '${commentDateLabel(comment.createdAt)} · $_name',
         child: comment.isDeleted
             ? Text('Comment deleted.',
                 style: quiet?.copyWith(fontStyle: FontStyle.italic))
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: _name, style: text.labelLarge),
-                      TextSpan(
-                          text: '  ${commentDateLabel(comment.createdAt)}',
-                          style: quiet),
-                    ]),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(comment.body,
-                      style: text.bodyMedium?.copyWith(height: 1.4)),
-                ],
-              ),
+            : Text(comment.body,
+                style: text.bodyLarge?.copyWith(height: 1.45)),
       ),
     );
   }
@@ -196,8 +187,8 @@ class _CommentTile extends ConsumerWidget {
             const SizedBox(height: 8),
             if (isMine)
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded,
-                    color: AppColors.danger),
+                leading: Icon(PhosphorIcons.trash(),
+                    color: context.snout.redPencil),
                 title: const Text('Delete comment'),
                 subtitle: const Text('It’ll show as deleted.'),
                 onTap: () => Navigator.pop(sheetContext, _CommentAction.delete),
@@ -205,14 +196,14 @@ class _CommentTile extends ConsumerWidget {
             else ...[
               ListTile(
                 leading:
-                    const Icon(Icons.flag_outlined, color: AppColors.danger),
+                    Icon(PhosphorIcons.flag(), color: context.snout.redPencil),
                 title: const Text('Report comment'),
                 onTap: () => Navigator.pop(sheetContext, _CommentAction.report),
               ),
               if (comment.authorId != null)
                 ListTile(
                   leading:
-                      const Icon(Icons.block_rounded, color: AppColors.mocha),
+                      Icon(PhosphorIcons.prohibit(), color: context.snout.inkMuted),
                   title: Text('Block $_name'),
                   subtitle: const Text(
                       'You won’t see their comments, and they won’t be told.'),

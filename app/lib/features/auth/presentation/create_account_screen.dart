@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import 'sign_in_screen.dart' show AuthErrorCard;
@@ -61,7 +61,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                   Text(
                     'Your name is shown on dogs you register.',
                     style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: AppColors.mocha, height: 1.4),
+                        ?.copyWith(color: context.snout.inkMuted, height: 1.4),
                   ),
                   const SizedBox(height: AppSpace.l),
                   if (auth.hasError) ...[

@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -111,7 +112,7 @@ class _ScanBody extends StatelessWidget {
     return Column(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.card),
+          borderRadius: BorderRadius.circular(2),
           child: AspectRatio(
             aspectRatio: 4 / 3,
             child: Image.memory(photo, fit: BoxFit.cover),
@@ -122,7 +123,7 @@ class _ScanBody extends StatelessWidget {
           child: state.when(
             loading: () => const _Analyzing(),
             error: (error, _) => _ResultMessage(
-              emoji: '😵',
+              icon: PhosphorIcons.warning(),
               title: 'Sorry, something went wrong',
               subtitle: failureSubtitle(error),
               onReset: onReset,
@@ -164,13 +165,13 @@ class _Analyzing extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const SkeletonBlock(width: 84, height: 84, radius: 42),
+        const SkeletonBlock(width: 84, height: 84, radius: 2),
         const SizedBox(height: 18),
         const SkeletonBlock(width: 180, height: 18),
         const SizedBox(height: 10),
         const SkeletonBlock(width: 240, height: 14),
         const SizedBox(height: 22),
-        Text('Checking…', style: Theme.of(context).textTheme.titleMedium),
+        Text('Checking…', style: Theme.of(context).textTheme.bodyLarge),
       ],
     );
   }
@@ -187,30 +188,30 @@ class _ScanResultView extends StatelessWidget {
     final theme = Theme.of(context);
 
     if (result.outcome == ScanOutcome.rejected) {
-      final (emoji, title, subtitle) = switch (result.rejectionReason) {
+      final (icon, title, subtitle) = switch (result.rejectionReason) {
         RejectionReason.noDog => (
-          '🔍',
+          PhosphorIcons.magnifyingGlass(),
           'We can’t see a dog',
           'We couldn’t find a dog in that photo. Try getting a little closer.',
         ),
         RejectionReason.tooBlurry => (
-          '📸',
+          PhosphorIcons.camera(),
           'That’s a bit blurry',
           'Hold your phone steady and try again.',
         ),
         RejectionReason.tooSmall => (
-          '🔍',
+          PhosphorIcons.magnifyingGlass(),
           'That’s a bit far away',
           'Get closer so the dog fills more of the frame.',
         ),
         _ => (
-          '🤔',
+          PhosphorIcons.question(),
           'We couldn’t read that photo',
           'Try again.',
         ),
       };
       return _ResultMessage(
-        emoji: emoji,
+        icon: icon,
         title: title,
         subtitle: subtitle,
         onReset: onReset,
@@ -224,14 +225,14 @@ class _ScanResultView extends StatelessWidget {
       // it pushes them toward registering a duplicate.
       return result.serviceHadCandidates
           ? _ResultMessage(
-              emoji: '🔄',
+              icon: PhosphorIcons.arrowClockwise(),
               title: 'Sorry, we couldn’t load the match',
               subtitle: 'We found dogs that might be them but couldn’t load their '
                   'profiles. Check your connection and try again.',
               onReset: onReset,
             )
           : _ResultMessage(
-              emoji: '🐾',
+              icon: PhosphorIcons.dog(),
               title: 'We don’t know this one yet',
               subtitle: 'Register them so others can find them.',
               onReset: onReset,
@@ -247,20 +248,20 @@ class _ScanResultView extends StatelessWidget {
     // ADR-0019: a scan always ends on a dog, but the copy carries the honesty.
     // `weak` must read as a shrug, never as an identification — the whole
     // anti-false-match protection at this band lives in these words.
-    final (emoji, heading, blurb) = switch (result.outcome) {
+    final (icon, heading, blurb) = switch (result.outcome) {
       ScanOutcome.match => (
-        '🎉',
+        PhosphorIcons.checkCircle(),
         'We know this dog',
         'This is very likely ${dog.name}.',
       ),
       ScanOutcome.weak => (
-        '🤔',
+        PhosphorIcons.question(),
         'Not sure about this one',
         '${dog.name} is the closest we have, but they don’t look very alike. '
             'Treat it as a maybe.',
       ),
       _ => (
-        '🤔',
+        PhosphorIcons.question(),
         'Looks like a match',
         'This might be ${dog.name}. Compare the photos to be sure.',
       ),
@@ -270,12 +271,14 @@ class _ScanResultView extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 20)),
+            Icon(icon,
+                size: 20,
+                color: confident ? context.snout.greenInk : context.snout.ink),
             const SizedBox(width: 8),
             Text(
               heading,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: confident ? AppColors.clover : AppColors.cocoa,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                color: confident ? context.snout.greenInk : context.snout.ink,
               ),
             ),
           ],
@@ -283,7 +286,7 @@ class _ScanResultView extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           blurb,
-          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
+          style: theme.textTheme.bodySmall?.copyWith(color: context.snout.inkMuted),
         ),
         const SizedBox(height: AppSpace.m),
         // A flat row, not a card: the screen itself carries the match.
@@ -293,18 +296,18 @@ class _ScanResultView extends StatelessWidget {
             padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
-                    DogPhoto(dog: dog, size: 72, borderRadius: 20),
+                    DogPhoto(dog: dog, size: 72, borderRadius: 2),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(dog.name, style: theme.textTheme.titleLarge),
+                          Text(dog.name, style: theme.textTheme.displaySmall),
                           const SizedBox(height: 2),
                           Text(
                             weak ? '$pct% similar' : '$pct% match',
                             style: theme.textTheme.bodySmall
-                                ?.copyWith(color: AppColors.mocha),
+                                ?.copyWith(color: context.snout.inkMuted),
                           ),
                           // A breed line here is what makes the card readable
                           // as a *dog* rather than a score — and it is the
@@ -319,7 +322,7 @@ class _ScanResultView extends StatelessWidget {
                                   : 'Looks mostly '
                                       '${breedDisplayName(breed.label)}',
                               style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: AppColors.mocha),
+                                  ?.copyWith(color: context.snout.inkMuted),
                             ),
                           ],
                           // Shown only when the service positively confirmed
@@ -329,13 +332,13 @@ class _ScanResultView extends StatelessWidget {
                             const SizedBox(height: 4),
                             Row(
                               children: [
-                                const Icon(Icons.place_rounded,
-                                    size: 14, color: AppColors.clover),
+                                Icon(PhosphorIcons.mapPin(),
+                                    size: 14, color: context.snout.greenInk),
                                 const SizedBox(width: 4),
                                 Text(
                                   'Usually seen around here',
                                   style: theme.textTheme.bodySmall
-                                      ?.copyWith(color: AppColors.clover),
+                                      ?.copyWith(color: context.snout.greenInk),
                                 ),
                               ],
                             ),
@@ -343,8 +346,8 @@ class _ScanResultView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right_rounded,
-                        color: AppColors.mocha),
+                    Icon(PhosphorIcons.caretRight(),
+                        color: context.snout.inkMuted),
                   ],
                 ),
               ),
@@ -352,15 +355,14 @@ class _ScanResultView extends StatelessWidget {
         if (weak) ...[
           const SizedBox(height: AppSpace.m),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.only(top: 12),
             decoration: BoxDecoration(
-              color: AppColors.blushSoft,
-              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border(top: BorderSide(color: context.snout.ink)),
             ),
             child: Text(
               'Not the same dog? Register them so they’re recognised next time.',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.cocoa,
+                color: context.snout.ink,
               ),
             ),
           ),
@@ -370,7 +372,7 @@ class _ScanResultView extends StatelessWidget {
         const SizedBox(height: AppSpace.l),
         OutlinedButton.icon(
           onPressed: onReset,
-          icon: const Icon(Icons.refresh_rounded),
+          icon: Icon(PhosphorIcons.arrowClockwise()),
           label: const Text('Scan another dog'),
         ),
       ],
@@ -382,20 +384,20 @@ class _ScanResultView extends StatelessWidget {
 /// empty-gallery case) — same destination, same wording.
 Widget _registerButton(BuildContext context) => FilledButton.icon(
   onPressed: () => context.go('/register'),
-  icon: const Icon(Icons.favorite_rounded),
+  icon: Icon(PhosphorIcons.heart()),
   label: const Text('Register this dog'),
 );
 
 class _ResultMessage extends StatelessWidget {
   const _ResultMessage({
-    required this.emoji,
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.onReset,
     this.extraAction,
   });
 
-  final String emoji;
+  final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onReset;
@@ -407,20 +409,22 @@ class _ResultMessage extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(emoji, style: const TextStyle(fontSize: 44)),
+        Icon(icon, size: 40, color: context.snout.inkMuted),
         const SizedBox(height: 12),
-        Text(title, style: theme.textTheme.titleLarge),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineMedium),
         const SizedBox(height: 6),
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha),
+          style: theme.textTheme.bodyMedium?.copyWith(color: context.snout.inkMuted),
         ),
         const SizedBox(height: AppSpace.l),
         if (extraAction != null) ...[extraAction!, const SizedBox(height: 10)],
         OutlinedButton.icon(
           onPressed: onReset,
-          icon: const Icon(Icons.refresh_rounded),
+          icon: Icon(PhosphorIcons.arrowClockwise()),
           label: const Text('Try again'),
         ),
       ],

@@ -2,8 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../application/auth_controller.dart';
@@ -82,16 +83,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 children: [
                   const SizedBox(height: AppSpace.l),
                   Center(
-                    child: Container(
-                      width: 88,
-                      height: 88,
-                      decoration: const BoxDecoration(
-                        color: AppColors.honeySoft,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.pets_rounded,
-                          size: 42, color: AppColors.honey),
-                    ),
+                    child: Icon(PhosphorIcons.dog(),
+                        size: 56, color: context.snout.ink),
                   ),
                   const SizedBox(height: 18),
                   Center(
@@ -103,7 +96,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       'Register and identify community dogs.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge
-                          ?.copyWith(color: AppColors.mocha),
+                          ?.copyWith(color: context.snout.inkMuted),
                     ),
                   ),
                   const SizedBox(height: AppSpace.l),
@@ -121,7 +114,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           : () => ref
                               .read(authControllerProvider.notifier)
                               .signInWithApple(),
-                      icon: const Icon(Icons.apple, size: 22),
+                      icon: Icon(PhosphorIcons.appleLogo(), size: 22),
                       label: const Text('Sign in with Apple'),
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.black,
@@ -155,7 +148,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Text('or',
                             style: theme.textTheme.bodySmall
-                                ?.copyWith(color: AppColors.mocha)),
+                                ?.copyWith(color: context.snout.inkMuted)),
                       ),
                       const Expanded(child: Divider()),
                     ],
@@ -226,7 +219,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       auth.hasError
                           ? 'Try again as a guest'
                           : 'Continue without an account',
-                      style: const TextStyle(color: AppColors.mocha),
+                      style: TextStyle(color: context.snout.inkMuted),
                     ),
                   ),
                 ],
@@ -254,35 +247,35 @@ class AuthErrorCard extends StatelessWidget {
         ? (error! as AuthFailure).kind
         : AuthFailureKind.unknown;
 
-    final (emoji, message) = switch (kind) {
+    final (icon, message) = switch (kind) {
       // Named precisely, because the person reading it is almost certainly the
       // one who can fix it — a generic "something went wrong" would waste
       // their afternoon.
       AuthFailureKind.signInDisabled => (
-          '🔌',
+          PhosphorIcons.plug(),
           'Sorry, this sign-in option isn’t available right now. Try another one.',
         ),
       AuthFailureKind.invalidCredentials => (
-          '🔑',
+          PhosphorIcons.lockKey(),
           'That email and password don’t match.',
         ),
       AuthFailureKind.emailInUse => (
-          '👋',
+          PhosphorIcons.user(),
           'There’s already an account with that email. Sign in instead.',
         ),
       AuthFailureKind.weakPassword => (
-          '🔒',
+          PhosphorIcons.lock(),
           'Passwords need at least 8 characters.',
         ),
       AuthFailureKind.invalidEmail => (
-          '✉️',
+          PhosphorIcons.envelope(),
           'That doesn’t look like an email address.',
         ),
       // Cancelled never reaches state (controller resets), but the switch is
       // total so a future path can't fall through to a lie.
-      AuthFailureKind.cancelled => ('🐾', 'Sign-in was cancelled.'),
+      AuthFailureKind.cancelled => (PhosphorIcons.info(), 'Sign-in was cancelled.'),
       AuthFailureKind.network => (
-          '📡',
+          PhosphorIcons.wifiSlash(),
           'Sorry, we couldn’t reach Snoutbook. Check your connection and try again.',
         ),
       // Only account deletion asks for a recent login, and that flow handles
@@ -290,32 +283,33 @@ class AuthErrorCard extends StatelessWidget {
       // but the switch is total on purpose, so it gets an honest string rather
       // than a fall-through to "something went wrong signing in".
       AuthFailureKind.requiresRecentLogin => (
-          '⏳',
+          PhosphorIcons.clock(),
           'Sign in again to continue.',
         ),
       AuthFailureKind.unknown => (
-          '😵',
+          PhosphorIcons.warning(),
           'Sorry, something went wrong signing in. Try again.',
         ),
     };
 
+    final t = context.snout;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: t.redPencil),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(emoji, style: const TextStyle(fontSize: 18)),
+          Icon(icon, color: t.redPencil, size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               message,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onErrorContainer,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: t.ink,
                 height: 1.4,
               ),
             ),

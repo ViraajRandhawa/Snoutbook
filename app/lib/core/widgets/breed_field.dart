@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../data/breeds/breed_labels.dart';
-import '../theme/app_colors.dart';
+import '../theme/snout_tokens.dart';
 import '../theme/app_theme.dart';
 import 'skeleton.dart';
 
@@ -77,7 +78,9 @@ class BreedField extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text('Breed', style: theme.textTheme.labelLarge),
+            Text('BREED',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: context.snout.inkMuted)),
             if (loading) ...[
               const SizedBox(width: 8),
               const SkeletonBlock(width: 56, height: 12, radius: 6),
@@ -104,11 +107,11 @@ class BreedField extends StatelessWidget {
                           ? 'Looks mostly ${breedDisplayName(value)}'
                           : breedDisplayName(value)),
                   style: theme.textTheme.bodyLarge?.copyWith(
-                    color: value == null ? AppColors.mocha : null,
+                    color: value == null ? context.snout.inkMuted : null,
                   ),
                 ),
               ),
-              const Icon(Icons.expand_more_rounded, color: AppColors.mocha),
+              Icon(PhosphorIcons.caretDown(), color: context.snout.inkMuted),
             ],
           ),
         ),
@@ -116,7 +119,7 @@ class BreedField extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             caption,
-            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
+            style: theme.textTheme.bodySmall?.copyWith(color: context.snout.inkMuted),
           ),
         ],
       ],
@@ -155,20 +158,19 @@ class _BreedPickerState extends State<_BreedPicker> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Breed', style: theme.textTheme.titleLarge),
+                Text('Breed', style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 4),
                 Text(
                   'A best guess is fine.',
                   style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppColors.mocha),
+                      ?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.m),
                 TextField(
                   autofocus: false,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search_rounded),
+                  decoration: InputDecoration(
+                    prefixIcon: Icon(PhosphorIcons.magnifyingGlass()),
                     hintText: 'Search breeds',
-                    border: OutlineInputBorder(),
                   ),
                   onChanged: (v) => setState(() => _query = v),
                 ),
@@ -184,7 +186,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                         'No breed by that name. Try “Mixed / unsure”.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium
-                            ?.copyWith(color: AppColors.mocha),
+                            ?.copyWith(color: context.snout.inkMuted),
                       ),
                     ),
                   )
@@ -197,8 +199,8 @@ class _BreedPickerState extends State<_BreedPicker> {
                       return ListTile(
                         title: Text(entry.value),
                         trailing: selected
-                            ? const Icon(Icons.check_rounded,
-                                color: AppColors.clover)
+                            ? Icon(PhosphorIcons.check(),
+                                color: context.snout.greenInk)
                             : null,
                         selected: selected,
                         onTap: () => Navigator.of(context).pop(entry.key),
