@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -108,7 +109,7 @@ class _SubmitButton extends ConsumerWidget {
       );
       // Add dog is a tab, so "My dogs" underneath and the new dog on top.
       context.go('/my-dogs');
-      context.push('/dog/$id');
+      unawaited(context.push('/dog/$id'));
     } catch (_) {
       // The error banner on the confirm step explains; the draft is intact and
       // this button is the retry (AC6).
