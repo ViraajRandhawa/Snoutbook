@@ -125,7 +125,7 @@ void main() {
           tester,
           ListView(
             children: [
-              const EntryLine(parts: ['Entry', 'SB-7K2-Q9M', 'since JUN 2025']),
+              const EntryLine(parts: ['Entry', 'SB-7K2', 'since JUN 2025']),
               const IdTag('SB-7K2-Q9M'),
               const SizedBox(height: 12),
               const Ledger(rows: [
@@ -142,7 +142,9 @@ void main() {
           mode: mode,
           textScale: 1.5,
         );
-        expect(find.text('SB-7K2-Q9M'), findsWidgets);
+        // The ID tag shows the short form only (dogIdShort).
+        expect(find.text('SB-7K2'), findsOneWidget);
+        expect(find.text('SB-7K2-Q9M'), findsNothing);
         expect(find.text('SEX'), findsOneWidget);
         expect(find.text('14 NOV · 09:12 · RIYA'), findsOneWidget);
       });
