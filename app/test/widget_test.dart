@@ -101,12 +101,12 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app);
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
 
   testWidgets('signed-out user lands on the welcome screen', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository()));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
@@ -123,7 +123,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     // "Scan" is both the scanner's title and its menu label.
     expect(find.text('Scan'), findsWidgets);
@@ -143,7 +143,7 @@ void main() {
     );
 
     await tester.tap(find.text('My dogs'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('No dogs yet'), findsOneWidget);
     expect(find.text('Add dog'), findsOneWidget);
@@ -160,7 +160,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Add dog'), findsOneWidget);
   });
@@ -173,7 +173,7 @@ void main() {
     final users = _RecordingUserRepository();
 
     await pumpApp(tester, _app(auth, users: users));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -185,7 +185,7 @@ void main() {
     );
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Add dog'), findsOneWidget);
     // F002-T2: first sign-in created (or repaired) the profile doc.
@@ -199,7 +199,7 @@ void main() {
       ..accounts['viraaj@example.com'] = ('correct-horse', 'Viraaj');
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -211,7 +211,7 @@ void main() {
     );
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.textContaining('don’t match'), findsOneWidget);
     // Still on the sign-in screen, retryable, and the spinner is gone.
@@ -225,7 +225,7 @@ void main() {
     final auth = FakeAuthRepository();
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.scrollUntilVisible(
       find.text('Create account'),
@@ -233,7 +233,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Your name'),
@@ -251,7 +251,7 @@ void main() {
       find.widgetWithText(FilledButton, 'Create account'),
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     // 8-char minimum (security.md) enforced inline before any network call.
     expect(find.text('Passwords need at least 8 characters'), findsOneWidget);
@@ -264,7 +264,7 @@ void main() {
       find.widgetWithText(FilledButton, 'Create account'),
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Add dog'), findsOneWidget);
     expect(auth.accounts.containsKey('viraaj@example.com'), isTrue);
@@ -274,7 +274,7 @@ void main() {
     final auth = FakeAuthRepository();
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -286,7 +286,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Forgot password?'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(auth.resetEmails, ['viraaj@example.com']);
     // Same copy whether or not the account exists (no enumeration).
@@ -303,7 +303,7 @@ void main() {
       tester,
       _app(_FailingAuthRepository(AuthFailureKind.signInDisabled)),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.scrollUntilVisible(
       find.text('Continue without an account'),
@@ -311,7 +311,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.textContaining('isn’t available'), findsOneWidget);
     expect(find.text('Try again as a guest'), findsOneWidget);
@@ -330,7 +330,7 @@ void main() {
         _FailingAuthRepository(AuthFailureKind.network, failOnStartup: true),
       ),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.textContaining('couldn’t reach Snoutbook'), findsOneWidget);
   });
@@ -386,3 +386,9 @@ class _FailingAuthRepository implements AuthRepository {
   @override
   Future<void> reauthenticate({String? password}) => throw AuthFailure(kind);
 }
+
+/// The scanner's skeleton shimmers until the camera answers. In tests it never
+/// does, so pumpAndSettle would never return; a fixed pump covers the route
+/// changes and fake futures these tests wait on.
+Future<void> settle(WidgetTester tester) =>
+    tester.pump(const Duration(seconds: 1));
