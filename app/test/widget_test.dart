@@ -388,7 +388,10 @@ class _FailingAuthRepository implements AuthRepository {
 }
 
 /// The scanner's skeleton shimmers until the camera answers. In tests it never
-/// does, so pumpAndSettle would never return; a fixed pump covers the route
-/// changes and fake futures these tests wait on.
-Future<void> settle(WidgetTester tester) =>
-    tester.pump(const Duration(seconds: 1));
+/// does, so pumpAndSettle would never return; a timed pump covers the route
+/// changes and chained fake futures these tests wait on.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
