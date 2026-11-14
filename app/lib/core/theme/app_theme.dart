@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
+import 'snout_tokens.dart';
 
 /// Corner radii. Cosiness is mostly geometry: nothing in this app has a sharp
 /// corner, and the radii are large enough to read as "soft" rather than
@@ -100,6 +101,7 @@ ThemeData buildAppTheme() {
   return base.copyWith(
     textTheme: text,
     scaffoldBackgroundColor: AppColors.cream,
+    extensions: const [SnoutTokens.cozy],
     appBarTheme: AppBarTheme(
       centerTitle: false,
       backgroundColor: AppColors.cream,

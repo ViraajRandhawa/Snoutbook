@@ -9,6 +9,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/breed_field.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../data/auth/app_user.dart';
@@ -52,7 +53,18 @@ class DogProfileScreen extends ConsumerWidget {
         actions: [if (dog.value case final d?) ReportDogMenu(dog: d)],
       ),
       body: dog.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Padding(
+          padding: EdgeInsets.all(AppSpace.l),
+          child: Column(
+            children: [
+              SkeletonBlock(height: 260, radius: AppRadius.card),
+              SizedBox(height: AppSpace.l),
+              SkeletonBlock(width: 180, height: 22),
+              SizedBox(height: AppSpace.s),
+              SkeletonBlock(width: 240, height: 14),
+            ],
+          ),
+        ),
         error: (_, _) => const _NotFound(
           message: 'Sorry, we couldn’t load this dog right now. '
               'Check your connection and try again.',
@@ -371,9 +383,10 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
         if (snapshot.hasError) return _broken;
         final resolved = snapshot.data;
         if (resolved == null) {
-          return const ColoredBox(
-            color: AppColors.honeySoft,
-            child: Center(child: CircularProgressIndicator()),
+          return const SkeletonBlock(
+            width: double.infinity,
+            height: double.infinity,
+            radius: 0,
           );
         }
         return Image.network(

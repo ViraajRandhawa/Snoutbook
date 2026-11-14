@@ -112,7 +112,9 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('signed-in user lands on home', (tester) async {
+  testWidgets('signed-in user lands on the scanner, with the menu', (
+    tester,
+  ) async {
     await pumpApp(
       tester,
       _app(
@@ -123,11 +125,33 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Register a dog'), findsOneWidget);
-    expect(find.text('Scan a dog'), findsOneWidget);
+    // "Scan" is both the scanner's title and its menu label.
+    expect(find.text('Scan'), findsWidgets);
+    expect(find.text('My dogs'), findsOneWidget);
+    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('You'), findsOneWidget);
   });
 
-  testWidgets('guest sign-in navigates from welcome to home', (tester) async {
+  testWidgets('the menu switches tabs and stays put', (tester) async {
+    await pumpApp(
+      tester,
+      _app(
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('My dogs'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No dogs yet'), findsOneWidget);
+    expect(find.text('Add dog'), findsOneWidget);
+  });
+
+  testWidgets('guest sign-in navigates from welcome to the scanner', (
+    tester,
+  ) async {
     await pumpApp(tester, _app(FakeAuthRepository()));
 
     await tester.scrollUntilVisible(
@@ -138,7 +162,7 @@ void main() {
     await tester.tap(find.text('Continue without an account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Register a dog'), findsOneWidget);
+    expect(find.text('Add dog'), findsOneWidget);
   });
 
   testWidgets('email sign-in works and ensures the users/{uid} profile', (
@@ -163,7 +187,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Register a dog'), findsOneWidget);
+    expect(find.text('Add dog'), findsOneWidget);
     // F002-T2: first sign-in created (or repaired) the profile doc.
     expect(users.ensured.map((u) => u.displayName), contains('Viraaj'));
   });
@@ -242,7 +266,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Register a dog'), findsOneWidget);
+    expect(find.text('Add dog'), findsOneWidget);
     expect(auth.accounts.containsKey('viraaj@example.com'), isTrue);
   });
 

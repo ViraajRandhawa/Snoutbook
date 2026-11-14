@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/skeleton.dart';
 // DeletionStep and its `label` copy live with the repository that defines the
 // sequence, so the step names and their user-facing wording stay together.
 import '../../../data/account/account_deletion_repository.dart';
@@ -160,7 +161,9 @@ class _Busy extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const CircularProgressIndicator(),
+          const SkeletonBlock(width: 160, height: 18),
+          const SizedBox(height: AppSpace.s),
+          const SkeletonBlock(width: 220, height: 14),
           const SizedBox(height: AppSpace.m),
           Text(message, style: Theme.of(context).textTheme.bodyMedium),
         ],

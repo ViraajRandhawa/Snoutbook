@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../application/my_dogs_providers.dart';
 
@@ -27,7 +28,16 @@ class MyDogsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('My dogs')),
       body: dogs.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => ListView(
+          padding: const EdgeInsets.all(AppSpace.l),
+          children: const [
+            SkeletonBlock(height: 72, radius: AppRadius.card),
+            SizedBox(height: 12),
+            SkeletonBlock(height: 72, radius: AppRadius.card),
+            SizedBox(height: 12),
+            SkeletonBlock(height: 72, radius: AppRadius.card),
+          ],
+        ),
         error: (e, _) => const _Message(
           emoji: '🌧️',
           title: 'Sorry, we couldn’t load your dogs',
@@ -40,7 +50,7 @@ class MyDogsScreen extends ConsumerWidget {
               title: 'No dogs yet',
               subtitle: 'Dogs you register will show up here.',
               action: FilledButton.icon(
-                onPressed: () => context.push('/register'),
+                onPressed: () => context.go('/register'),
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Register a dog'),
               ),
@@ -49,7 +59,7 @@ class MyDogsScreen extends ConsumerWidget {
           return ListView.separated(
             padding: const EdgeInsets.all(AppSpace.l),
             itemCount: list.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, i) => _DogTile(dog: list[i]),
           );
         },
@@ -72,17 +82,11 @@ class _DogTile extends StatelessWidget {
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty) dog.areaLabel!,
     ].join(' · ');
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: kCozyShadow,
-      ),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => context.push('/dog/${dog.id}'),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
+    // No card: a flat row on the screen, split from its neighbours by a divider.
+    return InkWell(
+      onTap: () => context.push('/dog/${dog.id}'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
               children: [
                 DogPhoto(dog: dog, size: 64, borderRadius: 18),
@@ -108,8 +112,6 @@ class _DogTile extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/scan/scan_result.dart';
@@ -153,6 +154,8 @@ class _ScanBody extends StatelessWidget {
 String failureSubtitle(Object error) =>
     error is AiClientException ? error.message : 'Try again.';
 
+/// The wait for a scan. A skeleton in the shape of a result (a badge, a title,
+/// two lines) instead of a spinner, so the answer lands in its own place.
 class _Analyzing extends StatelessWidget {
   const _Analyzing();
 
@@ -161,10 +164,12 @@ class _Analyzing extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Text('🐕', style: TextStyle(fontSize: 44)),
-        const SizedBox(height: 14),
-        const CircularProgressIndicator(),
-        const SizedBox(height: 14),
+        const SkeletonBlock(width: 84, height: 84, radius: 42),
+        const SizedBox(height: 18),
+        const SkeletonBlock(width: 180, height: 18),
+        const SizedBox(height: 10),
+        const SkeletonBlock(width: 240, height: 14),
+        const SizedBox(height: 22),
         Text('Checking…', style: Theme.of(context).textTheme.titleMedium),
       ],
     );
@@ -281,17 +286,11 @@ class _ScanResultView extends StatelessWidget {
           style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
         ),
         const SizedBox(height: AppSpace.m),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            boxShadow: kCozyShadow,
-          ),
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => context.push('/dog/${dog.id}'),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
+        // A flat row, not a card: the screen itself carries the match.
+        InkWell(
+          onTap: () => context.push('/dog/${dog.id}'),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
                     DogPhoto(dog: dog, size: 72, borderRadius: 20),
@@ -350,8 +349,6 @@ class _ScanResultView extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
         if (weak) ...[
           const SizedBox(height: AppSpace.m),
           Container(
@@ -384,7 +381,7 @@ class _ScanResultView extends StatelessWidget {
 /// Shared CTA for both "we might not know this dog" paths (weak match and the
 /// empty-gallery case) — same destination, same wording.
 Widget _registerButton(BuildContext context) => FilledButton.icon(
-  onPressed: () => context.pushReplacement('/register'),
+  onPressed: () => context.go('/register'),
   icon: const Icon(Icons.favorite_rounded),
   label: const Text('Register this dog'),
 );

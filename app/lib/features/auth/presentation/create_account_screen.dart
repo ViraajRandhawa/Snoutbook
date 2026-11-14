@@ -121,14 +121,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    child: busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('Create account'),
+                    child: Text(busy ? 'Creating account…' : 'Create account'),
                   ),
                 ],
               ),

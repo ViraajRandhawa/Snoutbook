@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/skeleton.dart';
+import '../../shell/presentation/main_shell.dart';
 
 /// Live viewfinder with a framing guide. Fit the dog in the frame and tap the
 /// shutter — capture is **always manual**.
@@ -40,11 +42,27 @@ class _ScanCameraViewState extends State<ScanCameraView>
   bool _capturing = false;
   String? _error;
 
+  // The camera runs only while the Scan tab is showing and the app is in the
+  // foreground. Both start false; didChangeDependencies reads the tab and
+  // _sync starts the camera once it is wanted.
+  bool _tabActive = false;
+  bool _resumed = true;
+  bool _starting = false;
+
+  bool get _wantsCamera => _tabActive && _resumed;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tab = ShellTabScope.maybeIndexOf(context);
+    _tabActive = tab == null || tab == ShellTab.scan;
+    _sync();
   }
 
   @override
@@ -56,21 +74,28 @@ class _ScanCameraViewState extends State<ScanCameraView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
     // Release the camera when backgrounded; other apps (and the OS) need it.
-    if (state == AppLifecycleState.inactive) {
+    _resumed = state == AppLifecycleState.resumed;
+    _sync();
+  }
+
+  /// Brings the camera in line with [_wantsCamera]. Idempotent: it runs on
+  /// every tab, lifecycle and dependency change.
+  void _sync() {
+    if (_wantsCamera) {
+      if (_controller == null && !_starting && _error == null) _start();
+    } else if (_controller != null) {
       _teardown();
-    } else if (state == AppLifecycleState.resumed) {
-      _start();
     }
   }
 
   Future<void> _start() async {
+    _starting = true;
     try {
       final cameras = await availableCameras();
+      if (!mounted) return;
       if (cameras.isEmpty) {
-        if (mounted) setState(() => _error = 'no-camera');
+        setState(() => _error = 'no-camera');
         return;
       }
       final back = cameras.firstWhere(
@@ -84,7 +109,7 @@ class _ScanCameraViewState extends State<ScanCameraView>
         enableAudio: false,
       );
       await controller.initialize();
-      if (!mounted) {
+      if (!mounted || !_wantsCamera) {
         await controller.dispose();
         return;
       }
@@ -101,13 +126,15 @@ class _ScanCameraViewState extends State<ScanCameraView>
       }
     } catch (_) {
       if (mounted) setState(() => _error = 'failed');
+    } finally {
+      _starting = false;
     }
   }
 
   Future<void> _teardown() async {
     final controller = _controller;
-    _controller = null;
     if (controller == null) return;
+    setState(() => _controller = null);
     await controller.dispose();
   }
 
@@ -155,7 +182,7 @@ class _ScanCameraViewState extends State<ScanCameraView>
 
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
-      return const Center(child: CircularProgressIndicator());
+      return const _CameraSkeleton();
     }
 
     return ClipRRect(
@@ -184,6 +211,21 @@ class _ScanCameraViewState extends State<ScanCameraView>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shown while the camera wakes up: the shape the viewfinder will fill, so the
+/// preview arrives without the screen jumping.
+class _CameraSkeleton extends StatelessWidget {
+  const _CameraSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SkeletonBlock(
+      width: double.infinity,
+      height: double.infinity,
+      radius: AppRadius.card,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/skeleton.dart';
 import '../../../data/comments/dog_comment.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comment_filter.dart';
@@ -77,9 +78,16 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
         Text('Comments', style: theme.textTheme.titleMedium),
         const SizedBox(height: AppSpace.s),
         comments.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpace.s),
-            child: LinearProgressIndicator(),
+          loading: () => const Column(
+            children: [
+              SkeletonBlock(height: 14),
+              SizedBox(height: AppSpace.s),
+              SkeletonBlock(height: 14, width: 200),
+              SizedBox(height: AppSpace.l),
+              SkeletonBlock(height: 14),
+              SizedBox(height: AppSpace.s),
+              SkeletonBlock(height: 14, width: 140),
+            ],
           ),
           error: (_, _) => Text('Sorry, we couldn’t load comments.', style: quiet),
           data: (list) => list.isEmpty

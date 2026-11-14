@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/breeds/breed_labels.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'skeleton.dart';
 
 /// The editable breed field (F-009), shared by the registration wizard's
 /// details step and the profile's edit sheet.
@@ -79,11 +80,7 @@ class BreedField extends StatelessWidget {
             Text('Breed', style: theme.textTheme.labelLarge),
             if (loading) ...[
               const SizedBox(width: 8),
-              const SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              const SkeletonBlock(width: 56, height: 12, radius: 6),
             ],
           ],
         ),

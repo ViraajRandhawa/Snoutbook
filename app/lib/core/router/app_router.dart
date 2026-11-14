@@ -6,19 +6,27 @@ import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
-import '../../features/home/presentation/home_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
 import '../../features/settings/presentation/delete_account_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/shell/presentation/main_shell.dart';
 
 /// The app router. Auth-gating lives here as a single redirect on auth state —
 /// no per-screen checks (frontend.md navigation). The router is rebuilt when the
 /// coarse auth state changes; fine at this screen count.
+///
+/// Shape (camera-first shell, 2026-11-14): a signed-in person lands on the
+/// scanner. The four main tabs share one bottom menu ([MainShell]); each tab
+/// keeps its place. Sign-in and full-screen pages sit on the root navigator
+/// and cover the menu.
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authControllerProvider);
+  // Full-screen routes are parented here so they cover the shell and its menu.
+  final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     redirect: (context, state) {
       // While auth is resolving, hold wherever we are (the splash gate).
@@ -37,7 +45,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       final atAuthScreen = state.matchedLocation == '/signin' ||
           state.matchedLocation == '/signup';
       if (!signedIn) return atAuthScreen ? null : '/signin';
-      if (atAuthScreen || state.matchedLocation == '/') return '/home';
+      if (atAuthScreen ||
+          state.matchedLocation == '/' ||
+          state.matchedLocation == '/home') {
+        return '/scan';
+      }
       return null;
     },
     routes: [
@@ -47,28 +59,57 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/signup',
         builder: (context, state) => const CreateAccountScreen(),
       ),
-      GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
-      GoRoute(path: '/scan', builder: (context, state) => const ScanScreen()),
-      GoRoute(
-        path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+      // The old tile home is gone; its links land on the scanner.
+      GoRoute(path: '/home', redirect: (context, state) => '/scan'),
+      // Branch order is the menu order: see [ShellTab].
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            MainShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/scan',
+                builder: (context, state) => const ScanScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/my-dogs',
+                builder: (context, state) => const MyDogsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/register',
+                builder: (context, state) => const RegisterScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
+          ),
+        ],
       ),
-      GoRoute(
-        path: '/my-dogs',
-        builder: (context, state) => const MyDogsScreen(),
-      ),
-      // Declared before '/settings' has any dynamic children; deletion is a
-      // full screen rather than a dialog because its explanation is the point.
-      GoRoute(
-        path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
-      ),
+      // Full screen: deletion is a screen rather than a dialog because its
+      // explanation is the point.
       GoRoute(
         path: '/settings/delete-account',
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: '/dog/:dogId',
+        parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) =>
             DogProfileScreen(dogId: state.pathParameters['dogId']!),
       ),

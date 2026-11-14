@@ -197,14 +197,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    child: busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('Sign in'),
+                    child: Text(busy ? 'Signing in…' : 'Sign in'),
                   ),
                   const SizedBox(height: 4),
                   OverflowBar(

@@ -72,7 +72,7 @@ void main() {
       if (settle) await tester.pumpAndSettle(const Duration(seconds: 2));
     }
 
-    await tapText('Register a dog');
+    await tapText('Add dog');
     dump('step-photos');
 
     // Add two body photos through the injected capture provider.

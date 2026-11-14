@@ -190,7 +190,7 @@ void main() {
         ..clear()
         ..addAll(enrol[dog]!);
 
-      await tapText('Register a dog');
+      await tapText('Add dog');
       for (var i = 0; i < _enrolCount; i++) {
         await tapText('Gallery');
       }
@@ -226,7 +226,7 @@ void main() {
           ..clear()
           ..add(bytes);
 
-        await tapText('Scan a dog');
+        await tapText('Scan');
         // Two routes to the picker, depending on whether a camera exists. The
         // simulator has none, so the scan screen renders its "No camera here"
         // state and the gallery affordance is a different button — which is a

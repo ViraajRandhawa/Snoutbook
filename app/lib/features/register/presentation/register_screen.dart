@@ -40,7 +40,13 @@ class RegisterScreen extends ConsumerWidget {
         leading: BackButton(
           onPressed: () {
             if (wizard.step == WizardStep.photos) {
-              context.pop(); // abandon = discard (autoDispose clears the draft)
+              // Abandon = discard (autoDispose clears the draft). On the Add
+              // dog tab there is nothing to pop back to, so go to the scanner.
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/scan');
+              }
             } else {
               controller.back();
             }
@@ -100,7 +106,9 @@ class _SubmitButton extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${draft.details.name} is registered. Thank you!')),
       );
-      context.pushReplacement('/dog/$id');
+      // Add dog is a tab, so "My dogs" underneath and the new dog on top.
+      context.go('/my-dogs');
+      context.push('/dog/$id');
     } catch (_) {
       // The error banner on the confirm step explains; the draft is intact and
       // this button is the retry (AC6).
@@ -111,13 +119,7 @@ class _SubmitButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return FilledButton.icon(
       onPressed: submitting ? null : () => _submit(context, ref),
-      icon: submitting
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.check),
+      icon: const Icon(Icons.check),
       label: Text(submitting ? 'Registering…' : 'Register'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
