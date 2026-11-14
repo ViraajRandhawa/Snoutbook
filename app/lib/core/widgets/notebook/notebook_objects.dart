@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../theme/snout_tokens.dart';
+import '../../format/dog_id.dart';
 
 /// The entry line above a dog's name: mono, uppercase, dot-separated, e.g.
 /// `ENTRY · SB-7K2-Q9M · SINCE JUN 2025`. Only the parts it is given; no new data.
@@ -39,7 +40,7 @@ class IdTag extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: Text(
-          id,
+          dogIdShort(id),
           style: GoogleFonts.ibmPlexMono(
             fontSize: 12,
             fontWeight: FontWeight.w400,

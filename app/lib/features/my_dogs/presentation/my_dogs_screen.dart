@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/format/dog_id.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
@@ -118,7 +119,7 @@ class _DogRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(dog.id, style: notebookData(t, size: 12)),
+            Text(dogIdShort(dog.id), style: notebookData(t, size: 12)),
             const SizedBox(width: 4),
             Icon(PhosphorIcons.caretRight(), color: t.inkMuted, size: 18),
           ],

@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/image_pipeline.dart';
+import '../../../core/format/dog_id.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
@@ -105,7 +106,7 @@ class _Profile extends ConsumerWidget {
         const SizedBox(height: 12),
         EntryLine(parts: [
           'Entry',
-          dog.id,
+          dogIdShort(dog.id),
           if (dog.createdAt != null) 'since ${_since(dog.createdAt!)}',
         ]),
         const SizedBox(height: 4),
