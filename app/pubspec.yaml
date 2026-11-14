@@ -104,6 +104,11 @@ flutter:
     # the safety content has to work with no network, on a phone standing in
     # front of a dog, and every sentence in it is reviewed before it ships.
     - assets/breeds/breed_knowledge.json
+    # Field-notebook faces (DESIGN-notebook.md). Bundled, not fetched; google_fonts
+    # finds them by their original file names, runtime fetching is off.
+    - assets/google_fonts/
+    # SIL OFL texts shown on the licences page (font_licenses.dart).
+    - assets/licenses/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

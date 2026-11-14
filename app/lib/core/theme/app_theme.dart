@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-
+import 'notebook_type.dart';
 import 'snout_tokens.dart';
 
 /// Corner radii. TRANSITIONAL: still the cozy values; the notebook shapes
@@ -76,26 +75,7 @@ ThemeData _buildTheme(SnoutTokens t) {
 
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
 
-  // TRANSITIONAL: still Nunito/Quicksand; step 2 swaps in the bundled notebook
-  // faces. The colours are already the tokens.
-  final text = GoogleFonts.nunitoTextTheme(base.textTheme).copyWith(
-    displayLarge: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    displayMedium: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    displaySmall: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    headlineLarge: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    headlineMedium: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    headlineSmall: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    titleLarge: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w700, color: t.ink),
-    titleMedium: GoogleFonts.quicksand(
-        fontWeight: FontWeight.w600, color: t.ink),
-  ).apply(bodyColor: t.ink, displayColor: t.ink);
+  final text = notebookTextTheme(t);
 
   return base.copyWith(
     textTheme: text,
@@ -107,11 +87,7 @@ ThemeData _buildTheme(SnoutTokens t) {
       surfaceTintColor: Colors.transparent,
       foregroundColor: t.ink,
       elevation: 0,
-      titleTextStyle: GoogleFonts.quicksand(
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
-        color: t.ink,
-      ),
+      titleTextStyle: text.headlineMedium,
     ),
     cardTheme: CardThemeData(
       color: t.raised,
@@ -130,8 +106,7 @@ ThemeData _buildTheme(SnoutTokens t) {
           borderRadius: BorderRadius.circular(AppRadius.button),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-        textStyle:
-            GoogleFonts.quicksand(fontSize: 16, fontWeight: FontWeight.w700),
+        textStyle: text.labelLarge,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -142,15 +117,13 @@ ThemeData _buildTheme(SnoutTokens t) {
         ),
         side: BorderSide(color: t.rule, width: 1.5),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-        textStyle:
-            GoogleFonts.quicksand(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: text.labelLarge,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: t.ink,
-        textStyle:
-            GoogleFonts.quicksand(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: text.labelLarge,
       ),
     ),
     chipTheme: ChipThemeData(
@@ -193,7 +166,7 @@ ThemeData _buildTheme(SnoutTokens t) {
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: t.ink,
-      contentTextStyle: GoogleFonts.nunito(color: t.onInk),
+      contentTextStyle: text.bodyLarge?.copyWith(color: t.onInk),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.button),
       ),
