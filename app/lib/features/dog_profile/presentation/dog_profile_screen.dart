@@ -434,7 +434,6 @@ class _Facts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.snout;
     final value = Theme.of(context)
         .textTheme
         .bodyLarge

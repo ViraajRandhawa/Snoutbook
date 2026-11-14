@@ -8,7 +8,6 @@ import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
-import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../application/my_dogs_providers.dart';
