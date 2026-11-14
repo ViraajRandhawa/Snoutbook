@@ -65,14 +65,14 @@ class _SkeletonBlockState extends State<SkeletonBlock>
         return DecoratedBox(
           decoration: BoxDecoration(
             borderRadius:
-                BorderRadius.circular(widget.radius ?? tokens.skeletonRadius),
+                BorderRadius.circular(widget.radius ?? 2),
             gradient: LinearGradient(
               begin: Alignment(x - 1, 0),
               end: Alignment(x + 1, 0),
               colors: [
-                tokens.skeletonBase,
-                tokens.skeletonHighlight,
-                tokens.skeletonBase,
+                tokens.skeleton,
+                tokens.shimmer,
+                tokens.skeleton,
               ],
             ),
           ),

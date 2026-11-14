@@ -26,7 +26,7 @@ class ShellMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.snout;
     return ColoredBox(
-      color: tokens.menuBackground,
+      color: tokens.raised,
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -66,7 +66,7 @@ class _MenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.snout;
-    final color = selected ? tokens.menuActive : tokens.menuIdle;
+    final color = selected ? tokens.ink : tokens.inkMuted;
     return Semantics(
       button: true,
       selected: selected,

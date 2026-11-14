@@ -57,7 +57,9 @@ class PawIdApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Snoutbook',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: ThemeMode.system,
       routerConfig: router,
     );
   }
