@@ -122,8 +122,8 @@ void main() {
     await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Do'), findsOneWidget);
-    expect(find.text('Don’t'), findsOneWidget);
+    expect(find.text('DO'), findsOneWidget);
+    expect(find.text('DON’T'), findsOneWidget);
     expect(find.text('Let the dog notice you first'), findsOneWidget);
     expect(find.text('Reaching over the head'), findsOneWidget);
   });
@@ -136,9 +136,9 @@ void main() {
 
     double y(Finder f) => tester.getTopLeft(f).dy;
 
-    expect(y(find.text('Don’t')), lessThan(y(find.text('Back away if you see'))));
+    expect(y(find.text('DON’T')), lessThan(y(find.text('BACK AWAY IF YOU SEE'))));
     expect(
-      y(find.text('Back away if you see')),
+      y(find.text('BACK AWAY IF YOU SEE')),
       lessThan(y(find.text('Safety'))),
     );
     // Editorial rule 1, as a layout assertion: fun facts come last.
@@ -164,7 +164,7 @@ void main() {
     await tester.tap(find.text('Warning signs & safety'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Sources'), findsOneWidget);
+    expect(find.text('SOURCES'), findsOneWidget);
     expect(find.textContaining('en.wikipedia.org'), findsOneWidget);
     expect(find.textContaining('who.int'), findsOneWidget);
   });
@@ -189,7 +189,7 @@ void main() {
     await tester.pumpWidget(_app(_dog()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Do'), findsNothing);
+    expect(find.text('DO'), findsNothing);
     expect(find.byType(Chip), findsNothing);
   });
 }

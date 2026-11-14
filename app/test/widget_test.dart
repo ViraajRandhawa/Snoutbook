@@ -127,8 +127,8 @@ void main() {
 
     // "Scan" is both the scanner's title and its menu label.
     expect(find.text('Scan'), findsWidgets);
-    expect(find.text('My dogs'), findsOneWidget);
-    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('MY DOGS'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
     expect(find.text('You'), findsOneWidget);
   });
 
@@ -142,11 +142,11 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('My dogs'));
+    await tester.tap(find.text('MY DOGS'));
     await settle(tester);
 
     expect(find.text('No dogs yet'), findsOneWidget);
-    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
   });
 
   testWidgets('guest sign-in navigates from welcome to the scanner', (
@@ -162,7 +162,7 @@ void main() {
     await tester.tap(find.text('Continue without an account'));
     await settle(tester);
 
-    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
   });
 
   testWidgets('email sign-in works and ensures the users/{uid} profile', (
@@ -187,7 +187,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await settle(tester);
 
-    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
     // F002-T2: first sign-in created (or repaired) the profile doc.
     expect(users.ensured.map((u) => u.displayName), contains('Viraaj'));
   });
@@ -266,7 +266,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
     await settle(tester);
 
-    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
     expect(auth.accounts.containsKey('viraaj@example.com'), isTrue);
   });
 
