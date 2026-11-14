@@ -129,7 +129,7 @@ void main() {
     expect(find.text('Scan'), findsWidgets);
     expect(find.text('MY DOGS'), findsOneWidget);
     expect(find.text('ADD DOG'), findsOneWidget);
-    expect(find.text('You'), findsOneWidget);
+    expect(find.text('YOU'), findsOneWidget);
   });
 
   testWidgets('the menu switches tabs and stays put', (tester) async {

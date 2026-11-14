@@ -139,10 +139,10 @@ void main() {
     expect(y(find.text('DON’T')), lessThan(y(find.text('BACK AWAY IF YOU SEE'))));
     expect(
       y(find.text('BACK AWAY IF YOU SEE')),
-      lessThan(y(find.text('Safety'))),
+      lessThan(y(find.text('SAFETY'))),
     );
     // Editorial rule 1, as a layout assertion: fun facts come last.
-    expect(y(find.text('Safety')), lessThan(y(find.text('Did you know'))));
+    expect(y(find.text('SAFETY')), lessThan(y(find.text('DID YOU KNOW'))));
   });
 
   testWidgets('universal and breed-specific warnings both render',

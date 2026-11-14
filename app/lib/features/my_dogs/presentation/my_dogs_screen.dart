@@ -49,7 +49,7 @@ class MyDogsScreen extends ConsumerWidget {
         data: (list) {
           if (list.isEmpty) {
             return NotebookMessage(
-              title: 'No dogs yet.',
+              title: 'No dogs yet',
               subtitle: 'Dogs you register will show up here.',
               action: FilledButton.icon(
                 onPressed: () => context.go('/register'),
