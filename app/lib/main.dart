@@ -7,6 +7,7 @@ import 'core/env/app_env.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/font_licenses.dart';
+import 'core/widgets/notebook/notebook_paper.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
 
@@ -62,6 +63,9 @@ class PawIdApp extends ConsumerWidget {
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
       themeMode: ThemeMode.system,
+      // The grid paper sits behind every screen; scaffolds stay transparent.
+      builder: (context, child) =>
+          NotebookPaper(child: child ?? const SizedBox.shrink()),
       routerConfig: router,
     );
   }

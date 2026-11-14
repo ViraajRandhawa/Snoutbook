@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/highlighter.dart';
 
-/// The small horizontal menu at the bottom of every main screen
-/// (Scan · My dogs · Add dog · You). Compact on purpose: icon and a short
-/// label, [SnoutTokens.menuHeight] tall.
+/// The bottom menu under every main screen (Scan · My dogs · Add dog · You):
+/// full width, raised, a 1.5 pt ink rule on top, a mono uppercase label under
+/// the icon. The active tab's label gets the highlighter swipe.
 class ShellMenu extends StatelessWidget {
   const ShellMenu({
     required this.currentIndex,
@@ -15,22 +17,25 @@ class ShellMenu extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onSelect;
 
-  static const _items = <({IconData icon, String label})>[
-    (icon: Icons.center_focus_strong_rounded, label: 'Scan'),
-    (icon: Icons.pets_rounded, label: 'My dogs'),
-    (icon: Icons.add_circle_outline_rounded, label: 'Add dog'),
-    (icon: Icons.person_outline_rounded, label: 'You'),
+  static final _items = <({IconData icon, String label})>[
+    (icon: PhosphorIcons.scan(), label: 'Scan'),
+    (icon: PhosphorIcons.dog(), label: 'My dogs'),
+    (icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
+    (icon: PhosphorIcons.user(), label: 'You'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.snout;
-    return ColoredBox(
-      color: tokens.raised,
+    final t = context.snout;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.raised,
+        border: Border(top: BorderSide(color: t.ink, width: 1.5)),
+      ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: tokens.menuHeight,
+          height: t.menuHeight,
           child: Row(
             children: [
               for (var i = 0; i < _items.length; i++)
@@ -65,8 +70,8 @@ class _MenuItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.snout;
-    final color = selected ? tokens.ink : tokens.inkMuted;
+    final t = context.snout;
+    final color = selected ? t.ink : t.inkMuted;
     return Semantics(
       button: true,
       selected: selected,
@@ -79,12 +84,14 @@ class _MenuItem extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            HighlighterSwipe(
+              active: selected,
+              child: Text(
+                label.toUpperCase(),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: color),
               ),
             ),
           ],

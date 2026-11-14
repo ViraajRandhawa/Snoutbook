@@ -5,11 +5,11 @@ import 'snout_tokens.dart';
 /// Corner radii. TRANSITIONAL: still the cozy values; the notebook shapes
 /// (2 pt photos, 4 pt buttons and fields, 14 pt sheet corners) land in step 3.
 abstract final class AppRadius {
-  static const card = 26.0;
-  static const button = 20.0;
-  static const field = 22.0;
-  static const bubble = 22.0;
-  static const chip = 999.0;
+  static const card = 2.0; // photos, rows, skeletons
+  static const button = 4.0;
+  static const field = 4.0;
+  static const bubble = 4.0;
+  static const chip = 2.0; // ID tags
 }
 
 abstract final class AppSpace {
@@ -79,7 +79,8 @@ ThemeData _buildTheme(SnoutTokens t) {
 
   return base.copyWith(
     textTheme: text,
-    scaffoldBackgroundColor: t.paper,
+    // Transparent: the grid paper behind the app shows through (main.dart).
+    scaffoldBackgroundColor: Colors.transparent,
     extensions: [t],
     appBarTheme: AppBarTheme(
       centerTitle: false,
@@ -139,16 +140,18 @@ ThemeData _buildTheme(SnoutTokens t) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: t.rule),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: t.rule),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide(color: t.ink, width: 2),
+        borderSide: BorderSide(color: t.ink, width: 1.5),
       ),
+      labelStyle: text.labelSmall?.copyWith(color: t.inkMuted),
+      floatingLabelStyle: text.labelSmall?.copyWith(color: t.ink),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: t.raised,
@@ -160,8 +163,10 @@ ThemeData _buildTheme(SnoutTokens t) {
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: t.raised,
       surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      dragHandleColor: t.ink.withValues(alpha: 0.3),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
       ),
     ),
     snackBarTheme: SnackBarThemeData(

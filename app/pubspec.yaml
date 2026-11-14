@@ -53,6 +53,8 @@ dependencies:
   # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
   # falls back to the system font (degraded, never broken).
   google_fonts: ^6.2.1
+  # Phosphor icons, Regular weight, the one icon set (DESIGN-notebook.md). MIT.
+  phosphor_flutter: ^2.1.0
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
