@@ -50,6 +50,9 @@ service cloud.firestore {
                        && d.temperamentTags.hasOnly(
                             ['friendly', 'shy', 'playful', 'food-loving',
                              'keeps-distance', 'avoid'])))
+               // Street dog or pet (ADR-0023). Optional: dogs registered
+               // before the map have none, and get no map pin until they do.
+               && (!('kind' in d) || d.kind in ['street', 'pet'])
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
                // The registrant's own breed answer (F-009). Shape only — rules
@@ -79,6 +82,21 @@ service cloud.firestore {
                && optStr(d, 'primaryPhotoId', 128);
       }
 
+      // The dog's map pin, if any (mapPins/{dogId}, ADR-0023). A pin copies
+      // the dog's kind and name and exists only for an active dog, so every
+      // dog write checks the pin as it will be after the same batch: a dog
+      // cannot be archived, change kind or rename while its pin is left
+      // behind or out of step. The pin rules check the other direction.
+      function pinPath() {
+        return /databases/$(database)/documents/mapPins/$(dogId);
+      }
+      function pinInStep(d) {
+        return !existsAfter(pinPath())
+               || (d.status == 'active'
+                   && getAfter(pinPath()).data.kind == d.get('kind', null)
+                   && getAfter(pinPath()).data.name == d.name);
+      }
+
       allow read: if true;
 
       // A dog is attributed to its registrant or it isn't created. breedEstimate
@@ -89,12 +107,13 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation', 'breedLabel',
+                          'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt'])
                     && request.resource.data.status == 'active'
                     && request.resource.data.createdAt == request.time
-                    && validDogShape(request.resource.data);
+                    && validDogShape(request.resource.data)
+                    && pinInStep(request.resource.data);
 
       // Registrant-only edits. Attribution and history are immutable; archiving
       // is the only status change (no hard deletes of identities in V1 —
@@ -114,11 +133,12 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation', 'breedLabel',
+                          'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate'])
-                    && validDogShape(request.resource.data);
+                    && validDogShape(request.resource.data)
+                    && pinInStep(request.resource.data);
 
       // Account deletion (F-014): a leaving registrant de-attributes their own
       // dogs. This is a SEPARATE allow — rules OR their allow statements, so the
@@ -139,7 +159,10 @@ service cloud.firestore {
         return before.registeredBy == request.auth.uid
                && after.registeredBy == ''
                // Nothing else may move under cover of leaving.
-               && after.diff(before).affectedKeys().hasOnly(['registeredBy']);
+               && after.diff(before).affectedKeys().hasOnly(['registeredBy'])
+               // The dog's map pin goes first (same batch): once nobody owns
+               // the dog, nobody could ever take its pin down (ADR-0023).
+               && !existsAfter(pinPath());
       }
       allow update: if signedIn() && validDeattribution();
 
@@ -263,6 +286,68 @@ service cloud.firestore {
       allow update: if signedIn()
                     && resource.data.scannedBy == request.auth.uid
                     && request.resource.data.scannedBy == resource.data.scannedBy;
+    }
+
+    // --- Map pins (mapPins/{dogId}, ADR-0023) ---------------------------
+    // What the dog map shows and nothing else. The cell IS the position: a
+    // street dog is a geohash-7 cell (~150 m), a pet a geohash-6 cell (~1 km)
+    // and only by its owner's opt-in. The length check is where that promise
+    // is enforced: a longer cell is a finer position and is rejected. The
+    // phone reduces the fix to the cell; exact coordinates never arrive here.
+    match /mapPins/{dogId} {
+      function dogPath() {
+        return /databases/$(database)/documents/dogs/$(dogId);
+      }
+
+      // The pin as it will exist after the write, against the dog as it will
+      // exist after the same batch (getAfter: registration writes the dog and
+      // its pin together). Only the dog's registrant, only an active dog with
+      // a kind, and kind and name copied exactly.
+      function validPin(p) {
+        let dog = getAfter(dogPath()).data;
+        return p.keys().hasOnly(['cell', 'kind', 'name', 'thumb', 'seenAt', 'expireAt'])
+               && dog.registeredBy == request.auth.uid
+               && dog.status == 'active'
+               && p.kind in ['street', 'pet']
+               && p.kind == dog.get('kind', null)
+               && p.name == dog.name
+               && p.cell is string
+               && p.cell.matches('[0-9b-hjkmnp-z]+')
+               && p.cell.size() == (p.kind == 'street' ? 7 : 6)
+               && optStr(p, 'thumb', 12000)
+               && p.seenAt is timestamp
+               // Street sightings expire 28 days after they were placed (TTL
+               // on expireAt). The phone computes it, so allow a day either
+               // way for its clock. Pets never expire.
+               && (p.kind == 'street'
+                     ? (p.expireAt is timestamp
+                        && p.expireAt > p.seenAt + duration.value(27, 'd')
+                        && p.expireAt < p.seenAt + duration.value(29, 'd'))
+                     : !('expireAt' in p));
+      }
+
+      // Signed-in only (dogs are public; where they are is not for scrapers),
+      // and a list must be bounded: the map asks for the visible area.
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 200;
+
+      allow create: if signedIn()
+                    && validPin(request.resource.data)
+                    && request.resource.data.seenAt == request.time;
+
+      // Moving the pin is a new sighting, stamped now. A name or thumbnail
+      // edit keeps the cell and the time it was seen.
+      allow update: if signedIn()
+                    && validPin(request.resource.data)
+                    && (request.resource.data.seenAt == request.time
+                        || (request.resource.data.seenAt == resource.data.seenAt
+                            && request.resource.data.cell == resource.data.cell));
+
+      // Opt-out, archive and account deletion. get(), not getAfter(): account
+      // deletion de-attributes the dog in the same batch, and the pin must be
+      // removable by the person who is leaving.
+      allow delete: if signedIn()
+                    && get(dogPath()).data.registeredBy == request.auth.uid;
     }
 
     // --- Breeds ----------------------------------------------------------

@@ -91,7 +91,7 @@ Document ID = the dog's ID. **What the dog map shows, and nothing else** ([ADR-0
 | `name` | string | 1–40 chars; must equal the dog's `name` |
 | `thumb` | string? | ≤ 96 px JPEG, base64, ≤ 12,000 chars, EXIF stripped; made on the phone from the dog's hero |
 | `seenAt` | timestamp | server time the pin was last placed ("Seen here today", register, or a move); unchanged by a name or thumbnail edit |
-| `expireAt` | timestamp? | **street dogs only**, exactly `seenAt` + 28 days; a Firestore TTL policy deletes the document after it, and the app hides the pin from then. Absent on pets: a pet pin stays until its owner turns it off |
+| `expireAt` | timestamp? | **street dogs only**, `seenAt` + 28 days (computed on the phone; the rules allow a day either way for its clock); a Firestore TTL policy deletes the document after it, and the app hides the pin from then. Absent on pets: a pet pin stays until its owner turns it off |
 
 No user id, no exact coordinates, no accuracy, no device data. **Writes:** the dog's registrant only, and only while the dog is `active` with a `kind`. **Reads:** signed-in users, queries of ≤ 200 documents (prefix range on `cell` for the visible area). **Deleted:** at once when the owner turns "Show on map" off, when the dog is archived or changes kind, and when the registrant deletes their account; street pins also 28 days after `seenAt`. The rules refuse a dog write that would leave its pin behind or out of step.
 

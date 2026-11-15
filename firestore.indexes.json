@@ -11,6 +11,13 @@
   ],
   "fieldOverrides": [
     {
+      "_comment": "Street-dog map pins expire 28 days after they were placed (ADR-0023). TTL deletes the document some time after expireAt; the app hides it from expireAt on. No index on the field: nothing queries it.",
+      "collectionGroup": "mapPins",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "photos",
       "fieldPath": "embeddingModelId",
       "indexes": [

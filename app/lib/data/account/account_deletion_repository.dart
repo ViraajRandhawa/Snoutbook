@@ -67,6 +67,10 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   /// Firestore caps a batch at 500 writes; stay clear of it.
   static const _batchLimit = 400;
 
+  /// Dogs per de-attribution batch: each needs a `get` (pin delete) and an
+  /// `existsAfter` (dog update) in the rules, and a batch may make 20.
+  static const _dogsPerBatch = 5;
+
   /// What a de-attributed dog or comment shows instead of a name. The dog
   /// profile and comments UIs render this; it is not a magic value they parse.
   /// Mirrored in `firestore.rules` (validDeattribution on comments).
@@ -118,11 +122,23 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   /// only field a leaving user may change — and which makes the dog permanently
   /// uneditable, since no uid can satisfy the registrant-edit rule afterwards.
   /// That is intended and is stated in the confirmation copy.
+  ///
+  /// Each dog's map pin is deleted in the same batch, before the dog loses its
+  /// registrant (ADR-0023): afterwards nobody could take the pin down, and the
+  /// rules refuse a de-attribution while a pin exists. Deleting a pin that
+  /// isn't there is a no-op, so this stays idempotent. Each dog costs two rules
+  /// lookups and a batch may make 20, hence [_dogsPerBatch].
   Future<void> _deattributeDogs(String uid) async {
     final snap = await _db.collection('dogs').where('registeredBy', isEqualTo: uid).get();
-    await _commitInBatches(
-      snap.docs.map((d) => (d.reference, <String, Object?>{'registeredBy': ''})),
-    );
+    final docs = snap.docs;
+    for (var i = 0; i < docs.length; i += _dogsPerBatch) {
+      final batch = _db.batch();
+      for (final d in docs.skip(i).take(_dogsPerBatch)) {
+        batch.delete(_db.collection('mapPins').doc(d.id));
+        batch.update(d.reference, <String, Object?>{'registeredBy': ''});
+      }
+      await batch.commit();
+    }
   }
 
   /// Comments lose their text and their author, including comments the user
