@@ -38,6 +38,8 @@ const {
   where,
   collectionGroup,
   serverTimestamp,
+  Timestamp,
+  limit,
 } = require('firebase/firestore');
 
 const results = [];
@@ -783,6 +785,272 @@ async function main() {
       deleteDoc(reportRef)
     );
   }
+
+  console.log('\n— Map pins (ADR-0023) —');
+  const DAY = 86400e3;
+  const in28d = () => Timestamp.fromMillis(Date.now() + 28 * DAY);
+  const mapDog = (name, kind, extra = {}) => ({
+    name,
+    kind,
+    status: 'active',
+    sex: 'unknown',
+    ageBand: 'adult',
+    earNotch: 'unsure',
+    registeredBy: 'alice',
+    createdAt: serverTimestamp(),
+    ...extra,
+  });
+  const seededPin = (name, kind) => ({
+    cell: kind === 'street' ? 'tdr1v9q' : 'tdr1v9',
+    kind,
+    name,
+    seenAt: Timestamp.now(),
+    ...(kind === 'street' ? { expireAt: in28d() } : {}),
+  });
+  // Each case that changes state gets its own dog, like dog-leaving above.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'dogs', 'dog-street'), mapDog('Moti', 'street'));
+    await setDoc(doc(db, 'dogs', 'dog-pet'), mapDog('Coco', 'pet'));
+    await setDoc(
+      doc(db, 'dogs', 'dog-archived'),
+      mapDog('Gone', 'street', { status: 'archived' })
+    );
+    await setDoc(doc(db, 'dogs', 'dog-kind'), mapDog('Pixel', 'street'));
+    await setDoc(doc(db, 'mapPins', 'dog-kind'), seededPin('Pixel', 'street'));
+    await setDoc(doc(db, 'dogs', 'dog-archive-map'), mapDog('Tiger', 'street'));
+    await setDoc(
+      doc(db, 'mapPins', 'dog-archive-map'),
+      seededPin('Tiger', 'street')
+    );
+    await setDoc(doc(db, 'dogs', 'dog-leaving-nopin'), mapDog('Bholu', 'street'));
+    await setDoc(doc(db, 'dogs', 'dog-leaving-map'), mapDog('Sheru', 'pet'));
+    await setDoc(
+      doc(db, 'mapPins', 'dog-leaving-map'),
+      seededPin('Sheru', 'pet')
+    );
+  });
+
+  const streetPin = (over = {}) => ({
+    cell: 'tdr1v9q',
+    kind: 'street',
+    name: 'Moti',
+    seenAt: serverTimestamp(),
+    expireAt: in28d(),
+    ...over,
+  });
+  const petPin = (over = {}) => ({
+    cell: 'tdr1v9',
+    kind: 'pet',
+    name: 'Coco',
+    seenAt: serverTimestamp(),
+    ...over,
+  });
+  const pinA = (id) => doc(alice, 'mapPins', id);
+
+  // Who may place a pin.
+  await expectDenied('signed-out user cannot place a pin', () =>
+    setDoc(doc(anon, 'mapPins', 'dog-street'), streetPin())
+  );
+  await expectDenied("nobody can place a pin for someone else's dog", () =>
+    setDoc(doc(bob, 'mapPins', 'dog-street'), streetPin())
+  );
+  await expectDenied('no pin for a dog that does not exist', () =>
+    setDoc(pinA('no-such-dog'), streetPin())
+  );
+  await expectDenied('no pin for a dog without a kind (registered before the map)', () =>
+    setDoc(pinA('dog-alice'), streetPin({ name: 'Bruno' }))
+  );
+  await expectDenied('no pin for an archived dog', () =>
+    setDoc(pinA('dog-archived'), streetPin({ name: 'Gone' }))
+  );
+
+  // The cell length is the privacy promise.
+  await expectDenied('street pin finer than geohash-7 rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9qx' }))
+  );
+  await expectDenied('street pin at geohash-6 rejected (kind decides length)', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9' }))
+  );
+  await expectDenied('cell that is not a geohash rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1va9' }))
+  );
+  await expectDenied('pet pin at geohash-7 rejected', () =>
+    setDoc(pinA('dog-pet'), petPin({ cell: 'tdr1v9q' }))
+  );
+
+  // Shape and copies.
+  await expectDenied('pin kind must match the dog', () =>
+    setDoc(pinA('dog-street'), streetPin({ kind: 'pet', cell: 'tdr1v9' }))
+  );
+  await expectDenied('pin name must match the dog', () =>
+    setDoc(pinA('dog-street'), streetPin({ name: 'Someone Else' }))
+  );
+  await expectDenied('no exact coordinates (or any other field) on a pin', () =>
+    setDoc(pinA('dog-street'), streetPin({ lat: 12.9352, lng: 77.6245 }))
+  );
+  await expectDenied('oversized thumbnail rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ thumb: 'x'.repeat(12001) }))
+  );
+  await expectDenied('a back-dated sighting rejected', () =>
+    setDoc(
+      pinA('dog-street'),
+      streetPin({
+        seenAt: Timestamp.fromMillis(Date.now() - 10 * DAY),
+        expireAt: Timestamp.fromMillis(Date.now() + 18 * DAY),
+      })
+    )
+  );
+  await expectDenied('street pin without an expiry rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ expireAt: null }))
+  );
+  await expectDenied('street pin that lasts 60 days rejected', () =>
+    setDoc(
+      pinA('dog-street'),
+      streetPin({ expireAt: Timestamp.fromMillis(Date.now() + 60 * DAY) })
+    )
+  );
+  await expectDenied('pet pin with an expiry rejected (pets do not expire)', () =>
+    setDoc(pinA('dog-pet'), petPin({ expireAt: in28d() }))
+  );
+  await expectAllowed('registrant places a street pin at geohash-7', () =>
+    setDoc(pinA('dog-street'), streetPin({ thumb: 'aGVsbG8=' }))
+  );
+  await expectAllowed('owner shows their pet at geohash-6', () =>
+    setDoc(pinA('dog-pet'), petPin())
+  );
+
+  // Reading.
+  await expectDenied('signed-out user cannot read a pin', () =>
+    getDoc(doc(anon, 'mapPins', 'dog-street'))
+  );
+  await expectAllowed('signed-in user can read a pin', () =>
+    getDoc(doc(bob, 'mapPins', 'dog-street'))
+  );
+  const area = (db, ...extra) =>
+    query(
+      collection(db, 'mapPins'),
+      where('cell', '>=', 'tdr1'),
+      where('cell', '<', 'tdr1~'),
+      ...extra
+    );
+  await expectAllowed('the map can query the visible area (≤ 200 pins)', () =>
+    getDocs(area(bob, limit(200)))
+  );
+  await expectDenied('an unbounded pin query is refused', () =>
+    getDocs(area(bob))
+  );
+  await expectDenied('a pin query over 200 is refused', () =>
+    getDocs(area(bob, limit(201)))
+  );
+
+  // Moving and editing.
+  await expectDenied('moving a pin without a new sighting time rejected', () =>
+    updateDoc(pinA('dog-street'), { cell: 'tdr1v9r' })
+  );
+  await expectAllowed('"Seen here today" moves the pin and restarts its 28 days', () =>
+    updateDoc(pinA('dog-street'), {
+      cell: 'tdr1v9r',
+      seenAt: serverTimestamp(),
+      expireAt: in28d(),
+    })
+  );
+  await expectDenied("nobody can move someone else's pin", () =>
+    updateDoc(doc(bob, 'mapPins', 'dog-street'), {
+      cell: 'tdr1v9s',
+      seenAt: serverTimestamp(),
+      expireAt: in28d(),
+    })
+  );
+  await expectDenied('renaming a dog while its pin keeps the old name rejected', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-street'), {
+      name: 'Moti Junior',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('renaming a dog and its pin together is allowed', () => {
+    const b = writeBatch(alice);
+    b.update(doc(alice, 'dogs', 'dog-street'), {
+      name: 'Moti Junior',
+      updatedAt: serverTimestamp(),
+    });
+    b.update(pinA('dog-street'), { name: 'Moti Junior' });
+    return b.commit();
+  });
+
+  // The pin goes when the dog stops being shown.
+  await expectDenied('a dog cannot change kind while its old pin stays', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-kind'), {
+      kind: 'pet',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('changing kind and removing the pin together is allowed', () => {
+    const b = writeBatch(alice);
+    b.update(doc(alice, 'dogs', 'dog-kind'), {
+      kind: 'pet',
+      updatedAt: serverTimestamp(),
+    });
+    b.delete(pinA('dog-kind'));
+    return b.commit();
+  });
+  await expectDenied('a dog cannot be archived while its pin stays', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-archive-map'), {
+      status: 'archived',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('archiving a dog and removing its pin together is allowed', () => {
+    const b = writeBatch(alice);
+    b.update(doc(alice, 'dogs', 'dog-archive-map'), {
+      status: 'archived',
+      updatedAt: serverTimestamp(),
+    });
+    b.delete(pinA('dog-archive-map'));
+    return b.commit();
+  });
+  await expectDenied("nobody can take down someone else's pin", () =>
+    deleteDoc(doc(bob, 'mapPins', 'dog-pet'))
+  );
+  await expectAllowed('owner turns "Show on map" off: the pin goes at once', () =>
+    deleteDoc(pinA('dog-pet'))
+  );
+  await expectDenied('account deletion cannot de-attribute a dog that still has a pin', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-leaving-map'), { registeredBy: '' })
+  );
+  await expectAllowed('account deletion removes the pin and de-attributes in one batch', () => {
+    const b = writeBatch(alice);
+    b.delete(pinA('dog-leaving-map'));
+    b.update(doc(alice, 'dogs', 'dog-leaving-map'), { registeredBy: '' });
+    return b.commit();
+  });
+
+  await expectAllowed('account deletion batch works for a dog that has no pin', () => {
+    const b = writeBatch(alice);
+    b.delete(pinA('dog-leaving-nopin'));
+    b.update(doc(alice, 'dogs', 'dog-leaving-nopin'), { registeredBy: '' });
+    return b.commit();
+  });
+
+  // Registration writes the dog, its photo and its pin together.
+  await expectDenied('a dog kind outside street|pet rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), kind: 'stray' })
+  );
+  await expectAllowed('register batch: new street dog + photo + pin', () => {
+    const b = writeBatch(alice);
+    const dogRef = doc(collection(alice, 'dogs'));
+    b.set(dogRef, { ...validDog('alice'), kind: 'street' });
+    b.set(doc(alice, 'dogs', dogRef.id, 'photos', 'map-p1'), validPhoto('alice'));
+    b.set(doc(alice, 'mapPins', dogRef.id), streetPin({ name: 'Laddu' }));
+    return b.commit();
+  });
+  await expectDenied('register batch with a pin for a dog of the other kind rejected', () => {
+    const b = writeBatch(alice);
+    const dogRef = doc(collection(alice, 'dogs'));
+    b.set(dogRef, { ...validDog('alice'), kind: 'pet' });
+    b.set(doc(alice, 'mapPins', dogRef.id), streetPin({ name: 'Laddu' }));
+    return b.commit();
+  });
 
   console.log('\n— Everything else —');
   await expectDenied('undeclared collections are closed', () =>

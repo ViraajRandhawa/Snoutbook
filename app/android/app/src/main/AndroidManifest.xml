@@ -1,9 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Coarse location only (ADR-0008): the reading is reduced to a geohash-5
-         cell (~4.9 km) before anything is stored or sent, so ACCESS_FINE_LOCATION
-         would request a precision the app deliberately throws away. -->
+    <!-- Every reading is reduced to a geohash cell on the phone before anything
+         is stored or sent: ~4.9 km for a dog's area (ADR-0008), ~150 m for a
+         street dog's map pin and ~1 km for a pet's (ADR-0023). Fine location is
+         needed for the 150 m pin; Android's "approximate" (~2 km) can't make
+         one. The person can still choose approximate, and the app then says it
+         can't place a street pin. Your own position is never stored. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- The `camera` plugin merges RECORD_AUDIO into the manifest unconditionally,
          even though Snoutbook builds its CameraController with `enableAudio: false`
          (scan_camera_view.dart) and never records sound. Shipping it would ask

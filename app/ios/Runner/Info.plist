@@ -9,7 +9,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a dog photo from your library to register or scan.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Snoutbook saves the rough area (about 5 km) where a dog is registered or scanned, to tell look-alike dogs apart. It never saves your exact location or where you’ve been.</string>
+	<string>Snoutbook shows dogs near you on the map, and saves roughly where a dog was registered or scanned: about 5 km, the street (about 150 m) for a street dog you put on the map, or the area (about 1 km) for a pet you choose to show. Your own location and where you’ve been are never saved.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

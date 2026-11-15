@@ -3,9 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/location/geohash.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
 /// the real `/v1/analyze` call behind it — the wizard already has the call
@@ -35,6 +37,8 @@ class WizardState {
     this.breedSuggestion,
     this.breedSuggestionLoading = false,
     this.breedChosenByUser = false,
+    this.kind,
+    this.showOnMap,
   });
 
   final WizardStep step;
@@ -67,6 +71,18 @@ class WizardState {
   /// model should be replaced by a fresher read of more photos.
   final bool breedChosenByUser;
 
+  /// Street dog or pet (ADR-0023). Asked on the details step and required:
+  /// it decides whether the dog starts on the map, so the app never guesses.
+  final DogKind? kind;
+
+  /// The registrant's own answer to "Show on the map"; null until they touch
+  /// it, when the kind's default applies.
+  final bool? showOnMap;
+
+  /// Whether the dog goes on the map when registered.
+  bool get onMap =>
+      kind != null && (showOnMap ?? kind!.onMapByDefault);
+
   static const int maxBodyPhotos = 5;
 
   /// Gate for the Next button, per step. Kept here (not in the widget) so the
@@ -75,7 +91,7 @@ class WizardState {
         // At least one photo: a profile the scanner can't recognize anyone
         // from isn't an identity. 2–5 recommended in UI copy.
         WizardStep.photos => bodyPhotos.isNotEmpty,
-        WizardStep.details => nameValid && notesValid,
+        WizardStep.details => nameValid && notesValid && kind != null,
         WizardStep.confirm => true,
       };
 
@@ -86,7 +102,10 @@ class WizardState {
 
   bool get notesValid => notes.trim().length <= 280;
 
-  DogDraft toDraft() => DogDraft(
+  /// The draft to register. [pinCell] is the map cell, found at submit time;
+  /// its first five characters are also the dog's ~5 km area, so one fix
+  /// serves both.
+  DogDraft toDraft({String? pinCell}) => DogDraft(
         details: DogDetails(
           name: name.trim(),
           sex: sex,
@@ -99,8 +118,11 @@ class WizardState {
           // Only a label this build recognises is persisted — the write path
           // must never be the thing that puts an unjoinable breed on a dog.
           breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
+          kind: kind,
         ),
         bodyPhotos: bodyPhotos,
+        pinCell: onMap ? pinCell : null,
+        geohash: pinCell?.substring(0, kGeohashPrecision),
       );
 
   WizardState copyWith({
@@ -118,6 +140,9 @@ class WizardState {
     BreedSuggestion? breedSuggestion,
     bool? breedSuggestionLoading,
     bool? breedChosenByUser,
+    DogKind? kind,
+    bool? showOnMap,
+    bool resetShowOnMap = false,
   }) =>
       WizardState(
         step: step ?? this.step,
@@ -135,6 +160,8 @@ class WizardState {
         breedSuggestionLoading:
             breedSuggestionLoading ?? this.breedSuggestionLoading,
         breedChosenByUser: breedChosenByUser ?? this.breedChosenByUser,
+        kind: kind ?? this.kind,
+        showOnMap: resetShowOnMap ? null : (showOnMap ?? this.showOnMap),
       );
 }
 
@@ -215,6 +242,12 @@ class RegisterWizardController extends Notifier<WizardState> {
   void setCollar(String v) => state = state.copyWith(collar: v);
   void setNotes(String v) => state = state.copyWith(notes: v);
   void setAreaLabel(String v) => state = state.copyWith(areaLabel: v);
+
+  /// A new kind brings back that kind's map default: a pet never inherits a
+  /// "show" that was meant for a street dog.
+  void setKind(DogKind v) =>
+      state = state.copyWith(kind: v, resetShowOnMap: true);
+  void setShowOnMap(bool v) => state = state.copyWith(showOnMap: v);
 
   void toggleTemperamentTag(String tag) {
     final tags = [...state.temperamentTags];

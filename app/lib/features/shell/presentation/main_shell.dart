@@ -7,9 +7,10 @@ import 'shell_menu.dart';
 /// branches in this order.
 abstract final class ShellTab {
   static const scan = 0;
-  static const myDogs = 1;
-  static const addDog = 2;
-  static const you = 3;
+  static const map = 1;
+  static const myDogs = 2;
+  static const addDog = 3;
+  static const you = 4;
 }
 
 /// Tells descendants which main tab is showing, so a tab can stop work it

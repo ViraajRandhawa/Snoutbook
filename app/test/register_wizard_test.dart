@@ -15,6 +15,8 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
@@ -27,6 +29,23 @@ Uint8List _fakePhoto([int seed = 0]) {
   final image = img.Image(width: 8, height: 8);
   img.fill(image, color: img.ColorRgb8(seed * 40 % 256, 100, 60));
   return Uint8List.fromList(img.encodeJpg(image));
+}
+
+/// A phone with a good fix: the cell is the right precision for the kind.
+class _PinHere implements MapLocation {
+  final asked = <DogKind>[];
+
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async => null;
+
+  @override
+  Future<PinFix> pinCell(DogKind kind) async {
+    asked.add(kind);
+    return PinFix.cell(kind == DogKind.street ? 'tdr1v9q' : 'tdr1v9');
+  }
 }
 
 /// A device that will not give a location — the common real case (permission
@@ -148,6 +167,8 @@ void main() {
       expect(state().canProceed, isFalse, reason: 'name is required');
 
       wizard.setName('Laddu');
+      expect(state().canProceed, isFalse, reason: 'street dog or pet is required');
+      wizard.setKind(DogKind.street);
       expect(state().canProceed, isTrue);
 
       wizard.setNotes('x' * 281);
@@ -160,6 +181,7 @@ void main() {
       wizard.addBodyPhoto(_fakePhoto());
       wizard.next();
       wizard.setName('Laddu');
+      wizard.setKind(DogKind.pet);
       wizard.next();
       expect(state().step, WizardStep.confirm);
 
@@ -191,6 +213,28 @@ void main() {
       expect(draft.bodyPhotos, hasLength(2));
     });
 
+    test('map: a street dog defaults on, a pet off, and one fix serves both',
+        () {
+      wizard.setKind(DogKind.street);
+      expect(state().onMap, isTrue);
+      var draft = state().toDraft(pinCell: 'tdr1v9q');
+      expect(draft.details.kind, DogKind.street);
+      expect(draft.pinCell, 'tdr1v9q');
+      expect(draft.geohash, 'tdr1v', reason: 'the ~5 km area from the same fix');
+
+      wizard.setShowOnMap(false);
+      draft = state().toDraft(pinCell: 'tdr1v9q');
+      expect(draft.pinCell, isNull);
+      expect(draft.geohash, 'tdr1v');
+
+      // Changing kind starts again from that kind's default.
+      wizard.setKind(DogKind.pet);
+      expect(state().onMap, isFalse);
+      expect(state().toDraft(pinCell: 'tdr1v9').pinCell, isNull);
+      wizard.setShowOnMap(true);
+      expect(state().toDraft(pinCell: 'tdr1v9').pinCell, 'tdr1v9');
+    });
+
     test('abandoning the wizard (provider disposal) discards the draft', () async {
       wizard.addBodyPhoto(_fakePhoto());
       wizard.setName('Laddu');
@@ -204,7 +248,7 @@ void main() {
   });
 
   group('wizard flow (widget)', () {
-    Widget app(DogRepository dogs) {
+    Widget app(DogRepository dogs, {MapLocation? where}) {
       return ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(
@@ -222,6 +266,7 @@ void main() {
           // also pins the contract that matters most: registration must
           // complete normally when location is unavailable or refused.
           locationServiceProvider.overrideWithValue(const _NoLocation()),
+          mapLocationProvider.overrideWithValue(where ?? _PinHere()),
         ],
         // The real app's router watches auth state before any screen builds;
         // stand in for that here so the submit's "who am I" read is resolved.
@@ -248,7 +293,8 @@ void main() {
     testWidgets('full happy path: photos → details → confirm → done',
         (tester) async {
       final repo = _FakeDogRepository();
-      await pump(tester, app(repo));
+      final where = _PinHere();
+      await pump(tester, app(repo, where: where));
 
       // S-07a: Next is gated until a photo is added.
       final next = find.widgetWithText(FilledButton, 'Next');
@@ -266,11 +312,19 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
       await tester.tap(find.text('Friendly'));
       await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(next).onPressed, isNull,
+          reason: 'street dog or pet is required');
+      await tester.tap(find.text('Street dog'));
+      await tester.pumpAndSettle();
       await tester.tap(next);
       await tester.pumpAndSettle();
 
       // S-07d: everything captured is on the summary.
       expect(find.text('Laddu'), findsOneWidget);
+      expect(
+          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+          isTrue,
+          reason: 'a street dog goes on the map by default');
       expect(find.textContaining('Nose print'), findsNothing);
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
@@ -280,6 +334,75 @@ void main() {
       expect(draft.details.name, 'Laddu');
       expect(draft.details.temperamentTags, ['friendly']);
       expect(draft.bodyPhotos, hasLength(1));
+      expect(draft.details.kind, DogKind.street);
+      expect(draft.pinCell, 'tdr1v9q');
+      expect(where.asked, [DogKind.street]);
+    });
+
+    testWidgets('a pet stays off the map unless the warning is accepted',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      final where = _PinHere();
+      await pump(tester, app(repo, where: where));
+
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      final next = find.widgetWithText(FilledButton, 'Next');
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name *'), 'Bruno');
+      await tester.tap(find.text('Pet'));
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+
+      bool on() =>
+          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value;
+      expect(on(), isFalse, reason: 'a pet is off by default');
+
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(find.text('Put your pet on the map?'), findsOneWidget);
+      await tester.tap(find.text('Keep it off'));
+      await tester.pumpAndSettle();
+      expect(on(), isFalse);
+
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show the area'));
+      await tester.pumpAndSettle();
+      expect(on(), isTrue);
+
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      final draft = repo.registered.single;
+      expect(draft.details.kind, DogKind.pet);
+      expect(draft.pinCell, 'tdr1v9', reason: 'a pet pin is the ~1 km cell');
+    });
+
+    testWidgets('a pet left off the map never asks for a location',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      final where = _PinHere();
+      await pump(tester, app(repo, where: where));
+
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      final next = find.widgetWithText(FilledButton, 'Next');
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name *'), 'Bruno');
+      await tester.tap(find.text('Pet'));
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+
+      expect(repo.registered.single.pinCell, isNull);
+      expect(where.asked, isEmpty);
     });
 
     testWidgets('a failed submit keeps the draft (AC6)',
@@ -294,6 +417,7 @@ void main() {
 
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
+      await tester.tap(find.text('Street dog'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();

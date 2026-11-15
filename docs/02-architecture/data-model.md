@@ -35,6 +35,7 @@ Document ID: auto. A dog's public identity.
 | `breedEstimate` | map? | written by AI service after first photo is indexed — see below |
 | `breedLabel` | string? | ≤ 40 chars. The breed **the registrant confirmed**, as a display-space slug ([Breed Classification](../03-ai/breed-classification.md)). Pre-filled from `POST /v1/breed` during the wizard, editable there and from the profile, and freely omitted. Deliberately a *separate field* from `breedEstimate`: that one is what the model saw and only the AI service may write it, this one is what the person standing in front of the dog says and only the registrant may write it. Neither is derivable from the other, and collapsing them would destroy the distinction the display voice ("Looks mostly…" vs. a plain name) and the soft ranking signal both turn on. A slug rather than free text because it has to *join* — to the knowledge content and to a scan's breed agreement — and three spellings of "Indie" would be three breeds to the machine and one to a person. Rules validate length only: the vocabulary lives in the app and the service, and a stale client sending a retired label is a display problem, not a security one |
 | `approxLocation` | map? | `{ geohash: string (exactly 5 chars, ≈ 4.9 km cell) }` — deliberately coarse; a disambiguation signal, never a tracker ([ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md), [ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)). **Live since 2026-07-26**: the app captures it at registration when the device allows, and `firestore.rules` enforces the 5-character length — a longer string is a finer position and is rejected, which is where the privacy promise is actually enforced rather than merely stated. Absent for every dog registered earlier and for anyone who declined the permission; absence is *no signal*, never a ranking penalty. `areaLabel` stayed a **top-level** free-text field rather than moving inside this map — it is what a person typed, the geohash is what a device measured, and duplicating the label in two places would guarantee they drift |
+| `kind` | string? | `street` \| `pet` — asked at registration, editable by the registrant. Decides the map pin's cell length and the "Show on map" default ([ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Absent on dogs registered before 2026-11-16: such a dog has no map pin until its registrant picks a kind |
 | `nosePrintStatus` | string | `captured` \| `skipped` — drives profile nudge to re-capture |
 | `registeredBy` | string? | userId; **removed** on account deletion (attribution becomes "a neighbor") |
 | `createdAt` / `updatedAt` | timestamp | server-set |
@@ -78,6 +79,21 @@ Private record of one scan attempt, written by the app after the [`/v1/analyze`]
 | `band` | string? | `high` \| `mid` \| `low` as returned |
 
 **Writes/Reads:** owner only. Scan records double as labeled evaluation data: `uncertain_confirmed` rows are human-verified matches.
+
+## mapPins/{dogId}
+
+Document ID = the dog's ID. **What the dog map shows, and nothing else** ([ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Exists only while the dog is shown on the map: no document means not shown.
+
+| Field | Type | Notes |
+|---|---|---|
+| `cell` | string | Geohash of where the registrant's phone was when the pin was placed. **Exactly 7 characters (≈ 150 × 150 m) for a street dog, exactly 6 (≈ 1.2 × 0.6 km) for a pet**; the rules reject any other length. The map draws the pin at the cell's centre. Exact coordinates never leave the phone |
+| `kind` | string | `street` \| `pet`; must equal the dog's `kind` |
+| `name` | string | 1–40 chars; must equal the dog's `name` |
+| `thumb` | string? | ≤ 96 px JPEG, base64, ≤ 12,000 chars, EXIF stripped; made on the phone from the dog's hero |
+| `seenAt` | timestamp | server time the pin was last placed ("Seen here today", register, or a move); unchanged by a name or thumbnail edit |
+| `expireAt` | timestamp? | **street dogs only**, `seenAt` + 28 days (computed on the phone; the rules allow a day either way for its clock); a Firestore TTL policy deletes the document after it, and the app hides the pin from then. Absent on pets: a pet pin stays until its owner turns it off |
+
+No user id, no exact coordinates, no accuracy, no device data. **Writes:** the dog's registrant only, and only while the dog is `active` with a `kind`. **Reads:** signed-in users, queries of ≤ 200 documents (prefix range on `cell` for the visible area). **Deleted:** at once when the owner turns "Show on map" off, when the dog is archived or changes kind, and when the registrant deletes their account; street pins also 28 days after `seenAt`. The rules refuse a dog write that would leave its pin behind or out of step.
 
 ## breeds/{breedId}
 
@@ -149,10 +165,11 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes expired street pins; [ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 
 - **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins expire 28 days after `seenAt` (TTL). An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion:** V1 has none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.

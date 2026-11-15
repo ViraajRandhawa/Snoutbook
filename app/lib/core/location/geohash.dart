@@ -1,18 +1,32 @@
-/// Geohash encoding — pure Dart, no plugin, so it is unit-testable in the VM.
+/// Geohash encoding and decoding — pure Dart, no plugin, so it is unit-testable
+/// in the VM.
 ///
-/// Snoutbook only ever encodes at **precision 5** (~4.9 km cell). That coarseness is
-/// the privacy design, not a limitation: a geohash-5 says "this part of town" and
-/// cannot say more, so the app never holds a trackable position for a dog or a
-/// person ([ADR-0008], [security.md](../../../../docs/02-architecture/security.md)
-/// § privacy commitments). A precise coordinate is read from the device, reduced
-/// here, and the precise value is discarded without ever being stored or sent.
+/// Every location Snoutbook keeps is a geohash cell, never a coordinate. A
+/// precise reading is taken from the device, reduced here, and the precise value
+/// is discarded without ever being stored or sent. Three precisions are used,
+/// each with a decision behind it:
+///
+/// - **5** (~4.9 km): a dog's matching area, `approxLocation` ([ADR-0008]).
+/// - **6** (~1.2 × 0.6 km): an opted-in pet's map pin ([ADR-0023]).
+/// - **7** (~150 m): a street dog's map pin ([ADR-0023]).
+///
+/// `firestore.rules` enforces the map-pin lengths; see
+/// [security.md](../../../../docs/02-architecture/security.md) § privacy
+/// commitments.
 library;
 
 const String _base32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
-/// The one precision Snoutbook uses. Changing it changes what the product promises
-/// about location, so it is a constant with a decision behind it, not a default.
+/// The matching-area precision ([ADR-0008]). Changing any of these changes what
+/// the product promises about location, so they are constants with decisions
+/// behind them, not defaults.
 const int kGeohashPrecision = 5;
+
+/// A street dog's map pin: about 150 m, one or two blocks ([ADR-0023]).
+const int kStreetPinPrecision = 7;
+
+/// An opted-in pet's map pin: about 1.2 × 0.6 km ([ADR-0023]).
+const int kPetPinPrecision = 6;
 
 /// Encodes [latitude]/[longitude] as a geohash of [precision] characters.
 ///
@@ -80,4 +94,78 @@ String encodeGeohash(
     }
   }
   return buffer.toString();
+}
+
+/// A geohash cell's bounds, in degrees.
+class GeohashCell {
+  const GeohashCell(this.south, this.west, this.north, this.east);
+
+  final double south, west, north, east;
+
+  double get centreLatitude => (south + north) / 2;
+  double get centreLongitude => (west + east) / 2;
+}
+
+/// The bounds of [geohash]. Throws [FormatException] on a character outside
+/// the geohash alphabet or an empty string.
+GeohashCell decodeGeohash(String geohash) {
+  if (geohash.isEmpty) throw const FormatException('empty geohash');
+  var latMin = -90.0, latMax = 90.0;
+  var lonMin = -180.0, lonMax = 180.0;
+  var even = true;
+  for (final ch in geohash.split('')) {
+    final value = _base32.indexOf(ch);
+    if (value < 0) throw FormatException('not a geohash character', geohash);
+    for (var bit = 4; bit >= 0; bit--) {
+      final on = (value >> bit) & 1 == 1;
+      if (even) {
+        final mid = (lonMin + lonMax) / 2;
+        if (on) {
+          lonMin = mid;
+        } else {
+          lonMax = mid;
+        }
+      } else {
+        final mid = (latMin + latMax) / 2;
+        if (on) {
+          latMin = mid;
+        } else {
+          latMax = mid;
+        }
+      }
+      even = !even;
+    }
+  }
+  return GeohashCell(latMin, lonMin, latMax, lonMax);
+}
+
+/// The cells of [precision] that cover the box [south]..[north] ×
+/// [west]..[east], or null if that takes more than [max] cells (the caller
+/// should ask the person to zoom in). A box that crosses the antimeridian
+/// returns null too; Snoutbook's dogs are nowhere near it.
+Set<String>? geohashesCovering({
+  required double south,
+  required double west,
+  required double north,
+  required double east,
+  required int precision,
+  int max = 9,
+}) {
+  if (west > east || south > north) return null;
+  final lonBits = (precision * 5 + 1) ~/ 2;
+  final latBits = (precision * 5) ~/ 2;
+  final cellW = 360 / (1 << lonBits);
+  final cellH = 180 / (1 << latBits);
+  final cols = ((east + 180) / cellW).floor() - ((west + 180) / cellW).floor() + 1;
+  final rows = ((north + 90) / cellH).floor() - ((south + 90) / cellH).floor() + 1;
+  if (cols * rows > max) return null;
+  final out = <String>{};
+  for (var r = 0; r < rows; r++) {
+    final lat = (south + r * cellH).clamp(-90.0, 90.0);
+    for (var c = 0; c < cols; c++) {
+      final lon = (west + c * cellW).clamp(-180.0, 180.0);
+      out.add(encodeGeohash(lat, lon, precision: precision));
+    }
+  }
+  return out;
 }

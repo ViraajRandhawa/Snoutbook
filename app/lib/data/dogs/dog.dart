@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../map/map_pin.dart' show DogKind;
+
 /// The controlled temperament vocabulary (data-model.md). Vocab changes are
 /// decisions, not edits — `firestore.rules` enforces membership.
 const kTemperamentVocab = <String>[
@@ -34,6 +36,7 @@ class Dog {
     this.nosePrintStatus,
     this.areaLabel,
     this.approxGeohash,
+    this.kind,
     this.notes,
     this.photoBase64,
     this.createdAt,
@@ -60,6 +63,10 @@ class Dog {
   /// declined. The AI service reads this field itself; the app carries it so a
   /// profile can say where a dog is usually found without a second read.
   final String? approxGeohash;
+
+  /// Street dog or pet (ADR-0023). Null for dogs registered before the map,
+  /// until their registrant says which; such a dog can't go on the map.
+  final DogKind? kind;
   final String? notes;
   final String? photoBase64;
 
@@ -119,6 +126,7 @@ class Dog {
       areaLabel: data['areaLabel'] as String?,
       approxGeohash:
           (data['approxLocation'] as Map<String, dynamic>?)?['geohash'] as String?,
+      kind: DogKind.parse(data['kind']),
       notes: data['notes'] as String?,
       photoBase64: data['photoBase64'] as String?,
       registeredBy: (data['registeredBy'] as String?) ?? '',

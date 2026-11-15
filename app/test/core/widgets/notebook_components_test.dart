@@ -58,6 +58,7 @@ void main() {
         ));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('SCAN'), findsOneWidget);
+        expect(find.text('MAP'), findsOneWidget);
         expect(find.text('MY DOGS'), findsOneWidget);
         expect(find.text('ADD DOG'), findsOneWidget);
         expect(find.text('YOU'), findsOneWidget);

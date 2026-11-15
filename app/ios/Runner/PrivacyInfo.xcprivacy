@@ -76,7 +76,10 @@
 		</dict>
 		<!-- Coarse area only: a geohash-5 cell (~5 km), recorded per registration
 		     and per scan so look-alike dogs in different neighbourhoods can be told
-		     apart. Precise location is never stored and no location history is kept. -->
+		     apart, and the dog map's pins (ADR-0023): a geohash-7 cell (~150 m) for
+		     a street dog, a geohash-6 cell (~1 km) for an opted-in pet. Both are
+		     coarser than Apple's precise threshold (three decimal places, ~110 m).
+		     Precise location is never stored and no location history is kept. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeCoarseLocation</string>

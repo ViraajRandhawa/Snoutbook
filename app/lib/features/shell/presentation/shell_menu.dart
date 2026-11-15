@@ -4,7 +4,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 
-/// The bottom menu under every main screen (Scan · My dogs · Add dog · You):
+/// The bottom menu under every main screen (Scan · Map · My dogs · Add dog · You):
 /// full width, raised, a 1.5 pt ink rule on top, a mono uppercase label under
 /// the icon. The active tab's label gets the highlighter swipe.
 class ShellMenu extends StatelessWidget {
@@ -19,6 +19,7 @@ class ShellMenu extends StatelessWidget {
 
   static final _items = <({IconData icon, String label})>[
     (icon: PhosphorIcons.scan(), label: 'Scan'),
+    (icon: PhosphorIcons.mapTrifold(), label: 'Map'),
     (icon: PhosphorIcons.dog(), label: 'My dogs'),
     (icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
     (icon: PhosphorIcons.user(), label: 'You'),
@@ -84,14 +85,20 @@ class _MenuItem extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 22),
             const SizedBox(height: 2),
-            HighlighterSwipe(
-              active: selected,
-              child: Text(
-                label.toUpperCase(),
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(color: color),
+            // Five labels share the width: at large text sizes the label
+            // shrinks to fit rather than wrapping or clipping.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: HighlighterSwipe(
+                active: selected,
+                child: Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(color: color),
+                ),
               ),
             ),
           ],
