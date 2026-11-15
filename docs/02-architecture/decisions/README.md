@@ -30,5 +30,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md) | Scans always surface the closest dog; `low` band hedges instead of dead-ending; amends [ADR-0010](ADR-0010-confidence-bands.md)'s payload | Accepted |
 | [ADR-0021](ADR-0021-dog-comments-replace-chat.md) | Comments on dog profiles replace Paw Pack Chats; moderation floor for guideline 1.2; supersedes [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Accepted |
 | [ADR-0022](ADR-0022-drop-nose-print-capture.md) | Stop collecting nose prints; scan frames the whole dog; stored nose data left alone; supersedes [ADR-0009](ADR-0009-nose-print-capture-now.md) | Accepted |
+| [ADR-0023](ADR-0023-dog-map-pins.md) | Dog map: separate `mapPins` collection; street dogs at geohash-7 (~150 m) for 28 days, pets at geohash-6 (~1 km) only by opt-in; your own location never leaves the phone | Accepted |
 
-Next available number: **ADR-0022**.
+Next available number: **ADR-0024**.
