@@ -25,7 +25,7 @@ void main() {
     })!;
     expect(pin.kind, DogKind.street);
     expect(pin.cell, 'tdr1v9q');
-    expect(pin.expireAt, seen.add(MapPin.lifetime));
+    expect(pin.expireAt!.isAtSameMomentAs(seen.add(MapPin.lifetime)), isTrue);
   });
 
   test('leaves off a pin it cannot read', () {
