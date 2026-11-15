@@ -13,6 +13,42 @@ enum DogKind {
         'pet' => DogKind.pet,
         _ => null,
       };
+
+  /// The geohash length of this kind's pin: a street (~150 m) or an area
+  /// (~1.2 x 0.6 km). `firestore.rules` refuses any other length.
+  /// Whether a new dog of this kind starts on the map (ADR-0023 § 5): a
+  /// street dog yes, a pet only by its owner's choice.
+  bool get onMapByDefault => this == DogKind.street;
+
+  int get pinPrecision =>
+      this == DogKind.street ? kStreetPinPrecision : kPetPinPrecision;
+}
+
+/// The fields of a pin placed now, for a batch write. [seenAt] is the server's
+/// time, as the rules require; a street pin expires [MapPin.lifetime] after
+/// [now], the phone's view of that time (the rules allow a day either way).
+///
+/// Throws [ArgumentError] for a cell of the wrong length, so nothing finer
+/// than the kind's cell can be written even by mistake.
+Map<String, Object?> newPinFields({
+  required String cell,
+  required DogKind kind,
+  required String name,
+  required DateTime now,
+  String? thumb,
+}) {
+  if (cell.length != kind.pinPrecision) {
+    throw ArgumentError.value(cell, 'cell', 'must be ${kind.pinPrecision} long');
+  }
+  return {
+    'cell': cell,
+    'kind': kind.name,
+    'name': name,
+    'thumb': ?thumb,
+    'seenAt': FieldValue.serverTimestamp(),
+    if (kind == DogKind.street)
+      'expireAt': Timestamp.fromDate(now.add(MapPin.lifetime)),
+  };
 }
 
 /// One dog on the map: `mapPins/{dogId}` ([data model § mapPins]).

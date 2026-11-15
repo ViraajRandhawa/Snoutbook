@@ -24,6 +24,10 @@ class _FakeLocation implements MapLocation {
 
   @override
   Future<({double lat, double lon})?> roughPosition() async => at;
+
+  @override
+  Future<PinFix> pinCell(DogKind kind) async =>
+      const PinFix.problem(PinProblem.vague);
 }
 
 class _FakePins implements MapPinRepository {

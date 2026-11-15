@@ -119,7 +119,39 @@ Uint8List normalizeImage(Uint8List bytes) {
 /// so it must never be the one image in the app that carries metadata.
 ///
 /// Throws [FormatException] if [normalized] isn't decodable.
-Uint8List? makeThumbnail(Uint8List normalized) {
+Uint8List? makeThumbnail(Uint8List normalized) => _shrink(normalized,
+    edge: kThumbnailEdge,
+    ladder: kThumbnailQualityLadder,
+    maxBytes: kMaxHeroBytes);
+
+/// The map pin's thumbnail edge (ADR-0023): a 96 px picture next to a name,
+/// small enough that a map query of 200 pins stays light.
+const int kMapThumbEdge = 96;
+
+/// 9,000 bytes is 12,000 base64 characters, `firestore.rules`' cap on a pin's
+/// `thumb`.
+const int kMaxMapThumbBytes = 9000;
+
+/// Shrinks a photo to the map pin thumbnail: [kMapThumbEdge] px on the longest
+/// edge, no metadata, at most [kMaxMapThumbBytes]. Null when it can't fit or
+/// the bytes aren't an image; a pin without a picture is still a pin.
+Uint8List? makeMapThumb(Uint8List bytes) {
+  try {
+    return _shrink(bytes,
+        edge: kMapThumbEdge,
+        ladder: const [70, 55, 40],
+        maxBytes: kMaxMapThumbBytes);
+  } on FormatException {
+    return null;
+  }
+}
+
+Uint8List? _shrink(
+  Uint8List normalized, {
+  required int edge,
+  required List<int> ladder,
+  required int maxBytes,
+}) {
   final decoded = img.decodeImage(normalized);
   if (decoded == null) {
     throw const FormatException('Not a decodable image');
@@ -127,19 +159,19 @@ Uint8List? makeThumbnail(Uint8List normalized) {
 
   var image = decoded;
   final longest = image.width > image.height ? image.width : image.height;
-  if (longest > kThumbnailEdge) {
+  if (longest > edge) {
     image = img.copyResize(
       image,
-      width: image.width >= image.height ? kThumbnailEdge : null,
-      height: image.height > image.width ? kThumbnailEdge : null,
+      width: image.width >= image.height ? edge : null,
+      height: image.height > image.width ? edge : null,
       interpolation: img.Interpolation.average,
     );
   }
   image.exif = img.ExifData();
 
-  for (final quality in kThumbnailQualityLadder) {
+  for (final quality in ladder) {
     final encoded = Uint8List.fromList(img.encodeJpg(image, quality: quality));
-    if (encoded.lengthInBytes <= kMaxHeroBytes) return encoded;
+    if (encoded.lengthInBytes <= maxBytes) return encoded;
   }
   return null;
 }

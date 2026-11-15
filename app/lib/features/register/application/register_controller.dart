@@ -37,6 +37,7 @@ class RegisterController extends AsyncNotifier<void> {
               details: draft.details,
               bodyPhotos: draft.bodyPhotos,
               geohash: geohash,
+              pinCell: draft.pinCell,
             ),
             registeredBy: user.uid,
           );

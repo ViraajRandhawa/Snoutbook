@@ -15,6 +15,9 @@ import '../../../core/widgets/choice_field.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
+import '../../../data/map/map_pin.dart';
+import '../../map/data/map_location.dart';
+import '../../map/presentation/map_share.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 
@@ -95,19 +98,45 @@ class RegisterScreen extends ConsumerWidget {
   }
 }
 
-class _SubmitButton extends ConsumerWidget {
+class _SubmitButton extends ConsumerStatefulWidget {
   const _SubmitButton({required this.submitting});
 
   final bool submitting;
 
-  Future<void> _submit(BuildContext context, WidgetRef ref) async {
-    final draft = ref.read(registerWizardProvider).toDraft();
+  @override
+  ConsumerState<_SubmitButton> createState() => _SubmitButtonState();
+}
+
+class _SubmitButtonState extends ConsumerState<_SubmitButton> {
+  bool _locating = false;
+
+  Future<void> _submit() async {
+    final wizard = ref.read(registerWizardProvider);
+    // One fix serves both the map pin and the ~5 km matching area. A failed
+    // fix never blocks registering: the dog is saved without a pin and the
+    // snackbar says why (ADR-0023 § 3, trade-offs).
+    PinFix? fix;
+    if (wizard.onMap) {
+      setState(() => _locating = true);
+      fix = await ref.read(mapLocationProvider).pinCell(wizard.kind!);
+      if (!mounted) return;
+      setState(() => _locating = false);
+    }
+    final draft = wizard.toDraft(pinCell: fix?.cell);
+    final problem = fix?.problem;
     try {
       final id =
           await ref.read(registerControllerProvider.notifier).submit(draft);
-      if (!context.mounted) return;
+      if (!mounted) return;
+      final name = draft.details.name;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${draft.details.name} is registered. Thank you!')),
+        SnackBar(
+          content: Text(problem == null
+              ? '$name is registered. Thank you!'
+              : '$name is registered, but not on the map yet. '
+                  '${pinProblemText(problem)} You can add them from their '
+                  'profile.'),
+        ),
       );
       // Add dog is a tab, so "My dogs" underneath and the new dog on top.
       context.go('/my-dogs');
@@ -119,11 +148,16 @@ class _SubmitButton extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final busy = widget.submitting || _locating;
     return FilledButton.icon(
-      onPressed: submitting ? null : () => _submit(context, ref),
+      onPressed: busy ? null : _submit,
       icon: Icon(PhosphorIcons.check()),
-      label: Text(submitting ? 'Registering…' : 'Register'),
+      label: Text(_locating
+          ? 'Finding where you are…'
+          : widget.submitting
+              ? 'Registering…'
+              : 'Register'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
   }
@@ -316,6 +350,13 @@ class _DetailsStep extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.m),
         ChoiceField(
+          label: 'Street dog or pet? *',
+          value: wizard.kind?.name ?? '',
+          options: const {'street': 'Street dog', 'pet': 'Pet'},
+          onChanged: (v) => controller.setKind(DogKind.parse(v)!),
+        ),
+        const SizedBox(height: AppSpace.m),
+        ChoiceField(
           label: 'Sex',
           value: wizard.sex,
           options: const {
@@ -471,6 +512,8 @@ class _ConfirmStep extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.m),
         Ledger(rows: [
+          if (wizard.kind != null)
+            ('Kind', Text(kindLabel(wizard.kind!))),
           ('Sex', Text(_cap(wizard.sex))),
           ('Age', Text(_cap(wizard.ageBand))),
           ('Ear notch', Text(_cap(wizard.earNotch))),
@@ -484,6 +527,10 @@ class _ConfirmStep extends ConsumerWidget {
           if (wizard.notes.trim().isNotEmpty)
             ('Notes', Text(wizard.notes.trim())),
         ]),
+        if (wizard.kind != null) ...[
+          const SizedBox(height: AppSpace.s),
+          _MapSwitch(kind: wizard.kind!, value: wizard.onMap),
+        ],
         const SizedBox(height: AppSpace.m),
         Text(
           'Anyone using Snoutbook can see this profile.',
@@ -496,5 +543,33 @@ class _ConfirmStep extends ConsumerWidget {
 
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+}
+
+/// The confirm step's "Show on the map" switch. On by default for a street
+/// dog; a pet stays off unless its owner turns it on through the warning
+/// sheet (ADR-0023 § 5). Nothing is placed until Register.
+class _MapSwitch extends ConsumerWidget {
+  const _MapSwitch({required this.kind, required this.value});
+
+  final DogKind kind;
+  final bool value;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(registerWizardProvider.notifier);
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Show on the map'),
+      subtitle: Text(mapShareHint(kind)),
+      isThreeLine: true,
+      value: value,
+      onChanged: (on) async {
+        if (on && kind == DogKind.pet && !await confirmPetOnMap(context)) {
+          return;
+        }
+        controller.setShowOnMap(on);
+      },
+    );
+  }
 }
 

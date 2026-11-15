@@ -19,10 +19,13 @@ import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../comments/presentation/report_sheet.dart';
+import '../../map/presentation/dog_map_row.dart';
+import '../../map/presentation/map_share.dart';
 import '../application/identity_line.dart';
 import 'breed_knowledge_block.dart';
 
@@ -195,6 +198,10 @@ class _Profile extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.l),
         _Facts(dog: dog),
+        if (isRegistrant && !dog.isArchived) ...[
+          const SizedBox(height: AppSpace.l),
+          DogMapRow(dog: dog),
+        ],
         // The knowledge block sits *below* the avoid banner and the dog's own
         // temperament tags, and above the softer content. Both orderings are
         // deliberate: this dog's actual tags outrank breed generalisations
@@ -491,6 +498,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   // from the AI estimate opens this sheet with the field *empty*, so saving
   // doesn't silently convert a machine guess into the registrant's statement.
   late String? _breedLabel = widget.dog.breedLabel;
+  late DogKind? _kind = widget.dog.kind;
   bool _saving = false;
 
   bool get _valid =>
@@ -513,6 +521,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               notes: _notes.trim().isEmpty ? null : _notes.trim(),
               areaLabel: _area.trim().isEmpty ? null : _area.trim(),
               breedLabel: _breedLabel,
+              kind: _kind,
             ),
           );
       // Re-render from persisted truth, not local optimism (AC4).
@@ -563,6 +572,24 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             ),
             onChanged: (v) => setState(() => _name = v),
           ),
+          const SizedBox(height: AppSpace.m),
+          ChoiceField(
+            label: 'Street dog or pet?',
+            value: _kind?.name ?? '',
+            options: {
+              for (final k in DogKind.values) k.name: kindLabel(k),
+            },
+            onChanged: (v) => setState(() => _kind = DogKind.parse(v)),
+          ),
+          if (widget.dog.kind != null && _kind != widget.dog.kind) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'If ${widget.dog.name} is on the map, this takes them off it. '
+              'You can put them back from their profile.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                  color: context.snout.inkMuted, height: 1.4),
+            ),
+          ],
           const SizedBox(height: AppSpace.m),
           ChoiceField(
             label: 'Sex',

@@ -71,4 +71,44 @@ void main() {
     }
     expect(street(id: 'a').drawnAt, isNot(street(id: 'b').drawnAt));
   });
+
+  group('newPinFields', () {
+    final now = DateTime.utc(2026, 11, 16, 9);
+
+    test('a street pin carries a 28-day expiry and a server seenAt', () {
+      final f = newPinFields(
+          cell: 'tdr1v9q', kind: DogKind.street, name: 'Laddu', now: now);
+      expect(f['cell'], 'tdr1v9q');
+      expect(f['kind'], 'street');
+      expect(f['name'], 'Laddu');
+      expect(f['seenAt'], isA<FieldValue>());
+      expect((f['expireAt']! as Timestamp)
+          .toDate()
+          .isAtSameMomentAs(now.add(MapPin.lifetime)), isTrue);
+      expect(f.containsKey('thumb'), isFalse);
+    });
+
+    test('a pet pin never expires', () {
+      final f = newPinFields(
+          cell: 'tdr1v9', kind: DogKind.pet, name: 'Bruno', now: now, thumb: 'x');
+      expect(f.containsKey('expireAt'), isFalse);
+      expect(f['thumb'], 'x');
+    });
+
+    test('a cell of the wrong precision for the kind is refused', () {
+      expect(
+          () => newPinFields(
+              cell: 'tdr1v9', kind: DogKind.street, name: 'L', now: now),
+          throwsArgumentError);
+      expect(
+          () => newPinFields(
+              cell: 'tdr1v9q', kind: DogKind.pet, name: 'B', now: now),
+          throwsArgumentError);
+    });
+
+    test('defaults: a street dog starts on the map, a pet does not', () {
+      expect(DogKind.street.onMapByDefault, isTrue);
+      expect(DogKind.pet.onMapByDefault, isFalse);
+    });
+  });
 }

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
 import '../ai_client/ai_client.dart';
+import '../map/map_pin.dart';
+import '../map/map_pin_repository.dart' show mapThumbFromHero;
 import 'dog.dart';
 
 /// The editable identity fields (S-07c details / S-08 edit mode) — everything a
@@ -22,6 +24,7 @@ class DogDetails {
     this.notes,
     this.areaLabel,
     this.breedLabel,
+    this.kind,
   });
 
   final String name;
@@ -41,6 +44,10 @@ class DogDetails {
   /// Two fields rather than one because they answer different questions: what
   /// the model saw, and what the person who was standing there says.
   final String? breedLabel;
+
+  /// Street dog or pet (ADR-0023). Null leaves an older dog's missing kind
+  /// as it is.
+  final DogKind? kind;
 }
 
 /// Everything the registration wizard captured (F-003): details + normalized
@@ -51,6 +58,7 @@ class DogDraft {
     required this.details,
     this.bodyPhotos = const [],
     this.geohash,
+    this.pinCell,
   });
 
   final DogDetails details;
@@ -61,6 +69,10 @@ class DogDraft {
   /// approximate home area and used as a soft ranking signal on later scans
   /// (ADR-0008); never a precise position, never a history.
   final String? geohash;
+
+  /// Where to put the dog on the map, already reduced to its kind's cell
+  /// (geohash-7 street, geohash-6 pet), or null to leave it off (ADR-0023).
+  final String? pinCell;
 }
 
 /// The app's view of dog storage. Presentation/application depend only on this
@@ -79,7 +91,8 @@ abstract class DogRepository {
   /// The dog's photo docs, oldest first (registration order).
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId);
 
-  /// Registrant edit (F-006): rewrites the identity fields.
+  /// Registrant edit (F-006): rewrites the identity fields. A map pin follows
+  /// in the same batch: renamed with the dog, removed if the kind changes.
   Future<void> updateDetails(String dogId, DogDetails details);
 
   /// Adds body photos from the profile's edit mode (F-006 / F-004).
@@ -111,6 +124,7 @@ class FirestoreDogRepository implements DogRepository {
         if (d.notes != null && d.notes!.isNotEmpty) 'notes': d.notes,
         if (d.breedLabel != null && d.breedLabel!.isNotEmpty)
           'breedLabel': d.breedLabel,
+        if (d.kind != null) 'kind': d.kind!.name,
       };
 
   Map<String, Object?> _photoFields({
@@ -208,6 +222,22 @@ class FirestoreDogRepository implements DogRepository {
               storagePath: bodyPaths[i], type: 'body', uploadedBy: registeredBy));
     }
 
+    // The map pin goes in the same batch: the rules check it against the dog
+    // as it will be after this commit (ADR-0023).
+    final kind = draft.details.kind;
+    if (draft.pinCell != null && kind != null) {
+      batch.set(
+        _db.collection('mapPins').doc(dogRef.id),
+        newPinFields(
+          cell: draft.pinCell!,
+          kind: kind,
+          name: draft.details.name,
+          now: DateTime.now(),
+          thumb: hero == null ? null : mapThumbFromHero(base64Encode(hero)),
+        ),
+      );
+    }
+
     // One commit = the whole identity or none of it. Killing the app mid-wizard
     // leaves nothing public (F-003 AC2), because nothing is written until here.
     await batch.commit();
@@ -243,8 +273,13 @@ class FirestoreDogRepository implements DogRepository {
   }
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) {
-    return _dogs.doc(dogId).update({
+  Future<void> updateDetails(String dogId, DogDetails details) async {
+    final pinRef = _db.collection('mapPins').doc(dogId);
+    final docs = await Future.wait([pinRef.get(), _dogs.doc(dogId).get()]);
+    final pin = docs[0].data();
+
+    final batch = _db.batch();
+    batch.update(_dogs.doc(dogId), {
       ..._detailFields(details),
       // Rules require the server stamp on every update (no silent edits).
       'updatedAt': FieldValue.serverTimestamp(),
@@ -256,6 +291,21 @@ class FirestoreDogRepository implements DogRepository {
       if (details.breedLabel == null || details.breedLabel!.isEmpty)
         'breedLabel': FieldValue.delete(),
     });
+
+    // The rules refuse a dog edit that leaves its pin out of step. A new kind
+    // takes the dog off the map (the cell size differs; the registrant puts it
+    // back where they stand). A new name renames the pin, keeping its cell
+    // and time, and its thumbnail is made again from the current hero.
+    if (pin != null) {
+      if (details.kind != null && details.kind!.name != pin['kind']) {
+        batch.delete(pinRef);
+      } else {
+        final thumb =
+            mapThumbFromHero(docs[1].data()?['photoBase64'] as String?);
+        batch.update(pinRef, {'name': details.name, 'thumb': ?thumb});
+      }
+    }
+    await batch.commit();
   }
 
   @override
