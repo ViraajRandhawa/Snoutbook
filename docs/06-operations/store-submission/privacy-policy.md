@@ -1,7 +1,7 @@
 # Snoutbook — Privacy Policy
 
 > **Purpose:** The public privacy policy. Both stores require it at a public URL before submission, and Apple also requires a link to it inside the app (guideline 5.1.1(i)). The published copy is [site/privacy.html](site/privacy.html), which must say the same thing.
-> **Class:** Stable (published artifact) · **Status:** Rewritten 2026-11-16 by Snoutbook 5 (map, comments, Grievance Officer, DPDP, retention). Waiting for Vortex's read-through and the decisions in [launch-compliance.md § What only Vortex can do](launch-compliance.md#what-only-vortex-can-do)
+> **Class:** Stable (published artifact) · **Status:** Rewritten 2026-11-16 by Snoutbook 5 (map, comments, Grievance Officer, DPDP, retention). Vortex ruled on 18+, the Grievance Officer and own name on 2026-11-16. Waiting for his read-through and the grievance inbox address
 > **Up:** [Store Submission](README.md) · **Canonical source of the facts stated here:** [Security § privacy commitments](../../02-architecture/security.md#privacy-commitments) · the map facts are Snoutbook 6's ([ADR-0023 on `feat/dog-map`])
 
 ---
@@ -9,18 +9,19 @@
 > **Notes for whoever edits this next**
 >
 > - **Operator:** **Viraaj Randhawa**, as an individual; jurisdiction India. The Google Play account's legal name was confirmed by the owner on 2026-08-07. Play and Apple publish it, so the policy must name the same person.
-> - **Grievance Officer (IT Rules 3(2)(a)):** defaults to the same person and email. Vortex confirms it.
+> - **Grievance Officer (IT Rules 3(2)(a)):** Viraaj Randhawa, with a dedicated inbox (Vortex's ruling, 2026-11-16). The address does not exist yet: `grievance.tbd@snoutbook.invalid` is the one placeholder, used in these docs, `site/` and the app (`kGrievanceEmail`). Replace every occurrence in one commit (`git grep -l grievance.tbd@snoutbook.invalid`) before publishing.
 > - **The map section describes `feat/dog-map`.** Publish this version when the map ships, not before. Until then the live site keeps the old text, which has no map.
 > - **Scan history is gone from this version.** Nothing writes `scans/` (F-011 is unbuilt). A scan photo is sent to the recognition service and not stored. If F-011 ships, add it back, and add a Storage rule that lets a person delete their own scan photos.
 > - **Sign in with Apple revocation** is coded but only works once Firebase holds the Apple key ([app-store-runbook](app-store-runbook.md) compliance row 2). Fix that before publishing the sentence that says we tell Apple.
-- **"18 and over"** follows the DPDP definition of a child. It needs a confirmation step in the app ([launch-compliance](launch-compliance.md) row 21).
+> - **"18 and over"** follows the DPDP definition of a child (Vortex's ruling, 2026-11-16). The app asks every account to confirm it once (`feat/legal-in-app`, [launch-compliance](launch-compliance.md) row 21).
 > - **Change this file in the same commit as any change to what data the app collects**, and bump the effective date. Not legal advice.
 
 ---
 
 **Effective date:** 16 November 2026 *(change to the publication date)*
 **Who runs Snoutbook:** Viraaj Randhawa ("we", "us"), India
-**Contact and Grievance Officer:** Viraaj Randhawa — viraajrandhawa27@gmail.com
+**Contact:** Viraaj Randhawa — viraajrandhawa27@gmail.com
+**Grievance Officer:** Viraaj Randhawa — grievance.tbd@snoutbook.invalid
 
 ## The short version
 
@@ -123,7 +124,7 @@ Under Indian law (the Digital Personal Data Protection Act 2023) and other laws 
 
 You can also **complain** to us (see "Grievance Officer" below). If you are not happy with our answer, you can complain to the **Data Protection Board of India**.
 
-Email viraajrandhawa27@gmail.com. We reply within **30 days**, and every reply gives you this contact again.
+Email our Grievance Officer at grievance.tbd@snoutbook.invalid. We reply within **30 days**, and every reply gives you this contact again.
 
 ## If something goes wrong
 
@@ -133,7 +134,7 @@ If your personal data is ever exposed by a breach, we will tell you **without de
 
 Under the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules 2021, our Grievance Officer is:
 
-**Viraaj Randhawa** — viraajrandhawa27@gmail.com
+**Viraaj Randhawa** — grievance.tbd@snoutbook.invalid
 
 To complain about content on Snoutbook or about how we handle your data, email that address with the subject "Grievance". Say which dog or comment it is about (the dog's name and short ID, or a screenshot) and what is wrong. We will:
 
@@ -157,5 +158,6 @@ When the app's handling of data changes, we will update this policy and its effe
 
 ## Contact
 
-Viraaj Randhawa — viraajrandhawa27@gmail.com
-Governing law: India
+- General questions and deleting your account: Viraaj Randhawa — viraajrandhawa27@gmail.com
+- Complaints and your data rights: Grievance Officer, Viraaj Randhawa — grievance.tbd@snoutbook.invalid
+- Governing law: India

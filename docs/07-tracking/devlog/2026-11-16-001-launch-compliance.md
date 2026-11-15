@@ -23,6 +23,10 @@
 - **Scan history is removed from the policy.** Nothing stores scans.
 - **The 2026-11-16 site pages wait for the map to ship**, because they describe it.
 
+## Owner's rulings (later the same day)
+
+Vortex ruled through General: **18+ only**, **non-trader** for the EU DSA, **own name** for now, and the Grievance Officer is **Viraaj Randhawa with a new dedicated inbox**. The inbox doesn't exist yet, so the grievance and data-rights contact is the placeholder `grievance.tbd@snoutbook.invalid` everywhere; general support and deletion keep the existing address. The in-app code (Settings links, 18+ tick, yearly comment-rules re-acceptance, reports `expireAt`, the CC-BY-NC note) moved to sb5 on `feat/legal-in-app`.
+
 ## Not done, and why
 
 - **Code changes** are listed for General and Snoutbook 6 in launch-compliance (rows 2, 4, 7, 12, 16, 17, 21, 26, 29–31, 33, 37). sb5 doesn't own app code.

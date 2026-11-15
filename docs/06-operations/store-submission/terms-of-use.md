@@ -1,14 +1,15 @@
 # Snoutbook — Terms of Use and Community Rules
 
 > **Purpose:** The user agreement and rules that the IT Rules 2021, rule 3(1)(a)–(c), require us to publish, and that App Review expects for an app with user content (guideline 1.2). The published copy is [site/terms.html](site/terms.html), which must say the same thing.
-> **Class:** Stable (published artifact) · **Status:** First version, 2026-11-16 (Snoutbook 5). Waiting for Vortex's read-through. Not legal advice.
+> **Class:** Stable (published artifact) · **Status:** First version, 2026-11-16 (Snoutbook 5). 18+ ruled by Vortex 2026-11-16. Waiting for his read-through and the grievance inbox address. Not legal advice.
 > **Up:** [Store Submission](README.md) · **Related:** [Privacy policy](privacy-policy.md) · [Launch compliance](launch-compliance.md) · the in-app comment rules (`app/lib/features/comments/presentation/comment_rules_sheet.dart`) are the short form of § 4 and must not contradict it
 
 ---
 
 **Effective date:** 16 November 2026 *(change to the publication date)*
 **Who runs Snoutbook:** Viraaj Randhawa ("we", "us"), India
-**Contact and Grievance Officer:** Viraaj Randhawa — viraajrandhawa27@gmail.com
+**Contact:** Viraaj Randhawa — viraajrandhawa27@gmail.com
+**Grievance Officer:** Viraaj Randhawa — grievance.tbd@snoutbook.invalid
 
 ## 1. The deal
 
@@ -91,7 +92,7 @@ These rules apply to everything you post. The short version is shown in the app 
 
 ## 8. Grievance Officer
 
-Under the IT Rules 2021, our Grievance Officer is **Viraaj Randhawa — viraajrandhawa27@gmail.com**. Email with the subject "Grievance" and say which dog or comment it is about. We acknowledge within **24 hours** and resolve within **7 days**. Details are in the [Privacy Policy](privacy.html#grievance-officer).
+Under the IT Rules 2021, our Grievance Officer is **Viraaj Randhawa — grievance.tbd@snoutbook.invalid**. Email with the subject "Grievance" and say which dog or comment it is about. We acknowledge within **24 hours** and resolve within **7 days**. Details are in the [Privacy Policy](privacy.html#grievance-officer).
 
 ## 9. Changes and the law
 
