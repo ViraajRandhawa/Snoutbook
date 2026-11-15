@@ -300,6 +300,18 @@ service cloud.firestore {
       match /blocks/{blockedUserId} {
         allow read, write: if isUser(userId);
       }
+
+      // Private records only the owner sees. Today just `consent`: when the
+      // person confirmed they are 18 or older (launch-compliance row 21).
+      // Set once, never changed; removed with the account.
+      match /private/{docId} {
+        allow read, delete: if isUser(userId);
+        allow create: if isUser(userId)
+                      && docId == 'consent'
+                      && request.resource.data.keys().hasOnly(['adultConfirmedAt'])
+                      && request.resource.data.adultConfirmedAt == request.time;
+        allow update: if false;
+      }
     }
 
     // Collection-group read for `comments`, required by account deletion.
@@ -342,15 +354,23 @@ service cloud.firestore {
                && d.reason in ['spam', 'harassment', 'hate', 'unsafe-advice',
                                'personal-info', 'other']
                && d.createdAt == request.time
+               // Deleted by a TTL policy on expireAt (privacy policy: reports
+               // are kept up to 1 year). The phone sets it, so allow a week of
+               // clock error but never more than a year (report.dart).
+               && d.expireAt is timestamp
+               && d.expireAt > request.time + duration.value(351, 'd')
+               && d.expireAt <= request.time + duration.value(365, 'd')
                && (d.targetType == 'comment'
                      ? (d.keys().hasOnly(['targetType', 'dogId', 'commentId',
                                           'authorId', 'bodySnapshot', 'reason',
-                                          'reporterId', 'createdAt'])
+                                          'reporterId', 'createdAt',
+                                          'expireAt'])
                         && d.commentId is string
                         && d.commentId.size() <= 128)
                      : d.keys().hasOnly(['targetType', 'dogId', 'authorId',
                                          'bodySnapshot', 'reason',
-                                         'reporterId', 'createdAt']));
+                                         'reporterId', 'createdAt',
+                                         'expireAt']));
       }
 
       allow read: if false;

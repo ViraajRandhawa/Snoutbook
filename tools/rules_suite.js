@@ -13,7 +13,8 @@
  *
  * Covers every collection in the M1 access table
  * (docs/02-architecture/security.md#authorization-firestore--storage-rules):
- * dogs + photos + comments, users + blocks, scans, breeds, reports.
+ * dogs + photos + comments, users + blocks + private consent, scans, breeds,
+ * reports.
  */
 
 const fs = require('node:fs');
@@ -438,6 +439,48 @@ async function main() {
     deleteDoc(doc(bob, 'users', 'bob', 'blocks', 'alice'))
   );
 
+  console.log('\n— Private consent (18+) —');
+  const consentB = doc(bob, 'users', 'bob', 'private', 'consent');
+  await expectAllowed('owner can record their 18+ confirmation', () =>
+    setDoc(consentB, { adultConfirmedAt: serverTimestamp() })
+  );
+  await expectAllowed('owner can read their own confirmation', () =>
+    getDoc(consentB)
+  );
+  await expectDenied("nobody can read another user's confirmation", () =>
+    getDoc(doc(alice, 'users', 'bob', 'private', 'consent'))
+  );
+  await expectDenied('signed-out user cannot read a confirmation', () =>
+    getDoc(doc(anon, 'users', 'bob', 'private', 'consent'))
+  );
+  await expectDenied('a confirmation cannot be changed once made', () =>
+    setDoc(consentB, { adultConfirmedAt: serverTimestamp() })
+  );
+  await expectDenied("nobody can confirm for someone else", () =>
+    setDoc(doc(alice, 'users', 'bob', 'private', 'consent'), {
+      adultConfirmedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('a backdated confirmation rejected', () =>
+    setDoc(doc(alice, 'users', 'alice', 'private', 'consent'), {
+      adultConfirmedAt: new Date('2020-01-01'),
+    })
+  );
+  await expectDenied('a confirmation with an extra field rejected', () =>
+    setDoc(doc(alice, 'users', 'alice', 'private', 'consent'), {
+      adultConfirmedAt: serverTimestamp(),
+      birthYear: 1990,
+    })
+  );
+  await expectDenied('only the consent doc may be created under private/', () =>
+    setDoc(doc(alice, 'users', 'alice', 'private', 'notes'), {
+      adultConfirmedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('owner can delete their confirmation (account deletion)', () =>
+    deleteDoc(consentB)
+  );
+
   console.log('\n— Scans —');
   const scanA = doc(alice, 'scans', 'scan-1');
   await expectAllowed('user can record their own scan', () =>
@@ -633,6 +676,8 @@ async function main() {
 
   console.log('\n— Reports —');
   const reportsB = collection(bob, 'reports');
+  // Reports carry their own deletion date for the TTL policy (report.dart).
+  const daysFromNow = (d) => new Date(Date.now() + d * 86400000);
   const commentReport = (over = {}) => ({
     targetType: 'comment',
     dogId: 'dog-alice',
@@ -642,6 +687,7 @@ async function main() {
     reason: 'harassment',
     reporterId: 'bob',
     createdAt: serverTimestamp(),
+    expireAt: daysFromNow(358),
     ...over,
   });
   const dogReport = (over = {}) => ({
@@ -652,6 +698,7 @@ async function main() {
     reason: 'other',
     reporterId: 'bob',
     createdAt: serverTimestamp(),
+    expireAt: daysFromNow(358),
     ...over,
   });
   const report = await expectAllowed('user can report a comment', () =>
@@ -706,6 +753,20 @@ async function main() {
       reason: 'spam',
       createdAt: serverTimestamp(),
     })
+  );
+  await expectDenied('report without an expireAt rejected (would be kept forever)', () => {
+    const r = commentReport();
+    delete r.expireAt;
+    return addDoc(reportsB, r);
+  });
+  await expectDenied('report kept longer than a year rejected', () =>
+    addDoc(reportsB, commentReport({ expireAt: daysFromNow(366) }))
+  );
+  await expectDenied('report set to expire too soon rejected', () =>
+    addDoc(reportsB, dogReport({ expireAt: daysFromNow(300) }))
+  );
+  await expectDenied('report with a non-timestamp expireAt rejected', () =>
+    addDoc(reportsB, commentReport({ expireAt: 'next year' }))
   );
   await expectDenied('NOBODY can list reports (not even the reporter)', () =>
     getDocs(reportsB)

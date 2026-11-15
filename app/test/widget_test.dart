@@ -7,7 +7,10 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/core/legal/legal_links.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -68,10 +71,27 @@ class _RecordingUserRepository implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
+/// The 18+ record (launch-compliance row 21). Everyone is confirmed unless a
+/// test says otherwise, so the other tests start past the gate.
+class _FakeAgeRepository implements AgeConfirmationRepository {
+  _FakeAgeRepository({this.confirmedByDefault = true});
+  final bool confirmedByDefault;
+  final Set<String> confirmed = {};
+
+  @override
+  Future<bool> hasConfirmed(String uid) async =>
+      confirmedByDefault || confirmed.contains(uid);
+
+  @override
+  Future<void> confirm(String uid) async => confirmed.add(uid);
+}
+
 ProviderScope _app(
   AuthRepository auth, {
   DogRepository? dogs,
   UserRepository? users,
+  AgeConfirmationRepository? age,
+  LinkOpener? opener,
 }) {
   return ProviderScope(
     overrides: [
@@ -82,6 +102,10 @@ ProviderScope _app(
       userRepositoryProvider.overrideWithValue(
         users ?? _RecordingUserRepository(),
       ),
+      ageConfirmationRepositoryProvider.overrideWithValue(
+        age ?? _FakeAgeRepository(),
+      ),
+      if (opener != null) linkOpenerProvider.overrideWithValue(opener),
     ],
     child: const PawIdApp(),
   );
@@ -130,6 +154,135 @@ void main() {
     expect(find.text('MY DOGS'), findsOneWidget);
     expect(find.text('ADD DOG'), findsOneWidget);
     expect(find.text('YOU'), findsOneWidget);
+  });
+
+  group('18+ gate', () {
+    const me = AppUser(uid: 'u1', displayName: 'Sunny Neighbour');
+
+    testWidgets('an account that has not confirmed is asked first', (
+      tester,
+    ) async {
+      final age = _FakeAgeRepository(confirmedByDefault: false);
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: me), age: age),
+      );
+
+      expect(find.text('One thing first'), findsOneWidget);
+      expect(find.text('ADD DOG'), findsNothing);
+
+      // Continue does nothing until the box is ticked.
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+      expect(age.confirmed, isEmpty);
+      expect(find.text('One thing first'), findsOneWidget);
+
+      await tester.tap(find.text('I’m 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(age.confirmed, {'u1'});
+      expect(find.text('ADD DOG'), findsOneWidget);
+    });
+
+    testWidgets('the gate links the terms and the privacy policy', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Terms of use'));
+      await tester.tap(find.text('Privacy policy'));
+      await settle(tester);
+      expect(opened, [kTermsUrl, kPrivacyPolicyUrl]);
+    });
+
+    testWidgets('signing out from the gate goes back to the welcome screen', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+        ),
+      );
+
+      await tester.tap(find.text('Sign out'));
+      await settle(tester);
+      expect(find.text('Continue with Google'), findsOneWidget);
+    });
+  });
+
+  group('Settings: rules and complaints', () {
+    const me = AppUser(uid: 'u1', displayName: 'Sunny Neighbour');
+
+    Future<void> openSettings(WidgetTester tester) async {
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      await tester.dragUntilVisible(
+        find.text('Grievance contact'),
+        find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+        const Offset(0, -200),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('each row opens its page or mail', (tester) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+      await openSettings(tester);
+
+      expect(find.text(kGrievanceEmail), findsOneWidget);
+      await tester.tap(find.text('Privacy policy'));
+      await tester.tap(find.text('Terms of use'));
+      await tester.tap(find.text('Grievance contact'));
+      await settle(tester);
+
+      expect(opened, [kPrivacyPolicyUrl, kTermsUrl, kGrievanceMailUri]);
+      expect(kGrievanceMailUri.scheme, 'mailto');
+      expect(kGrievanceMailUri.path, kGrievanceEmail);
+    });
+
+    testWidgets('when no mail app opens, the address is shown instead', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async => false,
+        ),
+      );
+      await openSettings(tester);
+
+      await tester.tap(find.text('Grievance contact'));
+      await settle(tester);
+      expect(find.text('Write to $kGrievanceEmail'), findsOneWidget);
+    });
   });
 
   testWidgets('the menu switches tabs and stays put', (tester) async {

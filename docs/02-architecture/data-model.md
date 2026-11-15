@@ -113,6 +113,7 @@ A write-only drop box for reports. Document ID: auto.
 | `reason` | string | `spam` \| `harassment` \| `hate` \| `unsafe-advice` \| `personal-info` \| `other` |
 | `reporterId` | string | userId; must equal the caller's uid |
 | `createdAt` | timestamp | server-set |
+| `expireAt` | timestamp | Set by the app to `createdAt` + 358 days; the rules accept 351–365 days from now (a week of phone-clock error). A Firestore **TTL policy** on `reports.expireAt` deletes the report after it passes: the privacy policy promises reports are kept up to a year |
 
 **Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid**. A reporter must not be able to list reports, and a reported person must never learn who reported them. The maintainer reads them via the Admin SDK.
 
@@ -125,6 +126,16 @@ A client-side mute list. Document ID = the blocked userId.
 | `createdAt` | timestamp | server-set |
 
 **Writes/Reads:** owner only. **Semantics:** blocking hides the blocked person's comments from the blocker *on the client*. It is not a relationship, the blocked person is not told, and it does not stop them posting ([ADR-0021](decisions/ADR-0021-dog-comments-replace-chat.md)). Anyone else can still read them, and the blocker's own app is what enforces the mute.
+
+## users/{userId}/private/consent
+
+Records only the owner may read. Document ID: `consent` (the only one allowed).
+
+| Field | Type | Notes |
+|---|---|---|
+| `adultConfirmedAt` | timestamp | server-set; when the person ticked "I'm 18 or older" (Snoutbook is 18+, owner's ruling 2026-11-16) |
+
+**Writes/Reads:** owner only; create once, never update; delete with the account. It is not on `users/{userId}` because that document is readable by every signed-in user. The app also remembers the confirmation on the device, so start-up doesn't wait for this read.
 
 ## Cloud Storage layout
 
@@ -142,6 +153,6 @@ V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `sca
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Dog deletion:** V1 has none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.

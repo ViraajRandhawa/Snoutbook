@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/env/app_env.dart';
+import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -11,7 +12,8 @@ import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 
 /// SETTINGS (S-11, F014-T1). Identity, display-name editing, sign out, version,
-/// the safety disclaimer and privacy links — and the entry to account deletion.
+/// the safety disclaimer, the privacy policy, terms and Grievance Officer
+/// links — and the entry to account deletion.
 ///
 /// Both stores require account deletion to be reachable *inside* the app, not
 /// only by emailing support (Play "Data deletion" policy; Apple Guideline
@@ -99,6 +101,36 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpace.m),
+          // Apple 5.1.1(i) wants the privacy policy reachable inside the app;
+          // the IT Rules 2021 want the Grievance Officer's contact published.
+          _Section(
+            title: 'Rules and complaints',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _LinkRow(
+                  icon: PhosphorIcons.lock(),
+                  label: 'Privacy policy',
+                  onTap: () => openLink(context, ref, kPrivacyPolicyUrl,
+                      fallback: kPrivacyPolicyUrl.toString()),
+                ),
+                _LinkRow(
+                  icon: PhosphorIcons.info(),
+                  label: 'Terms of use',
+                  onTap: () => openLink(context, ref, kTermsUrl,
+                      fallback: kTermsUrl.toString()),
+                ),
+                _LinkRow(
+                  icon: PhosphorIcons.envelope(),
+                  label: 'Grievance contact',
+                  detail: kGrievanceEmail,
+                  onTap: () => openLink(context, ref, kGrievanceMailUri,
+                      fallback: 'Write to $kGrievanceEmail'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.m),
           FilledButton.tonalIcon(
             onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
             icon: Icon(PhosphorIcons.signOut()),
@@ -151,6 +183,52 @@ class SettingsScreen extends ConsumerWidget {
     await ref.read(authRepositoryProvider).updateDisplayName(name);
     await ref.read(userRepositoryProvider).updateDisplayName(uid, name);
     ref.invalidate(authControllerProvider);
+  }
+}
+
+/// One tappable line in a ledger section: icon, label, an optional detail
+/// under it, and a caret.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.detail,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: t.ink),
+            const SizedBox(width: AppSpace.s),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: text.bodyLarge),
+                  if (detail != null)
+                    Text(detail!,
+                        style: text.bodySmall?.copyWith(color: t.inkMuted)),
+                ],
+              ),
+            ),
+            Icon(PhosphorIcons.caretRight(), size: 16, color: t.inkMuted),
+          ],
+        ),
+      ),
+    );
   }
 }
 

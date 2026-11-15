@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-16 | 002 | [Legal in the app](2026-11-16-002-legal-in-app.md) | Policy/terms/grievance links, 18+ gate, yearly comment rules, report expiry |
 | 2026-11-13 | 003 | [Plain copy](2026-11-13-003-plain-copy.md) | Rewrite every user-visible string plainly and cut what the screen doesn't need |
 | 2026-11-13 | 002 | [Chat out, dog comments in](2026-11-13-002-dog-comments.md) | Replace Paw Pack Chats with comments on dog profiles and the guideline 1.2 moderation floor |
 | 2026-11-13 | 001 | [Audit after three months + TestFlight CI](2026-11-13-001-audit-and-testflight-ci.md) | Audit the project; build a no-Mac iOS → TestFlight path (API signing + GitHub macOS runner) |

@@ -59,6 +59,9 @@ dependencies:
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
+  # Opens the privacy policy, terms and the Grievance Officer's email from
+  # Settings and the age step (Apple 5.1.1(i), IT Rules 2021). BSD-3-Clause.
+  url_launcher: ^6.3.1
   # Pure-Dart image decode/re-encode for F-004's normalization (resize, JPEG
   # re-encode, EXIF strip). Chosen over the flutter_image_compress plugin so the
   # ADR-0014 privacy assertion is unit-testable in the VM with no device — the

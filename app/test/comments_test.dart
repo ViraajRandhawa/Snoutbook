@@ -84,6 +84,7 @@ Widget _app(
   Widget child, {
   AppUser? user = _me,
   CommentRulesStore? rules,
+  DateTime Function()? clock,
 }) =>
     ProviderScope(
       overrides: [
@@ -93,6 +94,7 @@ Widget _app(
         commentsRepositoryProvider.overrideWithValue(repo),
         commentRulesStoreProvider
             .overrideWithValue(rules ?? FakeCommentRulesStore()),
+        if (clock != null) clockProvider.overrideWithValue(clock),
       ],
       child: MaterialApp(
         home: Consumer(
@@ -164,6 +166,13 @@ void main() {
         'other',
       ]);
       expect(ReportTarget.values.map((t) => t.wireValue), ['comment', 'dog']);
+    });
+
+    test('a report expires inside the window firestore.rules accepts', () {
+      final now = DateTime(2026, 11, 16);
+      final expiry = reportExpireAt(now).difference(now);
+      expect(expiry, greaterThan(const Duration(days: 351)));
+      expect(expiry, lessThanOrEqualTo(const Duration(days: 365)));
     });
 
     test('a dog report snapshots the profile text', () {
@@ -340,13 +349,52 @@ void main() {
       await tester.tap(find.text('I agree'));
       await tester.pumpAndSettle();
       expect(repo.posted.single.body, 'Fed him today');
-      expect(rules.agreed, {'me'});
+      expect(rules.agreed.keys, ['me']);
 
       await tester.enterText(find.byType(TextField), 'And again');
       await tester.tap(find.byTooltip('Post'));
       await tester.pumpAndSettle();
       expect(find.text('Before you comment'), findsNothing);
       expect(repo.posted.map((p) => p.body), ['Fed him today', 'And again']);
+    });
+
+    // IT Rules 3(1)(c): remind people of the rules at least once a year.
+    testWidgets('the rules come back a year after agreeing', (tester) async {
+      final now = DateTime(2027, 11, 20);
+      final repo = FakeCommentsRepository();
+      final rules = FakeCommentRulesStore()
+        ..agreed['me'] = now.subtract(const Duration(days: 366));
+      await tester.pumpWidget(
+          _app(repo, _section(), rules: rules, clock: () => now));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Still here');
+      await tester.tap(find.byTooltip('Post'));
+      await tester.pumpAndSettle();
+      expect(find.text('Before you comment'), findsOneWidget);
+      expect(find.text('We show these rules again once a year.'), findsOneWidget);
+      await tester.ensureVisible(find.text('I agree'));
+      await tester.tap(find.text('I agree'));
+      await tester.pumpAndSettle();
+      expect(repo.posted.single.body, 'Still here');
+      expect(rules.agreed['me'], now);
+    });
+
+    testWidgets('an agreement under a year old is not asked again',
+        (tester) async {
+      final now = DateTime(2027, 11, 20);
+      final repo = FakeCommentsRepository();
+      final rules = FakeCommentRulesStore()
+        ..agreed['me'] = now.subtract(const Duration(days: 364));
+      await tester.pumpWidget(
+          _app(repo, _section(), rules: rules, clock: () => now));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      await tester.tap(find.byTooltip('Post'));
+      await tester.pumpAndSettle();
+      expect(find.text('Before you comment'), findsNothing);
+      expect(repo.posted.single.body, 'Fed him');
     });
 
     testWidgets('declining the rules posts nothing', (tester) async {
@@ -365,7 +413,7 @@ void main() {
     testWidgets('a filtered comment shows a plain message and is not sent',
         (tester) async {
       final repo = FakeCommentsRepository();
-      final rules = FakeCommentRulesStore()..agreed.add('me');
+      final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
       await tester.pumpWidget(
           _app(repo, _section(), rules: rules));
       await tester.pumpAndSettle();

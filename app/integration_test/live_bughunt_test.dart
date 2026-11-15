@@ -32,6 +32,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/auth/firebase_auth_repository.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/firebase_options.dart';
 import 'package:pawid/main.dart';
 
@@ -56,6 +57,8 @@ void main() {
       overrides: [
         authRepositoryProvider
             .overrideWithValue(FirebaseAuthRepository(FirebaseAuth.instance)),
+        ageConfirmationRepositoryProvider
+            .overrideWithValue(const PreconfirmedAgeConfirmationRepository()),
         if (captureBytes != null)
           imageCaptureProvider.overrideWithValue(
             (ImageSource _) async => captureBytes,

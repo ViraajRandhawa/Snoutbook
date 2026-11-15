@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/users/age_confirmation_repository.dart';
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
@@ -24,6 +26,9 @@ import '../../features/shell/presentation/main_shell.dart';
 /// and cover the menu.
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authControllerProvider);
+  // Keyed by uid, so one account's answer is never shown to the next.
+  final uid = auth.value?.uid;
+  final age = uid == null ? null : ref.watch(ageConfirmedProvider(uid));
   // Full-screen routes are parented here so they cover the shell and its menu.
   final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
   return GoRouter(
@@ -46,8 +51,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       final atAuthScreen = state.matchedLocation == '/signin' ||
           state.matchedLocation == '/signup';
       if (!signedIn) return atAuthScreen ? null : '/signin';
+      // Snoutbook is 18+ (launch-compliance row 21): every account confirms
+      // once before anything else. Until we know, hold on the splash.
+      if (age == null || !age.hasValue) {
+        return state.matchedLocation == '/' ? null : '/';
+      }
+      if (age.value != true) {
+        return state.matchedLocation == '/confirm-age' ? null : '/confirm-age';
+      }
       if (atAuthScreen ||
           state.matchedLocation == '/' ||
+          state.matchedLocation == '/confirm-age' ||
           state.matchedLocation == '/home') {
         return '/scan';
       }
@@ -103,6 +117,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Full screen: deletion is a screen rather than a dialog because its
       // explanation is the point.
+      GoRoute(
+        path: '/confirm-age',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const AgeGateScreen(),
+      ),
       GoRoute(
         path: '/settings/delete-account',
         parentNavigatorKey: rootNavigatorKey,

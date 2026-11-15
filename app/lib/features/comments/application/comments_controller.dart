@@ -126,26 +126,44 @@ class CommentsController {
 final commentsControllerProvider =
     Provider.family<CommentsController, String>(CommentsController.new);
 
-/// Whether this person has agreed to the comment rules. Kept on the device per
-/// uid: the rules sheet is a reminder before a first comment, not a record
-/// anyone relies on, so it does not need a server write.
+/// When this person last agreed to the comment rules. Kept on the device per
+/// uid: the rules sheet is a reminder before commenting, not a record anyone
+/// relies on, so it does not need a server write.
 abstract class CommentRulesStore {
-  Future<bool> hasAgreed(String uid);
-  Future<void> recordAgreement(String uid);
+  /// The last agreement on this device, or null if there is none.
+  Future<DateTime?> agreedAt(String uid);
+  Future<void> recordAgreement(String uid, DateTime at);
 }
+
+/// How long one agreement lasts. The IT Rules 2021, rule 3(1)(c), ask us to
+/// remind users of the rules at least once a year, so the sheet comes back
+/// after this (launch-compliance row 16).
+const kCommentRulesValidFor = Duration(days: 365);
+
+/// Whether an agreement made at [agreedAt] still counts at [now].
+bool commentRulesStillAgreed(DateTime? agreedAt, DateTime now) =>
+    agreedAt != null && now.difference(agreedAt) < kCommentRulesValidFor;
 
 class PrefsCommentRulesStore implements CommentRulesStore {
-  static String _key(String uid) => 'comment_rules_agreed_$uid';
+  // A new key: the old `comment_rules_agreed_<uid>` flag had no date, so
+  // people who agreed before the yearly rule are asked once more.
+  static String _key(String uid) => 'comment_rules_agreed_at_$uid';
 
   @override
-  Future<bool> hasAgreed(String uid) async =>
-      (await SharedPreferences.getInstance()).getBool(_key(uid)) ?? false;
+  Future<DateTime?> agreedAt(String uid) async {
+    final ms = (await SharedPreferences.getInstance()).getInt(_key(uid));
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
 
   @override
-  Future<void> recordAgreement(String uid) async {
-    await (await SharedPreferences.getInstance()).setBool(_key(uid), true);
+  Future<void> recordAgreement(String uid, DateTime at) async {
+    await (await SharedPreferences.getInstance())
+        .setInt(_key(uid), at.millisecondsSinceEpoch);
   }
 }
+
+/// The clock the rules check reads. Overridden in tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// Overridden with an in-memory store in tests.
 final commentRulesStoreProvider =

@@ -153,6 +153,8 @@ class FirestoreCommentsRepository implements CommentsRepository {
       'reason': reason.wireValue,
       'reporterId': reporterId,
       'createdAt': FieldValue.serverTimestamp(),
+      // Deleted by a Firestore TTL policy after about a year (report.dart).
+      'expireAt': Timestamp.fromDate(reportExpireAt(DateTime.now())),
     });
   }
 

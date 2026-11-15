@@ -37,8 +37,9 @@ Rules live in the repo (`firebase/` config deployed via CLI — [Deployment](../
 | `breeds/{breedId}` | public | never | never |
 | `dogs/{dogId}/comments/{commentId}` | signed-in | signed-in, `authorId == uid`, body 1–500 chars and not blank, `createdAt == request.time`, dog exists | **update:** author's tombstone only (body cleared, `deletedAt` stamped), or the account-deletion clear. **delete:** never |
 | `{path=**}/comments/{commentId}` (collection group) | signed-in | — | — |
-| `reports/{reportId}` | never from clients (write-only drop box; maintainer reads via Admin) | signed-in, `reporterId == uid`, `targetType` comment\|dog, dog exists, valid reason enum, snapshot ≤ 1000 chars | never |
+| `reports/{reportId}` | never from clients (write-only drop box; maintainer reads via Admin) | signed-in, `reporterId == uid`, `targetType` comment\|dog, dog exists, valid reason enum, snapshot ≤ 1000 chars, `expireAt` 351–365 days ahead (TTL deletes it) | never |
 | `users/{uid}/blocks/{blockedUid}` | owner | owner | owner |
+| `users/{uid}/private/consent` | owner | owner, once, `adultConfirmedAt == request.time` | owner (delete only) |
 | Storage `dogs/**` | public | registrant, content-type image/jpeg, ≤ 4 MB | registrant |
 | Storage `scans/{scanId}.jpg` | owner | owner, same constraints | owner |
 
@@ -78,7 +79,7 @@ Added by [ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) for chat; since 
 
 ## Data deletion
 
-Account deletion (F-014), in order: delete user's `scans/*` docs + `scans/*.jpg` photos → delete `users/{uid}` (incl. `blocks/*`) → strip `registeredBy` from their dogs (attribution becomes "a neighbor") → **clear their comments: body emptied, `authorId` `''`, `authorName` "a neighbor", tombstoned, including comments they had already deleted** → delete the Auth record. Dogs and their photos persist: they are community identities, not user content. The deletion screen says both.
+Account deletion (F-014), in order: delete user's `scans/*` docs + `scans/*.jpg` photos → delete `users/{uid}` (incl. `blocks/*` and `private/consent`) → strip `registeredBy` from their dogs (attribution becomes "a neighbor") → **clear their comments: body emptied, `authorId` `''`, `authorName` "a neighbor", tombstoned, including comments they had already deleted** → delete the Auth record. Dogs and their photos persist: they are community identities, not user content. The deletion screen says both.
 
 Comments are removed, not de-attributed as chat messages were: a comment under a dog has no conversation around it to leave holes in ([ADR-0021](decisions/ADR-0021-dog-comments-replace-chat.md)). The row stays as a tombstone so a report made earlier still points at something. Reports keep their `bodySnapshot`; that is evidence held only for the maintainer. Finding a person's comments across dogs needs the collection-group read rule and the `comments.authorId` index override; without either, deletion is denied for everyone.
 

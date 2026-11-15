@@ -101,13 +101,14 @@ class FakeCommentsRepository implements CommentsRepository {
   }
 }
 
-/// In-memory rules agreement, in place of shared_preferences.
+/// In-memory rules agreement (uid -> when), in place of shared_preferences.
 class FakeCommentRulesStore implements CommentRulesStore {
-  final Set<String> agreed = {};
+  final Map<String, DateTime> agreed = {};
 
   @override
-  Future<bool> hasAgreed(String uid) async => agreed.contains(uid);
+  Future<DateTime?> agreedAt(String uid) async => agreed[uid];
 
   @override
-  Future<void> recordAgreement(String uid) async => agreed.add(uid);
+  Future<void> recordAgreement(String uid, DateTime at) async =>
+      agreed[uid] = at;
 }

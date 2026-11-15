@@ -22,6 +22,20 @@ enum ReportReason {
   final String label;
 }
 
+/// How long a report is kept before Firestore's TTL policy on `expireAt`
+/// deletes it. The privacy policy promises "up to 1 year".
+///
+/// The phone sets `expireAt` (the server time isn't known before the write),
+/// so `firestore.rules` accepts anything from 351 to 365 days after the
+/// server's time: a phone clock up to a week wrong still works, and no
+/// report can be kept longer than a year. 358 is the middle of that window.
+/// TTL deletes usually happen within a day of the expiry. Change the rules
+/// together with this.
+const kReportKeptFor = Duration(days: 358);
+
+/// When a report filed at [now] expires.
+DateTime reportExpireAt(DateTime now) => now.add(kReportKeptFor);
+
 /// What a report is about. Wire values mirrored in `firestore.rules`.
 enum ReportTarget {
   comment('comment'),

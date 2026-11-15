@@ -10,13 +10,15 @@ import '../application/comments_controller.dart';
 /// Store listing (App Store guideline 1.2 asks for published contact details).
 const kCommentsContactEmail = 'viraajrandhawa27@gmail.com';
 
-/// Shows the comment rules before someone's first comment and returns whether
-/// they agreed. Asks once per uid on this device.
+/// Shows the comment rules before someone's first comment, and again once a
+/// year ([kCommentRulesValidFor]), and returns whether they agreed. Asks per uid
+/// on this device.
 Future<bool> ensureCommentRulesAgreed(BuildContext context, WidgetRef ref) async {
   final user = ref.read(currentUserProvider);
   if (user == null) return false;
   final store = ref.read(commentRulesStoreProvider);
-  if (await store.hasAgreed(user.uid)) return true;
+  final now = ref.read(clockProvider)();
+  if (commentRulesStillAgreed(await store.agreedAt(user.uid), now)) return true;
   if (!context.mounted) return false;
   final agreed = await showModalBottomSheet<bool>(
         context: context,
@@ -24,7 +26,7 @@ Future<bool> ensureCommentRulesAgreed(BuildContext context, WidgetRef ref) async
         builder: (_) => const CommentRulesSheet(),
       ) ??
       false;
-  if (agreed) await store.recordAgreement(user.uid);
+  if (agreed) await store.recordAgreement(user.uid, now);
   return agreed;
 }
 
@@ -80,6 +82,8 @@ class CommentRulesSheet extends StatelessWidget {
               const SizedBox(height: AppSpace.xs),
               Text('Questions or problems? Write to $kCommentsContactEmail',
                   style: body),
+              const SizedBox(height: AppSpace.xs),
+              Text('We show these rules again once a year.', style: body),
               const SizedBox(height: AppSpace.l),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),

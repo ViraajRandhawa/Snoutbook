@@ -232,6 +232,13 @@ class MegaDescriptorEmbedder(_TimmEmbedder):
     docs/04-engineering/dependencies.md (non-commercial model weights). Kept
     loadable for offline bake-off evaluation only, which those same rules allow;
     never set ``ACTIVE_EMBEDDER`` to this id on a deployed service.
+
+    Launch compliance (2026-11-16): Snoutbook is a public app, so "deployed"
+    includes the free beta. Serving these weights there would break the
+    licence even with no money involved, and every embedding it wrote would
+    have to be thrown away and recomputed. If MegaDescriptor ever wins the
+    bake-off, get a commercial licence from its authors first (and record it
+    in dependencies.md); see store-submission/launch-compliance.md.
     """
 
     hf_model = "hf-hub:BVRA/MegaDescriptor-T-224"
