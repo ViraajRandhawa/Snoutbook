@@ -63,9 +63,9 @@ FirebaseOptions firebaseOptionsFor(AppEnv env) {
 String defaultAiBaseUrlFor(AppEnv env) {
   return switch (env) {
     AppEnv.prod => 'https://pawid-ai-91690328901.asia-south1.run.app',
-    // Hugging Face Space since 2026-11-16: the Google billing account closed
-    // and Cloud Run went with it. Same image, same Firebase-token auth.
-    AppEnv.dev => 'https://vortexunwanted-snoutbook-ai.hf.space',
+    // Modal since 2026-11-16 (deploy/modal): the Google billing account closed
+    // and Cloud Run went with it. Same service, same Firebase-token auth.
+    AppEnv.dev => 'https://viraajrandhawa--snoutbook-ai.us-east.modal.run',
   };
 }
 

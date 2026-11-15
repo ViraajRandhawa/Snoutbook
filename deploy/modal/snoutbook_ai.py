@@ -1,0 +1,137 @@
+"""Snoutbook AI service on Modal (since 2026-11-16; see DEPLOY.md here).
+
+Deploy from the repo root:  modal deploy deploy/modal/snoutbook_ai.py
+
+Cost rules, which come from the owner ("my card should never be charged; the
+service can stop"):
+- one container at most (max_containers=1), 2 cores / 3 GiB, scale to zero
+  after 2 idle minutes, 60 s per request;
+- `spend_guard` runs hourly and stops this whole app once the month's metered
+  cost reaches STOP_AT_USD, well inside the $30 monthly credit. The workspace's
+  own spend limit (dashboard, Usage & Billing) is the second lock.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+
+import modal
+
+APP_NAME = "snoutbook-ai"
+STOP_AT_USD = 20.0  # metered this month; the free credit is $30
+
+# Modal re-imports this file inside the container, where it sits at
+# /root/snoutbook_ai.py; the local paths are only needed at deploy time.
+SERVICE = (
+    pathlib.Path(__file__).resolve().parents[2] / "ai-service"
+    if modal.is_local()
+    else pathlib.Path("/srv")
+)
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("libgomp1")
+    .env(
+        {
+            "PYTHONUNBUFFERED": "1",
+            "HF_HOME": "/srv/.cache/huggingface",
+            "TORCH_HOME": "/srv/.cache/torch",
+            "XDG_CACHE_HOME": "/srv/.cache",
+        }
+    )
+    .pip_install(
+        "torch==2.5.1",
+        "torchvision==0.20.1",
+        index_url="https://download.pytorch.org/whl/cpu",
+    )
+    .pip_install_from_requirements(str(SERVICE / "requirements.txt"))
+    .pip_install_from_requirements(str(SERVICE / "requirements-ml.txt"))
+    .add_local_dir(str(SERVICE / "app"), "/srv/app", copy=True)
+    .add_local_dir(str(SERVICE / "scripts"), "/srv/scripts", copy=True)
+    .workdir("/srv")
+    # Bake the weights so a cold start reads them from the image (as the
+    # Cloud Run Dockerfile did): the cascade needs both detectors.
+    .run_commands(
+        "cd /srv && python -c \"from app.pipeline.registry import build_detector, "
+        "build_embedder, build_breed; build_detector('ssdlite-mnv3-v1'); "
+        "build_detector('fasterrcnn-mnv3-v1'); build_embedder('dinov2-s-v2'); "
+        "build_breed('breed-imagenet-dogclasses-v1')\""
+    )
+    .env(
+        {
+            "ENV": "dev",
+            "FIREBASE_PROJECT_ID": "pawid-app-dev2",
+            "FIREBASE_STORAGE_BUCKET": "pawid-app-dev2.firebasestorage.app",
+            "STUB_PIPELINE": "false",
+            "AUTH_ENABLED": "true",
+            "ACTIVE_DETECTOR": "cascade-ssdlite-frcnn-v1",
+            "ACTIVE_EMBEDDER": "dinov2-s-v2",
+            "ACTIVE_BREED": "breed-imagenet-dogclasses-v1",
+            "PIPELINE_VERSION": "2026-07-e",
+        }
+    )
+)
+
+guard_image = modal.Image.debian_slim(python_version="3.11").pip_install("modal")
+
+app = modal.App(APP_NAME)
+
+
+@app.function(
+    image=image,
+    secrets=[modal.Secret.from_name("snoutbook-firebase")],
+    cpu=2.0,
+    memory=3072,
+    max_containers=1,
+    scaledown_window=120,
+    timeout=60,
+)
+@modal.concurrent(max_inputs=8)
+@modal.asgi_app(label="snoutbook-ai")
+def serve():
+    # The Firebase Admin SDK finds credentials through this variable; the key
+    # (Firestore-only service account) arrives as a Modal secret.
+    sa = os.environ.get("FIREBASE_SA_JSON", "")
+    if sa:
+        path = "/tmp/firebase-sa.json"
+        old = os.umask(0o077)
+        try:
+            pathlib.Path(path).write_text(sa)
+        finally:
+            os.umask(old)
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = path
+    from app.main import create_app
+
+    return create_app()
+
+
+@app.function(
+    image=guard_image,
+    secrets=[modal.Secret.from_name("snoutbook-guard")],
+    schedule=modal.Period(hours=1),
+    cpu=0.125,
+    memory=256,
+    timeout=120,
+)
+def spend_guard():
+    """Stop the whole app when this month's metered cost reaches STOP_AT_USD."""
+    import json
+    import subprocess
+
+    out = subprocess.run(
+        ["modal", "billing", "summary", "--json"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    data = json.loads(out)
+    # Fail closed: anything unreadable counts as over the line, and any billed
+    # (out-of-pocket) cost at all stops it regardless of the metered number.
+    try:
+        metered = float(data["metered_cost"])
+        billed = float(data["billed_cost"])
+    except (KeyError, TypeError, ValueError):
+        metered, billed = float("inf"), float("inf")
+    print(f"metered ${metered:.2f}, billed ${billed:.2f} (stop at ${STOP_AT_USD:.2f})")
+    if metered >= STOP_AT_USD or billed > 0:
+        print("over the line: stopping", APP_NAME)
+        subprocess.run(["modal", "app", "stop", APP_NAME], check=True)
