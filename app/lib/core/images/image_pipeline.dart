@@ -177,3 +177,37 @@ Uint8List? _shrink(
   }
   return null;
 }
+
+/// Largest photo stored inline in a photo doc, in bytes. firestore.rules caps
+/// `inlineData` at 900,000 base64 characters, which is 675,000 bytes; this
+/// leaves headroom.
+const int kMaxInlinePhotoBytes = 660000;
+
+/// Returns [normalized] if it already fits [kMaxInlinePhotoBytes], otherwise a
+/// re-encoded copy at lower quality and then a smaller edge, or null if none
+/// fit. Input is already EXIF-free ([normalizeImage]); the output stays so.
+Uint8List? fitForInline(Uint8List normalized) {
+  if (normalized.lengthInBytes <= kMaxInlinePhotoBytes) return normalized;
+  final decoded = img.decodeImage(normalized);
+  if (decoded == null) {
+    throw const FormatException('Not a decodable image');
+  }
+  decoded.exif = img.ExifData();
+  for (final edge in const [kMaxImageEdge, 1024, 800]) {
+    var image = decoded;
+    final longest = image.width > image.height ? image.width : image.height;
+    if (longest > edge) {
+      image = img.copyResize(
+        image,
+        width: image.width >= image.height ? edge : null,
+        height: image.height > image.width ? edge : null,
+        interpolation: img.Interpolation.average,
+      );
+    }
+    for (final quality in const [70, 60]) {
+      final encoded = Uint8List.fromList(img.encodeJpg(image, quality: quality));
+      if (encoded.lengthInBytes <= kMaxInlinePhotoBytes) return encoded;
+    }
+  }
+  return null;
+}

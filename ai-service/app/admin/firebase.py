@@ -44,10 +44,37 @@ class FirebaseAdminStore:
         self._bucket = storage.bucket()
 
     def fetch_image(self, storage_path: str) -> bytes:
+        # Inline first (TD-BETA-PHOTO, back 2026-11-16): with the Google billing
+        # account closed every Storage call is a 403, so new photos live as
+        # base64 `inlineData` on the photo doc. The canonical path names that
+        # doc, so read it there before trying the bucket.
+        inline = self._inline_image(storage_path)
+        if inline is not None:
+            return inline
         blob = self._bucket.blob(storage_path)
         if not blob.exists():
             raise NotFound(f"No image at {storage_path}")
         return blob.download_as_bytes()
+
+    def _inline_image(self, storage_path: str) -> bytes | None:
+        """Decoded ``inlineData`` of the photo doc a canonical path names, or None."""
+        import base64
+
+        parts = storage_path.split("/")
+        if len(parts) != 4 or parts[0] != "dogs" or parts[2] != "photos":
+            return None
+        photo_id = parts[3].removesuffix(".jpg")
+        snap = (
+            self._db.collection("dogs").document(parts[1])
+            .collection("photos").document(photo_id).get()
+        )
+        inline = (snap.to_dict() or {}).get("inlineData") if snap.exists else None
+        if not isinstance(inline, str) or not inline:
+            return None
+        try:
+            return base64.b64decode(inline, validate=True)
+        except (ValueError, TypeError):
+            return None
 
     def write_photo_embedding(
         self,

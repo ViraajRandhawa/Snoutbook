@@ -107,6 +107,9 @@ class FirestoreDogRepository implements DogRepository {
   FirestoreDogRepository(this._db, this._storage, this._aiClient);
 
   final FirebaseFirestore _db;
+  // Unused while photos are inline (TD-BETA-PHOTO, 2026-11-16); kept so the
+  // Storage path comes back as a two-line change once billing is sorted.
+  // ignore: unused_field
   final FirebaseStorage _storage;
   final AiClient _aiClient;
 
@@ -128,32 +131,33 @@ class FirestoreDogRepository implements DogRepository {
       };
 
   Map<String, Object?> _photoFields({
-    required String storagePath,
+    required String inlineData,
     required String type,
     required String uploadedBy,
   }) =>
       {
         'type': type,
         'uploadedBy': uploadedBy,
-        'storagePath': storagePath,
+        'inlineData': inlineData,
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-  /// `dogs/{dogId}/photos/{photoId}.jpg` (data-model.md § Cloud Storage
-  /// layout; the app no longer writes `nose/`, ADR-0022). Uploaded before
-  /// any Firestore write so a failed upload leaves nothing public, matching
-  /// the batch's own all-or-nothing intent.
-  Future<String> _uploadPhoto(
-    Uint8List bytes, {
-    required String dogId,
-    required String photoId,
-  }) async {
-    final path = 'dogs/$dogId/photos/$photoId.jpg';
-    await _storage
-        .ref(path)
-        .putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
-    return path;
+  /// The photo as base64 for the photo doc's `inlineData` (TD-BETA-PHOTO,
+  /// back again 2026-11-16): the Google billing account closed, which blocks
+  /// every Cloud Storage call, so photos live in Firestore's free tier until
+  /// storage is decided. The AI service reads the same field when it indexes.
+  /// Throws [PhotoTooLargeException] if even a smaller copy can't fit the
+  /// rules' 900,000-character cap; nothing has been written at that point.
+  String _inlinePhoto(Uint8List bytes) {
+    final fitted = fitForInline(bytes);
+    if (fitted == null) throw const PhotoTooLargeException();
+    return base64Encode(fitted);
   }
+
+  /// Where the AI service looks for the photo. It derives this itself from the
+  /// URL (BUG-009); the app still sends it because older builds did.
+  static String _canonicalPath(String dogId, String photoId) =>
+      'dogs/$dogId/photos/$photoId.jpg';
 
   /// Cap on `watchDogs()` (BUG-015). The query had no limit at all, and every
   /// document carries a base64 hero — so a scan, which re-reads the whole
@@ -186,11 +190,9 @@ class FirestoreDogRepository implements DogRepository {
     final bodyRefs = [
       for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
     ];
-    final bodyPaths = <String>[];
-    for (var i = 0; i < draft.bodyPhotos.length; i++) {
-      bodyPaths.add(await _uploadPhoto(draft.bodyPhotos[i],
-          dogId: dogRef.id, photoId: bodyRefs[i].id));
-    }
+    final bodyInline = [
+      for (final photo in draft.bodyPhotos) _inlinePhoto(photo),
+    ];
 
     final hero = draft.bodyPhotos.isEmpty
         ? null
@@ -219,7 +221,7 @@ class FirestoreDogRepository implements DogRepository {
       batch.set(
           bodyRefs[i],
           _photoFields(
-              storagePath: bodyPaths[i], type: 'body', uploadedBy: registeredBy));
+              inlineData: bodyInline[i], type: 'body', uploadedBy: registeredBy));
     }
 
     // The map pin goes in the same batch: the rules check it against the dog
@@ -250,7 +252,8 @@ class FirestoreDogRepository implements DogRepository {
     // reason to serialize them.
     await Future.wait([
       for (var i = 0; i < bodyRefs.length; i++)
-        _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id, bodyPaths[i]),
+        _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id,
+            _canonicalPath(dogRef.id, bodyRefs[i].id)),
     ]);
 
     return dogRef.id;
@@ -317,22 +320,18 @@ class FirestoreDogRepository implements DogRepository {
     if (photos.isEmpty) return;
     final dogRef = _dogs.doc(dogId);
     final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
-    final paths = <String>[];
-    for (var i = 0; i < photos.length; i++) {
-      paths.add(await _uploadPhoto(photos[i],
-          dogId: dogId, photoId: refs[i].id));
-    }
+    final inline = [for (final photo in photos) _inlinePhoto(photo)];
 
     final batch = _db.batch();
     for (var i = 0; i < refs.length; i++) {
       batch.set(refs[i],
-          _photoFields(storagePath: paths[i], type: 'body', uploadedBy: uploadedBy));
+          _photoFields(inlineData: inline[i], type: 'body', uploadedBy: uploadedBy));
     }
     await batch.commit();
 
     await Future.wait([
       for (var i = 0; i < refs.length; i++)
-        _aiClient.indexPhoto(dogId, refs[i].id, paths[i]),
+        _aiClient.indexPhoto(dogId, refs[i].id, _canonicalPath(dogId, refs[i].id)),
     ]);
   }
 }
@@ -368,3 +367,12 @@ final dogsProvider = StreamProvider<List<Dog>>(
 final dogPhotosProvider = StreamProvider.family<List<DogPhotoDoc>, String>(
   (ref, dogId) => ref.watch(dogRepositoryProvider).watchPhotos(dogId),
 );
+
+/// A photo that stays over the inline cap even at the smallest size we try.
+/// Rare (a 1280 px JPEG at quality 80 is ~150–400 KB); the wizard shows it as
+/// "that photo is too large, try another".
+class PhotoTooLargeException implements Exception {
+  const PhotoTooLargeException();
+  @override
+  String toString() => 'That photo is too large. Please try another one.';
+}
