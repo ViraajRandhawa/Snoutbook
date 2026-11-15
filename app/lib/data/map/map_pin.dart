@@ -1,0 +1,107 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../core/location/geohash.dart';
+
+/// Street dog or pet ([ADR-0023] § 4). Stored on the dog as `kind` and copied
+/// onto its map pin.
+enum DogKind {
+  street,
+  pet;
+
+  static DogKind? parse(Object? value) => switch (value) {
+        'street' => DogKind.street,
+        'pet' => DogKind.pet,
+        _ => null,
+      };
+}
+
+/// One dog on the map: `mapPins/{dogId}` ([data model § mapPins]).
+///
+/// The cell is the whole position. Nothing finer exists anywhere, so the map
+/// draws the pin inside the cell, never "at" the dog.
+class MapPin {
+  const MapPin({
+    required this.dogId,
+    required this.cell,
+    required this.kind,
+    required this.name,
+    required this.seenAt,
+    this.thumb,
+    this.expireAt,
+  });
+
+  /// A street sighting is full strength for a week, then fades ([ADR-0023]
+  /// § 6).
+  static const fadeAfter = Duration(days: 7);
+
+  /// …and is gone 28 days after it was placed. `firestore.rules` holds
+  /// `expireAt` to this, give or take a day for the phone's clock.
+  static const lifetime = Duration(days: 28);
+
+  final String dogId;
+  final String cell;
+  final DogKind kind;
+  final String name;
+  final DateTime seenAt;
+  final String? thumb;
+
+  /// Street pins only. Pets don't expire.
+  final DateTime? expireAt;
+
+  /// Null for a document this version can't read (an unknown kind, a missing
+  /// field): it is left off the map rather than drawn wrong.
+  static MapPin? fromMap(String id, Map<String, dynamic> d) {
+    final kind = DogKind.parse(d['kind']);
+    final cell = d['cell'];
+    final name = d['name'];
+    final seenAt = d['seenAt'];
+    if (kind == null ||
+        cell is! String ||
+        cell.isEmpty ||
+        name is! String ||
+        seenAt is! Timestamp) {
+      return null;
+    }
+    final expireAt = d['expireAt'];
+    return MapPin(
+      dogId: id,
+      cell: cell,
+      kind: kind,
+      name: name,
+      seenAt: seenAt.toDate(),
+      thumb: d['thumb'] is String ? d['thumb'] as String : null,
+      expireAt: expireAt is Timestamp ? expireAt.toDate() : null,
+    );
+  }
+
+  /// Past `expireAt` the app hides the pin itself; Firestore's TTL deletes it
+  /// some time later.
+  bool isShownAt(DateTime now) => expireAt == null || now.isBefore(expireAt!);
+
+  bool isFadedAt(DateTime now) =>
+      kind == DogKind.street && now.difference(seenAt) > fadeAfter;
+
+  /// Where the map draws the pin: inside the cell, nudged off the centre by an
+  /// amount fixed by the dog's id, so dogs sharing a cell don't sit on one
+  /// point. It never leaves the cell, so it says nothing the cell doesn't.
+  ({double lat, double lon}) get drawnAt {
+    final c = decodeGeohash(cell);
+    final h = _stableHash(dogId);
+    // Up to 30 % of the cell from its centre, either way.
+    final dx = ((h & 0xff) / 255 - 0.5) * 0.6;
+    final dy = (((h >> 8) & 0xff) / 255 - 0.5) * 0.6;
+    return (
+      lat: c.centreLatitude + dy * (c.north - c.south),
+      lon: c.centreLongitude + dx * (c.east - c.west),
+    );
+  }
+
+  /// FNV-1a: the same on every run and platform, unlike [String.hashCode].
+  static int _stableHash(String s) {
+    var h = 0x811c9dc5;
+    for (final unit in s.codeUnits) {
+      h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return h;
+  }
+}

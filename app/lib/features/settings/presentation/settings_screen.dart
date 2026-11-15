@@ -80,9 +80,11 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'We keep only a rough area (about 5 km), never your exact '
-                  'location. Location data is removed from photos on your '
-                  'phone before upload.',
+                  'We never keep your exact location. A dog gets a rough '
+                  'area (about 5 km). On the map, a street dog shows by its '
+                  'street (about 150 m), and a pet only if you choose, by '
+                  'its area (about 1 km). Location data is removed from '
+                  'photos on your phone before upload.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.s),

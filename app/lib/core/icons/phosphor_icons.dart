@@ -24,6 +24,8 @@ abstract final class PhosphorIcons {
       const IconData(0xea31, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData clock() =>
       const IconData(0xea42, fontFamily: 'PhosphorRegular', matchTextDirection: true);
+  static IconData crosshair() =>
+      const IconData(0xea76, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData dog() =>
       const IconData(0xeaa7, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData envelope() =>
@@ -50,6 +52,8 @@ abstract final class PhosphorIcons {
       const IconData(0xebdd, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData mapPin() =>
       const IconData(0xebe0, fontFamily: 'PhosphorRegular', matchTextDirection: true);
+  static IconData mapTrifold() =>
+      const IconData(0xebe2, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData paperPlaneRight() =>
       const IconData(0xec47, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData pencilSimple() =>
