@@ -141,7 +141,9 @@ Uint8List? makeMapThumb(Uint8List bytes) {
         edge: kMapThumbEdge,
         ladder: const [70, 55, 40],
         maxBytes: kMaxMapThumbBytes);
-  } on FormatException {
+  } catch (_) {
+    // Not just FormatException: the image package throws RangeError and
+    // friends on truncated or junk bytes. The thumbnail is optional.
     return null;
   }
 }
