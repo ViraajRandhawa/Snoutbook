@@ -143,8 +143,8 @@ Every answer is pre-written in [data-declarations.md](data-declarations.md), der
 |---|---|
 | App access | Reviewers need credentials — give them the demo account from [listing-copy.md](listing-copy.md) § App Review notes. **Every feature is behind sign-in**; without this it is rejected as broken |
 | Ads | Contains no ads |
-| Content rating | [data-declarations.md § content rating](data-declarations.md#content-rating-questionnaire). Expect Teen/PEGI 12 — **declare the chat rooms**; "no user interaction" is the most common cause of a post-launch rating dispute |
-| Target audience | 13+. Not designed for children; do not opt into Families |
+| Content rating | [data-declarations.md § content rating](data-declarations.md#content-rating-questionnaire). Expect Teen/PEGI 12 — **declare the comments**; "no user interaction" is the most common cause of a post-launch rating dispute |
+| Target audience | **18+** (the [terms](terms-of-use.md) require 18 or older; DPDP treats under-18s as children, [launch-compliance](launch-compliance.md) row 21). Not designed for children; do not opt into Families |
 | Data safety | [data-declarations.md § Play Data Safety](data-declarations.md#google-play--data-safety-form). Deletion URL from Phase 2 |
 | Government apps | No |
 | Financial features | None |

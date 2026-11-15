@@ -1,107 +1,159 @@
 # Snoutbook — Privacy Policy
 
-> **Purpose:** The public privacy policy. Both stores require this to be reachable at a public URL *before* submission, and the URL is entered in App Store Connect and the Play Console.
-> **Class:** Stable (published artifact) · **Status:** Placeholders filled — needs one owner read-through and the scan-history fix below, then publishing
-> **Up:** [Store Submission](README.md) · **Canonical source of the facts stated here:** [Security § privacy commitments](../../02-architecture/security.md#privacy-commitments)
+> **Purpose:** The public privacy policy. Both stores require it at a public URL before submission, and Apple also requires a link to it inside the app (guideline 5.1.1(i)). The published copy is [site/privacy.html](site/privacy.html), which must say the same thing.
+> **Class:** Stable (published artifact) · **Status:** Rewritten 2026-11-16 by Snoutbook 5 (map, comments, Grievance Officer, DPDP, retention). Waiting for Vortex's read-through and the decisions in [launch-compliance.md § What only Vortex can do](launch-compliance.md#what-only-vortex-can-do)
+> **Up:** [Store Submission](README.md) · **Canonical source of the facts stated here:** [Security § privacy commitments](../../02-architecture/security.md#privacy-commitments) · the map facts are Snoutbook 6's ([ADR-0023 on `feat/dog-map`])
 
 ---
 
-> **Owner decisions filled 2026-08-01, operator name corrected 2026-08-07:** operator = **Viraaj Randhawa** as an individual, jurisdiction = India, contact = `viraajrandhawa27@gmail.com`, effective date = 2026-08-07 (bumped when publication slipped from 1 August). Bump it again if publication slips further.
+> **Notes for whoever edits this next**
 >
-> ⚠️ **The name this file carried until 2026-08-07 was wrong.** It read *Navneet Randhawa*, taken from the repo's git author rather than from the Play account — the note that flagged the mismatch ("the contact address is a different name") was correct, and the answer was that the git author, not the contact address, was the odd one out. The legal name on the Google Play Developer account is **Viraaj Randhawa**, confirmed by the owner. Play publishes that name on the listing, so a policy naming anyone else is a controller mismatch, not a typo. If this file is ever edited to name a different operator, check the Play account first.
->
-> **⚠️ One statement below is not yet true of the code — resolve before publishing.** "Deleting your data" promises we delete *your scan history and scan photos*, and the collection table lists *Scan history* as data we hold. Neither is implemented: nothing writes the `scans` collection yet (F-011), and when it does, `_deleteScans` deletes from Cloud Storage, which `storage.rules` denies outright (`allow update, delete: if false`) — deletion would fail at its first step. Either land F-011 plus a Storage rule that permits a user to delete their own scan photos, or cut the two scan claims from this policy until it ships.
->
-> This is written to match what the code actually does as of 2026-07-31. If the app's data behaviour changes, this file changes in the same commit. Nothing here is legal advice — if Snoutbook takes payments, adds analytics, or expands beyond a pilot, have a lawyer read it.
+> - **Operator:** **Viraaj Randhawa**, as an individual; jurisdiction India. The Google Play account's legal name was confirmed by the owner on 2026-08-07. Play and Apple publish it, so the policy must name the same person.
+> - **Grievance Officer (IT Rules 3(2)(a)):** defaults to the same person and email. Vortex confirms it.
+> - **The map section describes `feat/dog-map`.** Publish this version when the map ships, not before. Until then the live site keeps the old text, which has no map.
+> - **Scan history is gone from this version.** Nothing writes `scans/` (F-011 is unbuilt). A scan photo is sent to the recognition service and not stored. If F-011 ships, add it back, and add a Storage rule that lets a person delete their own scan photos.
+> - **Sign in with Apple revocation** is coded but only works once Firebase holds the Apple key ([app-store-runbook](app-store-runbook.md) compliance row 2). Fix that before publishing the sentence that says we tell Apple.
+- **"18 and over"** follows the DPDP definition of a child. It needs a confirmation step in the app ([launch-compliance](launch-compliance.md) row 21).
+> - **Change this file in the same commit as any change to what data the app collects**, and bump the effective date. Not legal advice.
 
 ---
 
-**Effective date:** 7 August 2026
-**Who runs Snoutbook:** Viraaj Randhawa ("we", "us")
-**Contact:** viraajrandhawa27@gmail.com
+**Effective date:** 16 November 2026 *(change to the publication date)*
+**Who runs Snoutbook:** Viraaj Randhawa ("we", "us"), India
+**Contact and Grievance Officer:** Viraaj Randhawa — viraajrandhawa27@gmail.com
 
 ## The short version
 
-Snoutbook gives community dogs — especially India's street dogs — a lasting identity, so a dog someone names today can be recognised by someone else tomorrow.
+Snoutbook gives community dogs, especially India's street dogs, a lasting identity, so a dog someone names today can be recognised by someone else tomorrow.
 
-- **Dogs are public. People are not.** Dog profiles are visible to everyone using Snoutbook. Your personal details are not.
-- We collect the **minimum** we need: an account, the photos you take of dogs, and a **rough** area (about a 5 km square) — never your precise location, and never a history of where you have been.
-- **We do not track you, show you ads, or sell or share your data with data brokers.**
-- You can **delete your account** from inside the app at any time.
+- **Dogs are public. People are not.** Anyone can see dog profiles. Your own details stay private, except the display name you choose.
+- We collect **as little as we can**: your account, the dog photos you add, what you write, and **rough** locations. We never keep your exact location or a history of where you have been.
+- **No ads, no tracking, no analytics, and we do not sell your data.**
+- You can **delete your account** inside the app at any time.
+- Snoutbook is for people **aged 18 and over**.
 
 ## What we collect, and why
 
-| What | Why | Who can see it |
-|---|---|---|
-| Email address | To create and secure your account (via Google Firebase Authentication or Google Sign-In) | Only you and us |
-| Account ID | To link the dogs you register and the scans you make to your account | Only you and us |
-| Display name | Shown as the attribution on dogs you register ("Registered by …") and next to your comments | Everyone using Snoutbook |
-| Photos of dogs | To create a dog's profile and to recognise that dog again | Dog photos are **public**; photos you take during a scan are private to you |
-| Approximate area | To tell apart look-alike dogs in different neighbourhoods | A dog's rough area is public; your scan location is never stored |
-| Comments | To show what people have said about a dog on its profile | Everyone signed in to Snoutbook |
-| Scan history | So you can look back at dogs you have met | **Private to you** |
+| What | Why we need it | Who can see it | How long we keep it |
+|---|---|---|---|
+| **Email address** | To create your account and let you sign in (email and password, Google, or Apple). If you use "Hide my email" with Apple, we get Apple's relay address, not your real one | Only you and us | Until you delete your account |
+| **Account ID** | A random code that links your dogs, comments and settings to you | Only us | Until you delete your account |
+| **Display name** | Shown as "Registered by …" on dogs you add and next to your comments | Anyone who sees those dogs or comments | Until you change it or delete your account |
+| **Dog photos and details** (name, notes, a place label such as "near the temple") | To make a dog's profile and to recognise the dog again | **Anyone**, even without an account | As long as the dog is on Snoutbook, even after you leave (see below) |
+| **A dog's rough area** | To tell apart look-alike dogs in different places. It is a square about **5 km** across | **Anyone**, even without an account | As long as the dog is on Snoutbook |
+| **Map pins** | To show where a dog can be found | Everyone signed in to Snoutbook | Street dogs: 28 days after the pin was last placed. Pets: until you turn the pin off. Details below |
+| **Comments** | To show what people have said about a dog | Everyone signed in to Snoutbook | Until you delete them or your account |
+| **Your block list** | To hide comments from people you blocked | Only you | Until you unblock them or delete your account |
+| **Reports you send** | To review a comment or dog you reported. We keep a copy of the reported text | Only us | Up to 1 year, then deleted |
+| **Technical logs** | Our cloud provider records requests to our services, which can include your IP address, to keep things running and secure | Only us and Google | About 30 days |
 
-We do **not** collect: precise/GPS location, contacts, your photo library beyond the images you pick, health data, financial data, advertising identifiers, or any tracking identifier.
+We do **not** collect: your exact location or location history, your contacts, photos you don't pick, health or money details, advertising IDs, or any tracking ID.
 
-## How location works — precisely
+## Location, exactly
 
-This is the part people most often get wrong about apps like this, so here it is in detail:
+Location is **optional**. If you say no, everything still works; matching is a little less accurate and the map can't centre on you.
 
-- If you allow location, we convert your position into a **geohash of precision 5** — a grid cell roughly **5 km across** — and keep only that cell.
-- Your exact coordinates are **never stored** and never leave your device in usable form.
-- The area attached to a **scan** is used only to rank candidate dogs at the moment of the scan, and is then **discarded**. It is not saved.
-- We keep **no location history** for any person.
-- **Photos are stripped of EXIF metadata (including any embedded GPS) on your device, before upload.**
-- Location is **optional**. Decline it and everything still works; matching is slightly less precise.
+- **A dog's rough area.** When you register a dog, your phone turns its position into a square about **5 km** across. Only that square is saved. Your exact position never leaves the phone.
+- **When you scan a dog,** the same rough square is used once, to rank which dogs to show you, and then thrown away. It is not saved.
+- **Your own position on the map** is shown as a dot on your phone only. It is **never saved, sent to us, or logged.**
+- **We keep no location history for anyone.**
+- **Photos have their location data (EXIF, including GPS) removed on your phone before upload.**
 
-## Photos
+## The map
 
-- Photos you take or choose are uploaded to Google Cloud Storage and sent to our recognition service to find the dog's face/body and produce a mathematical "fingerprint" (an embedding) used for matching.
-- **Dog profile photos are public** — that is the point of the product: anyone who meets that dog should be able to recognise it.
-- **Scan photos are private to you.**
-- Please **photograph the dog, not people.** We ask you to fill the frame with the dog. If a person is incidentally in a photo you upload for a dog profile, that photo is public. If you upload something you shouldn't have, contact us and we will remove it.
-- We may use photos submitted to Snoutbook to improve the accuracy of our dog-recognition models. We do not use them for any other purpose, and we do not sell them.
+The map shows dogs where people can find them. A dog is on the map only while its map pin exists.
+
+- **Where the pin goes.** When you register a dog or update its pin, your phone works out a small square around where you are standing and sends **only that square**, never your exact position. The pin is drawn in the middle of the square.
+  - **Street dogs:** a square about **150 m** across.
+  - **Pets:** a larger box about **1.2 km by 0.6 km**, so it doesn't point to a home.
+- **What a pin holds:** the square, whether the dog is a street dog or a pet, the dog's name, an optional small photo (96 pixels, location data removed), and the time it was placed. It does **not** hold your account ID, your exact position, or anything about your phone.
+- **Who can see pins:** anyone signed in to Snoutbook. Only the person who registered the dog can place or change its pin.
+- **Street dogs are on the map by default.** You can turn this off for any dog you registered. A street dog's pin is deleted **28 days** after it was last placed, so stale pins disappear (usually within a day of that).
+- **Pets are off the map by default.** If you turn a pet's pin on, the app warns you first, because it shows roughly where the pet lives. A pet's pin stays until you turn it off.
+- **A pin is deleted at once** when you turn "Show on map" off, archive the dog, change it between street dog and pet, or delete your account.
+- **One thing to know:** the dog's profile says who registered it, and a pin shows when it was placed. Someone could work out that **you** were near that spot at that time. If that worries you, turn the pin off.
+- **Map images** come from **OpenFreeMap**, run by Hyperknot Software Kft. (Hungary). To draw the map, your phone asks OpenFreeMap for the map images of the area you are looking at. Like any website, it sees your phone's IP address when it does. OpenFreeMap says it keeps no IP addresses in its normal logs, keeps error logs with IP addresses for 7 days, may keep IP addresses for up to 30 days during an attack, and may use Cloudflare to deliver the images. We send OpenFreeMap nothing else. Map data © OpenStreetMap contributors.
+
+## Photos and recognition
+
+- Photos you add to a dog are stored on Google Cloud Storage and sent to **our own recognition service**. It finds the dog in the photo and makes a "fingerprint" (a list of numbers) used to recognise the dog again.
+- When you **scan** a dog, the photo is sent to the same service, compared, and **not stored**.
+- The recognition service runs **open-source models on servers we control**. We do **not** send your photos or data to any outside AI company.
+- **Dog profiles and their photos are public**, even to people without an account. That is the point: anyone who meets the dog should be able to recognise it.
+- **Photograph the dog, not people.** If a person ends up in a dog's photo, that photo is public. If you uploaded something you shouldn't have, tell us and we will remove it.
+- We may use photos added to Snoutbook to make dog recognition more accurate. We don't use them for anything else and we don't sell them.
 
 ## Comments
 
-You can leave comments on a dog's profile. Anyone signed in to Snoutbook can read them. Do not post personal information about yourself or anyone else. Display names are **not verified**, so treat them with the same caution as any public forum. You can delete your own comments, block other people, and report comments or dog profiles to us. We review every report and remove what breaks the comment rules.
+Anyone signed in can read the comments on a dog's profile. Don't post your own or anyone else's personal details. Display names are **not checked**, so treat them as you would on any public forum. You can delete your own comments, block people, and report comments or dog profiles to us. The [Terms of Use](site/terms.html) have the rules and what happens when they are broken.
 
-## Who else is involved
+## Who else handles your data
 
-Snoutbook runs on **Google Firebase** and **Google Cloud** (Authentication, Firestore, Cloud Storage, Cloud Run), which process data on our behalf as our service providers. Google's handling of that data is governed by Google's own privacy terms. If you sign in with Google, Google Sign-In is used for authentication.
+| Who | What they do for us | Where |
+|---|---|---|
+| **Google (Firebase and Google Cloud)** | Sign-in, our database, photo storage, the recognition service, technical logs. They act on our instructions under Google's own privacy terms | Database, photos and recognition: Mumbai, India. Sign-in records: Google's global servers |
+| **Google Sign-In / Sign in with Apple** | Only if you choose them to sign in | Google's / Apple's servers |
+| **OpenFreeMap** | Map images (see "The map") | Hungary, possibly through Cloudflare |
 
-We use **no** analytics SDK, **no** crash-reporting SDK, **no** advertising SDK, and **no** third-party trackers.
+We use **no** analytics, crash-reporting or advertising tools, and **no** trackers. We do not sell or rent your data. We would share it with the police or a court only when Indian law requires it.
 
 ## Deleting your data
 
-You can delete your account from inside the app (Settings → Delete account) or by emailing `viraajrandhawa27@gmail.com`.
+Delete your account in the app (**Settings → Delete account**) or email us at viraajrandhawa27@gmail.com.
 
 When you delete your account, we delete:
 
-- your scan history and scan photos;
+- your map pins (first, before anything else);
+- your comments (their text and your name; the dog's page shows "Comment deleted.");
 - your user record and your block list;
-- your Google/Firebase authentication record — you can no longer sign in.
+- your sign-in record, so you can no longer sign in. If you used Sign in with Apple, we also tell Apple to cut the link.
 
-**Two things deliberately survive, and you are told this before you confirm:**
+**One thing stays, and the app tells you before you confirm:** **dogs you registered stay on Snoutbook** with their photos. A dog belongs to the neighbourhood, not to one person. Your name is removed and the dog shows "Registered by a neighbour".
 
-1. **Dogs you registered stay.** A dog is a community identity, not your personal content — if a dog's profile vanished when its registrant left, the neighbourhood would lose the dog. Your name is removed from it; the attribution becomes "a neighbor".
-2. **Your comments are removed.** Their text and your name are deleted. The comment shows as "Comment deleted." under the dog.
-
-## Children
-
-Snoutbook is not directed at children under 13 (or the minimum age in your country), and we do not knowingly collect their data. If you believe a child has created an account, email us and we will delete it.
-
-## Security
-
-Data is transmitted over HTTPS and stored in Google Cloud. Access to dog and user records is enforced by server-side security rules. No system is perfectly secure; Snoutbook is an early-stage product run by a small team, and you should not put anything in it you would be harmed by seeing in public.
+Backups and logs held by Google may keep copies for a short time (logs about 30 days) before they are overwritten.
 
 ## Your rights
 
-Depending on where you live, you may have the right to access, correct, export, or delete your personal data, and to object to certain processing. Email `viraajrandhawa27@gmail.com` and we will respond within 30 days. You may also complain to your local data-protection authority.
+Under Indian law (the Digital Personal Data Protection Act 2023) and other laws that may apply to you, you can ask us to:
+
+- **tell you** what personal data we hold about you and how we use it;
+- **correct** or update it (you can change your display name in the app yourself);
+- **delete** it (you can delete your account in the app yourself);
+- **name someone** to act for you if you die or can't act for yourself.
+
+You can also **complain** to us (see "Grievance Officer" below). If you are not happy with our answer, you can complain to the **Data Protection Board of India**.
+
+Email viraajrandhawa27@gmail.com. We reply within **30 days**, and every reply gives you this contact again.
+
+## If something goes wrong
+
+If your personal data is ever exposed by a breach, we will tell you **without delay**: what happened, what it means for you, what we are doing about it, what you can do, and who to contact. We will also report it to the Data Protection Board of India, as the law requires.
+
+## Grievance Officer
+
+Under the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules 2021, our Grievance Officer is:
+
+**Viraaj Randhawa** — viraajrandhawa27@gmail.com
+
+To complain about content on Snoutbook or about how we handle your data, email that address with the subject "Grievance". Say which dog or comment it is about (the dog's name and short ID, or a screenshot) and what is wrong. We will:
+
+- **acknowledge** your complaint within **24 hours**;
+- **resolve** it within **7 days**;
+- act within **36 hours** on a request to remove content that breaks the law or our rules, and within **2 hours** on a complaint that content shows someone in a private or intimate way.
+
+The same person answers questions about your personal data.
+
+## Children
+
+Snoutbook is for people **aged 18 and over**. Indian law treats anyone under 18 as a child, and we do not collect the parent's consent that the law would require. If you are under 18, please don't use Snoutbook. If we learn that someone under 18 has an account, we will delete it. If you think a child has an account, email us.
+
+## Security
+
+Data travels over encrypted connections (HTTPS) and is stored encrypted by Google. Server-side rules decide who can read or change each record. No system is perfectly safe. Snoutbook is a small, early project, so don't put anything in it that would hurt you if it became public.
 
 ## Changes
 
-We will update this policy when the app's data behaviour changes and update the effective date. Material changes will be announced in the app.
+When the app's handling of data changes, we will update this policy and its effective date, and tell you in the app if the change matters.
 
 ## Contact
 

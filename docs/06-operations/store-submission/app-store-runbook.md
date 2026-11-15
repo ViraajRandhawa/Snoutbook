@@ -241,7 +241,7 @@ Typical review: 24–48 hours.
 
 ## Compliance checklist (audited 2026-11-13)
 
-Where the app stands against each App Review requirement it touches. The sections below explain the main risks in more detail.
+Where the app stands against each App Review requirement it touches. The sections below explain the main risks in more detail. **The full legal list, Indian law included, is [launch-compliance.md](launch-compliance.md) (2026-11-16)**; it adds a 🔴 this table lacked: guideline 5.1.1(i) needs a privacy-policy link *inside* the app, and there is none yet.
 
 | # | Requirement | State | What is left |
 |---|---|---|---|
@@ -249,8 +249,8 @@ Where the app stands against each App Review requirement it touches. The section
 | 2 | **5.1.1(v) Account deletion**, including **revoking Sign in with Apple tokens** | ⚠️ Deletion exists and revocation is coded. Revocation only works once Firebase has the Sign in with Apple key | Owner: create the key (Certificates, IDs & Profiles → Keys → + → Sign in with Apple → App ID `com.snoutbook.app`) and keep the `.p8` with the signing files; a session then sets team ID, key ID and key in Firebase Auth → Apple. Then run the deletion check (Phase 1.1) once per sign-in method |
 | 3 | **2.1 App completeness.** The reviewer must be able to scan | 🔴 Blocked: the AI service has been down since GCP billing closed ([BUG-042](../../07-tracking/bugs.md)) | Pick a new host (Azure for Students, HF PRO, …) and point `defaultAiBaseUrlFor(prod)` at it |
 | 4 | **1.2 User-generated content** (comments on dog profiles, public dog profiles) | ⚠️ Built on PR #8, not deployed: report comments and dog profiles, block, delete-own, an on-device word filter, rules agreed before a first comment with the contact email in them ([ADR-0021](../../02-architecture/decisions/ADR-0021-dog-comments-replace-chat.md)) | Deploy rules, indexes and the build together. Someone checks `reports/` daily (Apple expects action within 24 h) |
-| 5 | **5.1.1 / 5.1.2 Privacy policy + App Privacy labels** | ⚠️ The policy is live and the labels are drafted in [data-declarations.md](data-declarations.md) | Add Sign in with Apple (name + email, possibly a private relay address) to the policy and labels. Enter the labels in App Store Connect |
-| 6 | **Age rating.** Apple's 2025 questionnaire (4+ / 9+ / 13+ / 16+ / 18+; 12+ no longer exists) | ⚠️ data-declarations.md still expects "12+" | Answer the new questionnaire honestly: comments from strangers, public dog locations. Expect **13+** or higher |
+| 5 | **5.1.1 / 5.1.2 Privacy policy + App Privacy labels** | ⚠️ Policy rewritten 2026-11-16 (Sign in with Apple, comments, map, Grievance Officer, retention), not yet published; labels updated in [data-declarations.md](data-declarations.md). **No in-app link to the policy yet** ([launch-compliance](launch-compliance.md) row 4) | Add Privacy + Terms links to Settings (code). Copy `site/` to `pawid-site` when the map ships. Enter the labels in App Store Connect |
+| 6 | **Age rating.** Apple's 2025 questionnaire (4+ / 9+ / 13+ / 16+ / 18+; 12+ no longer exists) | 👤 [data-declarations.md](data-declarations.md#content-rating-questionnaire) updated (12+ removed) | Answer the new questionnaire honestly: comments from strangers, public dog locations and map pins. Expect **13+** or higher; if the 18+ rule is kept ([launch-compliance](launch-compliance.md) row 21), pick the highest rating offered |
 | 7 | **EU Digital Services Act** trader status | ❓ Owner decision | Declare trader (contact details shown publicly in the EU) or non-trader, or leave the EU out of availability |
 | 8 | **Export compliance** | ✅ `ITSAppUsesNonExemptEncryption = false` in Info.plist; build 71 needed no questions | — |
 | 9 | **Privacy manifest, SDK signatures, Xcode 26 SDK** | ✅ `PrivacyInfo.xcprivacy` is in the bundle (CI checks), and CI builds on Xcode 26 | Raise the deployment target to iOS 15 before April 2027 (upload warning 90068) |

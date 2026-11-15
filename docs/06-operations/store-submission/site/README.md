@@ -1,17 +1,24 @@
 # The public Snoutbook site — source
 
-> **Purpose:** The three pages both stores require to be reachable by an anonymous visitor, ready to publish. This folder is the *source*; the published copy lives in a separate **public** repo.
+> **Purpose:** The pages both stores require to be reachable by an anonymous visitor, ready to publish. This folder is the *source*; the published copy lives in a separate **public** repo.
 > **Class:** Stable (published artifact) · **Status:** Written 2026-08-01, **not yet published**
 > **Up:** [Store Submission](../README.md) · **Canonical policy text:** [privacy-policy.md](../privacy-policy.md)
 
-Three static pages, no build step, no Jekyll, no external requests:
+Four static pages, no build step, no Jekyll, no external requests:
 
 | File | Becomes | Why a store needs it |
 |---|---|---|
 | `index.html` | `…/pawid-site/` | App Store Connect's **Support URL** is a required field |
 | `privacy.html` | `…/pawid-site/privacy.html` | **Privacy Policy URL** — required by both stores; a 404 is a rejection |
+| `terms.html` | `…/pawid-site/terms.html` | Terms of use and community rules: the user agreement the IT Rules 2021 require us to publish, and what App Review expects for user content (added 2026-11-16) |
 | `delete-account.html` | `…/pawid-site/delete-account.html` | Play's **Data deletion URL**, which is required *in addition to* the in-app route |
 | `style.css` | — | One stylesheet, app palette, light + dark |
+
+## Keep the pages in step with the source
+
+`privacy.html` and `terms.html` were generated on 2026-11-16 from [privacy-policy.md](../privacy-policy.md) and [terms-of-use.md](../terms-of-use.md); each page says so in a comment at the top. Edit the Markdown first, then carry the same change into the HTML in the same commit. `index.html` and `delete-account.html` are hand-written; they repeat a few facts (the map pin sizes, what deletion removes, the Grievance Officer), so check them too.
+
+**Don't publish the 2026-11-16 pages before the map ships.** They describe the map. Until then, the live site keeps the August pages.
 
 ## Publish it
 
