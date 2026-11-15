@@ -41,6 +41,11 @@ class _FakePins implements MapPinRepository {
     asked.add(prefix);
     return [for (final p in pins) if (p.cell.startsWith(prefix)) p];
   }
+
+  // The map screen only reads; the profile's controls write.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
 }
 
 final _now = DateTime.utc(2026, 11, 16, 12);
