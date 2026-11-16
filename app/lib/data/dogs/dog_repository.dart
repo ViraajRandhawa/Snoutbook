@@ -240,7 +240,7 @@ class FirestoreDogRepository implements DogRepository {
       // against firestore.rules' 900,000-char cap, and every dog in the list
       // view downloads this field on every scan. Null (an unencodable or
       // stubbornly large frame) simply omits the hero.
-      if (heroB64 != null) 'photoBase64': heroB64,
+      'photoBase64': ?heroB64,
       'registeredBy': registeredBy,
       // Server timestamp so ordering is authoritative regardless of device clocks.
       'createdAt': FieldValue.serverTimestamp(),
