@@ -94,6 +94,10 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<void> archiveDog(String dogId) async {}
+  @override
+  Future<void> restoreDog(String dogId) async {}
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or

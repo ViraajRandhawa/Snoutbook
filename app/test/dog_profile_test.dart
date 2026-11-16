@@ -12,8 +12,9 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/application/identity_line.dart';
 import 'package:pawid/core/theme/app_theme.dart';
-import 'package:pawid/features/dog_profile/presentation/delete_dog.dart';
+import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
 
@@ -31,11 +32,13 @@ Dog _dog({
   String registeredBy = 'alice',
   String? notes,
   String status = 'active',
+  DateTime? archivedAt,
 }) =>
     Dog(
       id: id,
       name: name,
       status: status,
+      archivedAt: archivedAt,
       sex: sex,
       ageBand: ageBand,
       earNotch: earNotch,
@@ -50,7 +53,9 @@ class _FakeDogRepository implements DogRepository {
   final List<Dog> _dogs;
 
   @override
-  Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
+  // Like the real query: only active dogs.
+  Stream<List<Dog>> watchDogs() =>
+      Stream.value(_dogs.where((d) => !d.isArchived).toList());
 
   @override
   Future<String> registerDog(DogDraft draft,
@@ -79,6 +84,12 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<void> archiveDog(String dogId) async => archived.add(dogId);
+  final restored = <String>[];
+  @override
+  Future<void> restoreDog(String dogId) async => restored.add(dogId);
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.isArchived).toList());
 }
 
 class _NamedUserRepository implements UserRepository {
@@ -103,6 +114,7 @@ Widget _app(
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
   _FakeDogRepository? repo,
+  Widget? home,
 }) {
   return ProviderScope(
     overrides: [
@@ -136,7 +148,7 @@ Widget _app(
           ref.watch(authControllerProvider);
           return child!;
         },
-        child: DogProfileScreen(dogId: route),
+        child: home ?? DogProfileScreen(dogId: route),
       ),
     ),
   );
@@ -262,8 +274,9 @@ void main() {
     });
   });
 
-  // Round 2 (2026-11-16): an easy-to-find delete for the owner, which archives.
-  group('delete a dog', () {
+  // Round 2 (2026-11-16): "Remove dog" for the owner. It archives at once;
+  // photos and comments go for good after 30 days; restore until then.
+  group('remove a dog', () {
     Future<void> pump(WidgetTester tester, Widget w) async {
       tester.view.physicalSize = const Size(810, 2200);
       tester.view.devicePixelRatio = 1.0;
@@ -272,66 +285,130 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the owner finds "Delete this dog" in the app bar menu',
+    Future<void> openRemove(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove dog'));
+      await tester.pumpAndSettle();
+    }
+
+    final twoDaysAgo = DateTime.now().subtract(const Duration(days: 2));
+
+    testWidgets('the owner finds "Remove dog" in the app bar menu',
         (tester) async {
       await pump(tester, _app(_dog(), viewerUid: 'alice'));
       await tester.tap(find.byTooltip('Options for Bruno'));
       await tester.pumpAndSettle();
-      expect(find.text('Delete this dog'), findsOneWidget);
+      expect(find.text('Remove dog'), findsOneWidget);
     });
 
-    testWidgets('a visitor gets no delete, only the report menu',
+    testWidgets('a visitor gets no remove, only the report menu',
         (tester) async {
       await pump(tester, _app(_dog(), viewerUid: 'bob'));
       expect(find.byTooltip('Options for Bruno'), findsNothing);
-      expect(find.byType(OwnerDogMenu), findsOneWidget); // present, but empty
     });
 
-    testWidgets('the confirm says what happens to photos, comments and the pin',
+    testWidgets('the confirm says what goes now, what goes in 30 days, and how to undo',
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await tester.tap(find.byTooltip('Options for Bruno'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete this dog'));
-      await tester.pumpAndSettle();
+      await openRemove(tester);
 
-      expect(find.text('Delete Bruno?'), findsOneWidget);
-      for (final label in ['MAP PIN', 'SCANS', 'MY DOGS', 'PHOTOS', 'COMMENTS']) {
+      expect(find.text('Remove Bruno?'), findsOneWidget);
+      for (final label in ['RIGHT AWAY', 'IN 30 DAYS', 'UNTIL THEN']) {
         expect(
             find.descendant(
                 of: find.byType(AlertDialog), matching: find.text(label)),
             findsOneWidget,
             reason: label);
       }
-      // Honest about what V1 keeps: nothing is claimed as erased.
-      expect(find.textContaining('Kept, not erased'), findsNWidgets(2));
+      expect(find.textContaining('Off the map, scans, search and My Dogs'),
+          findsOneWidget);
+      expect(find.textContaining('Photos and comments are deleted for good'),
+          findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(repo.archived, isEmpty);
     });
 
-    testWidgets('confirming archives the dog', (tester) async {
+    testWidgets('confirming removes the dog, and Undo restores it',
+        (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await tester.tap(find.byTooltip('Options for Bruno'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete this dog'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete Bruno'));
+      await openRemove(tester);
+      await tester.tap(find.text('Remove Bruno'));
       await tester.pumpAndSettle();
       expect(repo.archived, ['d1']);
-      expect(find.text('Bruno was deleted.'), findsOneWidget);
+      expect(find.text('Bruno was removed.'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(repo.restored, ['d1']);
     });
 
-    testWidgets('an archived dog offers no delete and takes no new comments',
+    testWidgets('a removed dog: the owner can restore it, nobody can comment',
         (tester) async {
-      await pump(
-          tester, _app(_dog(status: 'archived'), viewerUid: 'alice'));
-      expect(find.byTooltip('Options for Bruno'), findsNothing);
+      final dog = _dog(status: 'archived', archivedAt: twoDaysAgo);
+      final repo = _FakeDogRepository([dog]);
+      await pump(tester, _app(dog, viewerUid: 'alice', repo: repo));
       expect(find.text('ARCHIVED'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Add a comment'), findsNothing);
+
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove dog'), findsNothing);
+      await tester.tap(find.text('Restore dog'));
+      await tester.pumpAndSettle();
+      expect(repo.restored, ['d1']);
+      expect(find.textContaining('Bruno is back'), findsOneWidget);
+    });
+
+    testWidgets('past 30 days there is nothing left to restore',
+        (tester) async {
+      final dog = _dog(
+          status: 'archived',
+          archivedAt: DateTime.now().subtract(const Duration(days: 31)));
+      await pump(tester, _app(dog, viewerUid: 'alice'));
+      expect(find.byTooltip('Options for Bruno'), findsNothing);
+    });
+
+    testWidgets('My Dogs lists removed dogs at the bottom, with Restore',
+        (tester) async {
+      final gone = _dog(
+          id: 'd2', name: 'Kaalu', status: 'archived', archivedAt: twoDaysAgo);
+      final repo = _FakeDogRepository([_dog(), gone]);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice', repo: repo, home: const MyDogsScreen()));
+
+      expect(find.text('Bruno'), findsOneWidget);
+      expect(find.text('REMOVED'), findsOneWidget);
+      expect(find.text('Kaalu'), findsOneWidget);
+      expect(find.textContaining('Deleted for good on'), findsOneWidget);
+      // The active row comes first.
+      expect(tester.getTopLeft(find.text('Bruno')).dy,
+          lessThan(tester.getTopLeft(find.text('REMOVED')).dy));
+
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(repo.restored, ['d2']);
+    });
+
+    testWidgets('My Dogs: swipe left on a row opens the same confirm',
+        (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice', repo: repo, home: const MyDogsScreen()));
+      await tester.drag(find.text('Bruno'), const Offset(-500, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove Bruno?'), findsOneWidget);
+      await tester.tap(find.text('Remove Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.archived, ['d1']);
     });
 
     testWidgets('the confirm holds at 1.5x Dynamic Type', (tester) async {
@@ -345,7 +422,7 @@ void main() {
               .copyWith(textScaler: const TextScaler.linear(1.5)),
           child: child!,
         ),
-        home: Scaffold(body: DeleteDogDialog(dog: _dog())),
+        home: Scaffold(body: RemoveDogDialog(dog: _dog())),
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

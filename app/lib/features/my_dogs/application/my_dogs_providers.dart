@@ -25,3 +25,10 @@ final myDogsProvider = Provider<AsyncValue<List<Dog>>>((ref) {
             : dogs.where((d) => d.registeredBy == user.uid).toList(),
       );
 });
+
+/// The signed-in user's removed dogs (round 2): restorable for 30 days.
+final removedDogsProvider = StreamProvider.autoDispose<List<Dog>>((ref) {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return Stream.value(const <Dog>[]);
+  return ref.watch(dogRepositoryProvider).watchRemovedDogs(user.uid);
+});

@@ -57,6 +57,10 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<void> archiveDog(String dogId) async {}
+  @override
+  Future<void> restoreDog(String dogId) async {}
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
 }
 
 /// Records `ensureProfile` calls so tests can assert the `users/{uid}`

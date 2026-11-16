@@ -99,13 +99,21 @@ abstract class DogRepository {
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
 
-  /// The owner's "Delete this dog" (round 2, 2026-11-16). V1 has no hard
-  /// delete of an identity (data-model.md § deletion semantics, Q-005), so this
-  /// archives: the dog leaves My Dogs, scan results, search and the map, and
-  /// its photos and comments are kept. The map pin goes in the same batch,
+  /// The owner's "Remove dog" (round 2, 2026-11-16). Archives at once: the
+  /// dog leaves My Dogs, scan results, search and the map, and `archivedAt`
+  /// starts a 30-day clock after which a server job deletes its photos and
+  /// comments for good (Vortex's ruling). The map pin goes in the same batch,
   /// which the rules require (`pinInStep`); deleting a pin that isn't there is
   /// a no-op, so this is safe for a dog that was never on the map.
-  Future<void> archiveDog(String dogId);
+    Future<void> archiveDog(String dogId);
+
+  /// Brings a removed dog back within its 30 days (the rules refuse it after).
+  /// The map pin is not recreated: where the dog was seen lived only in the
+  /// pin, so the owner puts it back on the map from the profile.
+  Future<void> restoreDog(String dogId);
+
+  /// The owner's removed dogs, for the "Removed" section of My Dogs.
+  Stream<List<Dog>> watchRemovedDogs(String uid);
 }
 
 /// The real repository — the only layer that talks to Firestore for dogs.
@@ -325,10 +333,26 @@ class FirestoreDogRepository implements DogRepository {
       ..delete(_db.collection('mapPins').doc(dogId))
       ..update(_dogs.doc(dogId), {
         'status': 'archived',
+        'archivedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
     await batch.commit();
   }
+
+  @override
+  Future<void> restoreDog(String dogId) => _dogs.doc(dogId).update({
+        'status': 'active',
+        'archivedAt': FieldValue.delete(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => _dogs
+      .where('registeredBy', isEqualTo: uid)
+      .where('status', isEqualTo: 'archived')
+      .limit(50)
+      .snapshots()
+      .map((snap) => snap.docs.map(Dog.fromDoc).toList());
 
   @override
   Future<void> addBodyPhotos(

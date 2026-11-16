@@ -11,7 +11,7 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
-import '../../dog_profile/presentation/delete_dog.dart';
+import '../../dog_profile/presentation/remove_dog.dart';
 import '../application/my_dogs_providers.dart';
 
 /// MY DOGS (S-09). Dogs **this user registered** — nobody else's.
@@ -29,6 +29,9 @@ class MyDogsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dogs = ref.watch(myDogsProvider);
+    // Removed dogs sit at the bottom for their 30 days (round 2). A failed or
+    // slow load just leaves the section out; the active list still shows.
+    final removed = ref.watch(removedDogsProvider).value ?? const <Dog>[];
 
     return Scaffold(
       appBar: AppBar(title: const Text('My dogs')),
@@ -49,7 +52,7 @@ class MyDogsScreen extends ConsumerWidget {
           subtitle: 'Check your connection and try again.',
         ),
         data: (list) {
-          if (list.isEmpty) {
+          if (list.isEmpty && removed.isEmpty) {
             return NotebookMessage(
               title: 'No dogs yet',
               subtitle: 'Dogs you register will show up here.',
@@ -60,10 +63,16 @@ class MyDogsScreen extends ConsumerWidget {
               ),
             );
           }
-          return ListView.builder(
+          return ListView(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
-            itemCount: list.length,
-            itemBuilder: (context, i) => _DogRow(dog: list[i]),
+            children: [
+              for (final dog in list) _DogRow(dog: dog),
+              if (removed.isNotEmpty) ...[
+                const _RemovedHeader(),
+                for (final dog in removed) _RemovedRow(dog: dog),
+                const SizedBox(height: AppSpace.xl),
+              ],
+            ],
           );
         },
       ),
@@ -88,13 +97,13 @@ class _DogRow extends ConsumerWidget {
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty) dog.areaLabel!,
     ].join(' · ');
 
-    // Swipe left to delete, or use the row's menu. Either way the confirm
+    // Swipe left to remove, or use the row's menu. Either way the confirm
     // decides; the row then leaves with the dog list, not with the swipe.
     return Dismissible(
       key: ValueKey('dismiss-${dog.id}'),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        await confirmAndDeleteDog(context, ref, dog);
+        await confirmAndRemoveDog(context, ref, dog);
         return false;
       },
       background: Container(
@@ -106,7 +115,7 @@ class _DogRow extends ConsumerWidget {
           children: [
             Icon(PhosphorIcons.trash(), color: t.paper, size: 20),
             const SizedBox(width: 6),
-            Text('Delete', style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
+            Text('Remove', style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
           ],
         ),
       ),
@@ -151,6 +160,96 @@ class _DogRow extends ConsumerWidget {
             OwnerDogMenu(dog: dog),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// "REMOVED", and what that means, above the owner's removed dogs.
+class _RemovedHeader extends StatelessWidget {
+  const _RemovedHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.xl, bottom: AppSpace.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('REMOVED', style: notebookData(t, size: 12)),
+          const SizedBox(height: 4),
+          Text(
+            'Their photos and comments are deleted for good 30 days after you '
+            'removed them. Restore one to bring it back.',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: t.inkMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A removed dog: faded photo, name, when it goes for good, and Restore.
+class _RemovedRow extends ConsumerWidget {
+  const _RemovedRow({required this.dog});
+
+  final Dog dog;
+
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final purgeAt = dog.purgeAt;
+    final restorable = canRestore(dog);
+    final when = purgeAt == null
+        ? 'Removed'
+        : restorable
+            ? 'Deleted for good on ${purgeAt.day} ${_months[purgeAt.month - 1]}'
+            : 'Being deleted';
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: t.rule)),
+      ),
+      child: Row(
+        children: [
+          Opacity(
+            opacity: 0.5,
+            child: DogPhoto(dog: dog, size: 48, borderRadius: 2),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(dog.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(color: t.inkMuted)),
+                Text(when,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: t.inkMuted)),
+              ],
+            ),
+          ),
+          if (restorable)
+            TextButton(
+              onPressed: () => restoreRemovedDog(context, ref, dog),
+              child: Text('Restore', semanticsLabel: 'Restore ${dog.name}'),
+            ),
+        ],
       ),
     );
   }
