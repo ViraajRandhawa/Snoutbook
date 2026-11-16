@@ -24,7 +24,7 @@ Document ID: auto. A dog's public identity.
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | 1–40 chars, required |
-| `status` | string | `active` \| `archived` (archived = hidden from search results, profile reachable by direct link; no hard deletes of identities in V1) |
+| `status` | string | `active` \| `archived` (archived = hidden from search results, profile reachable by direct link; no hard deletes of identities in V1, except a dog its owner removed: deleted for good 30 days after `archivedAt`, [ADR-0027](decisions/ADR-0027-archived-dog-purge.md)). A dog held by an open report is left as a tombstone `{status, archivedAt, purgeHeldAt}` until the report is handled |
 | `sex` | string | `male` \| `female` \| `unknown` |
 | `ageBand` | string | `puppy` \| `adult` \| `senior` \| `unknown` |
 | `temperamentTags` | array\<string\> | controlled vocab: `friendly`, `shy`, `playful`, `food-loving`, `keeps-distance`, `avoid` (vocab changes are decisions) |
@@ -133,6 +133,7 @@ A write-only drop box for reports. Document ID: auto.
 | `reporterId` | string | userId; must equal the caller's uid |
 | `createdAt` | timestamp | server-set |
 | `expireAt` | timestamp | Set by the app to `createdAt` + 358 days; the rules accept 351–365 days from now (a week of phone-clock error). A Firestore **TTL policy** on `reports.expireAt` deletes the report after it passes: the privacy policy promises reports are kept up to a year |
+| `handledAt` | timestamp? | Set by the maintainer (Admin SDK) when the report has been dealt with; clients cannot write it (the create allowlist omits it). A report without it is **open**, and an open report holds its comment, or its whole dog, back from the 30-day purge ([ADR-0027](decisions/ADR-0027-archived-dog-purge.md)) |
 
 **Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid**. A reporter must not be able to list reports, and a reported person must never learn who reported them. The maintainer reads them via the Admin SDK.
 
@@ -168,7 +169,7 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes expired street pins; [ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt` for the 30-day purge, [ADR-0027](decisions/ADR-0027-archived-dog-purge.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes expired street pins; [ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 
@@ -176,3 +177,4 @@ V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `sca
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins expire 28 days after `seenAt` (TTL). An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion (updated 2026-11-16, Vortex's ruling):** the owner's "Remove dog" archives at once and stamps `archivedAt`; 30 days later a server job deletes the photos and comments (the purge job and its ADR are Snoutbook 6's, `feat/archive-purge`). Before that change: V1 had none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.
+- **The 30-day purge ([ADR-0027](decisions/ADR-0027-archived-dog-purge.md)):** a daily Modal job hard-deletes, through the Admin SDK, every dog with `status == 'archived'` and `archivedAt` at least 30 days old: everything under `dogs/{dogId}` at any depth, its `mapPins` doc, then the dog. A comment with an open report stays, and the dog becomes a tombstone until the report is handled. An open report on the dog itself holds all of it. Reports are never deleted by the job. The AI index drops the photos when it is next rebuilt (cold start).
