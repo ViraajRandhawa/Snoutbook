@@ -5,8 +5,8 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import 'main_shell.dart' show ShellTab;
 
-/// The bottom menu under every main screen, left to right: Add dog · My dogs ·
-/// SCAN · Map · You (owner, 2026-11-16). Scan sits in the centre in a slightly
+/// The bottom menu under every main screen, left to right: My dogs · Map ·
+/// SCAN · Add dog · You (owner, 2026-11-16). Scan sits in the centre in a slightly
 /// bigger circle raised a little above the bar. Full width, raised, a 1.5 pt
 /// ink rule on top, a mono uppercase label under each icon; the active tab's
 /// label gets the highlighter swipe.
@@ -29,10 +29,10 @@ class ShellMenu extends StatelessWidget {
   static const scanDiameter = 52.0;
 
   static final _items = <({int branch, IconData icon, String label})>[
-    (branch: ShellTab.addDog, icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
     (branch: ShellTab.myDogs, icon: PhosphorIcons.dog(), label: 'My dogs'),
-    (branch: ShellTab.scan, icon: PhosphorIcons.scan(), label: 'Scan'),
     (branch: ShellTab.map, icon: PhosphorIcons.mapTrifold(), label: 'Map'),
+    (branch: ShellTab.scan, icon: PhosphorIcons.scan(), label: 'Scan'),
+    (branch: ShellTab.addDog, icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
     (branch: ShellTab.you, icon: PhosphorIcons.user(), label: 'You'),
   ];
 

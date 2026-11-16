@@ -18,11 +18,11 @@ Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
 }
 
 void main() {
-  testWidgets('left to right: Add dog, My dogs, Scan, Map, You',
+  testWidgets('left to right: My dogs, Map, Scan, Add dog, You',
       (tester) async {
     await _pump(tester, current: ShellTab.scan);
     final xs = [
-      for (final l in ['ADD DOG', 'MY DOGS', 'SCAN', 'MAP', 'YOU'])
+      for (final l in ['MY DOGS', 'MAP', 'SCAN', 'ADD DOG', 'YOU'])
         tester.getCenter(find.text(l)).dx,
     ];
     for (var i = 1; i < xs.length; i++) {
@@ -36,14 +36,14 @@ void main() {
   testWidgets('each slot selects its own branch, not its position',
       (tester) async {
     final taps = await _pump(tester, current: ShellTab.scan);
-    for (final l in ['ADD DOG', 'MY DOGS', 'SCAN', 'MAP', 'YOU']) {
+    for (final l in ['MY DOGS', 'MAP', 'SCAN', 'ADD DOG', 'YOU']) {
       await tester.tap(find.text(l));
     }
     expect(taps, [
-      ShellTab.addDog,
       ShellTab.myDogs,
-      ShellTab.scan,
       ShellTab.map,
+      ShellTab.scan,
+      ShellTab.addDog,
       ShellTab.you,
     ]);
   });
