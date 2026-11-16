@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -29,11 +30,40 @@ class AiClientException implements Exception {
 /// The service owns band policy ([ADR-0010]) and candidate re-ranking; this
 /// client never re-derives either, it only renders what comes back.
 class AiClient {
-  AiClient(this._httpClient, this._envConfig, this._authRepository);
+  /// [_clock] is for tests of the warm-up throttle.
+  AiClient(
+    this._httpClient,
+    this._envConfig,
+    this._authRepository, [
+    this._clock = DateTime.now,
+  ]);
 
   final http.Client _httpClient;
   final EnvConfig _envConfig;
   final AuthRepository _authRepository;
+  final DateTime Function() _clock;
+
+  /// The service sleeps after ~2 idle minutes on Modal (ADR-0024) and a cold
+  /// start measured 15.5 s from the home server; most of that can pass while
+  /// the person is still framing the photo.
+  static const warmUpInterval = Duration(seconds: 90);
+  DateTime? _lastWarmUp;
+
+  /// Fire-and-forget `GET /v1/healthz` so the service is waking while the
+  /// person frames the photo. At most once per [warmUpInterval]; never throws,
+  /// never blocks, and needs no sign-in (healthz is unauthenticated).
+  void warmUp() {
+    if (_envConfig.aiBaseUrl.isEmpty) return;
+    final now = _clock();
+    final last = _lastWarmUp;
+    if (last != null && now.difference(last) < warmUpInterval) return;
+    _lastWarmUp = now;
+    unawaited(
+      _httpClient
+          .get(Uri.parse('${_envConfig.aiBaseUrl}/v1/healthz'))
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
+  }
 
   /// Cold-start backoff for `503 WARMING_UP` (min-instances=0 means the very
   /// first scan after any idle period hits this) — bounded so a genuinely
@@ -48,6 +78,7 @@ class AiClient {
     required Uint8List photo,
     required List<Dog> candidates,
     String? geohash,
+    String? clientDetection,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException(
@@ -58,6 +89,7 @@ class AiClient {
       photo: photo,
       candidates: candidates,
       geohash: geohash,
+      clientDetection: clientDetection,
       forceRefreshToken: false,
       warmupAttempt: 0,
     );
@@ -67,6 +99,7 @@ class AiClient {
     required Uint8List photo,
     required List<Dog> candidates,
     required String? geohash,
+    String? clientDetection,
     required bool forceRefreshToken,
     required int warmupAttempt,
   }) async {
@@ -85,6 +118,11 @@ class AiClient {
       );
     if (geohash != null) {
       request.fields['geohash'] = geohash;
+    }
+    // The phone already found the dog and [photo] is a crop around it
+    // (ADR-0025, lib/core/images/dog_crop.dart). Old services ignore the field.
+    if (clientDetection != null) {
+      request.fields['clientDetection'] = clientDetection;
     }
 
     final http.StreamedResponse streamed;
@@ -132,6 +170,7 @@ class AiClient {
         photo: photo,
         candidates: candidates,
         geohash: geohash,
+        clientDetection: clientDetection,
         forceRefreshToken: forceRefreshToken,
         warmupAttempt: warmupAttempt + 1,
       );
@@ -143,6 +182,7 @@ class AiClient {
         photo: photo,
         candidates: candidates,
         geohash: geohash,
+        clientDetection: clientDetection,
         forceRefreshToken: true,
         warmupAttempt: warmupAttempt,
       );

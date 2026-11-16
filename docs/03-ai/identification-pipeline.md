@@ -19,6 +19,7 @@ image → [1 detect+gate] → crop → [2 embed] ─→ [3 search] → [4 re-ran
 - **Primary-dog rule:** if multiple dogs detected, take highest `confidence × bbox_area`. One scan identifies one dog ([Known Limitations](../07-tracking/known-limitations.md)).
 - **Gate thresholds** (service config, initial values): dog confidence ≥ 0.5 else `NO_DOG_DETECTED`; bbox ≥ 10% of frame else `LOW_QUALITY/too_small`; Laplacian-variance sharpness on the crop below floor ⇒ `LOW_QUALITY/too_blurry`.
 - Crop is padded ~10% and resized to the embedder's input.
+- **On-device first look (scans, iOS 15+, [ADR-0025](../02-architecture/decisions/ADR-0025-on-device-dog-check.md)):** the app runs Apple Vision with copies of the thresholds above (pinned by `ai-service/tests/test_client_gate_mirror.py`) and answers no-dog / too-small / too-blurry itself, offering "Check it anyway". A found dog is uploaded as a square crop with an optional `clientDetection` box; the service then skips the detector if the box passes its own blur gate and the breed model's dog mass (`client_box_min_dog_mass`), and otherwise runs the detector as usual. `trust_client_detection=false` turns the shortcut off. Indexing never uses a client box.
 - **Writes:** `quality` map (dogConfidence, bboxArea, sharpness) — onto the photo doc (registration) or into the response (scan).
 
 ## Stage 2 — Embedding

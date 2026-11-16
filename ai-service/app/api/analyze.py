@@ -15,6 +15,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from app.api.schemas import AnalyzeResponse
 from app.deps import AuthedUid, PipelineDep
 from app.errors import InvalidImage
+from app.pipeline.client_detection import parse_client_detection
 
 router = APIRouter(tags=["scan"])
 
@@ -28,10 +29,12 @@ async def analyze(
     _uid: AuthedUid,
     image: Annotated[UploadFile, File()],
     geohash: Annotated[str | None, Form()] = None,
+    client_detection: Annotated[str | None, Form(alias="clientDetection")] = None,
 ) -> AnalyzeResponse:
     data = await image.read()
     if not data:
         raise InvalidImage("The image was empty. Please retake and try again.")
     if len(data) > _MAX_IMAGE_BYTES:
         raise InvalidImage("That photo is too large. Please retake and try again.")
-    return pipeline.analyze(data, geohash)
+    # The phone's own detection (ADR-0025); malformed means absent, never a 400.
+    return pipeline.analyze(data, geohash, parse_client_detection(client_detection))

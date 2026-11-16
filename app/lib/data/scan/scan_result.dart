@@ -30,6 +30,7 @@ class ScanResult {
     this.nearby,
     this.serviceHadCandidates = false,
     this.others = const [],
+    this.checkedOnDevice = false,
   });
 
   final ScanOutcome outcome;
@@ -59,6 +60,12 @@ class ScanResult {
   /// "a few dogs look like this" instead of hiding a plausible dog. Never used
   /// on a confident [ScanOutcome.match]: the service vouched for one dog only.
   final List<ScanCandidate> others;
+
+  /// True when the phone itself turned the photo away (no dog, too small, too
+  /// blurry) without asking the AI service (ADR-0025). The phone's detector can
+  /// miss a dog the service would find, so such a result offers "Check it
+  /// anyway", which sends the photo to the service.
+  final bool checkedOnDevice;
 }
 
 /// One dog the service ranked, as the scan result shows it.
