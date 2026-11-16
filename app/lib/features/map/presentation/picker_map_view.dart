@@ -141,7 +141,7 @@ class _PickerMapViewState extends State<PickerMapView> {
       trackCameraPosition: true,
       // The picker sits in a scrolling form: the map, not the page, takes a
       // drag that starts on it.
-      gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+      gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
       },
       myLocationEnabled: false,
