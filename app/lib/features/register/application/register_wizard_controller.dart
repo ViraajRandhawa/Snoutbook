@@ -39,9 +39,14 @@ class WizardState {
     this.breedChosenByUser = false,
     this.kind,
     this.showOnMap,
+    this.draftId = '',
   });
 
   final WizardStep step;
+
+  /// The id this dog will be saved under ([newDogId]), fixed for the life of
+  /// the draft so registering it twice can only ever write one dog.
+  final String draftId;
   final List<Uint8List> bodyPhotos;
 
   final String name;
@@ -123,6 +128,7 @@ class WizardState {
         bodyPhotos: bodyPhotos,
         pinCell: onMap ? pinCell : null,
         geohash: pinCell?.substring(0, kGeohashPrecision),
+        dogId: draftId.isEmpty ? null : draftId,
       );
 
   WizardState copyWith({
@@ -162,15 +168,21 @@ class WizardState {
         breedChosenByUser: breedChosenByUser ?? this.breedChosenByUser,
         kind: kind ?? this.kind,
         showOnMap: resetShowOnMap ? null : (showOnMap ?? this.showOnMap),
+        draftId: draftId,
       );
 }
 
 /// The wizard state machine (F003-T1). autoDispose = leaving the wizard route
 /// discards the draft — abandonment is the *default*, publishing is the
 /// exception that takes an explicit confirm.
+///
+/// Add dog is a tab, and the shell keeps a tab's screen alive, so autoDispose
+/// alone never fires there: a registered draft stayed on the confirm step and
+/// a second tap saved it again (two Fofos, 2026-11-16). [RegisterController]
+/// therefore resets this provider itself after a successful register.
 class RegisterWizardController extends Notifier<WizardState> {
   @override
-  WizardState build() => const WizardState();
+  WizardState build() => WizardState(draftId: newDogId());
 
   void next() {
     if (!state.canProceed) return;

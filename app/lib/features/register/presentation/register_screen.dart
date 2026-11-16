@@ -110,8 +110,25 @@ class _SubmitButton extends ConsumerStatefulWidget {
 class _SubmitButtonState extends ConsumerState<_SubmitButton> {
   bool _locating = false;
 
+  /// Set before the first await so a fast second tap does nothing.
+  bool _tapped = false;
+
   Future<void> _submit() async {
+    if (_tapped) return;
+    _tapped = true;
+    try {
+      await _register();
+    } finally {
+      if (mounted) setState(() => _tapped = false);
+    }
+  }
+
+  Future<void> _register() async {
     final wizard = ref.read(registerWizardProvider);
+    // Taken now: a successful register resets the wizard, which rebuilds this
+    // screen on its first step.
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.maybeOf(context);
     // One fix serves both the map pin and the ~5 km matching area. A failed
     // fix never blocks registering: the dog is saved without a pin and the
     // snackbar says why (ADR-0023 § 3, trade-offs).
@@ -127,9 +144,8 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
     try {
       final id =
           await ref.read(registerControllerProvider.notifier).submit(draft);
-      if (!mounted) return;
       final name = draft.details.name;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(problem == null
               ? '$name is registered. Thank you!'
@@ -139,8 +155,10 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
         ),
       );
       // Add dog is a tab, so "My dogs" underneath and the new dog on top.
-      context.go('/my-dogs');
-      unawaited(context.push('/dog/$id'));
+      if (router != null) {
+        router.go('/my-dogs');
+        unawaited(router.push('/dog/$id'));
+      }
     } catch (_) {
       // The error banner on the confirm step explains; the draft is intact and
       // this button is the retry (AC6).
@@ -149,7 +167,7 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = widget.submitting || _locating;
+    final busy = widget.submitting || _locating || _tapped;
     return FilledButton.icon(
       onPressed: busy ? null : _submit,
       icon: Icon(PhosphorIcons.check()),

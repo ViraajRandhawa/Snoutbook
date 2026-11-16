@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
@@ -59,9 +62,16 @@ class DogDraft {
     this.bodyPhotos = const [],
     this.geohash,
     this.pinCell,
+    this.dogId,
   });
 
   final DogDetails details;
+
+  /// The id the dog will be saved under, made on the phone when the wizard
+  /// starts ([newDogId]). Saving the same draft twice writes the same
+  /// document, so a second tap or a retry can never make a second dog.
+  /// Null lets Firestore pick one.
+  final String? dogId;
   final List<Uint8List> bodyPhotos;
 
   /// Where this dog was registered, as a precision-5 geohash (~4.9 km cell), or
@@ -73,6 +83,29 @@ class DogDraft {
   /// Where to put the dog on the map, already reduced to its kind's cell
   /// (geohash-7 street, geohash-6 pet), or null to leave it off (ADR-0023).
   final String? pinCell;
+}
+
+const _idChars =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+final _idRandom = Random.secure();
+
+/// A new dog id in Firestore's own auto-id shape (20 characters, 62 symbols),
+/// made without a round trip so the wizard can hold it from the start.
+String newDogId() =>
+    String.fromCharCodes(List.generate(
+        20, (_) => _idChars.codeUnitAt(_idRandom.nextInt(_idChars.length))));
+
+/// The inline copies and the hero thumbnail for a set of photos. Pure Dart
+/// image work, so it runs off the UI isolate ([compute]).
+({List<String> inline, String? hero}) _preparePhotos(List<Uint8List> photos) {
+  final inline = <String>[];
+  for (final photo in photos) {
+    final fitted = fitForInline(photo);
+    if (fitted == null) throw const PhotoTooLargeException();
+    inline.add(base64Encode(fitted));
+  }
+  final hero = photos.isEmpty ? null : makeThumbnail(photos.first);
+  return (inline: inline, hero: hero == null ? null : base64Encode(hero));
 }
 
 /// The app's view of dog storage. Presentation/application depend only on this
@@ -182,21 +215,17 @@ class FirestoreDogRepository implements DogRepository {
     DogDraft draft, {
     required String registeredBy,
   }) async {
-    final dogRef = _dogs.doc();
+    // The draft's own id when it has one, so a repeat of the same draft
+    // overwrites instead of adding a dog (the duplicate Fofo, 2026-11-16).
+    final dogRef = _dogs.doc(draft.dogId);
 
-    // Pre-generate photo doc ids so each Storage path is known before any
-    // Firestore write (data-model.md layout), and upload first so a failed
-    // upload leaves nothing public — same all-or-nothing intent as the batch.
     final bodyRefs = [
       for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
     ];
-    final bodyInline = [
-      for (final photo in draft.bodyPhotos) _inlinePhoto(photo),
-    ];
-
-    final hero = draft.bodyPhotos.isEmpty
-        ? null
-        : makeThumbnail(draft.bodyPhotos.first);
+    // Decoding and re-encoding in pure Dart froze the UI on the main isolate.
+    final prepared = await compute(_preparePhotos, draft.bodyPhotos);
+    final bodyInline = prepared.inline;
+    final heroB64 = prepared.hero;
 
     final batch = _db.batch();
     batch.set(dogRef, {
@@ -211,7 +240,7 @@ class FirestoreDogRepository implements DogRepository {
       // against firestore.rules' 900,000-char cap, and every dog in the list
       // view downloads this field on every scan. Null (an unencodable or
       // stubbornly large frame) simply omits the hero.
-      if (hero != null) 'photoBase64': base64Encode(hero),
+      if (heroB64 != null) 'photoBase64': heroB64,
       'registeredBy': registeredBy,
       // Server timestamp so ordering is authoritative regardless of device clocks.
       'createdAt': FieldValue.serverTimestamp(),
@@ -235,7 +264,7 @@ class FirestoreDogRepository implements DogRepository {
           kind: kind,
           name: draft.details.name,
           now: DateTime.now(),
-          thumb: hero == null ? null : mapThumbFromHero(base64Encode(hero)),
+          thumb: heroB64 == null ? null : mapThumbFromHero(heroB64),
         ),
       );
     }
@@ -244,17 +273,16 @@ class FirestoreDogRepository implements DogRepository {
     // leaves nothing public (F-003 AC2), because nothing is written until here.
     await batch.commit();
 
-    // Best-effort, and in parallel (BUG-018): these were awaited one after
-    // another, so registering five photos meant five sequential round-trips to
-    // a scale-to-zero service — the first of which pays a cold start — with the
-    // person watching a spinner the whole time. They are independent calls that
-    // never throw (see AiClient.indexPhoto's doc comment), so there was never a
-    // reason to serialize them.
-    await Future.wait([
+    // Indexing is best-effort and no longer waited for (2026-11-16): the
+    // person watched a spinner through the AI service's cold start (~15 s
+    // measured) for a step that cannot fail the registration. The calls never
+    // throw (AiClient.indexPhoto), and backfill_embeddings.py catches any
+    // that don't land.
+    unawaited(Future.wait([
       for (var i = 0; i < bodyRefs.length; i++)
         _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id,
             _canonicalPath(dogRef.id, bodyRefs[i].id)),
-    ]);
+    ]));
 
     return dogRef.id;
   }

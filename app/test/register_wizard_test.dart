@@ -19,6 +19,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 
@@ -75,12 +76,30 @@ class _FakeDogRepository implements DogRepository {
       failFirstRegister = false;
       throw Exception('offline');
     }
-    registered.add(draft);
-    return 'new-id';
+    // Like Firestore: the same id writes the same document.
+    final id = draft.dogId ?? 'new-id-${registered.length}';
+    if (!saved.contains(id)) registered.add(draft);
+    saved.add(id);
+    return id;
   }
 
+  /// Ids that exist in "Firestore".
+  final Set<String> saved = {};
+
   @override
-  Future<Dog?> getDog(String id) async => null;
+  Future<Dog?> getDog(String id) async => saved.contains(id)
+      ? Dog(
+          id: id,
+          name: 'x',
+          status: 'active',
+          sex: 'unknown',
+          ageBand: 'adult',
+          earNotch: 'unsure',
+          collar: 'unsure',
+          temperamentTags: const [],
+          registeredBy: 'me',
+        )
+      : null;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
@@ -136,7 +155,7 @@ void main() {
       );
       addTearDown(container.dispose);
       // Keep the autoDispose provider alive for the test's duration.
-      container.listen(registerWizardProvider, (_, _) {});
+      container.listen(registerWizardProvider, (prev, next) {});
       wizard = container.read(registerWizardProvider.notifier);
     });
 
@@ -247,6 +266,75 @@ void main() {
     });
   });
 
+  // The duplicate Fofo (Vortex, build 481): Add dog is a shell tab, so the
+  // wizard was never disposed; after registering, the form still held the dog
+  // on its confirm step, and tapping Register again saved a second one.
+  group('registering twice', () {
+    late ProviderContainer container;
+    late _FakeDogRepository repo;
+
+    setUp(() async {
+      repo = _FakeDogRepository();
+      container = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+      ]);
+      // The kept-alive tab: something always listens to the wizard.
+      container.listen(registerWizardProvider, (prev, next) {});
+      container.listen(authControllerProvider, (prev, next) {});
+      await container.read(authControllerProvider.future);
+    });
+    tearDown(() => container.dispose());
+
+    WizardState fofo() {
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto())
+        ..next()
+        ..setName('Fofo')
+        ..setKind(DogKind.pet)
+        ..next();
+      return container.read(registerWizardProvider);
+    }
+
+    test('a registered draft is cleared even though the tab keeps it alive',
+        () async {
+      final before = fofo();
+      expect(before.step, WizardStep.confirm);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(before.toDraft());
+
+      final after = container.read(registerWizardProvider);
+      expect(after.step, WizardStep.photos);
+      expect(after.name, '');
+      expect(after.bodyPhotos, isEmpty);
+      expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('the same draft saved twice is one dog', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = await register.submit(draft);
+      final second = await register.submit(draft);
+      expect(second, first);
+      expect(repo.registered, hasLength(1));
+    });
+
+    test('a second submit while the first runs is refused', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = register.submit(draft);
+      await expectLater(
+          register.submit(draft), throwsA(isA<RegisterInProgress>()));
+      await first;
+      expect(repo.registered, hasLength(1));
+    });
+  });
+
   group('wizard flow (widget)', () {
     Widget app(DogRepository dogs, {MapLocation? where}) {
       return ProviderScope(
@@ -326,10 +414,16 @@ void main() {
           isTrue,
           reason: 'a street dog goes on the map by default');
       expect(find.textContaining('Nose print'), findsNothing);
+      // Two quick taps in one frame register one dog.
       await tester.tap(find.text('Register'));
+      await tester.tap(find.text('Register'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(repo.registered, hasLength(1));
+      // And the form is empty again for the next dog.
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('Laddu'), findsNothing);
+      expect(find.text('Register'), findsNothing);
       final draft = repo.registered.single;
       expect(draft.details.name, 'Laddu');
       expect(draft.details.temperamentTags, ['friendly']);

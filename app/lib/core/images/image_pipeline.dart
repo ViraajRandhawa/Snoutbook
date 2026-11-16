@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -61,7 +62,9 @@ final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
 Future<Uint8List?> captureAndPrepare(ImageSource source) async {
   final raw = await captureImage(source);
   if (raw == null) return null;
-  return normalizeImage(raw);
+  // Off the UI isolate: a full-size phone photo takes seconds to decode in
+  // pure Dart, and the screen froze for all of it.
+  return compute(normalizeImage, raw);
 }
 
 /// Normalizes [bytes] per ADR-0014: longest edge ≤ [kMaxImageEdge] px, JPEG
