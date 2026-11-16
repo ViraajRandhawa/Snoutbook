@@ -116,15 +116,16 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
   Future<void> _submit() async {
     if (_tapped) return;
     _tapped = true;
-    try {
-      await _register();
-    } finally {
-      if (mounted) setState(() => _tapped = false);
-    }
+    // After a success the button stays off until the fresh form replaces it:
+    // a tap in between would read the new, empty draft.
+    final done = await _register();
+    if (!done && mounted) setState(() => _tapped = false);
   }
 
-  Future<void> _register() async {
+  /// True once the dog is registered.
+  Future<bool> _register() async {
     final wizard = ref.read(registerWizardProvider);
+    if (wizard.step != WizardStep.confirm) return false;
     // Taken now: a successful register resets the wizard, which rebuilds this
     // screen on its first step.
     final messenger = ScaffoldMessenger.of(context);
@@ -136,7 +137,7 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
     if (wizard.onMap) {
       setState(() => _locating = true);
       fix = await ref.read(mapLocationProvider).pinCell(wizard.kind!);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _locating = false);
     }
     final draft = wizard.toDraft(pinCell: fix?.cell);
@@ -159,9 +160,11 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
         router.go('/my-dogs');
         unawaited(router.push('/dog/$id'));
       }
+      return true;
     } catch (_) {
       // The error banner on the confirm step explains; the draft is intact and
       // this button is the retry (AC6).
+      return false;
     }
   }
 
