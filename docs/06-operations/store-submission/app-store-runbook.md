@@ -35,7 +35,7 @@ Green, measured today, not remembered:
 | `flutter analyze lib test integration_test test_driver` | no issues |
 | AI service | 108 pytest pass · `ruff` clean · `mypy` clean on 30 files |
 | Deployed pipeline | dev and prod both `/v1/healthz` ok → `cascade-ssdlite-frcnn-v1` + `dinov2-s-v2`, `2026-07-e` |
-| iOS bundle | `com.snoutbook.app`, display name `Snoutbook`, deployment target 13.0, iPhone-only |
+| iOS bundle | `com.snoutbook.app`, display name `Snoutbook`, deployment target 15.0 ([ADR-0025](../../02-architecture/decisions/ADR-0025-on-device-dog-check.md)), iPhone-only |
 | Prod backend | **Live** — `pawid-app-prod2` fully provisioned, AI service at `https://pawid-ai-91690328901.asia-south1.run.app` ([prod-setup.md](prod-setup.md)) |
 | Privacy manifest | `PrivacyInfo.xcprivacy` present in the built bundle |
 | Export compliance | `ITSAppUsesNonExemptEncryption=false` — no per-upload question |
