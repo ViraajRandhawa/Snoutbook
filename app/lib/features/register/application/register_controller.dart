@@ -32,6 +32,8 @@ class RegisterController extends AsyncNotifier<void> {
     }
 
     _busy = true;
+    final progress = ref.read(registerProgressProvider.notifier);
+    progress.set((saved: 0, total: draft.bodyPhotos.length));
     state = const AsyncLoading<void>();
     try {
       final dogs = ref.read(dogRepositoryProvider);
@@ -63,6 +65,8 @@ class RegisterController extends AsyncNotifier<void> {
           dogId: draftId,
         ),
         registeredBy: user.uid,
+        onPhotoSaved: (saved, total) =>
+            progress.set((saved: saved, total: total)),
       );
       state = const AsyncData<void>(null);
       // The next dog starts from an empty form with a new id.
@@ -76,6 +80,21 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 }
+
+/// How many of the draft's photos the server has confirmed during the current
+/// (or last) submit. Null before the first submit.
+typedef RegisterProgress = ({int saved, int total});
+
+class RegisterProgressNotifier extends Notifier<RegisterProgress?> {
+  @override
+  RegisterProgress? build() => null;
+
+  void set(RegisterProgress value) => state = value;
+}
+
+final registerProgressProvider =
+    NotifierProvider<RegisterProgressNotifier, RegisterProgress?>(
+        RegisterProgressNotifier.new);
 
 /// A second submit while one is still running. Nothing was written.
 class RegisterInProgress implements Exception {

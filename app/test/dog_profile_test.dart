@@ -52,7 +52,7 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<String> registerDog(DogDraft draft,
-          {required String registeredBy}) async =>
+          {required String registeredBy, PhotoSaved? onPhotoSaved}) async =>
       'new-id';
 
   @override

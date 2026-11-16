@@ -146,13 +146,19 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
       final id =
           await ref.read(registerControllerProvider.notifier).submit(draft);
       final name = draft.details.name;
+      final saved = ref.read(registerProgressProvider);
+      final missing = saved != null && saved.saved < saved.total;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(problem == null
-              ? '$name is registered. Thank you!'
-              : '$name is registered, but not on the map yet. '
-                  '${pinProblemText(problem)} You can add them from their '
-                  'profile.'),
+          content: Text(missing
+              ? '$name is registered, but only ${saved.saved} of '
+                  '${saved.total} photos were saved. You can add the rest '
+                  'from their profile.'
+              : problem == null
+                  ? '$name is registered. Thank you!'
+                  : '$name is registered, but not on the map yet. '
+                      '${pinProblemText(problem)} You can add them from '
+                      'their profile.'),
         ),
       );
       // Add dog is a tab, so "My dogs" underneath and the new dog on top.
@@ -502,6 +508,8 @@ class _ConfirmStep extends ConsumerWidget {
     final theme = Theme.of(context);
     final wizard = ref.watch(registerWizardProvider);
     final submit = ref.watch(registerControllerProvider);
+    final progress =
+        submit.isLoading ? ref.watch(registerProgressProvider) : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -524,23 +532,7 @@ class _ConfirmStep extends ConsumerWidget {
         ],
         Text(wizard.name.trim(), style: theme.textTheme.displaySmall),
         const SizedBox(height: AppSpace.m),
-        SizedBox(
-          height: 96,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final photo in wizard.bodyPhotos)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child:
-                        Image.memory(photo, width: 96, height: 96, fit: BoxFit.cover),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        _FilingStrip(photos: wizard.bodyPhotos, progress: progress),
         const SizedBox(height: AppSpace.m),
         Ledger(rows: [
           if (wizard.kind != null)
@@ -604,3 +596,205 @@ class _MapSwitch extends ConsumerWidget {
   }
 }
 
+// --- Upload progress on the confirm step ----------------------------------
+
+enum _Filing { idle, waiting, saving, saved }
+
+/// The confirm step's photos. While registering, each one shows where it is:
+/// waiting (faded), being saved (an ink line runs under it), or saved (full
+/// colour, a solid line, a tick). Driven by the server's confirmation of each
+/// photo ([registerProgressProvider]), never by a timer.
+class _FilingStrip extends StatelessWidget {
+  const _FilingStrip({required this.photos, required this.progress});
+
+  final List<Uint8List> photos;
+  final RegisterProgress? progress;
+
+  _Filing _stateOf(int i) {
+    final p = progress;
+    if (p == null) return _Filing.idle;
+    if (i < p.saved) return _Filing.saved;
+    if (i == p.saved) return _Filing.saving;
+    return _Filing.waiting;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = progress;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 102,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (var i = 0; i < photos.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _FilingPhoto(
+                      bytes: photos[i], number: i + 1, state: _stateOf(i)),
+                ),
+            ],
+          ),
+        ),
+        if (p != null && p.total > 0) ...[
+          const SizedBox(height: AppSpace.s),
+          Text(
+            'PHOTOS SAVED  ${p.saved} / ${p.total}',
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: context.snout.inkMuted),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _FilingPhoto extends StatefulWidget {
+  const _FilingPhoto(
+      {required this.bytes, required this.number, required this.state});
+
+  final Uint8List bytes;
+  final int number;
+  final _Filing state;
+
+  @override
+  State<_FilingPhoto> createState() => _FilingPhotoState();
+}
+
+class _FilingPhotoState extends State<_FilingPhoto>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _run = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400));
+
+  void _sync(bool reduceMotion) {
+    if (widget.state == _Filing.saving && !reduceMotion) {
+      if (!_run.isAnimating) _run.repeat();
+    } else {
+      _run.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _run.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    _sync(reduce);
+    final state = widget.state;
+    final label = switch (state) {
+      _Filing.idle => 'Photo ${widget.number}',
+      _Filing.waiting => 'Photo ${widget.number}, waiting',
+      _Filing.saving => 'Photo ${widget.number}, saving',
+      _Filing.saved => 'Photo ${widget.number}, saved',
+    };
+    return Semantics(
+      label: label,
+      image: true,
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 96,
+        child: Column(
+          children: [
+            Stack(
+              children: [
+                AnimatedOpacity(
+                  opacity: state == _Filing.waiting ? 0.35 : 1,
+                  duration: reduce
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: Image.memory(widget.bytes,
+                        width: 96, height: 96, fit: BoxFit.cover),
+                  ),
+                ),
+                if (state == _Filing.saved)
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: t.paper,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                      child: Icon(PhosphorIcons.check(), size: 14, color: t.greenInk),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              key: ValueKey(reduce ? 'filing-line-still' : 'filing-line-running'),
+              height: 2,
+              width: 96,
+              child: AnimatedBuilder(
+                animation: _run,
+                builder: (context, _) => CustomPaint(
+                  painter: _FilingLinePainter(
+                    state: state,
+                    // Reduce Motion: a still half line instead of a running one.
+                    phase: reduce ? null : _run.value,
+                    ink: t.ink,
+                    rule: t.rule,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The line under a photo: empty while idle or waiting, a stretch of ink that
+/// runs left to right while saving, solid ink once saved.
+class _FilingLinePainter extends CustomPainter {
+  _FilingLinePainter(
+      {required this.state, required this.phase, required this.ink, required this.rule});
+
+  final _Filing state;
+  final double? phase;
+  final Color ink;
+  final Color rule;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (state == _Filing.idle) return;
+    final full = Offset.zero & size;
+    canvas.drawRect(full, Paint()..color = rule);
+    switch (state) {
+      case _Filing.saved:
+        canvas.drawRect(full, Paint()..color = ink);
+      case _Filing.saving:
+        final p = phase;
+        final seg = size.width * 0.4;
+        final left = p == null ? 0.0 : (size.width + seg) * p - seg;
+        canvas.drawRect(
+          Rect.fromLTWH(left, 0, p == null ? size.width / 2 : seg, size.height)
+              .intersect(full),
+          Paint()..color = ink,
+        );
+      case _Filing.idle:
+      case _Filing.waiting:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FilingLinePainter old) =>
+      old.state != state ||
+      old.phase != phase ||
+      old.ink != ink ||
+      old.rule != rule;
+}

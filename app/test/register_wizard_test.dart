@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -64,6 +65,12 @@ class _FakeDogRepository implements DogRepository {
   bool failFirstRegister;
   final List<DogDraft> registered = [];
 
+  /// Photos after this many are "lost" (a later write failed).
+  int? savedOnly;
+
+  /// Awaited before photo `n` (1-based) is reported saved.
+  Future<void> Function(int n)? photoGate;
+
   @override
   Stream<List<Dog>> watchDogs() => Stream.value(const []);
 
@@ -71,7 +78,16 @@ class _FakeDogRepository implements DogRepository {
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
+    final total = draft.bodyPhotos.length;
+    for (var i = 1; i <= total; i++) {
+      // A test can hold each photo's "server confirmation" open.
+      if (photoGate != null) await photoGate!(i);
+      if (failFirstRegister) break;
+      if (savedOnly != null && i > savedOnly!) break;
+      onPhotoSaved?.call(i, total);
+    }
     if (failFirstRegister) {
       failFirstRegister = false;
       throw Exception('offline');
@@ -528,6 +544,87 @@ void main() {
       expect(count(), WizardState.maxBodyPhotos);
       // Full: no more add buttons.
       expect(find.text('Gallery'), findsNothing);
+    });
+
+    Future<void> toConfirm(WidgetTester tester, String name) async {
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gallery'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name *'), name);
+      await tester.tap(find.text('Street dog'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+    }
+
+    Stream<Uint8List> pickTwo(int limit) async* {
+      yield _fakePhoto(7);
+      yield _fakePhoto(8);
+    }
+
+    testWidgets('each photo shows its own progress as the server confirms it',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      final gates = [for (var i = 0; i < 3; i++) Completer<void>()];
+      repo.photoGate = (n) => gates[n - 1].future;
+      await pump(tester,
+          app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+
+      await tester.tap(find.text('Register'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saving'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 2, waiting'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 3, waiting'), findsOneWidget);
+      expect(find.text('PHOTOS SAVED  0 / 3'), findsOneWidget);
+
+      gates[0].complete();
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saved'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 2, saving'), findsOneWidget);
+      expect(find.text('PHOTOS SAVED  1 / 3'), findsOneWidget);
+
+      gates[1].complete();
+      gates[2].complete();
+      await tester.pumpAndSettle();
+      expect(repo.registered, hasLength(1));
+      expect(find.textContaining('Fofo is registered. Thank you!'),
+          findsOneWidget);
+    });
+
+    testWidgets('Reduce Motion: the saving line stands still', (tester) async {
+      final repo = _FakeDogRepository();
+      final gate = Completer<void>();
+      repo.photoGate = (n) => gate.future;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+      await tester.tap(find.text('Register'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saving'), findsOneWidget);
+      expect(find.byKey(const ValueKey('filing-line-still')), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('filing-line-running')), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a photo that did not save is reported, not hidden',
+        (tester) async {
+      final repo = _FakeDogRepository()..savedOnly = 1;
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      expect(repo.registered, hasLength(1));
+      expect(find.textContaining('only 1 of 3 photos were saved'),
+          findsOneWidget);
     });
 
     testWidgets('a failed submit keeps the draft (AC6)',

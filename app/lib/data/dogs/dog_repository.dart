@@ -108,6 +108,9 @@ String newDogId() =>
   return (inline: inline, hero: hero == null ? null : base64Encode(hero));
 }
 
+/// Progress callback for [DogRepository.registerDog].
+typedef PhotoSaved = void Function(int saved, int total);
+
 /// The app's view of dog storage. Presentation/application depend only on this
 /// interface, so the whole flow is exercisable without Firebase (ADR-0016) —
 /// exactly as `AuthRepository` is.
@@ -115,9 +118,14 @@ abstract class DogRepository {
   /// All active dogs, newest first.
   Stream<List<Dog>> watchDogs();
 
-  /// Registers a new dog **atomically** — the dog doc and every photo doc land
-  /// in one batch, so a failure publishes nothing (F003-T5 / AC2).
-  Future<String> registerDog(DogDraft draft, {required String registeredBy});
+  /// Registers a new dog. The dog doc, its map pin and its first photo land
+  /// in one batch, so a failure there publishes nothing (F003-T5 / AC2). The
+  /// other photos follow one write each, and [onPhotoSaved] reports every
+  /// photo as the server confirms it (`saved` of `total`), so the screen can
+  /// show real progress. If one of those later writes fails, the dog stays
+  /// registered with the photos saved so far: the last report says how many.
+  Future<String> registerDog(DogDraft draft,
+      {required String registeredBy, PhotoSaved? onPhotoSaved});
 
   Future<Dog?> getDog(String id);
 
@@ -214,6 +222,7 @@ class FirestoreDogRepository implements DogRepository {
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
     // The draft's own id when it has one, so a repeat of the same draft
     // overwrites instead of adding a dog (the duplicate Fofo, 2026-11-16).
@@ -246,12 +255,10 @@ class FirestoreDogRepository implements DogRepository {
       'createdAt': FieldValue.serverTimestamp(),
     });
 
-    for (var i = 0; i < bodyRefs.length; i++) {
-      batch.set(
-          bodyRefs[i],
-          _photoFields(
-              inlineData: bodyInline[i], type: 'body', uploadedBy: registeredBy));
-    }
+    Map<String, Object?> photo(int i) => _photoFields(
+        inlineData: bodyInline[i], type: 'body', uploadedBy: registeredBy);
+    // The first photo rides with the dog, so a registered dog always has one.
+    if (bodyRefs.isNotEmpty) batch.set(bodyRefs.first, photo(0));
 
     // The map pin goes in the same batch: the rules check it against the dog
     // as it will be after this commit (ADR-0023).
@@ -269,20 +276,38 @@ class FirestoreDogRepository implements DogRepository {
       );
     }
 
-    // One commit = the whole identity or none of it. Killing the app mid-wizard
-    // leaves nothing public (F-003 AC2), because nothing is written until here.
-    await batch.commit();
+    // Indexing is best-effort and never waited for (2026-11-16): the person
+    // watched a spinner through the AI service's cold start (~15 s measured)
+    // for a step that cannot fail the registration. The calls never throw
+    // (AiClient.indexPhoto), and backfill_embeddings.py catches any that
+    // don't land.
+    void index(int i) => unawaited(_aiClient.indexPhoto(dogRef.id,
+        bodyRefs[i].id, _canonicalPath(dogRef.id, bodyRefs[i].id)));
 
-    // Indexing is best-effort and no longer waited for (2026-11-16): the
-    // person watched a spinner through the AI service's cold start (~15 s
-    // measured) for a step that cannot fail the registration. The calls never
-    // throw (AiClient.indexPhoto), and backfill_embeddings.py catches any
-    // that don't land.
-    unawaited(Future.wait([
-      for (var i = 0; i < bodyRefs.length; i++)
-        _aiClient.indexPhoto(dogRef.id, bodyRefs[i].id,
-            _canonicalPath(dogRef.id, bodyRefs[i].id)),
-    ]));
+    // The dog, its pin and its first photo: all of it or none. Killing the
+    // app mid-wizard leaves nothing public (F-003 AC2).
+    await batch.commit();
+    final total = bodyRefs.length;
+    if (total > 0) {
+      onPhotoSaved?.call(1, total);
+      index(0);
+    }
+
+    // The rest one at a time (each ~300k characters inline), so progress is
+    // the server's own confirmation per photo rather than a guess. Photo
+    // rules check the dog with getAfter(), which a lone write satisfies now
+    // that the dog exists.
+    for (var i = 1; i < total; i++) {
+      try {
+        await bodyRefs[i].set(photo(i));
+      } catch (_) {
+        // The dog is registered; the missing photos can be added from the
+        // profile, and the last progress report says how many landed.
+        break;
+      }
+      onPhotoSaved?.call(i + 1, total);
+      index(i);
+    }
 
     return dogRef.id;
   }

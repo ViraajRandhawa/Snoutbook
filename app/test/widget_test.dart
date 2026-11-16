@@ -32,6 +32,7 @@ class _FakeDogRepository implements DogRepository {
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
     registered.add(draft);
     return 'new-id';
