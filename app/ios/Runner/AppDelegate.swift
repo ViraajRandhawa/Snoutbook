@@ -12,5 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // The on-device dog check (ADR-0025, DogVision.swift).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DogVisionPlugin") {
+      DogVisionPlugin.register(with: registrar)
+    }
   }
 }
