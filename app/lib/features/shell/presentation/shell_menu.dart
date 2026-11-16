@@ -3,10 +3,17 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
+import 'main_shell.dart' show ShellTab;
 
-/// The bottom menu under every main screen (Scan · Map · My dogs · Add dog · You):
-/// full width, raised, a 1.5 pt ink rule on top, a mono uppercase label under
-/// the icon. The active tab's label gets the highlighter swipe.
+/// The bottom menu under every main screen, left to right: My dogs · Map ·
+/// SCAN · Add dog · You (owner, 2026-11-16). Scan sits in the centre in a slightly
+/// bigger circle raised a little above the bar. Full width, raised, a 1.5 pt
+/// ink rule on top, a mono uppercase label under each icon; the active tab's
+/// label gets the highlighter swipe.
+///
+/// [currentIndex] and [onSelect] speak in the router's branch indexes
+/// ([ShellTab]), not in screen positions: the order on screen is this menu's
+/// own business, so deep links and the start tab (Scan) are unaffected.
 class ShellMenu extends StatelessWidget {
   const ShellMenu({
     required this.currentIndex,
@@ -17,12 +24,16 @@ class ShellMenu extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onSelect;
 
-  static final _items = <({IconData icon, String label})>[
-    (icon: PhosphorIcons.scan(), label: 'Scan'),
-    (icon: PhosphorIcons.mapTrifold(), label: 'Map'),
-    (icon: PhosphorIcons.dog(), label: 'My dogs'),
-    (icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
-    (icon: PhosphorIcons.user(), label: 'You'),
+  /// How far the Scan circle rises above the bar's top rule.
+  static const scanRaise = 14.0;
+  static const scanDiameter = 52.0;
+
+  static final _items = <({int branch, IconData icon, String label})>[
+    (branch: ShellTab.myDogs, icon: PhosphorIcons.dog(), label: 'My dogs'),
+    (branch: ShellTab.map, icon: PhosphorIcons.mapTrifold(), label: 'Map'),
+    (branch: ShellTab.scan, icon: PhosphorIcons.scan(), label: 'Scan'),
+    (branch: ShellTab.addDog, icon: PhosphorIcons.plusCircle(), label: 'Add dog'),
+    (branch: ShellTab.you, icon: PhosphorIcons.user(), label: 'You'),
   ];
 
   @override
@@ -39,17 +50,102 @@ class ShellMenu extends StatelessWidget {
           height: t.menuHeight,
           child: Row(
             children: [
-              for (var i = 0; i < _items.length; i++)
+              for (final item in _items)
                 Expanded(
-                  child: _MenuItem(
-                    icon: _items[i].icon,
-                    label: _items[i].label,
-                    selected: i == currentIndex,
-                    onTap: () => onSelect(i),
-                  ),
+                  child: item.branch == ShellTab.scan
+                      ? _ScanItem(
+                          icon: item.icon,
+                          label: item.label,
+                          selected: item.branch == currentIndex,
+                          onTap: () => onSelect(item.branch),
+                        )
+                      : _MenuItem(
+                          icon: item.icon,
+                          label: item.label,
+                          selected: item.branch == currentIndex,
+                          onTap: () => onSelect(item.branch),
+                        ),
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Scan, the app's main action: a bigger icon in an ink-ruled circle that
+/// rises [ShellMenu.scanRaise] above the bar, the label under it. The whole
+/// slot below the bar's rule is the tap target (at least 48 pt each way); the
+/// part of the circle above the rule is drawing only, since a menu cannot take
+/// taps outside its own box.
+class _ScanItem extends StatelessWidget {
+  const _ScanItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    const d = ShellMenu.scanDiameter;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: InkWell(
+        key: const Key('menu-scan'),
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              top: -ShellMenu.scanRaise,
+              child: Container(
+                width: d,
+                height: d,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? t.highlighter : t.raised,
+                  border: Border.all(color: t.ink, width: 1.5),
+                ),
+                child: Icon(
+                  icon,
+                  size: 28,
+                  color: selected ? t.onHighlighter : t.ink,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 2,
+              height: 16,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: HighlighterSwipe(
+                  active: selected,
+                  child: Text(
+                    label.toUpperCase(),
+                    maxLines: 1,
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: selected ? t.ink : t.inkMuted),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

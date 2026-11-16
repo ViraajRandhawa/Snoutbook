@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart';
+import 'package:pawid/features/shell/presentation/shell_menu.dart';
+
+Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
+  final taps = <int>[];
+  await tester.pumpWidget(MaterialApp(
+    theme: buildLightTheme(),
+    home: Scaffold(
+      body: const SizedBox.shrink(),
+      bottomNavigationBar: ShellMenu(currentIndex: current, onSelect: taps.add),
+    ),
+  ));
+  await tester.pump(const Duration(milliseconds: 400));
+  return taps;
+}
+
+void main() {
+  testWidgets('left to right: My dogs, Map, Scan, Add dog, You',
+      (tester) async {
+    await _pump(tester, current: ShellTab.scan);
+    final xs = [
+      for (final l in ['MY DOGS', 'MAP', 'SCAN', 'ADD DOG', 'YOU'])
+        tester.getCenter(find.text(l)).dx,
+    ];
+    for (var i = 1; i < xs.length; i++) {
+      expect(xs[i], greaterThan(xs[i - 1]), reason: 'position $i');
+    }
+    // Scan is the centre slot.
+    final width = tester.getSize(find.byType(ShellMenu)).width;
+    expect(xs[2], closeTo(width / 2, 1));
+  });
+
+  testWidgets('each slot selects its own branch, not its position',
+      (tester) async {
+    final taps = await _pump(tester, current: ShellTab.scan);
+    for (final l in ['MY DOGS', 'MAP', 'SCAN', 'ADD DOG', 'YOU']) {
+      await tester.tap(find.text(l));
+    }
+    expect(taps, [
+      ShellTab.myDogs,
+      ShellTab.map,
+      ShellTab.scan,
+      ShellTab.addDog,
+      ShellTab.you,
+    ]);
+  });
+
+  testWidgets('the active branch is the one marked, wherever it sits',
+      (tester) async {
+    await _pump(tester, current: ShellTab.map);
+    final selected = tester
+        .widgetList<Semantics>(find.byType(Semantics))
+        .where((s) => s.properties.selected == true)
+        .map((s) => s.properties.label)
+        .toList();
+    expect(selected, ['Map']);
+  });
+
+  testWidgets('Scan is a bigger circle raised above the bar, still a full '
+      'tap target', (tester) async {
+    await _pump(tester, current: ShellTab.scan);
+    final bar = tester.getRect(find.byType(ShellMenu));
+    final circle = tester.getRect(find
+        .descendant(
+          of: find.byKey(const Key('menu-scan')),
+          matching: find.byType(Container),
+        )
+        .first);
+    expect(circle.width, ShellMenu.scanDiameter);
+    expect(circle.top, lessThan(bar.top));
+    final slot = tester.getSize(find.byKey(const Key('menu-scan')));
+    expect(slot.width, greaterThanOrEqualTo(48));
+    expect(slot.height, greaterThanOrEqualTo(48));
+    // Tapping the circle's lower half (inside the bar) selects Scan.
+    final taps = <int>[];
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: Scaffold(
+        body: const SizedBox.shrink(),
+        bottomNavigationBar:
+            ShellMenu(currentIndex: ShellTab.map, onSelect: taps.add),
+      ),
+    ));
+    await tester.tapAt(circle.center + const Offset(0, 8));
+    expect(taps, [ShellTab.scan]);
+  });
+
+  testWidgets('holds at 1.5x text size', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      builder: (context, app) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.5)),
+        child: app!,
+      ),
+      home: Scaffold(
+        body: const SizedBox.shrink(),
+        bottomNavigationBar:
+            ShellMenu(currentIndex: ShellTab.scan, onSelect: (_) {}),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.text('SCAN'), findsOneWidget);
+  });
+}
