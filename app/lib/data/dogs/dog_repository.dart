@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
+import '../../core/images/key_frame.dart';
 import '../ai_client/ai_client.dart';
 import '../map/map_pin.dart';
 import '../map/map_pin_repository.dart' show mapThumbFromHero;
@@ -63,6 +64,7 @@ class DogDraft {
     this.geohash,
     this.pinCell,
     this.dogId,
+    this.keyFrame,
   });
 
   final DogDetails details;
@@ -72,6 +74,10 @@ class DogDraft {
   /// document, so a second tap or a retry can never make a second dog.
   /// Null lets Firestore pick one.
   final String? dogId;
+
+  /// How the key photo, `bodyPhotos.first`, is framed. Its crop becomes the
+  /// hero thumbnail and is stored as `keyPhotoCrop`/`keyPhotoFocus`.
+  final KeyFrame? keyFrame;
   final List<Uint8List> bodyPhotos;
 
   /// Where this dog was registered, as a precision-5 geohash (~4.9 km cell), or
@@ -97,14 +103,17 @@ String newDogId() =>
 
 /// The inline copies and the hero thumbnail for a set of photos. Pure Dart
 /// image work, so it runs off the UI isolate ([compute]).
-({List<String> inline, String? hero}) _preparePhotos(List<Uint8List> photos) {
+({List<String> inline, String? hero}) _preparePhotos(
+    ({List<Uint8List> photos, KeyFrame? frame}) job) {
+  final photos = job.photos;
   final inline = <String>[];
   for (final photo in photos) {
     final fitted = fitForInline(photo);
     if (fitted == null) throw const PhotoTooLargeException();
     inline.add(base64Encode(fitted));
   }
-  final hero = photos.isEmpty ? null : makeThumbnail(photos.first);
+  final hero =
+      photos.isEmpty ? null : makeThumbnail(photos.first, frame: job.frame);
   return (inline: inline, hero: hero == null ? null : base64Encode(hero));
 }
 
@@ -232,7 +241,8 @@ class FirestoreDogRepository implements DogRepository {
       for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
     ];
     // Decoding and re-encoding in pure Dart froze the UI on the main isolate.
-    final prepared = await compute(_preparePhotos, draft.bodyPhotos);
+    final prepared = await compute(
+        _preparePhotos, (photos: draft.bodyPhotos, frame: draft.keyFrame));
     final bodyInline = prepared.inline;
     final heroB64 = prepared.hero;
 
@@ -250,6 +260,13 @@ class FirestoreDogRepository implements DogRepository {
       // view downloads this field on every scan. Null (an unencodable or
       // stubbornly large frame) simply omits the hero.
       'photoBase64': ?heroB64,
+      // The key photo is always the first one, which commits in this batch,
+      // so primaryPhotoId never points at a photo that isn't there.
+      if (bodyRefs.isNotEmpty) 'primaryPhotoId': bodyRefs.first.id,
+      if (bodyRefs.isNotEmpty && draft.keyFrame != null) ...{
+        'keyPhotoCrop': draft.keyFrame!.toCrop(),
+        'keyPhotoFocus': draft.keyFrame!.toFocus(),
+      },
       'registeredBy': registeredBy,
       // Server timestamp so ordering is authoritative regardless of device clocks.
       'createdAt': FieldValue.serverTimestamp(),

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/images/dog_vision.dart';
+import '../../../core/images/key_frame.dart';
 import '../../../core/location/geohash.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
@@ -40,6 +42,9 @@ class WizardState {
     this.kind,
     this.showOnMap,
     this.draftId = '',
+    this.photoChecks = const [],
+    this.keyIndex = 0,
+    this.keyFrame,
   });
 
   final WizardStep step;
@@ -48,6 +53,30 @@ class WizardState {
   /// the draft so registering it twice can only ever write one dog.
   final String draftId;
   final List<Uint8List> bodyPhotos;
+
+  /// The phone's own look at each of [bodyPhotos] (ADR-0025), same order;
+  /// null while it is still looking.
+  final List<DogCheck?> photoChecks;
+
+  /// Which of [bodyPhotos] is the key photo, the one people see first.
+  final int keyIndex;
+
+  /// The frame the registrant set on the key photo; null until they do.
+  final KeyFrame? keyFrame;
+
+  DogCheck? checkOf(int i) => i < photoChecks.length ? photoChecks[i] : null;
+
+  /// The key photo's frame: the registrant's, or else the largest frame
+  /// centred on the dog's face (or the middle when the phone found none).
+  KeyFrame? get effectiveKeyFrame {
+    if (keyFrame != null) return keyFrame;
+    if (keyIndex >= bodyPhotos.length) return null;
+    final size = jpegSize(bodyPhotos[keyIndex]);
+    if (size == null) return null;
+    final face = checkOf(keyIndex)?.face;
+    return KeyFrame.around(size.width, size.height,
+        focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
+  }
 
   final String name;
   final String sex;
@@ -125,7 +154,13 @@ class WizardState {
           breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
           kind: kind,
         ),
-        bodyPhotos: bodyPhotos,
+        // The key photo goes first: it commits with the dog (registerDog).
+        bodyPhotos: [
+          if (keyIndex < bodyPhotos.length) bodyPhotos[keyIndex],
+          for (var i = 0; i < bodyPhotos.length; i++)
+            if (i != keyIndex) bodyPhotos[i],
+        ],
+        keyFrame: effectiveKeyFrame,
         pinCell: onMap ? pinCell : null,
         geohash: pinCell?.substring(0, kGeohashPrecision),
         dogId: draftId.isEmpty ? null : draftId,
@@ -149,6 +184,10 @@ class WizardState {
     DogKind? kind,
     bool? showOnMap,
     bool resetShowOnMap = false,
+    List<DogCheck?>? photoChecks,
+    int? keyIndex,
+    KeyFrame? keyFrame,
+    bool resetKeyFrame = false,
   }) =>
       WizardState(
         step: step ?? this.step,
@@ -169,6 +208,9 @@ class WizardState {
         kind: kind ?? this.kind,
         showOnMap: resetShowOnMap ? null : (showOnMap ?? this.showOnMap),
         draftId: draftId,
+        photoChecks: photoChecks ?? this.photoChecks,
+        keyIndex: keyIndex ?? this.keyIndex,
+        keyFrame: resetKeyFrame ? null : (keyFrame ?? this.keyFrame),
       );
 }
 
@@ -235,17 +277,55 @@ class RegisterWizardController extends Notifier<WizardState> {
 
   void addBodyPhoto(Uint8List bytes) {
     if (state.bodyPhotos.length >= WizardState.maxBodyPhotos) return;
-    state = state.copyWith(bodyPhotos: [...state.bodyPhotos, bytes]);
+    state = state.copyWith(
+      bodyPhotos: [...state.bodyPhotos, bytes],
+      photoChecks: [
+        ...List<DogCheck?>.generate(
+            state.bodyPhotos.length, state.checkOf),
+        null,
+      ],
+    );
+    unawaited(_check(bytes));
     if (kDuplicateGuardEnabled && state.bodyPhotos.length == 1) {
       // F003-T6 call point: M3 posts the first photo to /v1/analyze here and
       // surfaces "this dog might already be registered" in the photos step.
     }
   }
 
+  /// Asks the phone whether [bytes] shows a dog (never throws, ~0.5 s), and
+  /// files the answer against that photo wherever it has moved to since.
+  Future<void> _check(Uint8List bytes) async {
+    final check = await ref.read(dogVisionProvider).check(bytes);
+    if (!ref.mounted) return;
+    final i = state.bodyPhotos.indexWhere((p) => identical(p, bytes));
+    if (i < 0) return;
+    final checks = List<DogCheck?>.generate(
+        state.bodyPhotos.length, state.checkOf);
+    checks[i] = check;
+    state = state.copyWith(photoChecks: checks);
+  }
+
   void removeBodyPhoto(int index) {
     final photos = [...state.bodyPhotos]..removeAt(index);
-    state = state.copyWith(bodyPhotos: photos);
+    final checks =
+        List<DogCheck?>.generate(state.bodyPhotos.length, state.checkOf)
+          ..removeAt(index);
+    final key = state.keyIndex;
+    state = state.copyWith(
+      bodyPhotos: photos,
+      photoChecks: checks,
+      keyIndex: index < key ? key - 1 : (index == key ? 0 : key),
+      resetKeyFrame: index == key,
+    );
   }
+
+  /// Makes photo [index] the key photo, framed afresh.
+  void setKeyPhoto(int index) {
+    if (index == state.keyIndex || index >= state.bodyPhotos.length) return;
+    state = state.copyWith(keyIndex: index, resetKeyFrame: true);
+  }
+
+  void setKeyFrame(KeyFrame frame) => state = state.copyWith(keyFrame: frame);
 
   void setName(String v) => state = state.copyWith(name: v);
   void setSex(String v) => state = state.copyWith(sex: v);

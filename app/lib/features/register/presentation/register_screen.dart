@@ -7,11 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
+import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/choice_field.dart';
+import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
@@ -202,6 +204,20 @@ class _PhotosStep extends ConsumerWidget {
     }
   }
 
+  Future<void> _frameKey(BuildContext context, WidgetRef ref) async {
+    final wizard = ref.read(registerWizardProvider);
+    final current = wizard.effectiveKeyFrame;
+    if (current == null) return;
+    final fallback = wizard.copyWith(resetKeyFrame: true).effectiveKeyFrame!;
+    final frame = await showKeyPhotoFramer(context,
+        bytes: wizard.bodyPhotos[wizard.keyIndex],
+        initial: current,
+        fallback: fallback);
+    if (frame != null && ref.context.mounted) {
+      ref.read(registerWizardProvider.notifier).setKeyFrame(frame);
+    }
+  }
+
   /// Several photos from the library at once, up to the room left.
   Future<void> _addFromLibrary(WidgetRef ref) async {
     final room = WizardState.maxBodyPhotos -
@@ -227,10 +243,17 @@ class _PhotosStep extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.l),
         _PhotoGrid(
-          photos: wizard.bodyPhotos,
+          wizard: wizard,
           onRemove: (i) =>
               ref.read(registerWizardProvider.notifier).removeBodyPhoto(i),
+          onTap: (i) => i == wizard.keyIndex
+              ? _frameKey(context, ref)
+              : ref.read(registerWizardProvider.notifier).setKeyPhoto(i),
         ),
+        if (wizard.bodyPhotos.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.s),
+          _KeyPhotoNote(wizard: wizard, onFrame: () => _frameKey(context, ref)),
+        ],
         const SizedBox(height: AppSpace.m),
         if (wizard.bodyPhotos.length < WizardState.maxBodyPhotos)
           Row(
@@ -259,14 +282,83 @@ class _PhotosStep extends ConsumerWidget {
   }
 }
 
-class _PhotoGrid extends StatelessWidget {
-  const _PhotoGrid({required this.photos, required this.onRemove});
+/// Says which photo is the key photo and how to change it, and flags any
+/// photo the phone thinks shows no dog (ADR-0025). Flagged photos can stay:
+/// the phone can be wrong, and the server judges again.
+class _KeyPhotoNote extends StatelessWidget {
+  const _KeyPhotoNote({required this.wizard, required this.onFrame});
 
-  final List<Uint8List> photos;
-  final void Function(int) onRemove;
+  final WizardState wizard;
+  final VoidCallback onFrame;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = context.snout;
+    final flagged = [
+      for (var i = 0; i < wizard.bodyPhotos.length; i++)
+        if (wizard.checkOf(i)?.isRejection ?? false) i + 1,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                wizard.bodyPhotos.length > 1
+                    ? 'The key photo is the one people see first. Tap another '
+                        'photo to use it instead.'
+                    : 'This is the photo people see first.',
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: t.inkMuted, height: 1.4),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: onFrame,
+              icon: Icon(PhosphorIcons.crop()),
+              label: const Text('Frame it'),
+            ),
+          ],
+        ),
+        if (flagged.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.s),
+          Text(
+            flagged.length == 1
+                ? 'Photo ${flagged.single} may not show the dog clearly. You '
+                    'can keep it or swap it for another.'
+                : 'Photos ${flagged.join(', ')} may not show the dog clearly. '
+                    'You can keep them or swap them for others.',
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: t.redPencil, height: 1.4),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+String? _verdictLabel(DogCheck? check) => switch (check?.verdict) {
+      DogVerdict.noDog => 'NO DOG?',
+      DogVerdict.tooSmall => 'TOO SMALL',
+      DogVerdict.tooBlurry => 'BLURRY',
+      _ => null,
+    };
+
+class _PhotoGrid extends StatelessWidget {
+  const _PhotoGrid(
+      {required this.wizard, required this.onRemove, required this.onTap});
+
+  final WizardState wizard;
+  final void Function(int) onRemove;
+  final void Function(int) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = wizard.bodyPhotos;
+    final t = context.snout;
+    final label = Theme.of(context).textTheme.labelSmall;
     if (photos.isEmpty) {
       final theme = Theme.of(context);
       return AspectRatio(
@@ -300,21 +392,89 @@ class _PhotoGrid extends StatelessWidget {
       crossAxisSpacing: 8,
       children: [
         for (var i = 0; i < photos.length; i++)
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: Image.memory(photos[i], fit: BoxFit.cover),
+          Semantics(
+            button: true,
+            label: [
+              'Photo ${i + 1}',
+              if (i == wizard.keyIndex) 'key photo',
+              if (_verdictLabel(wizard.checkOf(i)) case final v?)
+                v.toLowerCase().replaceAll('?', ''),
+            ].join(', '),
+            hint: i == wizard.keyIndex ? 'Frame it' : 'Make it the key photo',
+            child: GestureDetector(
+              onTap: () => onTap(i),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: i == wizard.keyIndex
+                        ? FramedPhoto(
+                            bytes: photos[i],
+                            frame: wizard.effectiveKeyFrame)
+                        : Image.memory(photos[i], fit: BoxFit.cover),
+                  ),
+                  if (i == wizard.keyIndex ||
+                      _verdictLabel(wizard.checkOf(i)) != null)
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: i == wizard.keyIndex ? t.ink : t.redPencil,
+                            width: i == wizard.keyIndex ? 2.5 : 1.5,
+                          ),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 4,
+                    bottom: 4,
+                    child: ExcludeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_verdictLabel(wizard.checkOf(i)) case final v?)
+                            _TileTag(text: v, color: t.redPencil, label: label),
+                          if (i == wizard.keyIndex)
+                            _TileTag(text: 'KEY', color: t.ink, label: label),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: _RemoveBadge(onTap: () => onRemove(i)),
+                  ),
+                ],
               ),
-              Positioned(
-                top: 4,
-                right: 4,
-                child: _RemoveBadge(onTap: () => onRemove(i)),
-              ),
-            ],
+            ),
           ),
       ],
+    );
+  }
+}
+
+class _TileTag extends StatelessWidget {
+  const _TileTag(
+      {required this.text, required this.color, required this.label});
+
+  final String text;
+  final Color color;
+  final TextStyle? label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Text(text,
+          style: label?.copyWith(color: context.snout.onInk)),
     );
   }
 }

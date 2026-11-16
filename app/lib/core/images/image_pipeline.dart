@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import 'image_capture.dart';
+import 'key_frame.dart';
 
 /// F-004: the one image pipeline every capture flow uses (registration photos,
 /// profile photos, scan captures). Centralizing it makes ADR-0014's privacy
@@ -142,10 +143,15 @@ Uint8List normalizeImage(Uint8List bytes) {
 /// so it must never be the one image in the app that carries metadata.
 ///
 /// Throws [FormatException] if [normalized] isn't decodable.
-Uint8List? makeThumbnail(Uint8List normalized) => _shrink(normalized,
-    edge: kThumbnailEdge,
-    ladder: kThumbnailQualityLadder,
-    maxBytes: kMaxHeroBytes);
+///
+/// With [frame], the thumbnail is the key photo's chosen frame (KeyFrame),
+/// not the whole photo.
+Uint8List? makeThumbnail(Uint8List normalized, {KeyFrame? frame}) =>
+    _shrink(normalized,
+        edge: kThumbnailEdge,
+        ladder: kThumbnailQualityLadder,
+        maxBytes: kMaxHeroBytes,
+        frame: frame);
 
 /// The map pin's thumbnail edge (ADR-0023): a 96 px picture next to a name,
 /// small enough that a map query of 200 pins stays light.
@@ -176,6 +182,7 @@ Uint8List? _shrink(
   required int edge,
   required List<int> ladder,
   required int maxBytes,
+  KeyFrame? frame,
 }) {
   final decoded = img.decodeImage(normalized);
   if (decoded == null) {
@@ -183,6 +190,18 @@ Uint8List? _shrink(
   }
 
   var image = decoded;
+  if (frame != null) {
+    final w = image.width, h = image.height;
+    final left = (frame.x * w).round().clamp(0, w - 1);
+    final top = (frame.y * h).round().clamp(0, h - 1);
+    image = img.copyCrop(
+      image,
+      x: left,
+      y: top,
+      width: (frame.w * w).round().clamp(1, w - left),
+      height: (frame.h * h).round().clamp(1, h - top),
+    );
+  }
   final longest = image.width > image.height ? image.width : image.height;
   if (longest > edge) {
     image = img.copyResize(
