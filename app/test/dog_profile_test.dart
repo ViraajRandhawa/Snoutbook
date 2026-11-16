@@ -298,7 +298,11 @@ void main() {
 
       expect(find.text('Delete Bruno?'), findsOneWidget);
       for (final label in ['MAP PIN', 'SCANS', 'MY DOGS', 'PHOTOS', 'COMMENTS']) {
-        expect(find.text(label), findsOneWidget, reason: label);
+        expect(
+            find.descendant(
+                of: find.byType(AlertDialog), matching: find.text(label)),
+            findsOneWidget,
+            reason: label);
       }
       // Honest about what V1 keeps: nothing is claimed as erased.
       expect(find.textContaining('Kept, not erased'), findsNWidgets(2));

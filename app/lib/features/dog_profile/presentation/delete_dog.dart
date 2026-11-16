@@ -44,10 +44,11 @@ class OwnerDogMenu extends ConsumerWidget {
       onSelected: (_) async {
         final deleted = await confirmAndDeleteDog(context, ref, dog);
         if (deleted && leaveOnDelete && context.mounted) {
-          if (context.canPop()) {
-            context.pop();
+          final nav = Navigator.of(context);
+          if (nav.canPop()) {
+            nav.pop();
           } else {
-            context.go('/my-dogs');
+            GoRouter.maybeOf(context)?.go('/my-dogs');
           }
         }
       },
