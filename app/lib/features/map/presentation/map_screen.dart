@@ -6,13 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
-import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../data/map_location.dart';
+import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
 import 'map_attribution.dart';
 
@@ -38,14 +38,7 @@ enum _PinsState { idle, loading, tooWide, failed, ready }
 
 class _MapScreenState extends ConsumerState<MapScreen>
     with WidgetsBindingObserver {
-  /// Pins are loaded by geohash-5 cell (~4.9 km), at most this many at once.
-  /// Wider than that, the map asks you to zoom in instead of loading a city.
-  static const _maxCells = 6;
-  static const _minZoom = 12.0;
   static const _startZoom = 15.0;
-
-  /// Loaded cells are reused for this long before they are asked for again.
-  static const _fresh = Duration(minutes: 2);
 
   /// Where the map opens with no fix: all of India, zoomed out.
   static const _india = (lat: 22.5, lon: 79.0);
@@ -55,13 +48,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _noFix = false;
   bool _mapReady = false;
 
-  final _pins = <String, MapPin>{};
+  /// Every pin loaded this session, by the prefixes that held them (reads
+  /// budget: see [PinCache]).
+  final _cache = PinCache();
   List<MapPin> _pinList = const [];
 
   /// The time the pins on the map were judged against (fresh or faded). Set
   /// when they load, so a rebuild doesn't redraw them.
   DateTime _drawnAt = DateTime(0);
-  final _loadedAt = <String, DateTime>{};
   MapViewport? _viewport;
   _PinsState _state = _PinsState.idle;
   int _load = 0;
@@ -107,25 +101,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Future<void> _onIdle(MapViewport v) async {
     if (!mounted) return;
     _viewport = v;
-    final cells = v.zoom < _minZoom
-        ? null
-        : geohashesCovering(
-            south: v.south,
-            west: v.west,
-            north: v.north,
-            east: v.east,
-            precision: kGeohashPrecision,
-            max: _maxCells,
-          );
+    final cells = _cache.cellsFor(
+        (south: v.south, west: v.west, north: v.north, east: v.east));
     if (cells == null) {
       setState(() => _state = _PinsState.tooWide);
       return;
     }
     final now = _now();
-    final stale = [
-      for (final c in cells)
-        if (now.difference(_loadedAt[c] ?? DateTime(0)) > _fresh) c,
-    ];
+    final stale = _cache.toLoad(cells, now);
     if (stale.isEmpty) {
       setState(() => _state = _PinsState.ready);
       return;
@@ -137,15 +120,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       final results = await Future.wait(stale.map(repo.pinsIn));
       if (!mounted) return;
       for (var i = 0; i < stale.length; i++) {
-        _pins.removeWhere((_, p) => p.cell.startsWith(stale[i]));
-        for (final p in results[i]) {
-          _pins[p.dogId] = p;
-        }
-        _loadedAt[stale[i]] = now;
+        _cache.put(stale[i], results[i], now);
       }
       if (load != _load) return;
       setState(() {
-        _pinList = List.unmodifiable(_pins.values);
+        _pinList = List.unmodifiable(_cache.pins);
         _drawnAt = now;
         _state = _PinsState.ready;
       });
@@ -159,7 +138,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void _retry() {
     final v = _viewport;
     if (v == null) return;
-    _loadedAt.clear();
+    _cache.expire();
     unawaited(_onIdle(v));
   }
 

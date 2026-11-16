@@ -166,12 +166,33 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('zoomed out too far asks to zoom in, loads nothing',
+  testWidgets('zoomed out to a city, dogs still show from one coarse query',
+      (tester) async {
+    final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+    final pins = _FakePins([_pin('moti', here, DogKind.street)]);
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around(here.substring(0, 3), zoom: 8));
+    await tester.pump();
+    await tester.pump();
+    expect(pins.asked, [here.substring(0, 3)]);
+    expect(props.pins.map((p) => p.dogId), ['moti']);
+
+    // Zooming back in to the street is served from what was loaded.
+    props.onIdle(around(here.substring(0, 5)));
+    await tester.pump();
+    await tester.pump();
+    expect(pins.asked, [here.substring(0, 3)]);
+    expect(find.text('1 DOG NEAR YOU'), findsOneWidget);
+  });
+
+  testWidgets('the whole world on screen asks to zoom in, loads nothing',
       (tester) async {
     final pins = _FakePins([]);
     await open(tester, _FakeLocation(MapAccess.granted), pins);
     props.onReady();
-    props.onIdle(around('tdr1v', zoom: 9));
+    props.onIdle(
+        (south: -80, west: -170, north: 80, east: 170, zoom: 1));
     await tester.pump();
     expect(find.text('ZOOM IN TO SEE DOGS'), findsOneWidget);
     expect(pins.asked, isEmpty);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -8,6 +9,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/map/map_pin.dart';
 import 'map_style.dart';
+import 'pin_images.dart';
 
 /// What part of the map is on screen.
 typedef MapViewport = ({
@@ -45,8 +47,11 @@ class DogMapProps {
 
 /// The MapLibre map: notebook style, your dot, the dogs.
 ///
-/// Street dogs are small solid ink dots, faded after a week. Pets are larger
-/// highlighter rings: a pet's pin is an area, not a spot. Names show from
+/// Every dog is a round photo pin (its map thumbnail, centred on the face by
+/// Snoutbook 2's key-photo frame), at every zoom level. Pins close together
+/// gather into one: the most recently seen dog's photo with a count, and a tap
+/// zooms in on it. Pets have a thick highlighter ring (their place is a ~1 km
+/// square), street dogs a thin ink one, faded after a week. Names show from
 /// street level in.
 class DogMapView extends StatefulWidget {
   const DogMapView(this.props, {super.key});
@@ -59,7 +64,14 @@ class DogMapView extends StatefulWidget {
 
 class _DogMapViewState extends State<DogMapView> {
   static const _source = 'dog-pins';
-  static const _pinLayers = ['pins-pet', 'pins-street'];
+  static const _pinLayer = 'pins';
+  static const _clusterLayers = ['clusters', 'cluster-count'];
+
+  /// Cluster scores: a dog with a photo beats one without, then the most
+  /// recently seen, then the image number (unique, so a cluster's best score
+  /// names exactly one image).
+  static const _imgSpan = 100000;
+  static const _photoBonus = 1e13;
 
   MapLibreMapController? _controller;
   bool _styleReady = false;
@@ -67,14 +79,68 @@ class _DogMapViewState extends State<DogMapView> {
   /// Your position, for the "back to me" button. Held in memory only.
   LatLng? _me;
 
+  /// Pin images by what they show (dog, kind, thumbnail): number and bytes.
+  /// The bytes are kept because a style change (light/dark) drops the map's
+  /// images and they are added again.
+  final _imageIds = <String, int>{};
+  final _imageBytes = <int, Uint8List>{};
+  Brightness? _imagesFor;
+  int _sync = 0;
+
   @override
   void didUpdateWidget(DogMapView old) {
     super.didUpdateWidget(old);
     if (_styleReady &&
         (old.props.pins != widget.props.pins ||
             old.props.now != widget.props.now)) {
-      _controller?.setGeoJsonSource(_source, _features());
+      unawaited(_syncPins());
     }
+  }
+
+  String _imageKey(MapPin pin) =>
+      '${pin.dogId}|${pin.kind.name}|${pin.thumb?.hashCode ?? 0}';
+
+  int _imageFor(MapPin pin) =>
+      _imageIds.putIfAbsent(_imageKey(pin), () => _imageIds.length + 1);
+
+  /// Draws the pins that have no image yet, adds them to the map, then hands
+  /// the map the pins. A newer call wins over one still drawing.
+  Future<void> _syncPins() async {
+    final c = _controller;
+    if (c == null || !_styleReady) return;
+    final sync = ++_sync;
+    final t = context.snout;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final brightness = Theme.of(context).brightness;
+    if (_imagesFor != brightness) {
+      // Light and dark pins differ (paper, ink): draw them all again.
+      _imagesFor = brightness;
+      _imageBytes.clear();
+    }
+    final now = widget.props.now;
+    for (final pin in widget.props.pins) {
+      if (!pin.isShownAt(now)) continue;
+      final id = _imageFor(pin);
+      if (_imageBytes.containsKey(id)) continue;
+      final pet = pin.kind == DogKind.pet;
+      final bytes = await renderPhotoPin(
+        thumbBase64: pin.thumb,
+        name: pin.name,
+        colors: (
+          ring: pet ? t.highlighter : t.ink,
+          paper: t.paper,
+          mount: t.raised,
+          ink: t.ink,
+        ),
+        ringWidth: pet ? 4 : 2,
+        pixelRatio: ratio,
+      );
+      if (!mounted || sync != _sync) return;
+      _imageBytes[id] = bytes;
+      await c.addImage('dog-$id', bytes);
+    }
+    if (!mounted || sync != _sync) return;
+    await c.setGeoJsonSource(_source, _features());
   }
 
   Map<String, Object?> _features() {
@@ -83,22 +149,31 @@ class _DogMapViewState extends State<DogMapView> {
       'type': 'FeatureCollection',
       'features': [
         for (final pin in widget.props.pins)
-          if (pin.isShownAt(now))
-            {
-              'type': 'Feature',
-              'id': pin.dogId,
-              'properties': {
-                'dogId': pin.dogId,
-                'kind': pin.kind.name,
-                'name': pin.name,
-                'faded': pin.isFadedAt(now),
-              },
-              'geometry': {
-                'type': 'Point',
-                'coordinates': [pin.drawnAt.lon, pin.drawnAt.lat],
-              },
-            },
+          if (pin.isShownAt(now)) _feature(pin, now),
       ],
+    };
+  }
+
+  Map<String, Object?> _feature(MapPin pin, DateTime now) {
+    final img = _imageFor(pin);
+    final seenDays =
+        pin.seenAt.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+    final hasPhoto = pin.thumb?.isNotEmpty ?? false;
+    return {
+      'type': 'Feature',
+      'id': pin.dogId,
+      'properties': {
+        'dogId': pin.dogId,
+        'kind': pin.kind.name,
+        'name': pin.name,
+        'faded': pin.isFadedAt(now),
+        'img': img,
+        'score': (hasPhoto ? _photoBonus : 0) + seenDays * _imgSpan + img,
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [pin.drawnAt.lon, pin.drawnAt.lat],
+      },
     };
   }
 
@@ -114,42 +189,98 @@ class _DogMapViewState extends State<DogMapView> {
     String layerId,
     Annotation? annotation,
   ) {
-    if (_pinLayers.contains(layerId) && id.isNotEmpty) {
+    if (layerId == _pinLayer && id.isNotEmpty) {
       widget.props.onPinTap(id);
+    } else if (_clusterLayers.contains(layerId)) {
+      final c = _controller;
+      final zoom = c?.cameraPosition?.zoom ?? widget.props.startZoom;
+      unawaited(c?.animateCamera(
+          CameraUpdate.newLatLngZoom(at, math.min(zoom + 2, 18))));
     }
   }
 
-  // Runs again after every style change (light/dark), which drops our layers.
+  // Runs again after every style change (light/dark), which drops our layers
+  // and images.
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null || !mounted) return;
     final t = context.snout;
     _styleReady = false;
-    await c.addGeoJsonSource(_source, _features(), promoteId: 'dogId');
-    await c.addCircleLayer(
+    _imageBytes.clear();
+    await c.addSource(
       _source,
-      'pins-pet',
-      CircleLayerProperties(
-        circleRadius: _byZoom(6, 16),
-        circleColor: css(t.highlighter),
-        circleOpacity: 0.45,
-        circleStrokeColor: css(t.ink),
-        circleStrokeWidth: 1.5,
+      GeojsonSourceProperties(
+        data: _features(),
+        cluster: true,
+        clusterRadius: 44,
+        clusterMaxZoom: 16,
+        clusterProperties: {
+          'best': ['max', ['get', 'score']],
+        },
+        promoteId: 'dogId',
       ),
-      filter: ['==', ['get', 'kind'], 'pet'],
+    );
+    const anchor = 'bottom';
+    // The count sits on the frame's top right: the frame's centre is
+    // kPinHeight - 23 above the tip.
+    const badge = [15.0, -(kPinHeight - 23) - 14];
+    await c.addSymbolLayer(
+      _source,
+      'clusters',
+      SymbolLayerProperties(
+        iconImage: [
+          'concat',
+          'dog-',
+          ['to-string', ['%', ['get', 'best'], _imgSpan]],
+        ],
+        iconAnchor: anchor,
+        iconAllowOverlap: true,
+        iconIgnorePlacement: true,
+      ),
+      filter: ['has', 'point_count'],
     );
     await c.addCircleLayer(
       _source,
-      'pins-street',
+      'cluster-count',
       CircleLayerProperties(
-        circleRadius: _byZoom(4, 8),
+        circleRadius: 10,
         circleColor: css(t.ink),
-        circleOpacity: ['case', ['get', 'faded'], 0.4, 1.0],
         circleStrokeColor: css(t.paper),
-        circleStrokeWidth: 2,
-        circleStrokeOpacity: ['case', ['get', 'faded'], 0.4, 1.0],
+        circleStrokeWidth: 1.5,
+        circleTranslate: badge,
+        circleTranslateAnchor: 'viewport',
       ),
-      filter: ['==', ['get', 'kind'], 'street'],
+      filter: ['has', 'point_count'],
+    );
+    await c.addSymbolLayer(
+      _source,
+      'cluster-count-text',
+      SymbolLayerProperties(
+        textField: ['get', 'point_count_abbreviated'],
+        textFont: ['Noto Sans Bold'],
+        textSize: 11,
+        textColor: css(t.paper),
+        textAllowOverlap: true,
+        textIgnorePlacement: true,
+        textTranslate: badge,
+        textTranslateAnchor: 'viewport',
+      ),
+      filter: ['has', 'point_count'],
+      enableInteraction: false,
+    );
+    await c.addSymbolLayer(
+      _source,
+      _pinLayer,
+      SymbolLayerProperties(
+        iconImage: ['concat', 'dog-', ['to-string', ['get', 'img']]],
+        iconAnchor: anchor,
+        iconAllowOverlap: true,
+        iconIgnorePlacement: true,
+        iconOpacity: ['case', ['get', 'faded'], 0.5, 1.0],
+        // Most recently seen on top.
+        symbolSortKey: ['get', 'score'],
+      ),
+      filter: ['!', ['has', 'point_count']],
     );
     await c.addSymbolLayer(
       _source,
@@ -159,23 +290,22 @@ class _DogMapViewState extends State<DogMapView> {
         textFont: ['Noto Sans Bold'],
         textSize: 12,
         textAnchor: 'top',
-        textOffset: [0, 1.1],
+        textOffset: [0, 0.2],
         textOptional: true,
         textColor: css(t.ink),
         textHaloColor: css(t.paper),
         textHaloWidth: 1.5,
       ),
+      filter: ['!', ['has', 'point_count']],
       minzoom: 15,
       enableInteraction: false,
     );
     if (!mounted) return;
     _styleReady = true;
     widget.props.onReady();
+    await _syncPins();
     await _reportViewport();
   }
-
-  static List<Object> _byZoom(num far, num near) =>
-      ['interpolate', ['linear'], ['zoom'], 11, far, 17, near];
 
   Future<void> _reportViewport() async {
     final c = _controller;
