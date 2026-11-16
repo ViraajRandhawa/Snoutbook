@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -105,38 +106,51 @@ class _DogSheetState extends State<DogSheet> {
           maxChildSize: DogSheet.full,
           snap: true,
           snapSizes: const [DogSheet.peek],
-          builder: (context, controller) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.paper,
-              border: Border(top: BorderSide(color: t.rule)),
-            ),
-            child: Column(
-              children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onVerticalDragUpdate: (d) => _dragHeader(d, box.maxHeight),
-                  onVerticalDragEnd: _settleHeader,
-                  child: _Header(
-                    name: widget.name,
-                    onOpen: () => context.push('/dog/${widget.dogId}'),
-                    onClose: _close,
+          // While it slides shut the sheet gets shorter than its header, so
+          // its content keeps a minimum height and is clipped instead.
+          builder: (context, controller) => ClipRect(
+            child: LayoutBuilder(
+              builder: (context, c) => OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: 0,
+                maxHeight: math.max(c.maxHeight, _minContent),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: t.paper,
+                    border: Border(top: BorderSide(color: t.rule)),
+                  ),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onVerticalDragUpdate: (d) => _dragHeader(d, box.maxHeight),
+                        onVerticalDragEnd: _settleHeader,
+                        child: _Header(
+                          name: widget.name,
+                          onOpen: () => context.push('/dog/${widget.dogId}'),
+                          onClose: _close,
+                        ),
+                      ),
+                      Expanded(
+                        child: widget.bodyBuilder?.call(widget.dogId, controller) ??
+                            DogProfileBody(
+                              key: ValueKey(widget.dogId),
+                              dogId: widget.dogId,
+                              scrollController: controller,
+                            ),
+                      ),
+                    ],
                   ),
                 ),
-                Expanded(
-                  child: widget.bodyBuilder?.call(widget.dogId, controller) ??
-                      DogProfileBody(
-                        key: ValueKey(widget.dogId),
-                        dogId: widget.dogId,
-                        scrollController: controller,
-                      ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  static const _minContent = 96.0;
 }
 
 class _Header extends StatelessWidget {
