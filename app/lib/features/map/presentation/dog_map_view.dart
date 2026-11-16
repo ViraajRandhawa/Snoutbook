@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -32,6 +33,7 @@ class DogMapProps {
     required this.onIdle,
     required this.onPinTap,
     required this.onReady,
+    this.selected,
   });
 
   final ({double lat, double lon}) start;
@@ -40,6 +42,9 @@ class DogMapProps {
   final DateTime now;
   final ValueChanged<MapViewport> onIdle;
   final ValueChanged<String> onPinTap;
+
+  /// The dog open in the profile sheet; its pin is drawn larger.
+  final String? selected;
 
   /// The style and the pin layers are in; the skeleton can go.
   final VoidCallback onReady;
@@ -92,7 +97,8 @@ class _DogMapViewState extends State<DogMapView> {
     super.didUpdateWidget(old);
     if (_styleReady &&
         (old.props.pins != widget.props.pins ||
-            old.props.now != widget.props.now)) {
+            old.props.now != widget.props.now ||
+            old.props.selected != widget.props.selected)) {
       unawaited(_syncPins());
     }
   }
@@ -167,6 +173,7 @@ class _DogMapViewState extends State<DogMapView> {
         'kind': pin.kind.name,
         'name': pin.name,
         'faded': pin.isFadedAt(now),
+        'selected': pin.dogId == widget.props.selected,
         'img': img,
         'score': (hasPhoto ? _photoBonus : 0) + seenDays * _imgSpan + img,
       },
@@ -227,7 +234,7 @@ class _DogMapViewState extends State<DogMapView> {
     await c.addSymbolLayer(
       _source,
       'clusters',
-      SymbolLayerProperties(
+      const SymbolLayerProperties(
         iconImage: [
           'concat',
           'dog-',
@@ -271,12 +278,18 @@ class _DogMapViewState extends State<DogMapView> {
     await c.addSymbolLayer(
       _source,
       _pinLayer,
-      SymbolLayerProperties(
+      const SymbolLayerProperties(
         iconImage: ['concat', 'dog-', ['to-string', ['get', 'img']]],
         iconAnchor: anchor,
         iconAllowOverlap: true,
         iconIgnorePlacement: true,
-        iconOpacity: ['case', ['get', 'faded'], 0.5, 1.0],
+        iconOpacity: [
+          'case',
+          ['get', 'selected'], 1.0,
+          ['get', 'faded'], 0.5,
+          1.0,
+        ],
+        iconSize: ['case', ['get', 'selected'], 1.25, 1.0],
         // Most recently seen on top.
         symbolSortKey: ['get', 'score'],
       ),

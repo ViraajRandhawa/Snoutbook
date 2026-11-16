@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -14,6 +13,7 @@ import '../../../data/map/map_pin_repository.dart';
 import '../data/map_location.dart';
 import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
+import 'dog_sheet.dart';
 import 'map_attribution.dart';
 
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
@@ -23,12 +23,21 @@ import 'map_attribution.dart';
 /// Your position only centres the map and draws your dot; it stays on the
 /// phone.
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({this.mapBuilder, this.clock, super.key});
+  const MapScreen({
+    this.mapBuilder,
+    this.clock,
+    @visibleForTesting this.sheetBodyBuilder,
+    super.key,
+  });
 
   /// Stands in for the MapLibre view in tests.
   final Widget Function(DogMapProps props)? mapBuilder;
 
   final DateTime Function()? clock;
+
+  /// Tests swap the profile in the sheet (it reads Firestore) for a stand-in.
+  final Widget Function(String dogId, ScrollController controller)?
+      sheetBodyBuilder;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -47,6 +56,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ({double lat, double lon})? _start;
   bool _noFix = false;
   bool _mapReady = false;
+
+  /// The dog whose profile is open in the sheet, and its name from the pin.
+  ({String id, String name})? _open;
 
   /// Every pin loaded this session, by the prefixes that held them (reads
   /// budget: see [PinCache]).
@@ -142,6 +154,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
     unawaited(_onIdle(v));
   }
 
+  void _openSheet(String dogId) {
+    final pin = _pinList.where((p) => p.dogId == dogId).firstOrNull;
+    setState(() => _open = (id: dogId, name: pin?.name ?? ''));
+  }
+
+  void _closeSheet() {
+    if (mounted && _open != null) setState(() => _open = null);
+  }
+
   /// Dogs shown on screen right now.
   int get _inView {
     final v = _viewport;
@@ -179,7 +200,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
       pins: _pinList,
       now: _drawnAt,
       onIdle: _onIdle,
-      onPinTap: (dogId) => context.push('/dog/$dogId'),
+      selected: _open?.id,
+      onPinTap: _openSheet,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
       },
@@ -203,6 +225,22 @@ class _MapScreenState extends ConsumerState<MapScreen>
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
+          ),
+        if (_open case final open?)
+          Positioned.fill(
+            child: PopScope(
+              // Back closes the sheet before it leaves the map.
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _closeSheet();
+              },
+              child: DogSheet(
+                dogId: open.id,
+                name: open.name,
+                onClose: _closeSheet,
+                bodyBuilder: widget.sheetBodyBuilder,
+              ),
+            ),
           ),
       ],
     );

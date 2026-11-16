@@ -59,39 +59,59 @@ class DogProfileScreen extends ConsumerWidget {
         title: const Text('Dog profile'),
         actions: [if (dog.value case final d?) ReportDogMenu(dog: d)],
       ),
-      body: dog.when(
-        loading: () => const Padding(
-          padding: EdgeInsets.all(AppSpace.l),
-          child: Column(
-            children: [
-              SkeletonBlock(height: 260, radius: 2),
-              SizedBox(height: AppSpace.l),
-              SkeletonBlock(width: 180, height: 34),
-              SizedBox(height: AppSpace.s),
-              SkeletonBlock(width: 240, height: 16),
-            ],
-          ),
+      body: DogProfileBody(dogId: dogId),
+    );
+  }
+}
+
+/// The profile under the app bar: the screen's body, and the map's bottom
+/// sheet (Snoutbook 6), which hands in its drag [scrollController] so the
+/// sheet moves with the scroll.
+class DogProfileBody extends ConsumerWidget {
+  const DogProfileBody({super.key, required this.dogId, this.scrollController});
+
+  final String dogId;
+  final ScrollController? scrollController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dog = ref.watch(dogByIdProvider(dogId));
+    // Every state scrolls, so a sheet can always be dragged.
+    Widget scroll(Widget child) =>
+        ListView(controller: scrollController, children: [child]);
+    return dog.when(
+      loading: () => scroll(const Padding(
+        padding: EdgeInsets.all(AppSpace.l),
+        child: Column(
+          children: [
+            SkeletonBlock(height: 260, radius: 2),
+            SizedBox(height: AppSpace.l),
+            SkeletonBlock(width: 180, height: 34),
+            SizedBox(height: AppSpace.s),
+            SkeletonBlock(width: 240, height: 16),
+          ],
         ),
-        error: (_, _) => const NotebookMessage(
-          error: true,
-          title: 'Sorry, we couldn’t load this dog right now.',
-          subtitle: 'Check your connection and try again.',
-        ),
-        data: (d) => d == null
-            ? const NotebookMessage(
-                title: 'We couldn’t find this dog.',
-                subtitle: 'The link may be old, or the profile was archived.',
-              )
-            : _Profile(dog: d),
-      ),
+      )),
+      error: (_, _) => scroll(const NotebookMessage(
+        error: true,
+        title: 'Sorry, we couldn’t load this dog right now.',
+        subtitle: 'Check your connection and try again.',
+      )),
+      data: (d) => d == null
+          ? scroll(const NotebookMessage(
+              title: 'We couldn’t find this dog.',
+              subtitle: 'The link may be old, or the profile was archived.',
+            ))
+          : _Profile(dog: d, scrollController: scrollController),
     );
   }
 }
 
 class _Profile extends ConsumerWidget {
-  const _Profile({required this.dog});
+  const _Profile({required this.dog, this.scrollController});
 
   final Dog dog;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -102,6 +122,7 @@ class _Profile extends ConsumerWidget {
 
     final t = context.snout;
     return ListView(
+      controller: scrollController,
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
         // The taped photo is the profile's one object detail (DESIGN-notebook.md).

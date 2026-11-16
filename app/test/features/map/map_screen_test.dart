@@ -80,6 +80,13 @@ void main() {
           theme: buildLightTheme(),
           home: MapScreen(
             clock: () => _now,
+            sheetBodyBuilder: (dogId, controller) => ListView(
+              controller: controller,
+              children: [
+                Text('profile of $dogId'),
+                const SizedBox(height: 2000),
+              ],
+            ),
             mapBuilder: (p) {
               props = p;
               return const SizedBox.expand();
@@ -202,5 +209,71 @@ void main() {
     await open(tester, _FakeLocation(MapAccess.granted, at: null));
     expect(props.start, (lat: 22.5, lon: 79.0));
     expect(props.startZoom, lessThan(12));
+  });
+
+  group('tapping a pin', () {
+    Future<void> openWithMoti(WidgetTester tester) async {
+      final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+      await open(tester, _FakeLocation(MapAccess.granted),
+          _FakePins([_pin('moti', here, DogKind.street)]));
+      props.onReady();
+      props.onIdle(around(here.substring(0, 5)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('opens the profile in a sheet over the map, map untouched',
+        (tester) async {
+      await openWithMoti(tester);
+      final before = props;
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('dog-sheet')), findsOneWidget);
+      expect(find.text('moti'), findsOneWidget); // the pin's name, at once
+      expect(find.text('profile of moti'), findsOneWidget);
+      expect(find.text('Open full profile'), findsOneWidget);
+      expect(props.selected, 'moti');
+      expect(props.pins, same(before.pins));
+      expect(props.start, before.start);
+    });
+
+    testWidgets('drags up and scrolls the profile', (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      final peekTop = tester.getTopLeft(find.text('moti')).dy;
+
+      await tester.drag(find.text('profile of moti'), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('moti')).dy, lessThan(peekTop));
+    });
+
+    testWidgets('a swipe down closes it', (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.fling(find.text('moti'), const Offset(0, 500), 2000);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(props.selected, isNull);
+    });
+
+    testWidgets('the close button and Back close it, the map stays',
+        (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
   });
 }
