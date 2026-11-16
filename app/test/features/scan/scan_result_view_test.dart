@@ -110,6 +110,11 @@ void _phone(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// The score bar's spoken label (read off the widget, so the test doesn't
+/// need the semantics tree switched on).
+Finder _semantics(String label) => find.byWidgetPredicate(
+    (w) => w is Semantics && w.properties.label == label);
+
 void main() {
   group('the reveal', () {
     testWidgets('a match asserts, highlighted, with the three actions',
@@ -122,7 +127,7 @@ void main() {
       expect(find.text('WE KNOW THIS DOG'), findsOneWidget);
       expect(find.text('Fofo.'), findsOneWidget);
       expect(find.text('This is very likely Fofo.'), findsOneWidget);
-      expect(find.bySemanticsLabel('91% match'), findsOneWidget);
+      expect(_semantics('91% match'), findsOneWidget);
       expect(find.text('K7QM2X'), findsOneWidget);
       expect(find.text('BEAGLE · USUALLY SEEN AROUND HERE'), findsOneWidget);
       for (final label in ['Open page', 'Comment', 'Scan again']) {
@@ -144,7 +149,7 @@ void main() {
       expect(find.text('LOOKS LIKE A MATCH'), findsOneWidget);
       expect(find.text('WE KNOW THIS DOG'), findsNothing);
       expect(find.text('Fofo.'), findsNothing);
-      expect(find.bySemanticsLabel('74% similar'), findsOneWidget);
+      expect(_semantics('74% similar'), findsOneWidget);
       expect(find.text('Compare'), findsOneWidget);
     });
 
