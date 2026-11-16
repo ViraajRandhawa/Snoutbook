@@ -193,10 +193,12 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
   Matrix4 _matrixFor(KeyFrame f) {
     final s = (_viewport.width / (f.w * _child.width))
         .clamp(1.0, KeyPhotoFramer.maxZoom);
-    final tx = -(f.x * _child.width * s)
-        .clamp(0.0, math.max(0.0, _child.width * s - _viewport.width));
-    final ty = -(f.y * _child.height * s)
-        .clamp(0.0, math.max(0.0, _child.height * s - _viewport.height));
+    final double tx = -(f.x * _child.width * s)
+        .clamp(0.0, math.max(0.0, _child.width * s - _viewport.width))
+        .toDouble();
+    final double ty = -(f.y * _child.height * s)
+        .clamp(0.0, math.max(0.0, _child.height * s - _viewport.height))
+        .toDouble();
     // Column-major: a uniform scale with the translation in the last column.
     return Matrix4(s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1);
   }

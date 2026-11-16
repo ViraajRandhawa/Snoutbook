@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 
 /// How a dog's key photo is framed (data-model.md § dogs `keyPhotoCrop` /
