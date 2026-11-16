@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:pawid/core/images/dog_vision.dart';
+import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
@@ -44,8 +48,10 @@ Dog _dog({
     );
 
 class _FakeDogRepository implements DogRepository {
-  _FakeDogRepository(this._dogs);
+  _FakeDogRepository(this._dogs, [this.photos = const []]);
   final List<Dog> _dogs;
+  final List<DogPhotoDoc> photos;
+  final keyPhotos = <(String, String, KeyFrame)>[];
 
   @override
   Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
@@ -64,7 +70,7 @@ class _FakeDogRepository implements DogRepository {
   }
 
   @override
-  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
+  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(photos);
 
   @override
   Future<void> updateDetails(String dogId, DogDetails details) async {}
@@ -72,6 +78,14 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
+
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {
+    keyPhotos.add((dogId, photoId, frame));
+  }
 }
 
 class _NamedUserRepository implements UserRepository {
@@ -95,6 +109,7 @@ Widget _app(
   String route = 'd1',
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
+  _FakeDogRepository? repo,
 }) {
   return ProviderScope(
     overrides: [
@@ -106,7 +121,8 @@ Widget _app(
         ),
       ),
       dogRepositoryProvider
-          .overrideWithValue(_FakeDogRepository([?dog])),
+          .overrideWithValue(repo ?? _FakeDogRepository([?dog])),
+      dogVisionProvider.overrideWithValue(FakeDogVision()),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -211,6 +227,36 @@ void main() {
       ));
 
       expect(find.textContaining('one to avoid'), findsOneWidget);
+    });
+
+    testWidgets('the registrant makes another photo the key photo',
+        (tester) async {
+      String jpeg(int w, int h) => base64Encode(
+          img.encodeJpg(img.Image(width: w, height: h)));
+      final repo = _FakeDogRepository([
+        _dog()
+      ], [
+        DogPhotoDoc(
+            id: 'p1', type: 'body', uploadedBy: 'alice', inlineData: jpeg(40, 30)),
+        DogPhotoDoc(
+            id: 'p2', type: 'body', uploadedBy: 'alice', inlineData: jpeg(30, 40)),
+      ]);
+      await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+
+      expect(find.text('Frame key photo'), findsOneWidget);
+      await tester.drag(find.byType(PageView), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Make key photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Frame the key photo'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      final (dogId, photoId, frame) = repo.keyPhotos.single;
+      expect((dogId, photoId), ('d1', 'p2'));
+      // A portrait photo gets a 3:4 frame: full width, centred.
+      expect(frame.w, closeTo(1, 1e-6));
+      expect(frame.h, closeTo(1, 1e-6));
     });
 
     testWidgets('a dog with registeredBy removed shows "a neighbour" (AC5)',

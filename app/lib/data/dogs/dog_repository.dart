@@ -148,6 +148,14 @@ abstract class DogRepository {
   /// Adds body photos from the profile's edit mode (F-006 / F-004).
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
+
+  /// Registrant edit: makes [photoId] the key photo, framed by [frame].
+  /// [photo] is that photo's bytes; the hero (and the map pin's thumbnail)
+  /// is cut again from the frame, in the same batch.
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame});
 }
 
 /// The real repository — the only layer that talks to Firestore for dogs.
@@ -404,7 +412,36 @@ class FirestoreDogRepository implements DogRepository {
         _aiClient.indexPhoto(dogId, refs[i].id, _canonicalPath(dogId, refs[i].id)),
     ]);
   }
+
+  @override
+  Future<void> setKeyPhoto(
+    String dogId, {
+    required String photoId,
+    required Uint8List photo,
+    required KeyFrame frame,
+  }) async {
+    final hero = await compute(_heroFor, (photo: photo, frame: frame));
+    final heroB64 = hero == null ? null : base64Encode(hero);
+    final pinRef = _db.collection('mapPins').doc(dogId);
+    final pin = await pinRef.get();
+
+    final batch = _db.batch();
+    batch.update(_dogs.doc(dogId), {
+      'primaryPhotoId': photoId,
+      'keyPhotoCrop': frame.toCrop(),
+      'keyPhotoFocus': frame.toFocus(),
+      'photoBase64': ?heroB64,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    // The map shows the same picture as the profile.
+    final thumb = heroB64 == null ? null : mapThumbFromHero(heroB64);
+    if (pin.exists && thumb != null) batch.update(pinRef, {'thumb': thumb});
+    await batch.commit();
+  }
 }
+
+Uint8List? _heroFor(({Uint8List photo, KeyFrame frame}) job) =>
+    makeThumbnail(job.photo, frame: job.frame);
 
 /// Firestore handle. Overridable in tests.
 final firestoreProvider = Provider<FirebaseFirestore>(

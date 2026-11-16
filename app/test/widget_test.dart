@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
@@ -55,6 +56,12 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
+
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {}
 }
 
 /// Records `ensureProfile` calls so tests can assert the `users/{uid}`

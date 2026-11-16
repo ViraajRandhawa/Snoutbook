@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
+import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
+import '../../../core/images/key_frame.dart';
 import '../../../core/format/dog_id.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -14,6 +16,7 @@ import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/auth/app_user.dart';
@@ -244,24 +247,65 @@ class _Profile extends ConsumerWidget {
 /// Swipeable photo gallery from the photo docs, falling back to the inline
 /// hero (older dogs) and then a placeholder (F006-T2/T5). Registrants get an
 /// add-photo affordance (F006-T4, composing F-004).
-class _Gallery extends ConsumerWidget {
+class _Gallery extends ConsumerStatefulWidget {
   const _Gallery({required this.dog});
 
   final Dog dog;
 
-  Future<void> _addPhoto(
-      BuildContext context, WidgetRef ref, ImageSource source) async {
+  @override
+  ConsumerState<_Gallery> createState() => _GalleryState();
+}
+
+class _GalleryState extends ConsumerState<_Gallery> {
+  final _pages = PageController();
+  var _page = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addPhoto(ImageSource source) async {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
     final bytes = await ref.read(imageCaptureProvider)(source);
     if (bytes == null) return;
     await ref
         .read(dogRepositoryProvider)
-        .addBodyPhotos(dog.id, [bytes], uploadedBy: me.uid);
+        .addBodyPhotos(widget.dog.id, [bytes], uploadedBy: me.uid);
+  }
+
+  /// Frames [doc] and makes it the key photo. The frame starts where it was
+  /// (the key photo) or on the dog's face (another photo, ADR-0025).
+  Future<void> _frame(DogPhotoDoc doc, {required bool isKey}) async {
+    final bytes = base64Decode(doc.inlineData!);
+    final size = jpegSize(bytes);
+    if (size == null) return;
+    final face = (await ref.read(dogVisionProvider).check(bytes)).face;
+    final fallback = KeyFrame.around(size.width, size.height,
+        focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
+    if (!mounted) return;
+    final frame = await showKeyPhotoFramer(context,
+        bytes: bytes,
+        initial: isKey ? (widget.dog.keyFrame ?? fallback) : fallback,
+        fallback: fallback);
+    if (frame == null || !mounted) return;
+    try {
+      await ref.read(dogRepositoryProvider).setKeyPhoto(widget.dog.id,
+          photoId: doc.id, photo: bytes, frame: frame);
+      ref.invalidate(dogByIdProvider(widget.dog.id));
+      if (_pages.hasClients) _pages.jumpToPage(0);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("The key photo didn't save. Try again.")));
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final dog = widget.dog;
     final me = ref.watch(currentUserProvider);
     final isRegistrant =
         me != null && dog.registeredBy.isNotEmpty && me.uid == dog.registeredBy;
@@ -275,6 +319,10 @@ class _Gallery extends ConsumerWidget {
       ],
       orElse: () => const <DogPhotoDoc>[],
     );
+    // The key photo leads. Dogs from before key photos: the first one.
+    final keyAt = bodyPhotos.indexWhere((d) => d.id == dog.primaryPhotoId);
+    if (keyAt > 0) bodyPhotos.insert(0, bodyPhotos.removeAt(keyAt));
+    final page = bodyPhotos.isEmpty ? 0 : _page.clamp(0, bodyPhotos.length - 1);
 
     Widget gallery;
     if (bodyPhotos.isEmpty) {
@@ -289,28 +337,44 @@ class _Gallery extends ConsumerWidget {
       gallery = SizedBox(
         height: 260,
         child: PageView(
+          controller: _pages,
+          onPageChanged: (i) => setState(() => _page = i),
           children: [
-            for (final doc in bodyPhotos)
+            for (var i = 0; i < bodyPhotos.length; i++)
               TapedPhoto(
-                photo: SizedBox.expand(child: _GalleryPhoto(doc: doc)),
+                photo: SizedBox.expand(
+                  child: _GalleryPhoto(
+                      doc: bodyPhotos[i], frame: i == 0 ? dog.keyFrame : null),
+                ),
               ),
           ],
         ),
       );
     }
 
+    // Only inline photos can be framed: the bytes are already here.
+    final current = bodyPhotos.isEmpty ? null : bodyPhotos[page];
+    final canFrame = current?.inlineData != null;
     return Column(
       children: [
         gallery,
         if (isRegistrant) ...[
           const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => _addPhoto(context, ref, ImageSource.gallery),
-              icon: Icon(PhosphorIcons.image(), size: 18),
-              label: const Text('Add photo'),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (canFrame)
+                TextButton.icon(
+                  onPressed: () => _frame(current!, isKey: page == 0),
+                  icon: Icon(PhosphorIcons.crosshair(), size: 18),
+                  label: Text(page == 0 ? 'Frame key photo' : 'Make key photo'),
+                ),
+              TextButton.icon(
+                onPressed: () => _addPhoto(ImageSource.gallery),
+                icon: Icon(PhosphorIcons.image(), size: 18),
+                label: const Text('Add photo'),
+              ),
+            ],
           ),
         ],
       ],
@@ -322,9 +386,12 @@ class _Gallery extends ConsumerWidget {
 /// or resolves a Storage download URL for `storagePath` docs — a photo doc
 /// carries exactly one of the two (data-model.md, TD-BETA-PHOTO).
 class _GalleryPhoto extends StatefulWidget {
-  const _GalleryPhoto({required this.doc});
+  const _GalleryPhoto({required this.doc, this.frame});
 
   final DogPhotoDoc doc;
+
+  /// The key photo's frame; null shows the whole photo, cover-fit.
+  final KeyFrame? frame;
 
   @override
   State<_GalleryPhoto> createState() => _GalleryPhotoState();
@@ -359,6 +426,9 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
   @override
   Widget build(BuildContext context) {
     final inline = widget.doc.inlineData;
+    if (inline != null && widget.frame != null) {
+      return FramedPhoto(bytes: base64Decode(inline), frame: widget.frame);
+    }
     if (inline != null) {
       return Image.memory(
         base64Decode(inline),
