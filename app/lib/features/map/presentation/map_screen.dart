@@ -14,7 +14,7 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../data/map_location.dart';
 import 'dog_map_view.dart';
-import 'map_style.dart';
+import 'map_attribution.dart';
 
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
 /// pets by their area if their owner chose to show it.
@@ -220,7 +220,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             onRetry: _retry,
           ),
         ),
-        const Positioned(left: 0, bottom: 0, child: _Attribution()),
+        const Positioned(left: 0, bottom: 0, child: MapAttribution()),
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
@@ -302,29 +302,6 @@ class _CountStrip extends StatelessWidget {
                 TextButton(onPressed: onRetry, child: const Text('Try again')),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// OpenStreetMap's licence asks for this wherever the map is shown.
-class _Attribution extends StatelessWidget {
-  const _Attribution();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.snout;
-    return ColoredBox(
-      color: t.paper.withValues(alpha: 0.85),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          kMapAttribution,
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: t.inkMuted, fontSize: 10),
         ),
       ),
     );
