@@ -67,8 +67,9 @@ void main() {
           firebaseOptionsFor(AppEnv.prod).messagingSenderId;
       expect(defaultAiBaseUrlFor(AppEnv.prod), contains(prodProjectNumber));
 
-      final devProjectNumber = firebaseOptionsFor(AppEnv.dev).messagingSenderId;
-      expect(defaultAiBaseUrlFor(AppEnv.dev), contains(devProjectNumber));
+      // Dev runs on Modal since 2026-11-16 (ADR-0024), whose URL carries no
+      // project number; what matters is that it never points at prod's.
+      expect(defaultAiBaseUrlFor(AppEnv.dev), isNot(contains(prodProjectNumber)));
     });
 
     test('every default is https', () {
