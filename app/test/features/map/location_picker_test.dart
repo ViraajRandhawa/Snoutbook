@@ -1,0 +1,238 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/area_geocoder.dart';
+import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/presentation/location_picker.dart';
+import 'package:pawid/features/map/presentation/picker_map_view.dart';
+
+const _indiranagar = (lat: 12.9719, lon: 77.6412);
+
+class _FakeGeocoder implements AreaGeocoder {
+  _FakeGeocoder(this.places);
+
+  final Map<String, LatLon> places;
+  final asked = <String>[];
+
+  @override
+  Future<LatLon?> find(String area) async {
+    asked.add(area);
+    return places[area.trim().toLowerCase()];
+  }
+}
+
+class _FakeLocation implements MapLocation {
+  _FakeLocation({this.access_ = MapAccess.denied, this.fix});
+
+  final MapAccess access_;
+  final PinFix? fix;
+  final asks = <bool>[];
+
+  @override
+  Future<MapAccess> access({required bool ask}) async {
+    asks.add(ask);
+    return access_;
+  }
+
+  @override
+  Future<LatLon?> roughPosition() async => (lat: 12.95, lon: 77.6);
+
+  @override
+  Future<PinFix> pinCell(DogKind kind) async =>
+      fix ?? const PinFix.problem(PinProblem.vague);
+}
+
+class _Harness {
+  final reports = <PickedLocation>[];
+  PickerMapProps? map;
+  late void Function(DogKind) setKind;
+
+  PickedLocation get last => reports.last;
+}
+
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  DogKind kind = DogKind.street,
+  _FakeGeocoder? geocoder,
+  _FakeLocation? location,
+  String? initialCell,
+}) async {
+  final h = _Harness();
+  var current = kind;
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        areaGeocoderProvider.overrideWithValue(
+            geocoder ?? _FakeGeocoder({'indiranagar': _indiranagar})),
+        mapLocationProvider.overrideWithValue(location ?? _FakeLocation()),
+      ],
+      child: MaterialApp(
+        theme: buildLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StatefulBuilder(builder: (context, setState) {
+              h.setKind = (k) => setState(() => current = k);
+              return LocationPicker(
+                kind: current,
+                dogName: 'Fofo',
+                initialCell: initialCell,
+                onChanged: h.reports.add,
+                mapBuilder: (props) {
+                  h.map = props;
+                  return const SizedBox.expand();
+                },
+              );
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  return h;
+}
+
+Future<void> _type(WidgetTester tester, String text) async {
+  await tester.enterText(find.byType(TextField), text);
+  await tester.pump(const Duration(seconds: 1)); // the lookup's debounce
+  await tester.pump();
+}
+
+/// The person moved the map: the camera stopped at [at], [zoom].
+Future<void> _moveMap(WidgetTester tester, _Harness h, LatLon at,
+    double zoom) async {
+  h.map!.onIdle(at, zoom);
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('a found area puts a street pin at geohash-7, its area at 5',
+      (tester) async {
+    final h = await _pump(tester);
+    await _type(tester, 'Indiranagar');
+
+    expect(h.last.status, PickStatus.found);
+    expect(h.last.cell, hasLength(7));
+    expect(h.last.areaGeohash, h.last.cell!.substring(0, 5));
+    expect(h.last.areaLabel, 'Indiranagar');
+    expect(h.last.placedByHand, isFalse);
+    expect(h.map!.goTo!.at, _indiranagar);
+    expect(h.map!.cell, isNotNull);
+    expect(find.text('Found it. Move the map if the pin is off.'),
+        findsOneWidget);
+  });
+
+  testWidgets('a pet is stored at geohash-6', (tester) async {
+    final h = await _pump(tester, kind: DogKind.pet);
+    await _type(tester, 'Indiranagar');
+    expect(h.last.cell, hasLength(6));
+    expect(find.textContaining('~1 km square'), findsOneWidget);
+  });
+
+  testWidgets('changing the kind reports the pin again at the new precision',
+      (tester) async {
+    final h = await _pump(tester);
+    await _type(tester, 'Indiranagar');
+    final street = h.last.cell!;
+
+    h.setKind(DogKind.pet);
+    await tester.pump();
+    expect(h.last.cell, street.substring(0, 6));
+  });
+
+  testWidgets('an area that can’t be found makes the pin required',
+      (tester) async {
+    final h = await _pump(tester);
+    await _type(tester, 'Nowhereabad');
+
+    expect(h.last.status, PickStatus.notFound);
+    expect(h.last.pinRequired, isTrue);
+    expect(h.last.cell, isNull);
+    expect(find.textContaining('We couldn’t find that place'), findsOneWidget);
+
+    await _moveMap(tester, h, _indiranagar, 16);
+    expect(h.last.status, PickStatus.placed);
+    expect(h.last.pinRequired, isFalse);
+    expect(h.last.placedByHand, isTrue);
+    expect(h.last.cell, hasLength(7));
+    expect(h.last.areaLabel, 'Nowhereabad');
+  });
+
+  testWidgets('the map only places a pin from street-level zoom in',
+      (tester) async {
+    final h = await _pump(tester);
+    expect(find.byKey(const Key('picker-pin')), findsNothing);
+
+    await _moveMap(tester, h, _indiranagar, 9);
+    expect(h.reports.where((r) => r.cell != null), isEmpty);
+    expect(find.byKey(const Key('picker-pin')), findsNothing);
+
+    await _moveMap(tester, h, _indiranagar, 15);
+    expect(h.last.cell, isNotNull);
+    expect(find.byKey(const Key('picker-pin')), findsOneWidget);
+  });
+
+  testWidgets('the camera arriving at a found place is not a move by hand',
+      (tester) async {
+    final h = await _pump(tester);
+    await _type(tester, 'Indiranagar');
+    await _moveMap(tester, h, _indiranagar, 16);
+    expect(h.last.status, PickStatus.found);
+  });
+
+  testWidgets('a failed lookup keeps a pin put by hand', (tester) async {
+    final h = await _pump(tester);
+    await _moveMap(tester, h, _indiranagar, 16);
+    final placed = h.last.cell;
+    await _type(tester, 'Nowhereabad');
+    expect(h.last.status, PickStatus.placed);
+    expect(h.last.cell, placed);
+    expect(find.textContaining('the pin stays where you put it'),
+        findsOneWidget);
+  });
+
+  testWidgets('“Use where I am” stores exactly the phone’s cell',
+      (tester) async {
+    final h = await _pump(tester,
+        location: _FakeLocation(fix: const PinFix.cell('tdr1wxy')));
+    await tester.tap(find.text('Use where I am'));
+    await tester.pump();
+    expect(h.last.status, PickStatus.placed);
+    expect(h.last.cell, 'tdr1wxy');
+  });
+
+  testWidgets('“Use where I am” says why when there is no fix',
+      (tester) async {
+    final h = await _pump(tester,
+        location: _FakeLocation(
+            fix: const PinFix.problem(PinProblem.approximate)));
+    await tester.tap(find.text('Use where I am'));
+    await tester.pump();
+    expect(find.text(pinProblemText(PinProblem.approximate)), findsOneWidget);
+    expect(h.reports.where((r) => r.cell != null), isEmpty);
+  });
+
+  testWidgets('opening never asks for location; if allowed it starts nearby, '
+      'zoomed out', (tester) async {
+    final location = _FakeLocation(access_: MapAccess.granted);
+    final h = await _pump(tester, location: location);
+    await tester.pump();
+    expect(location.asks, [false]);
+    expect(h.map!.goTo!.zoom, lessThan(13));
+    expect(h.reports.where((r) => r.cell != null), isEmpty);
+  });
+
+  testWidgets('a saved cell starts as the pin (Edit details)', (tester) async {
+    final h = await _pump(tester, initialCell: 'tdr1wxy');
+    expect(h.map!.cell, isNotNull);
+    expect(find.byKey(const Key('picker-pin')), findsOneWidget);
+    // Moving the map a little within the same square keeps the same cell.
+    await _moveMap(tester, h, (
+      lat: h.map!.cell!.centreLatitude + 0.0002,
+      lon: h.map!.cell!.centreLongitude,
+    ), 16);
+    expect(h.last.cell, 'tdr1wxy');
+  });
+}

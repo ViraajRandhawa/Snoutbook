@@ -80,6 +80,13 @@ void main() {
           theme: buildLightTheme(),
           home: MapScreen(
             clock: () => _now,
+            sheetBodyBuilder: (dogId, controller) => ListView(
+              controller: controller,
+              children: [
+                Text('profile of $dogId'),
+                const SizedBox(height: 2000),
+              ],
+            ),
             mapBuilder: (p) {
               props = p;
               return const SizedBox.expand();
@@ -166,12 +173,33 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('zoomed out too far asks to zoom in, loads nothing',
+  testWidgets('zoomed out to a city, dogs still show from one coarse query',
+      (tester) async {
+    final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+    final pins = _FakePins([_pin('moti', here, DogKind.street)]);
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around(here.substring(0, 3), zoom: 8));
+    await tester.pump();
+    await tester.pump();
+    expect(pins.asked, [here.substring(0, 3)]);
+    expect(props.pins.map((p) => p.dogId), ['moti']);
+
+    // Zooming back in to the street is served from what was loaded.
+    props.onIdle(around(here.substring(0, 5)));
+    await tester.pump();
+    await tester.pump();
+    expect(pins.asked, [here.substring(0, 3)]);
+    expect(find.text('1 DOG NEAR YOU'), findsOneWidget);
+  });
+
+  testWidgets('the whole world on screen asks to zoom in, loads nothing',
       (tester) async {
     final pins = _FakePins([]);
     await open(tester, _FakeLocation(MapAccess.granted), pins);
     props.onReady();
-    props.onIdle(around('tdr1v', zoom: 9));
+    props.onIdle(
+        (south: -80, west: -170, north: 80, east: 170, zoom: 1));
     await tester.pump();
     expect(find.text('ZOOM IN TO SEE DOGS'), findsOneWidget);
     expect(pins.asked, isEmpty);
@@ -181,5 +209,71 @@ void main() {
     await open(tester, _FakeLocation(MapAccess.granted, at: null));
     expect(props.start, (lat: 22.5, lon: 79.0));
     expect(props.startZoom, lessThan(12));
+  });
+
+  group('tapping a pin', () {
+    Future<void> openWithMoti(WidgetTester tester) async {
+      final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+      await open(tester, _FakeLocation(MapAccess.granted),
+          _FakePins([_pin('moti', here, DogKind.street)]));
+      props.onReady();
+      props.onIdle(around(here.substring(0, 5)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('opens the profile in a sheet over the map, map untouched',
+        (tester) async {
+      await openWithMoti(tester);
+      final before = props;
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('dog-sheet')), findsOneWidget);
+      expect(find.text('moti'), findsOneWidget); // the pin's name, at once
+      expect(find.text('profile of moti'), findsOneWidget);
+      expect(find.text('Open full profile'), findsOneWidget);
+      expect(props.selected, 'moti');
+      expect(props.pins, same(before.pins));
+      expect(props.start, before.start);
+    });
+
+    testWidgets('drags up and scrolls the profile', (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      final peekTop = tester.getTopLeft(find.text('moti')).dy;
+
+      await tester.drag(find.text('profile of moti'), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('moti')).dy, lessThan(peekTop));
+    });
+
+    testWidgets('a swipe down closes it', (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.fling(find.text('moti'), const Offset(0, 500), 2000);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(props.selected, isNull);
+    });
+
+    testWidgets('the close button and Back close it, the map stays',
+        (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
   });
 }

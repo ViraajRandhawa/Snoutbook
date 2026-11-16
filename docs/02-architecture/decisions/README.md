@@ -33,5 +33,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0023](ADR-0023-dog-map-pins.md) | Dog map: separate `mapPins` collection; street dogs at geohash-7 (~150 m) for 28 days, pets at geohash-6 (~1 km) only by opt-in; your own location never leaves the phone | Accepted |
 | [ADR-0024](ADR-0024-ai-on-modal-photos-inline.md) | AI service on Modal (one container, hourly spend guard, card never charged); photos inline in Firestore while Storage is down | Accepted |
 | [ADR-0025](ADR-0025-on-device-dog-check.md) | The phone finds the dog first (Apple Vision: dog, size, blur, face point); scans skip the server detector with a checked client box; indexing always runs the server detector | Proposed |
+| [ADR-0026](ADR-0026-map-v2-picker-clusters.md) | Map v2: location picker on the phone geocoder (cell out, exact point stays), photo pins clustered at every zoom from ≤6 cached prefix queries, profile in a sheet over the map | Accepted |
 
-Next available number: **ADR-0025**.
+Next available number: **ADR-0028**.
