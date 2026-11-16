@@ -63,6 +63,7 @@ class RegisterController extends AsyncNotifier<void> {
           geohash: geohash,
           pinCell: draft.pinCell,
           dogId: draftId,
+          keyFrame: draft.keyFrame,
         ),
         registeredBy: user.uid,
         onPhotoSaved: (saved, total) =>
