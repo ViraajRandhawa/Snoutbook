@@ -336,7 +336,8 @@ void main() {
   });
 
   group('wizard flow (widget)', () {
-    Widget app(DogRepository dogs, {MapLocation? where}) {
+    Widget app(DogRepository dogs,
+        {MapLocation? where, Stream<Uint8List> Function(int)? gallery}) {
       return ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(
@@ -350,6 +351,7 @@ void main() {
           // No platform camera in tests: "capture" returns a fixture JPEG.
           imageCaptureProvider
               .overrideWithValue((ImageSource source) async => _fakePhoto()),
+          if (gallery != null) galleryPickProvider.overrideWithValue(gallery),
           // No platform GPS either. Standing in with "no location available"
           // also pins the contract that matters most: registration must
           // complete normally when location is unavailable or refused.
@@ -497,6 +499,35 @@ void main() {
 
       expect(repo.registered.single.pinCell, isNull);
       expect(where.asked, isEmpty);
+    });
+
+    testWidgets('the library adds several photos at once, up to the cap',
+        (tester) async {
+      final asked = <int>[];
+      Stream<Uint8List> pickFive(int limit) async* {
+        asked.add(limit);
+        // The picker is told the room left, but never trusted to keep to it.
+        for (var i = 0; i < 5; i++) {
+          yield _fakePhoto(i + 1);
+        }
+      }
+
+      await pump(tester, app(_FakeDogRepository(), gallery: pickFive));
+      int count() => ProviderScope.containerOf(
+              tester.element(find.byType(RegisterScreen)))
+          .read(registerWizardProvider)
+          .bodyPhotos
+          .length;
+
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gallery'));
+      await tester.pumpAndSettle();
+
+      expect(asked, [WizardState.maxBodyPhotos - 1]);
+      expect(count(), WizardState.maxBodyPhotos);
+      // Full: no more add buttons.
+      expect(find.text('Gallery'), findsNothing);
     });
 
     testWidgets('a failed submit keeps the draft (AC6)',

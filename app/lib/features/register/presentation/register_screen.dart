@@ -196,6 +196,16 @@ class _PhotosStep extends ConsumerWidget {
     }
   }
 
+  /// Several photos from the library at once, up to the room left.
+  Future<void> _addFromLibrary(WidgetRef ref) async {
+    final room = WizardState.maxBodyPhotos -
+        ref.read(registerWizardProvider).bodyPhotos.length;
+    await for (final bytes in ref.read(galleryPickProvider)(room)) {
+      if (!ref.context.mounted) return;
+      ref.read(registerWizardProvider.notifier).addBodyPhoto(bytes);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -229,7 +239,7 @@ class _PhotosStep extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.gallery),
+                  onPressed: () => _addFromLibrary(ref),
                   icon: Icon(PhosphorIcons.images()),
                   label: const Text('Gallery'),
                 ),

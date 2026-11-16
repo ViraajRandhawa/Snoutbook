@@ -48,6 +48,26 @@ const List<int> kThumbnailQualityLadder = [75, 60, 45];
 /// how textured the photograph happened to be (BUG-015).
 const int kMaxHeroBytes = 150000;
 
+/// Picks up to [limit] photos from the library in one go and yields each one
+/// upload-ready as soon as it is prepared, one at a time so only one
+/// full-size photo is decoded at once. Yields nothing if the person cancels.
+Stream<Uint8List> pickAndPrepareMany(int limit) async* {
+  if (limit <= 0) return;
+  final picker = ImagePicker();
+  // pickMultiImage refuses a limit below 2.
+  final files = limit == 1
+      ? [?await picker.pickImage(source: ImageSource.gallery)]
+      : await picker.pickMultiImage(limit: limit);
+  for (final file in files.take(limit)) {
+    yield await compute(normalizeImage, await file.readAsBytes());
+  }
+}
+
+/// The library multi-pick screens call; tests swap in fixtures.
+final galleryPickProvider = Provider<Stream<Uint8List> Function(int limit)>(
+  (ref) => pickAndPrepareMany,
+);
+
 /// The capture entry point screens actually call, injectable so widget tests
 /// can drive capture flows without a platform camera.
 final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
