@@ -1,0 +1,31 @@
+# Unit tests for the Modal jobs in deploy/modal (the 30-day purge, ADR-0027).
+# They run on an in-memory Firestore: no Firebase project, no Modal, no secrets.
+
+name: Modal jobs
+
+on:
+  pull_request:
+    paths: ["deploy/modal/**", ".github/workflows/modal-jobs.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/modal/**", ".github/workflows/modal-jobs.yml"]
+
+concurrency:
+  group: modal-jobs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: purge tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/modal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest==9.1.1
+      - run: python -m pytest -q test_purge_archived.py

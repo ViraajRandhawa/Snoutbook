@@ -9,6 +9,8 @@ service can stop"):
 - `spend_guard` runs hourly and stops this whole app once the month's metered
   cost reaches STOP_AT_USD, well inside the $30 monthly credit. The workspace's
   own spend limit (dashboard, Usage & Billing) is the second lock.
+- `purge_archived` runs daily on a quarter core: it hard-deletes dogs archived
+  30 or more days ago (ADR-0027). It stays a dry run until PURGE_LIVE is True.
 """
 
 from __future__ import annotations
@@ -20,6 +22,10 @@ import modal
 
 APP_NAME = "snoutbook-ai"
 STOP_AT_USD = 20.0  # metered this month; the free credit is $30
+# The 30-day purge only logs what it would delete until this is True. Flip it
+# in a reviewed commit once a dry run's log has been read (ADR-0027).
+PURGE_LIVE = False
+FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
 # /root/snoutbook_ai.py; the local paths are only needed at deploy time.
@@ -61,7 +67,7 @@ image = (
     .env(
         {
             "ENV": "dev",
-            "FIREBASE_PROJECT_ID": "pawid-app-dev2",
+            "FIREBASE_PROJECT_ID": FIREBASE_PROJECT_ID,
             "FIREBASE_STORAGE_BUCKET": "pawid-app-dev2.firebasestorage.app",
             "STUB_PIPELINE": "false",
             "AUTH_ENABLED": "true",
@@ -75,7 +81,30 @@ image = (
 
 guard_image = modal.Image.debian_slim(python_version="3.11").pip_install("modal")
 
+# The purge needs only the Admin SDK and its own module, not the ML image.
+HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
+purge_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("firebase-admin==6.5.0")
+    .env({"PYTHONUNBUFFERED": "1"})
+    .add_local_file(str(HERE / "purge_archived.py"), "/root/purge_archived.py")
+)
+
 app = modal.App(APP_NAME)
+
+
+def _use_firebase_secret() -> None:
+    # The Firebase Admin SDK finds credentials through this variable; the key
+    # (Firestore-only service account) arrives as a Modal secret.
+    sa = os.environ.get("FIREBASE_SA_JSON", "")
+    if sa:
+        path = "/tmp/firebase-sa.json"
+        old = os.umask(0o077)
+        try:
+            pathlib.Path(path).write_text(sa)
+        finally:
+            os.umask(old)
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = path
 
 
 @app.function(
@@ -90,17 +119,7 @@ app = modal.App(APP_NAME)
 @modal.concurrent(max_inputs=8)
 @modal.asgi_app(label="snoutbook-ai")
 def serve():
-    # The Firebase Admin SDK finds credentials through this variable; the key
-    # (Firestore-only service account) arrives as a Modal secret.
-    sa = os.environ.get("FIREBASE_SA_JSON", "")
-    if sa:
-        path = "/tmp/firebase-sa.json"
-        old = os.umask(0o077)
-        try:
-            pathlib.Path(path).write_text(sa)
-        finally:
-            os.umask(old)
-        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = path
+    _use_firebase_secret()
     from app.main import create_app
 
     return create_app()
@@ -135,3 +154,25 @@ def spend_guard():
     if metered >= STOP_AT_USD or billed > 0:
         print("over the line: stopping", APP_NAME)
         subprocess.run(["modal", "app", "stop", APP_NAME], check=True)
+
+
+@app.function(
+    image=purge_image,
+    secrets=[modal.Secret.from_name("snoutbook-firebase")],
+    # 03:00 in India, when nobody is removing or restoring dogs.
+    schedule=modal.Cron("30 21 * * *"),
+    cpu=0.25,
+    memory=512,
+    timeout=600,
+    retries=0,
+)
+def purge_archived():
+    """Hard-delete dogs archived 30 or more days ago (ADR-0027)."""
+    _use_firebase_secret()
+    import firebase_admin
+    from firebase_admin import firestore
+    from purge_archived import purge_archived as run
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+    run(firestore.client(), dry_run=not PURGE_LIVE)
