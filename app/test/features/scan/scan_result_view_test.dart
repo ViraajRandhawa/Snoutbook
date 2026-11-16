@@ -1,0 +1,370 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/scan/presentation/scan_wait.dart';
+
+import '../../fakes/fake_comments_repository.dart';
+
+// A 1x1 PNG, so the photo decodes like a real one.
+final _photo = Uint8List.fromList(base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+
+Dog _dog(String id, String name, {String? breed}) => Dog(
+      id: id,
+      name: name,
+      status: 'active',
+      sex: 'male',
+      ageBand: 'adult',
+      earNotch: 'yes',
+      collar: 'unsure',
+      temperamentTags: const ['friendly'],
+      registeredBy: 'alice',
+      breedLabel: breed,
+    );
+
+final _fofo = _dog('k7qm2xab', 'Fofo', breed: 'beagle');
+final _bruno = _dog('d2', 'Bruno');
+final _kaalu = _dog('d3', 'Kaalu');
+
+Widget _app(
+  Widget home, {
+  bool reduceMotion = false,
+  double textScale = 1.0,
+}) {
+  final router = GoRouter(routes: [
+    GoRoute(path: '/', builder: (_, _) => Scaffold(body: home)),
+    GoRoute(
+      path: '/dog/:dogId',
+      builder: (_, s) =>
+          Scaffold(body: Text('profile ${s.pathParameters['dogId']}')),
+    ),
+    GoRoute(
+      path: '/register',
+      builder: (_, _) => const Scaffold(body: Text('register page')),
+    ),
+  ]);
+  return ProviderScope(
+    overrides: [
+      authRepositoryProvider.overrideWithValue(
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'me', displayName: 'Me'),
+        ),
+      ),
+      commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+    ],
+    child: MaterialApp.router(
+      theme: buildDarkTheme(),
+      routerConfig: router,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          disableAnimations: reduceMotion,
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: child!,
+      ),
+    ),
+  );
+}
+
+Widget _view(ScanResult result, {VoidCallback? onReset, Widget? extra}) =>
+    ScanResultView(
+      photo: _photo,
+      result: result,
+      onReset: onReset ?? () {},
+      rejectedAction: extra,
+    );
+
+ScanResult _result(
+  ScanOutcome outcome, {
+  Dog? dog,
+  double? score,
+  bool? nearby,
+  List<ScanCandidate> others = const [],
+}) =>
+    ScanResult(
+      outcome: outcome,
+      matchedDog: dog,
+      score: score,
+      nearby: nearby,
+      others: others,
+    );
+
+void main() {
+  group('the reveal', () {
+    testWidgets('a match asserts, highlighted, with the three actions',
+        (tester) async {
+      await tester.pumpWidget(_app(_view(_result(ScanOutcome.match,
+          dog: _fofo, score: 0.91, nearby: true))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('WE KNOW THIS DOG'), findsOneWidget);
+      expect(find.text('Fofo.'), findsOneWidget);
+      expect(find.text('This is very likely Fofo.'), findsOneWidget);
+      expect(find.bySemanticsLabel('91% match'), findsOneWidget);
+      expect(find.text('K7QM2X'), findsOneWidget);
+      expect(find.text('BEAGLE · USUALLY SEEN AROUND HERE'), findsOneWidget);
+      for (final label in ['Open page', 'Comment', 'Scan again']) {
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await tester.tap(find.text('Open page'));
+      await tester.pumpAndSettle();
+      expect(find.text('profile k7qm2xab'), findsOneWidget);
+    });
+
+    testWidgets('a mid-band result asks instead of asserting', (tester) async {
+      await tester.pumpWidget(
+          _app(_view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.74))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Is it Fofo?'), findsOneWidget);
+      expect(find.text('LOOKS LIKE A MATCH'), findsOneWidget);
+      expect(find.text('WE KNOW THIS DOG'), findsNothing);
+      expect(find.text('Fofo.'), findsNothing);
+      expect(find.bySemanticsLabel('74% similar'), findsOneWidget);
+      expect(find.text('Compare'), findsOneWidget);
+    });
+
+    testWidgets('Scan again resets', (tester) async {
+      var resets = 0;
+      await tester.pumpWidget(_app(_view(
+          _result(ScanOutcome.match, dog: _fofo, score: 0.9),
+          onReset: () => resets++)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scan again'));
+      expect(resets, 1);
+    });
+
+    testWidgets('Comment opens the dog\'s comments over the result',
+        (tester) async {
+      await tester.pumpWidget(
+          _app(_view(_result(ScanOutcome.match, dog: _fofo, score: 0.9))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Comment'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(
+        find.descendant(
+            of: find.byType(BottomSheet), matching: find.text('COMMENTS')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Reduce Motion shows everything on the first frame',
+        (tester) async {
+      Opacity bodyOpacity() => tester.widget<Opacity>(find
+          .ancestor(
+              of: find.text('This is very likely Fofo.'),
+              matching: find.byType(Opacity))
+          .first);
+
+      await tester.pumpWidget(_app(
+          _view(_result(ScanOutcome.match, dog: _fofo, score: 0.9)),
+          reduceMotion: true));
+      await tester.pump();
+      expect(bodyOpacity().opacity, 1);
+
+      // With motion on, the same frame is the start of the reveal.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+          _app(_view(_result(ScanOutcome.match, dog: _fofo, score: 0.9))));
+      await tester.pump();
+      expect(bodyOpacity().opacity, lessThan(1));
+      await tester.pumpAndSettle();
+      expect(bodyOpacity().opacity, 1);
+    });
+
+    testWidgets('holds at 1.5x text without overflow', (tester) async {
+      await tester.pumpWidget(_app(
+          _view(_result(ScanOutcome.match,
+              dog: _dog('x', 'Professor Biscuit'), score: 0.88)),
+          textScale: 1.5));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the other states', () {
+    testWidgets('several candidates line up to compare', (tester) async {
+      await tester.pumpWidget(_app(_view(_result(
+        ScanOutcome.uncertain,
+        dog: _fofo,
+        score: 0.74,
+        others: [
+          ScanCandidate(dog: _bruno, score: 0.69),
+          ScanCandidate(dog: _kaalu, score: 0.63),
+        ],
+      ))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('A few dogs look like this'), findsOneWidget);
+      expect(find.text('None is a sure match. Open one to compare.'),
+          findsOneWidget);
+      expect(find.text('Is it Fofo?'), findsNothing);
+      expect(find.text('69% SIMILAR'), findsOneWidget);
+      expect(find.text('Register this dog'), findsOneWidget);
+
+      await tester.tap(find.text('Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('profile d2'), findsOneWidget);
+    });
+
+    testWidgets('a confident match never shows the other candidates',
+        (tester) async {
+      await tester.pumpWidget(_app(_view(_result(
+        ScanOutcome.match,
+        dog: _fofo,
+        score: 0.93,
+        others: [ScanCandidate(dog: _bruno, score: 0.6)],
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('Fofo.'), findsOneWidget);
+      expect(find.text('Bruno'), findsNothing);
+    });
+
+    testWidgets('a weak result names nobody in the headline', (tester) async {
+      await tester.pumpWidget(_app(
+          _view(_result(ScanOutcome.weak, dog: _fofo, score: 0.41))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('We don’t know this one yet'), findsOneWidget);
+      expect(find.text('NOT ON FILE YET'), findsOneWidget);
+      expect(find.textContaining('Is it'), findsNothing);
+      expect(find.textContaining('Closest we have is', findRichText: true),
+          findsOneWidget);
+      expect(find.textContaining('(41% similar)', findRichText: true),
+          findsOneWidget);
+      expect(find.text('See Fofo'), findsOneWidget);
+
+      await tester.tap(find.text('Register this dog'));
+      await tester.pumpAndSettle();
+      expect(find.text('register page'), findsOneWidget);
+    });
+
+    testWidgets('an empty gallery is unknown, with no footnote',
+        (tester) async {
+      await tester.pumpWidget(_app(_view(_result(ScanOutcome.noMatch))));
+      await tester.pumpAndSettle();
+      expect(find.text('We don’t know this one yet'), findsOneWidget);
+      expect(find.textContaining('Closest', findRichText: true), findsNothing);
+    });
+
+    testWidgets('candidates we could not load are not called unknown',
+        (tester) async {
+      await tester.pumpWidget(_app(_view(const ScanResult(
+        outcome: ScanOutcome.noMatch,
+        serviceHadCandidates: true,
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('NOT LOADED'), findsOneWidget);
+      expect(find.text('Sorry, we couldn’t load the match'), findsOneWidget);
+      expect(find.text('We don’t know this one yet'), findsNothing);
+    });
+
+    testWidgets('a rejected photo gets a stamp, Try again, and the extra action',
+        (tester) async {
+      var resets = 0;
+      await tester.pumpWidget(_app(_view(
+        const ScanResult(
+          outcome: ScanOutcome.rejected,
+          rejectionReason: RejectionReason.noDog,
+        ),
+        onReset: () => resets++,
+        extra: TextButton(onPressed: () {}, child: const Text('Check it anyway')),
+      )));
+      await tester.pumpAndSettle();
+
+      expect(find.text('NO DOG FOUND'), findsOneWidget);
+      expect(find.text('We can’t see a dog'), findsOneWidget);
+      expect(find.text('Check it anyway'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      expect(resets, 1);
+    });
+
+    testWidgets('blurry and far away get their own stamp and tip',
+        (tester) async {
+      for (final (reason, stamp, tip) in [
+        (RejectionReason.tooBlurry, 'TOO BLURRY', 'Hold your phone steady'),
+        (RejectionReason.tooSmall, 'TOO FAR AWAY', 'Get closer'),
+      ]) {
+        await tester.pumpWidget(_app(_view(
+            ScanResult(outcome: ScanOutcome.rejected, rejectionReason: reason))));
+        await tester.pumpAndSettle();
+        expect(find.text(stamp), findsOneWidget);
+        expect(find.textContaining(tip), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('several candidates hold at 1.5x text', (tester) async {
+      await tester.pumpWidget(_app(
+        _view(_result(
+          ScanOutcome.uncertain,
+          dog: _fofo,
+          score: 0.74,
+          others: [ScanCandidate(dog: _bruno, score: 0.69)],
+        )),
+        textScale: 1.5,
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the wait', () {
+    testWidgets('the lines change over time and a slow wait says why',
+        (tester) async {
+      await tester.pumpWidget(_app(ScanWaitView(photo: _photo)));
+      await tester.pump();
+      expect(find.text('Looking for the dog…'), findsOneWidget);
+      expect(find.byKey(const Key('scan-wait-note')), findsNothing);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Reading their face and coat…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Comparing with dogs we know…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Still checking…'), findsOneWidget);
+      expect(find.text(ScanWaitView.coldNote), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 16));
+      expect(find.text(ScanWaitView.slowNote), findsOneWidget);
+
+      // Honest: nothing on screen counts up like a progress bar.
+      expect(find.textContaining('%'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('with Reduce Motion the words still change', (tester) async {
+      await tester.pumpWidget(
+          _app(ScanWaitView(photo: _photo), reduceMotion: true));
+      await tester.pump();
+      expect(find.text('Looking for the dog…'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('Reading their face and coat…'), findsOneWidget);
+      expect(find.text('Looking for the dog…'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

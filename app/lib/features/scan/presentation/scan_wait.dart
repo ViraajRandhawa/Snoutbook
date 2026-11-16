@@ -269,7 +269,7 @@ class _PawTrailPainter extends CustomPainter {
     for (var i = 0; i < _count; i++) {
       final opacity = switch (phase) {
         null => 0.5,
-        final v => (((v * 7) - i).clamp(0.0, 1.0)) *
+        final double v => (((v * 7) - i).clamp(0.0, 1.0)) *
             (v > 0.85 ? (1 - v) / 0.15 : 1.0),
       };
       if (opacity <= 0) continue;
