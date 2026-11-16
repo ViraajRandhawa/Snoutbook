@@ -29,7 +29,7 @@ void main() {
       }),
       EnvConfig(env: AppEnv.dev, aiBaseUrl: base),
       _NoAuth(),
-      clock: () => now,
+      () => now,
     );
   }
 

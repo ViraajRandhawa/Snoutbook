@@ -30,12 +30,13 @@ class AiClientException implements Exception {
 /// The service owns band policy ([ADR-0010]) and candidate re-ranking; this
 /// client never re-derives either, it only renders what comes back.
 class AiClient {
+  /// [_clock] is for tests of the warm-up throttle.
   AiClient(
     this._httpClient,
     this._envConfig,
-    this._authRepository, {
-    DateTime Function() clock = DateTime.now,
-  }) : _clock = clock;
+    this._authRepository, [
+    this._clock = DateTime.now,
+  ]);
 
   final http.Client _httpClient;
   final EnvConfig _envConfig;
