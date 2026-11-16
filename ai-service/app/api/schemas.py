@@ -29,6 +29,9 @@ class Detection(BaseModel):
     found: bool
     bbox: list[float] | None = None
     quality: Quality | None = None
+    # Who found the dog (ADR-0025): "client" when the phone's box was accepted,
+    # "server" when the service's detector ran. Additive; old clients ignore it.
+    source: str | None = None
 
 
 class BreedLabel(BaseModel):

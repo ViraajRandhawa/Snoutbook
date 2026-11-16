@@ -43,6 +43,32 @@ class ScanScreen extends ConsumerStatefulWidget {
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Wake the AI service while the person frames the photo (it sleeps when
+    // idle, ADR-0024): on arrival and whenever the app returns to this screen.
+    _warmUp();
+    _lifecycle = AppLifecycleListener(onResume: _warmUp);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  void _warmUp() {
+    if (!mounted || _photo != null) return;
+    try {
+      ref.read(aiClientProvider).warmUp();
+    } on Object {
+      // Best effort: a client that can't be built here fails the real scan
+      // with a proper message instead.
+    }
+  }
 
   Future<void> _onCaptured(Uint8List bytes) async {
     if (!mounted) return;
