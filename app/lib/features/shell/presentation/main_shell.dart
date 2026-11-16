@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import 'shell_menu.dart';
 
-/// Branch indexes of the main shell, in menu order. The router declares the
-/// branches in this order.
+/// Branch indexes of the main shell. The router declares the branches in this
+/// order; the bottom menu shows them in its own order ([ShellMenu]).
 abstract final class ShellTab {
   static const scan = 0;
   static const map = 1;
