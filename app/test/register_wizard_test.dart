@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,7 +9,9 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:pawid/core/env/app_env.dart';
+import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
+import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -19,6 +22,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 
@@ -63,6 +67,12 @@ class _FakeDogRepository implements DogRepository {
   bool failFirstRegister;
   final List<DogDraft> registered = [];
 
+  /// Photos after this many are "lost" (a later write failed).
+  int? savedOnly;
+
+  /// Awaited before photo `n` (1-based) is reported saved.
+  Future<void> Function(int n)? photoGate;
+
   @override
   Stream<List<Dog>> watchDogs() => Stream.value(const []);
 
@@ -70,17 +80,44 @@ class _FakeDogRepository implements DogRepository {
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
+    final total = draft.bodyPhotos.length;
+    for (var i = 1; i <= total; i++) {
+      // A test can hold each photo's "server confirmation" open.
+      if (photoGate != null) await photoGate!(i);
+      if (failFirstRegister) break;
+      if (savedOnly != null && i > savedOnly!) break;
+      onPhotoSaved?.call(i, total);
+    }
     if (failFirstRegister) {
       failFirstRegister = false;
       throw Exception('offline');
     }
-    registered.add(draft);
-    return 'new-id';
+    // Like Firestore: the same id writes the same document.
+    final id = draft.dogId ?? 'new-id-${registered.length}';
+    if (!saved.contains(id)) registered.add(draft);
+    saved.add(id);
+    return id;
   }
 
+  /// Ids that exist in "Firestore".
+  final Set<String> saved = {};
+
   @override
-  Future<Dog?> getDog(String id) async => null;
+  Future<Dog?> getDog(String id) async => saved.contains(id)
+      ? Dog(
+          id: id,
+          name: 'x',
+          status: 'active',
+          sex: 'unknown',
+          ageBand: 'adult',
+          earNotch: 'unsure',
+          collar: 'unsure',
+          temperamentTags: const [],
+          registeredBy: 'me',
+        )
+      : null;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
@@ -92,6 +129,11 @@ class _FakeDogRepository implements DogRepository {
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
 
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {}
   @override
   Future<void> archiveDog(String dogId) async {}
   @override
@@ -143,7 +185,7 @@ void main() {
       );
       addTearDown(container.dispose);
       // Keep the autoDispose provider alive for the test's duration.
-      container.listen(registerWizardProvider, (_, _) {});
+      container.listen(registerWizardProvider, (prev, next) {});
       wizard = container.read(registerWizardProvider.notifier);
     });
 
@@ -254,8 +296,80 @@ void main() {
     });
   });
 
+  // The duplicate Fofo (Vortex, build 481): Add dog is a shell tab, so the
+  // wizard was never disposed; after registering, the form still held the dog
+  // on its confirm step, and tapping Register again saved a second one.
+  group('registering twice', () {
+    late ProviderContainer container;
+    late _FakeDogRepository repo;
+
+    setUp(() async {
+      repo = _FakeDogRepository();
+      container = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+      ]);
+      // The kept-alive tab: something always listens to the wizard.
+      container.listen(registerWizardProvider, (prev, next) {});
+      container.listen(authControllerProvider, (prev, next) {});
+      await container.read(authControllerProvider.future);
+    });
+    tearDown(() => container.dispose());
+
+    WizardState fofo() {
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto())
+        ..next()
+        ..setName('Fofo')
+        ..setKind(DogKind.pet)
+        ..next();
+      return container.read(registerWizardProvider);
+    }
+
+    test('a registered draft is cleared even though the tab keeps it alive',
+        () async {
+      final before = fofo();
+      expect(before.step, WizardStep.confirm);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(before.toDraft());
+
+      final after = container.read(registerWizardProvider);
+      expect(after.step, WizardStep.photos);
+      expect(after.name, '');
+      expect(after.bodyPhotos, isEmpty);
+      expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('the same draft saved twice is one dog', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = await register.submit(draft);
+      final second = await register.submit(draft);
+      expect(second, first);
+      expect(repo.registered, hasLength(1));
+    });
+
+    test('a second submit while the first runs is refused', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = register.submit(draft);
+      await expectLater(
+          register.submit(draft), throwsA(isA<RegisterInProgress>()));
+      await first;
+      expect(repo.registered, hasLength(1));
+    });
+  });
+
   group('wizard flow (widget)', () {
-    Widget app(DogRepository dogs, {MapLocation? where}) {
+    Widget app(DogRepository dogs,
+        {MapLocation? where,
+        Stream<Uint8List> Function(int)? gallery,
+        DogVision? vision}) {
       return ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(
@@ -265,10 +379,12 @@ void main() {
             ),
           ),
           dogRepositoryProvider.overrideWithValue(dogs),
+          dogVisionProvider.overrideWithValue(vision ?? FakeDogVision()),
           userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
           // No platform camera in tests: "capture" returns a fixture JPEG.
           imageCaptureProvider
               .overrideWithValue((ImageSource source) async => _fakePhoto()),
+          if (gallery != null) galleryPickProvider.overrideWithValue(gallery),
           // No platform GPS either. Standing in with "no location available"
           // also pins the contract that matters most: registration must
           // complete normally when location is unavailable or refused.
@@ -333,10 +449,16 @@ void main() {
           isTrue,
           reason: 'a street dog goes on the map by default');
       expect(find.textContaining('Nose print'), findsNothing);
+      // Two quick taps in one frame register one dog.
       await tester.tap(find.text('Register'));
+      await tester.tap(find.text('Register'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(repo.registered, hasLength(1));
+      // And the form is empty again for the next dog.
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('Laddu'), findsNothing);
+      expect(find.text('Register'), findsNothing);
       final draft = repo.registered.single;
       expect(draft.details.name, 'Laddu');
       expect(draft.details.temperamentTags, ['friendly']);
@@ -412,6 +534,160 @@ void main() {
       expect(where.asked, isEmpty);
     });
 
+    testWidgets('the library adds several photos at once, up to the cap',
+        (tester) async {
+      final asked = <int>[];
+      Stream<Uint8List> pickFive(int limit) async* {
+        asked.add(limit);
+        // The picker is told the room left, but never trusted to keep to it.
+        for (var i = 0; i < 5; i++) {
+          yield _fakePhoto(i + 1);
+        }
+      }
+
+      await pump(tester, app(_FakeDogRepository(), gallery: pickFive));
+      int count() => ProviderScope.containerOf(
+              tester.element(find.byType(RegisterScreen)))
+          .read(registerWizardProvider)
+          .bodyPhotos
+          .length;
+
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gallery'));
+      await tester.pumpAndSettle();
+
+      expect(asked, [WizardState.maxBodyPhotos - 1]);
+      expect(count(), WizardState.maxBodyPhotos);
+      // Full: no more add buttons.
+      expect(find.text('Gallery'), findsNothing);
+    });
+
+    Future<void> toConfirm(WidgetTester tester, String name,
+        {Future<void> Function()? onPhotos}) async {
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gallery'));
+      await tester.pumpAndSettle();
+      if (onPhotos != null) await onPhotos();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name *'), name);
+      await tester.tap(find.text('Street dog'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+    }
+
+    Stream<Uint8List> pickTwo(int limit) async* {
+      yield _fakePhoto(7);
+      yield _fakePhoto(8);
+    }
+
+    testWidgets('each photo shows its own progress as the server confirms it',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      final gates = [for (var i = 0; i < 3; i++) Completer<void>()];
+      repo.photoGate = (n) => gates[n - 1].future;
+      await pump(tester,
+          app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+
+      await tester.tap(find.text('Register'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saving'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 2, waiting'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 3, waiting'), findsOneWidget);
+      expect(find.text('PHOTOS SAVED  0 / 3'), findsOneWidget);
+
+      gates[0].complete();
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saved'), findsOneWidget);
+      expect(find.bySemanticsLabel('Photo 2, saving'), findsOneWidget);
+      expect(find.text('PHOTOS SAVED  1 / 3'), findsOneWidget);
+
+      gates[1].complete();
+      gates[2].complete();
+      await tester.pumpAndSettle();
+      expect(repo.registered, hasLength(1));
+      expect(find.textContaining('Fofo is registered. Thank you!'),
+          findsOneWidget);
+    });
+
+    testWidgets('Reduce Motion: the saving line stands still', (tester) async {
+      final repo = _FakeDogRepository();
+      final gate = Completer<void>();
+      repo.photoGate = (n) => gate.future;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+      await tester.tap(find.text('Register'));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Photo 1, saving'), findsOneWidget);
+      expect(find.byKey(const ValueKey('filing-line-still')), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('filing-line-running')), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a photo that did not save is reported, not hidden',
+        (tester) async {
+      final repo = _FakeDogRepository()..savedOnly = 1;
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo');
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      expect(repo.registered, hasLength(1));
+      expect(find.textContaining('only 1 of 3 photos were saved'),
+          findsOneWidget);
+    });
+
+    testWidgets('tapping a photo makes it the key photo, saved first',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo', onPhotos: () async {
+        expect(find.text('KEY'), findsOneWidget);
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^Photo 3')));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp(r'^Photo 3, key photo')),
+            findsOneWidget);
+      });
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+
+      final draft = repo.registered.single;
+      expect(draft.bodyPhotos.first, _fakePhoto(8));
+      expect(draft.bodyPhotos, hasLength(3));
+      // An 8 px square photo: the widest 4:3 frame, centred.
+      expect(draft.keyFrame,
+          const KeyFrame(x: 0, y: 0.125, w: 1, h: 0.75));
+    });
+
+    testWidgets('a photo the phone thinks shows no dog is flagged, and kept',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      await pump(
+          tester,
+          app(repo,
+              where: _PinHere(),
+              gallery: pickTwo,
+              vision: FakeDogVision(
+                  const DogCheck(verdict: DogVerdict.noDog))));
+      await toConfirm(tester, 'Fofo', onPhotos: () async {
+        expect(find.text('NO DOG?'), findsNWidgets(3));
+        expect(find.textContaining('may not show the dog clearly'),
+            findsOneWidget);
+      });
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      expect(repo.registered.single.bodyPhotos, hasLength(3));
+    });
+
     testWidgets('a failed submit keeps the draft (AC6)',
         (tester) async {
       final repo = _FakeDogRepository(failFirstRegister: true);
@@ -440,6 +716,65 @@ void main() {
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       expect(repo.registered, hasLength(1));
+    });
+  });
+
+  group('key photo', () {
+    late ProviderContainer container;
+    late FakeDogVision vision;
+    setUp(() {
+      vision = FakeDogVision();
+      container = ProviderContainer(
+          overrides: [dogVisionProvider.overrideWithValue(vision)]);
+      container.listen(registerWizardProvider, (prev, next) {});
+    });
+    tearDown(() => container.dispose());
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+    WizardState state() => container.read(registerWizardProvider);
+
+    test('the frame starts on the face the phone found', () async {
+      vision.result = const DogCheck(
+        verdict: DogVerdict.dog,
+        box: DogBox(x: 0, y: 0, w: 1, h: 1, confidence: 0.9),
+        face: FacePoint(x: 0.5, y: 0.9, source: FacePointSource.nose),
+      );
+      wizard().addBodyPhoto(_fakePhoto(1));
+      await Future<void>.delayed(Duration.zero);
+      expect(state().checkOf(0)?.verdict, DogVerdict.dog);
+      // A 4:3 frame on a square photo can only slide down to the bottom.
+      expect(state().effectiveKeyFrame,
+          const KeyFrame(x: 0, y: 0.25, w: 1, h: 0.75));
+    });
+
+    test('removing photos keeps the key photo and its frame', () {
+      for (var i = 0; i < 3; i++) {
+        wizard().addBodyPhoto(_fakePhoto(i));
+      }
+      wizard().setKeyPhoto(2);
+      const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
+      wizard().setKeyFrame(framed);
+      wizard().removeBodyPhoto(0);
+      expect(state().keyIndex, 1);
+      expect(state().keyFrame, framed);
+      expect(state().toDraft().bodyPhotos.first, _fakePhoto(2));
+      expect(state().toDraft().keyFrame, framed);
+
+      // Removing the key photo itself falls back to the first, unframed.
+      wizard().removeBodyPhoto(1);
+      expect(state().keyIndex, 0);
+      expect(state().keyFrame, isNull);
+      expect(state().photoChecks, hasLength(1));
+    });
+
+    test('choosing another key photo drops the old frame', () {
+      wizard().addBodyPhoto(_fakePhoto(1));
+      wizard().addBodyPhoto(_fakePhoto(2));
+      wizard().setKeyFrame(const KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375));
+      wizard().setKeyPhoto(1);
+      expect(state().keyFrame, isNull);
+      expect(state().toDraft().bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../core/images/key_frame.dart';
 import '../map/map_pin.dart' show DogKind;
 
 /// The controlled temperament vocabulary (data-model.md). Vocab changes are
@@ -39,6 +40,8 @@ class Dog {
     this.kind,
     this.notes,
     this.photoBase64,
+    this.primaryPhotoId,
+    this.keyFrame,
     this.createdAt,
     this.breedLabel,
     this.breedEstimate,
@@ -70,6 +73,13 @@ class Dog {
   final DogKind? kind;
   final String? notes;
   final String? photoBase64;
+
+  /// The photo doc shown as the dog's key photo; null for dogs registered
+  /// before it was chosen (their first photo is the key photo).
+  final String? primaryPhotoId;
+
+  /// How the key photo is framed (`keyPhotoCrop`); null means the centre.
+  final KeyFrame? keyFrame;
 
   /// Empty when the registrant's account was deleted — render "a neighbor".
   final String registeredBy;
@@ -139,6 +149,8 @@ class Dog {
       kind: DogKind.parse(data['kind']),
       notes: data['notes'] as String?,
       photoBase64: data['photoBase64'] as String?,
+      primaryPhotoId: data['primaryPhotoId'] as String?,
+      keyFrame: KeyFrame.fromCrop(data['keyPhotoCrop']),
       registeredBy: (data['registeredBy'] as String?) ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       breedLabel: data['breedLabel'] as String?,

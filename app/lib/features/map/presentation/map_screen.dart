@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
-import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../data/map_location.dart';
+import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
-import 'map_style.dart';
+import 'dog_sheet.dart';
+import 'map_attribution.dart';
 
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
 /// pets by their area if their owner chose to show it.
@@ -23,12 +23,21 @@ import 'map_style.dart';
 /// Your position only centres the map and draws your dot; it stays on the
 /// phone.
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({this.mapBuilder, this.clock, super.key});
+  const MapScreen({
+    this.mapBuilder,
+    this.clock,
+    @visibleForTesting this.sheetBodyBuilder,
+    super.key,
+  });
 
   /// Stands in for the MapLibre view in tests.
   final Widget Function(DogMapProps props)? mapBuilder;
 
   final DateTime Function()? clock;
+
+  /// Tests swap the profile in the sheet (it reads Firestore) for a stand-in.
+  final Widget Function(String dogId, ScrollController controller)?
+      sheetBodyBuilder;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -38,14 +47,7 @@ enum _PinsState { idle, loading, tooWide, failed, ready }
 
 class _MapScreenState extends ConsumerState<MapScreen>
     with WidgetsBindingObserver {
-  /// Pins are loaded by geohash-5 cell (~4.9 km), at most this many at once.
-  /// Wider than that, the map asks you to zoom in instead of loading a city.
-  static const _maxCells = 6;
-  static const _minZoom = 12.0;
   static const _startZoom = 15.0;
-
-  /// Loaded cells are reused for this long before they are asked for again.
-  static const _fresh = Duration(minutes: 2);
 
   /// Where the map opens with no fix: all of India, zoomed out.
   static const _india = (lat: 22.5, lon: 79.0);
@@ -55,13 +57,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _noFix = false;
   bool _mapReady = false;
 
-  final _pins = <String, MapPin>{};
+  /// The dog whose profile is open in the sheet, and its name from the pin.
+  ({String id, String name})? _open;
+
+  /// Every pin loaded this session, by the prefixes that held them (reads
+  /// budget: see [PinCache]).
+  final _cache = PinCache();
   List<MapPin> _pinList = const [];
 
   /// The time the pins on the map were judged against (fresh or faded). Set
   /// when they load, so a rebuild doesn't redraw them.
   DateTime _drawnAt = DateTime(0);
-  final _loadedAt = <String, DateTime>{};
   MapViewport? _viewport;
   _PinsState _state = _PinsState.idle;
   int _load = 0;
@@ -107,25 +113,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Future<void> _onIdle(MapViewport v) async {
     if (!mounted) return;
     _viewport = v;
-    final cells = v.zoom < _minZoom
-        ? null
-        : geohashesCovering(
-            south: v.south,
-            west: v.west,
-            north: v.north,
-            east: v.east,
-            precision: kGeohashPrecision,
-            max: _maxCells,
-          );
+    final cells = _cache.cellsFor(
+        (south: v.south, west: v.west, north: v.north, east: v.east));
     if (cells == null) {
       setState(() => _state = _PinsState.tooWide);
       return;
     }
     final now = _now();
-    final stale = [
-      for (final c in cells)
-        if (now.difference(_loadedAt[c] ?? DateTime(0)) > _fresh) c,
-    ];
+    final stale = _cache.toLoad(cells, now);
     if (stale.isEmpty) {
       setState(() => _state = _PinsState.ready);
       return;
@@ -137,15 +132,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       final results = await Future.wait(stale.map(repo.pinsIn));
       if (!mounted) return;
       for (var i = 0; i < stale.length; i++) {
-        _pins.removeWhere((_, p) => p.cell.startsWith(stale[i]));
-        for (final p in results[i]) {
-          _pins[p.dogId] = p;
-        }
-        _loadedAt[stale[i]] = now;
+        _cache.put(stale[i], results[i], now);
       }
       if (load != _load) return;
       setState(() {
-        _pinList = List.unmodifiable(_pins.values);
+        _pinList = List.unmodifiable(_cache.pins);
         _drawnAt = now;
         _state = _PinsState.ready;
       });
@@ -159,8 +150,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void _retry() {
     final v = _viewport;
     if (v == null) return;
-    _loadedAt.clear();
+    _cache.expire();
     unawaited(_onIdle(v));
+  }
+
+  void _openSheet(String dogId) {
+    final pin = _pinList.where((p) => p.dogId == dogId).firstOrNull;
+    setState(() => _open = (id: dogId, name: pin?.name ?? ''));
+  }
+
+  void _closeSheet() {
+    if (mounted && _open != null) setState(() => _open = null);
   }
 
   /// Dogs shown on screen right now.
@@ -200,7 +200,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
       pins: _pinList,
       now: _drawnAt,
       onIdle: _onIdle,
-      onPinTap: (dogId) => context.push('/dog/$dogId'),
+      selected: _open?.id,
+      onPinTap: _openSheet,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
       },
@@ -220,10 +221,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
             onRetry: _retry,
           ),
         ),
-        const Positioned(left: 0, bottom: 0, child: _Attribution()),
+        const Positioned(left: 0, bottom: 0, child: MapAttribution()),
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
+          ),
+        if (_open case final open?)
+          Positioned.fill(
+            child: PopScope(
+              // Back closes the sheet before it leaves the map.
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _closeSheet();
+              },
+              child: DogSheet(
+                dogId: open.id,
+                name: open.name,
+                onClose: _closeSheet,
+                bodyBuilder: widget.sheetBodyBuilder,
+              ),
+            ),
           ),
       ],
     );
@@ -302,29 +319,6 @@ class _CountStrip extends StatelessWidget {
                 TextButton(onPressed: onRetry, child: const Text('Try again')),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// OpenStreetMap's licence asks for this wherever the map is shown.
-class _Attribution extends StatelessWidget {
-  const _Attribution();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.snout;
-    return ColoredBox(
-      color: t.paper.withValues(alpha: 0.85),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          kMapAttribution,
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: t.inkMuted, fontSize: 10),
         ),
       ),
     );

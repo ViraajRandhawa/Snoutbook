@@ -36,6 +36,27 @@ service cloud.firestore {
       // Shape checks shared by create and update — validates the doc as it will
       // exist AFTER the write (request.resource.data is the merged result).
       // Rules validate shape, not truth (security.md).
+      // A fraction of the key photo (keyPhotoCrop / keyPhotoFocus).
+      function frac(v) {
+        return v is number && v >= 0 && v <= 1;
+      }
+      // How the key photo is framed (data-model.md § dogs). Shape only: a
+      // frame that is wrong is a display problem, not a security one.
+      function validKeyFrame(d) {
+        return (!('keyPhotoCrop' in d)
+                || (d.keyPhotoCrop is map
+                    && d.keyPhotoCrop.keys().hasOnly(['x', 'y', 'w', 'h'])
+                    && d.keyPhotoCrop.keys().hasAll(['x', 'y', 'w', 'h'])
+                    && frac(d.keyPhotoCrop.x) && frac(d.keyPhotoCrop.y)
+                    && frac(d.keyPhotoCrop.w) && frac(d.keyPhotoCrop.h)
+                    && d.keyPhotoCrop.w > 0 && d.keyPhotoCrop.h > 0))
+               && (!('keyPhotoFocus' in d)
+                   || (d.keyPhotoFocus is map
+                       && d.keyPhotoFocus.keys().hasOnly(['x', 'y'])
+                       && d.keyPhotoFocus.keys().hasAll(['x', 'y'])
+                       && frac(d.keyPhotoFocus.x) && frac(d.keyPhotoFocus.y)));
+      }
+
       function validDogShape(d) {
         return d.name is string
                && d.name.size() >= 1
@@ -79,7 +100,8 @@ service cloud.firestore {
                && optStr(d, 'photoBase64', 900000)
                && (!('nosePrintStatus' in d)
                    || d.nosePrintStatus in ['captured', 'skipped'])
-               && optStr(d, 'primaryPhotoId', 128);
+               && optStr(d, 'primaryPhotoId', 128)
+               && validKeyFrame(d);
       }
 
       // The dog's map pin, if any (mapPins/{dogId}, ADR-0023). A pin copies
@@ -126,6 +148,7 @@ service cloud.firestore {
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt'])
                     && request.resource.data.status == 'active'
                     && request.resource.data.createdAt == request.time
@@ -152,6 +175,7 @@ service cloud.firestore {
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate', 'archivedAt'])
                     && archiveClockOk(resource.data, request.resource.data)

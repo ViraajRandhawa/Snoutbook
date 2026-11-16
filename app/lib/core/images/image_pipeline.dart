@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import 'image_capture.dart';
+import 'key_frame.dart';
 
 /// F-004: the one image pipeline every capture flow uses (registration photos,
 /// profile photos, scan captures). Centralizing it makes ADR-0014's privacy
@@ -47,6 +49,26 @@ const List<int> kThumbnailQualityLadder = [75, 60, 45];
 /// how textured the photograph happened to be (BUG-015).
 const int kMaxHeroBytes = 150000;
 
+/// Picks up to [limit] photos from the library in one go and yields each one
+/// upload-ready as soon as it is prepared, one at a time so only one
+/// full-size photo is decoded at once. Yields nothing if the person cancels.
+Stream<Uint8List> pickAndPrepareMany(int limit) async* {
+  if (limit <= 0) return;
+  final picker = ImagePicker();
+  // pickMultiImage refuses a limit below 2.
+  final files = limit == 1
+      ? [?await picker.pickImage(source: ImageSource.gallery)]
+      : await picker.pickMultiImage(limit: limit);
+  for (final file in files.take(limit)) {
+    yield await compute(normalizeImage, await file.readAsBytes());
+  }
+}
+
+/// The library multi-pick screens call; tests swap in fixtures.
+final galleryPickProvider = Provider<Stream<Uint8List> Function(int limit)>(
+  (ref) => pickAndPrepareMany,
+);
+
 /// The capture entry point screens actually call, injectable so widget tests
 /// can drive capture flows without a platform camera.
 final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
@@ -61,7 +83,9 @@ final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
 Future<Uint8List?> captureAndPrepare(ImageSource source) async {
   final raw = await captureImage(source);
   if (raw == null) return null;
-  return normalizeImage(raw);
+  // Off the UI isolate: a full-size phone photo takes seconds to decode in
+  // pure Dart, and the screen froze for all of it.
+  return compute(normalizeImage, raw);
 }
 
 /// Normalizes [bytes] per ADR-0014: longest edge ≤ [kMaxImageEdge] px, JPEG
@@ -119,10 +143,15 @@ Uint8List normalizeImage(Uint8List bytes) {
 /// so it must never be the one image in the app that carries metadata.
 ///
 /// Throws [FormatException] if [normalized] isn't decodable.
-Uint8List? makeThumbnail(Uint8List normalized) => _shrink(normalized,
-    edge: kThumbnailEdge,
-    ladder: kThumbnailQualityLadder,
-    maxBytes: kMaxHeroBytes);
+///
+/// With [frame], the thumbnail is the key photo's chosen frame (KeyFrame),
+/// not the whole photo.
+Uint8List? makeThumbnail(Uint8List normalized, {KeyFrame? frame}) =>
+    _shrink(normalized,
+        edge: kThumbnailEdge,
+        ladder: kThumbnailQualityLadder,
+        maxBytes: kMaxHeroBytes,
+        frame: frame);
 
 /// The map pin's thumbnail edge (ADR-0023): a 96 px picture next to a name,
 /// small enough that a map query of 200 pins stays light.
@@ -153,6 +182,7 @@ Uint8List? _shrink(
   required int edge,
   required List<int> ladder,
   required int maxBytes,
+  KeyFrame? frame,
 }) {
   final decoded = img.decodeImage(normalized);
   if (decoded == null) {
@@ -160,6 +190,18 @@ Uint8List? _shrink(
   }
 
   var image = decoded;
+  if (frame != null) {
+    final w = image.width, h = image.height;
+    final left = (frame.x * w).round().clamp(0, w - 1);
+    final top = (frame.y * h).round().clamp(0, h - 1);
+    image = img.copyCrop(
+      image,
+      x: left,
+      y: top,
+      width: (frame.w * w).round().clamp(1, w - left),
+      height: (frame.h * h).round().clamp(1, h - top),
+    );
+  }
   final longest = image.width > image.height ? image.width : image.height;
   if (longest > edge) {
     image = img.copyResize(
