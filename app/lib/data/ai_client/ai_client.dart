@@ -48,6 +48,7 @@ class AiClient {
     required Uint8List photo,
     required List<Dog> candidates,
     String? geohash,
+    String? clientDetection,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException(
@@ -58,6 +59,7 @@ class AiClient {
       photo: photo,
       candidates: candidates,
       geohash: geohash,
+      clientDetection: clientDetection,
       forceRefreshToken: false,
       warmupAttempt: 0,
     );
@@ -67,6 +69,7 @@ class AiClient {
     required Uint8List photo,
     required List<Dog> candidates,
     required String? geohash,
+    String? clientDetection,
     required bool forceRefreshToken,
     required int warmupAttempt,
   }) async {
@@ -85,6 +88,11 @@ class AiClient {
       );
     if (geohash != null) {
       request.fields['geohash'] = geohash;
+    }
+    // The phone already found the dog and [photo] is a crop around it
+    // (ADR-0025, lib/core/images/dog_crop.dart). Old services ignore the field.
+    if (clientDetection != null) {
+      request.fields['clientDetection'] = clientDetection;
     }
 
     final http.StreamedResponse streamed;
@@ -132,6 +140,7 @@ class AiClient {
         photo: photo,
         candidates: candidates,
         geohash: geohash,
+        clientDetection: clientDetection,
         forceRefreshToken: forceRefreshToken,
         warmupAttempt: warmupAttempt + 1,
       );
@@ -143,6 +152,7 @@ class AiClient {
         photo: photo,
         candidates: candidates,
         geohash: geohash,
+        clientDetection: clientDetection,
         forceRefreshToken: true,
         warmupAttempt: warmupAttempt,
       );

@@ -29,6 +29,7 @@ class ScanResult {
     this.rejectionReason,
     this.nearby,
     this.serviceHadCandidates = false,
+    this.checkedOnDevice = false,
   });
 
   final ScanOutcome outcome;
@@ -52,4 +53,10 @@ class ScanResult {
   /// seen around here" is a helpful corroboration, whereas showing "not from
   /// around here" would turn a missing signal into an accusation.
   final bool? nearby;
+
+  /// True when the phone itself turned the photo away (no dog, too small, too
+  /// blurry) without asking the AI service (ADR-0025). The phone's detector can
+  /// miss a dog the service would find, so such a result offers "Check it
+  /// anyway", which sends the photo to the service.
+  final bool checkedOnDevice;
 }

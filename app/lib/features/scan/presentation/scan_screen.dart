@@ -50,6 +50,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     await ref.read(scanControllerProvider.notifier).analyze(bytes);
   }
 
+  /// The phone said "no dog" but the person disagrees: ask the AI service.
+  Future<void> _checkAnyway() async {
+    final photo = _photo;
+    if (photo == null) return;
+    await ref
+        .read(scanControllerProvider.notifier)
+        .analyze(photo, forceServer: true);
+  }
+
   Future<void> _pickFromGallery() async {
     // Through the provider, not the top-level function (BUG-024): calling
     // `captureAndPrepare` directly made the gallery scan the one capture flow a
@@ -86,7 +95,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                         onCaptured: _onCaptured,
                         onPickGallery: _pickFromGallery,
                       )
-                    : _ScanBody(photo: _photo!, state: state, onReset: _reset),
+                    : _ScanBody(
+                        photo: _photo!,
+                        state: state,
+                        onReset: _reset,
+                        onCheckAnyway: _checkAnyway,
+                      ),
               ),
             ],
           ),
@@ -101,11 +115,13 @@ class _ScanBody extends StatelessWidget {
     required this.photo,
     required this.state,
     required this.onReset,
+    required this.onCheckAnyway,
   });
 
   final Uint8List photo;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
+  final VoidCallback onCheckAnyway;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +146,11 @@ class _ScanBody extends StatelessWidget {
             ),
             data: (result) => result == null
                 ? const _Analyzing()
-                : _ScanResultView(result: result, onReset: onReset),
+                : _ScanResultView(
+                    result: result,
+                    onReset: onReset,
+                    onCheckAnyway: onCheckAnyway,
+                  ),
           ),
         ),
       ],
@@ -178,10 +198,15 @@ class _Analyzing extends StatelessWidget {
 }
 
 class _ScanResultView extends StatelessWidget {
-  const _ScanResultView({required this.result, required this.onReset});
+  const _ScanResultView({
+    required this.result,
+    required this.onReset,
+    required this.onCheckAnyway,
+  });
 
   final ScanResult result;
   final VoidCallback onReset;
+  final VoidCallback onCheckAnyway;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +240,14 @@ class _ScanResultView extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         onReset: onReset,
+        // The phone's own check can miss a dog the AI service would find
+        // (ADR-0025); let the person overrule it.
+        extraAction: result.checkedOnDevice
+            ? TextButton(
+                onPressed: onCheckAnyway,
+                child: const Text('Check it anyway'),
+              )
+            : null,
       );
     }
 

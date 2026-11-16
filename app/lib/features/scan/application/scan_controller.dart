@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/images/dog_crop.dart';
+import '../../../core/images/dog_vision.dart';
 import '../../../core/location/location_service.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/dogs/dog_repository.dart';
@@ -22,16 +24,61 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   /// [geohash] explicitly to bypass the lookup; leave it null and the location
   /// service is asked, and a null answer from it is simply a scan without the
   /// signal — never an error, never a blocked scan.
-  Future<void> analyze(Uint8List photo, {String? geohash}) async {
+  ///
+  /// The phone looks first (ADR-0025): a photo it is sure has no usable dog is
+  /// answered at once with no upload, and a dog it found is sent as a square
+  /// crop with its box. [forceServer] ("Check it anyway") skips the phone's look
+  /// and sends the whole photo, exactly as before ADR-0025.
+  Future<void> analyze(
+    Uint8List photo, {
+    String? geohash,
+    bool forceServer = false,
+  }) async {
     state = const AsyncLoading<ScanResult?>();
     state = await AsyncValue.guard<ScanResult?>(() async {
+      var upload = photo;
+      String? clientDetection;
+      if (!forceServer) {
+        final check = await ref.read(dogVisionProvider).check(photo);
+        if (check.isRejection) {
+          return ScanResult(
+            outcome: ScanOutcome.rejected,
+            rejectionReason: switch (check.verdict) {
+              DogVerdict.tooSmall => RejectionReason.tooSmall,
+              DogVerdict.tooBlurry => RejectionReason.tooBlurry,
+              _ => RejectionReason.noDog,
+            },
+            checkedOnDevice: true,
+          );
+        }
+        final box = check.box;
+        if (check.verdict == DogVerdict.dog && box != null) {
+          final crop = await _crop((jpeg: photo, box: box));
+          if (crop != null) {
+            upload = crop.jpeg;
+            clientDetection = crop.clientDetection;
+          }
+        }
+      }
       final where =
           geohash ?? await ref.read(locationServiceProvider).currentGeohash();
       final dogs = await ref.read(dogRepositoryProvider).watchDogs().first;
-      return ref
-          .read(aiClientProvider)
-          .identify(photo: photo, candidates: dogs, geohash: where);
+      return ref.read(aiClientProvider).identify(
+            photo: upload,
+            candidates: dogs,
+            geohash: where,
+            clientDetection: clientDetection,
+          );
     });
+  }
+
+  /// A crop failure only means the whole photo goes, as before.
+  Future<ScanUpload?> _crop(ScanCropRequest request) async {
+    try {
+      return await ref.read(scanCropperProvider)(request);
+    } on Object {
+      return null;
+    }
   }
 
   void reset() => state = const AsyncData<ScanResult?>(null);
