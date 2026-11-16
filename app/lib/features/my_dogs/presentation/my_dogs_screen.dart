@@ -11,6 +11,7 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
+import '../../dog_profile/presentation/delete_dog.dart';
 import '../application/my_dogs_providers.dart';
 
 /// MY DOGS (S-09). Dogs **this user registered** — nobody else's.
@@ -72,13 +73,13 @@ class MyDogsScreen extends ConsumerWidget {
 
 /// A catalog row: 48 pt photo, name, one muted line, the ID in mono at the
 /// right, and a hairline below. No cards.
-class _DogRow extends StatelessWidget {
+class _DogRow extends ConsumerWidget {
   const _DogRow({required this.dog});
 
   final Dog dog;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = context.snout;
     final theme = Theme.of(context);
     final subtitle = [
@@ -87,6 +88,33 @@ class _DogRow extends StatelessWidget {
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty) dog.areaLabel!,
     ].join(' · ');
 
+    // Swipe left to delete, or use the row's menu. Either way the confirm
+    // decides; the row then leaves with the dog list, not with the swipe.
+    return Dismissible(
+      key: ValueKey('dismiss-${dog.id}'),
+      direction: DismissDirection.endToStart,
+      confirmDismiss: (_) async {
+        await confirmAndDeleteDog(context, ref, dog);
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: AppSpace.m),
+        color: t.redPencil,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(PhosphorIcons.trash(), color: t.paper, size: 20),
+            const SizedBox(width: 6),
+            Text('Delete', style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
+          ],
+        ),
+      ),
+      child: _rowBody(context, t, theme, subtitle),
+    );
+  }
+
+  Widget _rowBody(BuildContext context, SnoutTokens t, ThemeData theme, String subtitle) {
     return InkWell(
       onTap: () => context.push('/dog/${dog.id}'),
       child: Container(
@@ -120,8 +148,7 @@ class _DogRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(dogIdShort(dog.id), style: notebookData(t, size: 12)),
-            const SizedBox(width: 4),
-            Icon(PhosphorIcons.caretRight(), color: t.inkMuted, size: 18),
+            OwnerDogMenu(dog: dog),
           ],
         ),
       ),

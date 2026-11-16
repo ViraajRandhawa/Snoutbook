@@ -98,6 +98,14 @@ abstract class DogRepository {
   /// Adds body photos from the profile's edit mode (F-006 / F-004).
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
+
+  /// The owner's "Delete this dog" (round 2, 2026-11-16). V1 has no hard
+  /// delete of an identity (data-model.md § deletion semantics, Q-005), so this
+  /// archives: the dog leaves My Dogs, scan results, search and the map, and
+  /// its photos and comments are kept. The map pin goes in the same batch,
+  /// which the rules require (`pinInStep`); deleting a pin that isn't there is
+  /// a no-op, so this is safe for a dog that was never on the map.
+  Future<void> archiveDog(String dogId);
 }
 
 /// The real repository — the only layer that talks to Firestore for dogs.
@@ -308,6 +316,17 @@ class FirestoreDogRepository implements DogRepository {
         batch.update(pinRef, {'name': details.name, 'thumb': ?thumb});
       }
     }
+    await batch.commit();
+  }
+
+  @override
+  Future<void> archiveDog(String dogId) async {
+    final batch = _db.batch()
+      ..delete(_db.collection('mapPins').doc(dogId))
+      ..update(_dogs.doc(dogId), {
+        'status': 'archived',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     await batch.commit();
   }
 

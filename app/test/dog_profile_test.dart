@@ -12,6 +12,7 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/application/identity_line.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/features/dog_profile/presentation/delete_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
@@ -29,11 +30,12 @@ Dog _dog({
   List<String> temperamentTags = const ['friendly'],
   String registeredBy = 'alice',
   String? notes,
+  String status = 'active',
 }) =>
     Dog(
       id: id,
       name: name,
-      status: 'active',
+      status: status,
       sex: sex,
       ageBand: ageBand,
       earNotch: earNotch,
@@ -72,6 +74,11 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
+
+  final archived = <String>[];
+
+  @override
+  Future<void> archiveDog(String dogId) async => archived.add(dogId);
 }
 
 class _NamedUserRepository implements UserRepository {
@@ -95,6 +102,7 @@ Widget _app(
   String route = 'd1',
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
+  _FakeDogRepository? repo,
 }) {
   return ProviderScope(
     overrides: [
@@ -106,7 +114,7 @@ Widget _app(
         ),
       ),
       dogRepositoryProvider
-          .overrideWithValue(_FakeDogRepository([?dog])),
+          .overrideWithValue(repo ?? _FakeDogRepository([?dog])),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -251,6 +259,92 @@ void main() {
       await pump(tester, _app(null, viewerUid: 'bob', route: 'ghost'));
 
       expect(find.textContaining('couldn’t find this dog'), findsOneWidget);
+    });
+  });
+
+  // Round 2 (2026-11-16): an easy-to-find delete for the owner, which archives.
+  group('delete a dog', () {
+    Future<void> pump(WidgetTester tester, Widget w) async {
+      tester.view.physicalSize = const Size(810, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(w);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the owner finds "Delete this dog" in the app bar menu',
+        (tester) async {
+      await pump(tester, _app(_dog(), viewerUid: 'alice'));
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this dog'), findsOneWidget);
+    });
+
+    testWidgets('a visitor gets no delete, only the report menu',
+        (tester) async {
+      await pump(tester, _app(_dog(), viewerUid: 'bob'));
+      expect(find.byTooltip('Options for Bruno'), findsNothing);
+      expect(find.byType(OwnerDogMenu), findsOneWidget); // present, but empty
+    });
+
+    testWidgets('the confirm says what happens to photos, comments and the pin',
+        (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete this dog'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Bruno?'), findsOneWidget);
+      for (final label in ['MAP PIN', 'SCANS', 'MY DOGS', 'PHOTOS', 'COMMENTS']) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      // Honest about what V1 keeps: nothing is claimed as erased.
+      expect(find.textContaining('Kept, not erased'), findsNWidgets(2));
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repo.archived, isEmpty);
+    });
+
+    testWidgets('confirming archives the dog', (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete this dog'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.archived, ['d1']);
+      expect(find.text('Bruno was deleted.'), findsOneWidget);
+    });
+
+    testWidgets('an archived dog offers no delete and takes no new comments',
+        (tester) async {
+      await pump(
+          tester, _app(_dog(status: 'archived'), viewerUid: 'alice'));
+      expect(find.byTooltip('Options for Bruno'), findsNothing);
+      expect(find.text('ARCHIVED'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Add a comment'), findsNothing);
+    });
+
+    testWidgets('the confirm holds at 1.5x Dynamic Type', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: Scaffold(body: DeleteDogDialog(dog: _dog())),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

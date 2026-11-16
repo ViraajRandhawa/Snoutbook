@@ -317,6 +317,12 @@ async function main() {
   await expectDenied('nobody can hard-delete a dog (archive only)', () =>
     deleteDoc(doc(alice, 'dogs', 'dog-alice'))
   );
+  await expectDenied("a stranger cannot archive someone else's dog", () =>
+    updateDoc(doc(bob, 'dogs', 'dog-alice'), {
+      status: 'archived',
+      updatedAt: serverTimestamp(),
+    })
+  );
 
   console.log('\n— Dog photos —');
   const validPhoto = (uploadedBy) => ({
@@ -549,6 +555,10 @@ async function main() {
   );
   await expectDenied('user CANNOT comment as another uid (spoofing)', () =>
     addDoc(commentsA, newComment({ authorId: 'bob', authorName: 'Bob' }))
+  );
+  await expectDenied('nobody can comment on an archived dog', () =>
+    addDoc(collection(bob, 'dogs', 'dog-ai', 'comments'),
+      newComment({ authorId: 'bob', authorName: 'Bob' }))
   );
   await expectDenied('signed-out user cannot comment', () =>
     addDoc(collection(anon, 'dogs', 'dog-alice', 'comments'), newComment())

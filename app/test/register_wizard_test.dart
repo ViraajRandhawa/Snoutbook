@@ -91,6 +91,9 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
+
+  @override
+  Future<void> archiveDog(String dogId) async {}
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or

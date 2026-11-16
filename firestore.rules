@@ -222,8 +222,11 @@ service cloud.firestore {
                  && d.authorName.size() >= 1
                  && d.authorName.size() <= 60
                  && d.createdAt == request.time      // no backdating
-                 // No comments hanging off a dog that was never registered.
-                 && exists(/databases/$(database)/documents/dogs/$(dogId));
+                 // No comments hanging off a dog that was never registered,
+                 // and none on an archived one: the owner took it down
+                 // (round 2 delete), so its comments are kept but closed.
+                 && get(/databases/$(database)/documents/dogs/$(dogId))
+                      .data.status == 'active';
         }
 
         // A tombstone is the ONLY update an author may make: body cleared,

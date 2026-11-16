@@ -19,9 +19,13 @@ import 'report_sheet.dart';
 /// people here have in common. Press and hold a comment to delete your own, or
 /// to report or block someone else.
 class DogCommentsSection extends ConsumerStatefulWidget {
-  const DogCommentsSection({super.key, required this.dogId});
+  const DogCommentsSection({super.key, required this.dogId, this.readOnly = false});
 
   final String dogId;
+
+  /// An archived dog keeps its comments but takes no new ones (the rules
+  /// refuse them too), so the composer is left out.
+  final bool readOnly;
 
   @override
   ConsumerState<DogCommentsSection> createState() => _DogCommentsSectionState();
@@ -109,7 +113,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   ],
                 ),
         ),
-        if (me != null) ...[
+        if (me != null && !widget.readOnly) ...[
           const SizedBox(height: AppSpace.s),
           TextField(
             controller: _input,

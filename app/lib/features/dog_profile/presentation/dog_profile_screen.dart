@@ -28,6 +28,7 @@ import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/map_share.dart';
 import '../application/identity_line.dart';
 import 'breed_knowledge_block.dart';
+import 'delete_dog.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
 /// re-renders what was actually persisted (F-006 AC4).
@@ -57,7 +58,12 @@ class DogProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dog profile'),
-        actions: [if (dog.value case final d?) ReportDogMenu(dog: d)],
+        actions: [
+          if (dog.value case final d?) ...[
+            OwnerDogMenu(dog: d, leaveOnDelete: true),
+            ReportDogMenu(dog: d),
+          ],
+        ],
       ),
       body: dog.when(
         loading: () => const Padding(
@@ -219,7 +225,7 @@ class _Profile extends ConsumerWidget {
         ],
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
-        DogCommentsSection(dogId: dog.id),
+        DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
       ],
     );
   }
