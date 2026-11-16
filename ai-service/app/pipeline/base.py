@@ -15,6 +15,8 @@ from app.errors import InvalidImage
 if TYPE_CHECKING:
     from PIL.Image import Image
 
+    from app.pipeline.client_detection import ClientDetection
+
 
 class ModelIds(NamedTuple):
     detector: str
@@ -38,7 +40,12 @@ def canonical_storage_path(dog_id: str, photo_id: str) -> str:
 class Pipeline(Protocol):
     """What the routers call. Implementations own their own model/index state."""
 
-    def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse: ...
+    def analyze(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+    ) -> AnalyzeResponse: ...
 
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse: ...
 

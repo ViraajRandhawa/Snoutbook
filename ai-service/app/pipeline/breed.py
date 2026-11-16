@@ -65,6 +65,31 @@ class TimmImagenetBreed:
         probs = self._torch.softmax(dog_logits, dim=0).cpu().tolist()
         return dict(zip(self._dog_indices, probs, strict=True))
 
+    def probs_with_dog_mass(self, crop: Image) -> tuple[dict[int, float], float]:
+        """``raw_probs`` plus the share of the *full* 1000-class softmax that
+        lands on dog classes, from the same single forward pass (ADR-0025). It is
+        how the service checks a box the phone drew without running its own
+        detector: a crop of a cat, a wall or a person puts little mass on dogs."""
+        tensor = self._transform(crop.convert("RGB")).unsqueeze(0)
+        with self._torch.inference_mode():
+            logits = self._model(tensor)[0]
+        full = self._torch.softmax(logits, dim=0)
+        dog_mass = float(full[self._dog_indices].sum().item())
+        probs = self._torch.softmax(logits[self._dog_indices], dim=0).cpu().tolist()
+        return dict(zip(self._dog_indices, probs, strict=True)), dog_mass
+
+
+def probs_with_dog_mass(
+    classifier: BreedClassifier, crop: Image
+) -> tuple[dict[int, float], float | None]:
+    """Dog-class probs and dog mass; mass is None for a classifier that can't
+    tell (the caller then trusts its own detector instead)."""
+    method = getattr(classifier, "probs_with_dog_mass", None)
+    if method is None:
+        return classifier.raw_probs(crop), None
+    probs, mass = method(crop)
+    return probs, float(mass)
+
 
 def estimate_breed(raw_probs: dict[int, float], settings: Settings, model_id: str) -> Breed:
     """Map raw dog-class probs -> display top-3 + ``indieOrMix`` (pure).

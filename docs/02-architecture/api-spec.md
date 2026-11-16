@@ -35,11 +35,13 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 
 The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR-0014](decisions/ADR-0014-client-side-image-compression.md)); optional field `geohash` (scanner's coarse location, precision 5, used only as a soft ranking signal and discarded — never stored by the service).
 
+Optional field `clientDetection` ([ADR-0025](decisions/ADR-0025-on-device-dog-check.md)): the phone already found the dog, and `image` is a square crop around it. JSON `{"source": "apple-vision", "confidence": 0.91, "bbox": [x, y, w, h], "frameArea": 0.34}`, where `bbox` is fractions of the **uploaded** image (top-left origin) and `frameArea` is the box's share of the **original** photo, which the crop no longer shows (it decides `too_small`). The service skips its detector only when the box passes the blur gate (measured by the service) and the breed model puts at least `client_box_min_dog_mass` of its full softmax on dog classes; any doubt runs the detector as if the field were absent. A malformed field is ignored, never a 400. Scans only: `/v1/index` always runs the service's detector.
+
 **200 response:**
 
 ```json
 {
-  "detection": { "found": true, "bbox": [x, y, w, h], "quality": { "dogConfidence": 0.97, "bboxArea": 0.41, "sharpness": 0.83 } },
+  "detection": { "found": true, "bbox": [x, y, w, h], "source": "server", "quality": { "dogConfidence": 0.97, "bboxArea": 0.41, "sharpness": 0.83 } },
   "breed":     { "top": [ { "label": "indie", "confidence": 0.72 },
                           { "label": "labrador-retriever", "confidence": 0.11 } ],
                  "indieOrMix": true, "modelId": "breed-v1" },
@@ -52,6 +54,7 @@ The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR
 
 Semantics:
 
+- `detection.source` (additive, [ADR-0025](decisions/ADR-0025-on-device-dog-check.md)) — `client` when the phone's box was used, `server` when the service's detector ran. With `client`, `bbox` is in pixels of the uploaded crop and `quality.dogConfidence`/`bboxArea` are the phone's numbers; `sharpness` is always the service's own.
 - `match.band` ∈ `high` | `mid` | `low` — the **service** owns band policy ([ADR-0010](decisions/ADR-0010-confidence-bands.md), extended by [ADR-0019](decisions/ADR-0019-background-normalized-banding.md)); the app renders bands, it never re-derives them from scores.
 - `candidates` is ≤ 3, best-first, already soft-re-ranked (breed + location, [ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md)). Candidates are returned on **every** band, `low` included ([ADR-0020](decisions/ADR-0020-scan-always-surfaces-closest-dog.md)) — the band tells the app how loudly it may speak, not whether it may show anything. Empty candidates mean there genuinely are none (empty index / no neighbors), never a filtered-out weak match.
 - `candidates[].nearby` (optional bool) — whether that dog's coarse home area is near where the scan happened. **Omitted means unknown**, not "far": either the request carried no `geohash` or the dog has no `approxLocation` on file. Clients must render it only when explicitly `true`; treating an omission as "not from around here" would turn a missing signal into a claim about the dog.

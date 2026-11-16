@@ -77,6 +77,19 @@ class Settings(BaseSettings):
     # photos (TD-003) -- but no longer wrong by two orders of magnitude.
     sharpness_var_full_scale: float = 20.0
     crop_pad_fraction: float = 0.10  # 10% pad around the detected bbox before crop
+    # The app mirrors the four gate values above in
+    # app/lib/core/images/dog_vision.dart; tests/test_client_gate_mirror.py
+    # fails when the two drift apart.
+
+    # --- On-device detection (ADR-0025) -----------------------------------------
+    # Kill switch: False makes every scan run the server detector again, whatever
+    # the phone sent. Scans only; /v1/index always runs the server detector.
+    trust_client_detection: bool = True
+    # A phone's box is accepted only when the breed model, on the same forward
+    # pass it makes anyway, puts at least this much of its full ImageNet softmax
+    # on dog classes. Below it the scan falls back to the detector cascade, so a
+    # wrong box costs time, never a wrong answer. Conservative until field data.
+    client_box_min_dog_mass: float = 0.6
 
     # --- Breed heuristic (F-009; docs/03-ai/breed-classification.md) ----------
     breed_top_k: int = 3  # labels returned in the breed block
