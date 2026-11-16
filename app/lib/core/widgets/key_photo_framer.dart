@@ -133,7 +133,7 @@ class _FramerSheetState extends State<_FramerSheet> {
 
 /// Pan and pinch a photo inside a fixed frame of the key-photo aspect (4:3 for
 /// a landscape photo, 3:4 for a portrait one). The photo always covers the
-/// frame; [onChanged] reports the frame when a gesture ends.
+/// frame; [onChanged] reports the frame whenever it moves.
 class KeyPhotoFramer extends StatefulWidget {
   const KeyPhotoFramer({
     required this.bytes,
@@ -157,6 +157,15 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
   ({int width, int height})? _photo;
   Size _viewport = Size.zero;
   Size _child = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    // Every change, fling included, so the frame is where the photo stopped.
+    _controller.addListener(() {
+      if (_viewport != Size.zero) widget.onChanged(_frame());
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -237,7 +246,6 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
               minScale: 1,
               maxScale: KeyPhotoFramer.maxZoom,
               boundaryMargin: EdgeInsets.zero,
-              onInteractionEnd: (_) => widget.onChanged(_frame()),
               child: SizedBox.fromSize(
                 size: _child,
                 child: Image.memory(widget.bytes,

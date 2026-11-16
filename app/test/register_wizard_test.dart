@@ -9,7 +9,9 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:pawid/core/env/app_env.dart';
+import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
+import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -353,7 +355,9 @@ void main() {
 
   group('wizard flow (widget)', () {
     Widget app(DogRepository dogs,
-        {MapLocation? where, Stream<Uint8List> Function(int)? gallery}) {
+        {MapLocation? where,
+        Stream<Uint8List> Function(int)? gallery,
+        DogVision? vision}) {
       return ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(
@@ -363,6 +367,7 @@ void main() {
             ),
           ),
           dogRepositoryProvider.overrideWithValue(dogs),
+          dogVisionProvider.overrideWithValue(vision ?? FakeDogVision()),
           userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
           // No platform camera in tests: "capture" returns a fixture JPEG.
           imageCaptureProvider
@@ -546,11 +551,13 @@ void main() {
       expect(find.text('Gallery'), findsNothing);
     });
 
-    Future<void> toConfirm(WidgetTester tester, String name) async {
+    Future<void> toConfirm(WidgetTester tester, String name,
+        {Future<void> Function()? onPhotos}) async {
       await tester.tap(find.text('Camera'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Gallery'));
       await tester.pumpAndSettle();
+      if (onPhotos != null) await onPhotos();
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -627,6 +634,48 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('tapping a photo makes it the key photo, saved first',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo', onPhotos: () async {
+        expect(find.text('KEY'), findsOneWidget);
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^Photo 3')));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp(r'^Photo 3, key photo')),
+            findsOneWidget);
+      });
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+
+      final draft = repo.registered.single;
+      expect(draft.bodyPhotos.first, _fakePhoto(8));
+      expect(draft.bodyPhotos, hasLength(3));
+      // An 8 px square photo: the widest 4:3 frame, centred.
+      expect(draft.keyFrame,
+          const KeyFrame(x: 0, y: 0.125, w: 1, h: 0.75));
+    });
+
+    testWidgets('a photo the phone thinks shows no dog is flagged, and kept',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      await pump(
+          tester,
+          app(repo,
+              where: _PinHere(),
+              gallery: pickTwo,
+              vision: FakeDogVision(
+                  const DogCheck(verdict: DogVerdict.noDog))));
+      await toConfirm(tester, 'Fofo', onPhotos: () async {
+        expect(find.text('NO DOG?'), findsNWidgets(3));
+        expect(find.textContaining('may not show the dog clearly'),
+            findsOneWidget);
+      });
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+      expect(repo.registered.single.bodyPhotos, hasLength(3));
+    });
+
     testWidgets('a failed submit keeps the draft (AC6)',
         (tester) async {
       final repo = _FakeDogRepository(failFirstRegister: true);
@@ -655,6 +704,65 @@ void main() {
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       expect(repo.registered, hasLength(1));
+    });
+  });
+
+  group('key photo', () {
+    late ProviderContainer container;
+    late FakeDogVision vision;
+    setUp(() {
+      vision = FakeDogVision();
+      container = ProviderContainer(
+          overrides: [dogVisionProvider.overrideWithValue(vision)]);
+      container.listen(registerWizardProvider, (prev, next) {});
+    });
+    tearDown(() => container.dispose());
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+    WizardState state() => container.read(registerWizardProvider);
+
+    test('the frame starts on the face the phone found', () async {
+      vision.result = const DogCheck(
+        verdict: DogVerdict.dog,
+        box: DogBox(x: 0, y: 0, w: 1, h: 1, confidence: 0.9),
+        face: FacePoint(x: 0.5, y: 0.9, source: FacePointSource.nose),
+      );
+      wizard().addBodyPhoto(_fakePhoto(1));
+      await Future<void>.delayed(Duration.zero);
+      expect(state().checkOf(0)?.verdict, DogVerdict.dog);
+      // A 4:3 frame on a square photo can only slide down to the bottom.
+      expect(state().effectiveKeyFrame,
+          const KeyFrame(x: 0, y: 0.25, w: 1, h: 0.75));
+    });
+
+    test('removing photos keeps the key photo and its frame', () {
+      for (var i = 0; i < 3; i++) {
+        wizard().addBodyPhoto(_fakePhoto(i));
+      }
+      wizard().setKeyPhoto(2);
+      const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
+      wizard().setKeyFrame(framed);
+      wizard().removeBodyPhoto(0);
+      expect(state().keyIndex, 1);
+      expect(state().keyFrame, framed);
+      expect(state().toDraft().bodyPhotos.first, _fakePhoto(2));
+      expect(state().toDraft().keyFrame, framed);
+
+      // Removing the key photo itself falls back to the first, unframed.
+      wizard().removeBodyPhoto(1);
+      expect(state().keyIndex, 0);
+      expect(state().keyFrame, isNull);
+      expect(state().photoChecks, hasLength(1));
+    });
+
+    test('choosing another key photo drops the old frame', () {
+      wizard().addBodyPhoto(_fakePhoto(1));
+      wizard().addBodyPhoto(_fakePhoto(2));
+      wizard().setKeyFrame(const KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375));
+      wizard().setKeyPhoto(1);
+      expect(state().keyFrame, isNull);
+      expect(state().toDraft().bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
     });
   });
 }

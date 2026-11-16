@@ -226,6 +226,42 @@ async function main() {
       approxLocation: { geohash: 'tdr1v', lat: 12.9716, lng: 77.5946 },
     })
   );
+  const frame = {
+    primaryPhotoId: 'p1',
+    keyPhotoCrop: { x: 0.125, y: 0, w: 0.75, h: 1 },
+    keyPhotoFocus: { x: 0.5, y: 0.5 },
+  };
+  await expectAllowed('dog may carry a key photo frame', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), ...frame })
+  );
+  await expectDenied('key photo crop outside the photo rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      ...frame,
+      keyPhotoCrop: { x: 0.5, y: 0, w: 1.5, h: 1 },
+    })
+  );
+  await expectDenied('key photo crop of zero size rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      ...frame,
+      keyPhotoCrop: { x: 0, y: 0, w: 0, h: 1 },
+    })
+  );
+  await expectDenied('key photo crop with a missing or extra key rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      ...frame,
+      keyPhotoCrop: { x: 0, y: 0, w: 1, h: 1, z: 2 },
+    })
+  );
+  await expectDenied('key photo focus as text rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      ...frame,
+      keyPhotoFocus: { x: '0.5', y: 0.5 },
+    })
+  );
   await expectDenied('non-map approxLocation rejected', () =>
     addDoc(collection(bob, 'dogs'), { ...validDog('bob'), approxLocation: 'tdr1v' })
   );

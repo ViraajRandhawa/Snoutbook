@@ -213,7 +213,7 @@ class _PhotosStep extends ConsumerWidget {
         bytes: wizard.bodyPhotos[wizard.keyIndex],
         initial: current,
         fallback: fallback);
-    if (frame != null && ref.context.mounted) {
+    if (frame != null && context.mounted) {
       ref.read(registerWizardProvider.notifier).setKeyFrame(frame);
     }
   }
@@ -317,7 +317,7 @@ class _KeyPhotoNote extends StatelessWidget {
             const SizedBox(width: 8),
             TextButton.icon(
               onPressed: onFrame,
-              icon: Icon(PhosphorIcons.crop()),
+              icon: Icon(PhosphorIcons.crosshair()),
               label: const Text('Frame it'),
             ),
           ],
