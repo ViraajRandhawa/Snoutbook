@@ -5,7 +5,7 @@ import 'package:geocoding/geocoding.dart';
 /// phone's own geocoder (Apple's CLGeocoder on iOS, Android's Geocoder). It is
 /// free and needs no key; the text goes to Apple or Google as any Maps search
 /// would, and nothing of ours is stored. The point it returns stays on the
-/// phone: callers keep only the coarse cell (ADR-0025).
+/// phone: callers keep only the coarse cell (ADR-0026).
 abstract class AreaGeocoder {
   /// The best match for [area], or null if there is none or the lookup failed.
   Future<({double lat, double lon})?> find(String area);

@@ -32,7 +32,7 @@ enum PickStatus {
 }
 
 /// What [LocationPicker] reports. Only [cell] (and [areaGeohash], its prefix)
-/// may be stored; the exact point never leaves the picker (ADR-0025).
+/// may be stored; the exact point never leaves the picker (ADR-0026).
 @immutable
 class PickedLocation {
   const PickedLocation({

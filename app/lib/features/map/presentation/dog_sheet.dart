@@ -17,7 +17,7 @@ class DogSheet extends StatefulWidget {
     required this.dogId,
     required this.name,
     required this.onClose,
-    @visibleForTesting this.bodyBuilder,
+    this.bodyBuilder,
   });
 
   final String dogId;

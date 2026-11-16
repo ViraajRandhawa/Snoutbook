@@ -6,7 +6,7 @@ import '../../../data/map/map_pin_repository.dart';
 typedef MapBox = ({double south, double west, double north, double east});
 
 /// The map's pins, loaded by geohash prefix and kept for the session
-/// (ADR-0025 § reads). Dev Firestore has no billing (50k reads a day), so:
+/// (ADR-0026 § 2). Dev Firestore has no billing (50k reads a day), so:
 ///
 /// * a view is covered by at most [maxCells] prefixes, at the finest
 ///   precision (5 down to 1) that manages it, so zoomed out to a state or the
