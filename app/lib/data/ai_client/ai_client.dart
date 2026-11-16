@@ -314,6 +314,18 @@ class AiClient {
         // Absent from the payload when the service had no location to compare on
         // either side — stays null, which the UI reads as "unknown", not "no".
         nearby: candidate['nearby'] as bool?,
+        // The rest of the ranking, for the "a few dogs look like this" view.
+        // Same rule as above: only dogs this device can render.
+        others: [
+          for (final raw
+              in rawCandidates.skip(i + 1).cast<Map<String, dynamic>>())
+            if (byId[raw['dogId'] as String?] case final other?)
+              ScanCandidate(
+                dog: other,
+                score: (raw['score'] as num?)?.toDouble(),
+                nearby: raw['nearby'] as bool?,
+              ),
+        ],
       );
     }
 

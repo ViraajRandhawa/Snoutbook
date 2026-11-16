@@ -29,6 +29,7 @@ class ScanResult {
     this.rejectionReason,
     this.nearby,
     this.serviceHadCandidates = false,
+    this.others = const [],
   });
 
   final ScanOutcome outcome;
@@ -52,4 +53,19 @@ class ScanResult {
   /// seen around here" is a helpful corroboration, whereas showing "not from
   /// around here" would turn a missing signal into an accusation.
   final bool? nearby;
+
+  /// The service's other candidates (up to two) after [matchedDog], best
+  /// first, limited to dogs this device can show. They let an unsure scan say
+  /// "a few dogs look like this" instead of hiding a plausible dog. Never used
+  /// on a confident [ScanOutcome.match]: the service vouched for one dog only.
+  final List<ScanCandidate> others;
+}
+
+/// One dog the service ranked, as the scan result shows it.
+class ScanCandidate {
+  const ScanCandidate({required this.dog, this.score, this.nearby});
+
+  final Dog dog;
+  final double? score; // 0..1 similarity
+  final bool? nearby; // null = unknown, see [ScanResult.nearby]
 }

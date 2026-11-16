@@ -137,6 +137,26 @@ void main() {
     expect(result.band, ScanBand.low);
   });
 
+  test('the other candidates come along, best first, known dogs only',
+      () async {
+    final result = await _analyze(
+      _body('mid', [('a', 0.74), ('ghost', 0.71), ('b', 0.69), ('c', 0.63)]),
+      known: [_dog('a'), _dog('b'), _dog('c')],
+    );
+    expect(result.matchedDog?.id, 'a');
+    expect([for (final o in result.others) o.dog.id], ['b', 'c']);
+    expect(result.others.first.score, 0.69);
+  });
+
+  test('a fall-through keeps only the candidates ranked below it', () async {
+    final result = await _analyze(
+      _body('mid', [('ghost', 0.8), ('a', 0.7)]),
+      known: [_dog('a')],
+    );
+    expect(result.matchedDog?.id, 'a');
+    expect(result.others, isEmpty);
+  });
+
   test('no candidates at all is the only no-match path', () async {
     final result = await _analyze(_body('low', []), known: [_dog('a')]);
 
