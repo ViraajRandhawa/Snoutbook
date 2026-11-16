@@ -100,10 +100,21 @@ ScanResult _result(
       others: others,
     );
 
+/// A phone-width window, tall enough that the whole result is laid out (the
+/// default 800x600 test window is filled by the photo alone, so a lazy
+/// ListView never builds what is under it).
+void _phone(WidgetTester tester) {
+  tester.view
+    ..devicePixelRatio = 3
+    ..physicalSize = const Size(390 * 3, 1600 * 3);
+  addTearDown(tester.view.reset);
+}
+
 void main() {
   group('the reveal', () {
     testWidgets('a match asserts, highlighted, with the three actions',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(_view(_result(ScanOutcome.match,
           dog: _fofo, score: 0.91, nearby: true))));
       await tester.pumpAndSettle();
@@ -124,6 +135,7 @@ void main() {
     });
 
     testWidgets('a mid-band result asks instead of asserting', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(
           _app(_view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.74))));
       await tester.pumpAndSettle();
@@ -137,6 +149,7 @@ void main() {
     });
 
     testWidgets('Scan again resets', (tester) async {
+      _phone(tester);
       var resets = 0;
       await tester.pumpWidget(_app(_view(
           _result(ScanOutcome.match, dog: _fofo, score: 0.9),
@@ -148,6 +161,7 @@ void main() {
 
     testWidgets('Comment opens the dog\'s comments over the result',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(
           _app(_view(_result(ScanOutcome.match, dog: _fofo, score: 0.9))));
       await tester.pumpAndSettle();
@@ -164,6 +178,7 @@ void main() {
 
     testWidgets('Reduce Motion shows everything on the first frame',
         (tester) async {
+      _phone(tester);
       Opacity bodyOpacity() => tester.widget<Opacity>(find
           .ancestor(
               of: find.text('This is very likely Fofo.'),
@@ -187,6 +202,7 @@ void main() {
     });
 
     testWidgets('holds at 1.5x text without overflow', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(
           _view(_result(ScanOutcome.match,
               dog: _dog('x', 'Professor Biscuit'), score: 0.88)),
@@ -198,6 +214,7 @@ void main() {
 
   group('the other states', () {
     testWidgets('several candidates line up to compare', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(_view(_result(
         ScanOutcome.uncertain,
         dog: _fofo,
@@ -223,6 +240,7 @@ void main() {
 
     testWidgets('a confident match never shows the other candidates',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(_view(_result(
         ScanOutcome.match,
         dog: _fofo,
@@ -235,6 +253,7 @@ void main() {
     });
 
     testWidgets('a weak result names nobody in the headline', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(
           _view(_result(ScanOutcome.weak, dog: _fofo, score: 0.41))));
       await tester.pumpAndSettle();
@@ -255,6 +274,7 @@ void main() {
 
     testWidgets('an empty gallery is unknown, with no footnote',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(_view(_result(ScanOutcome.noMatch))));
       await tester.pumpAndSettle();
       expect(find.text('We don’t know this one yet'), findsOneWidget);
@@ -263,6 +283,7 @@ void main() {
 
     testWidgets('candidates we could not load are not called unknown',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(_view(const ScanResult(
         outcome: ScanOutcome.noMatch,
         serviceHadCandidates: true,
@@ -275,6 +296,7 @@ void main() {
 
     testWidgets('a rejected photo gets a stamp, Try again, and the extra action',
         (tester) async {
+      _phone(tester);
       var resets = 0;
       await tester.pumpWidget(_app(_view(
         const ScanResult(
@@ -295,6 +317,7 @@ void main() {
 
     testWidgets('blurry and far away get their own stamp and tip',
         (tester) async {
+      _phone(tester);
       for (final (reason, stamp, tip) in [
         (RejectionReason.tooBlurry, 'TOO BLURRY', 'Hold your phone steady'),
         (RejectionReason.tooSmall, 'TOO FAR AWAY', 'Get closer'),
@@ -309,6 +332,7 @@ void main() {
     });
 
     testWidgets('several candidates hold at 1.5x text', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(
         _view(_result(
           ScanOutcome.uncertain,
@@ -326,6 +350,7 @@ void main() {
   group('the wait', () {
     testWidgets('the lines change over time and a slow wait says why',
         (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(ScanWaitView(photo: _photo)));
       await tester.pump();
       expect(find.text('Looking for the dog…'), findsOneWidget);
@@ -356,6 +381,7 @@ void main() {
     });
 
     testWidgets('with Reduce Motion the words still change', (tester) async {
+      _phone(tester);
       await tester.pumpWidget(
           _app(ScanWaitView(photo: _photo), reduceMotion: true));
       await tester.pump();
