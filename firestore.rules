@@ -119,6 +119,23 @@ service cloud.firestore {
                    && getAfter(pinPath()).data.name == d.name);
       }
 
+      // The removal clock (round 2, 2026-11-16). "Remove dog" archives and
+      // stamps archivedAt; a purge job (Admin SDK) deletes the dog's photos
+      // and comments 30 days later. Until then the owner can restore, which
+      // clears the stamp. An archived dog's stamp can't move, so the clock
+      // can't be reset by editing it. Dogs archived before the stamp existed
+      // have none: never purged until it is set, restorable any time.
+      function archiveClockOk(before, after) {
+        return after.status == 'active'
+                 ? (!('archivedAt' in after)
+                    && (before.status == 'active'
+                        || !('archivedAt' in before)
+                        || request.time < before.archivedAt + duration.value(30, 'd')))
+                 : (before.status == 'active'
+                      ? after.archivedAt == request.time
+                      : after.get('archivedAt', null) == before.get('archivedAt', null));
+      }
+
       allow read: if true;
 
       // A dog is attributed to its registrant or it isn't created. breedEstimate
@@ -160,7 +177,8 @@ service cloud.firestore {
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt', 'updatedAt',
-                          'breedEstimate'])
+                          'breedEstimate', 'archivedAt'])
+                    && archiveClockOk(resource.data, request.resource.data)
                     && validDogShape(request.resource.data)
                     && pinInStep(request.resource.data);
 
@@ -246,8 +264,11 @@ service cloud.firestore {
                  && d.authorName.size() >= 1
                  && d.authorName.size() <= 60
                  && d.createdAt == request.time      // no backdating
-                 // No comments hanging off a dog that was never registered.
-                 && exists(/databases/$(database)/documents/dogs/$(dogId));
+                 // No comments hanging off a dog that was never registered,
+                 // and none on an archived one: the owner took it down
+                 // (round 2 delete), so its comments are kept but closed.
+                 && get(/databases/$(database)/documents/dogs/$(dogId))
+                      .data.status == 'active';
         }
 
         // A tombstone is the ONLY update an author may make: body cleared,

@@ -41,6 +41,7 @@ Document ID: auto. A dog's public identity.
 | `nosePrintStatus` | string | `captured` \| `skipped` — drives profile nudge to re-capture |
 | `registeredBy` | string? | userId; **removed** on account deletion (attribution becomes "a neighbor") |
 | `createdAt` / `updatedAt` | timestamp | server-set |
+| `archivedAt` | timestamp? | server-set when the owner removes the dog (status → `archived`), cleared on restore. Starts the 30-day clock after which a server job deletes the dog's photos and comments; the owner can restore until then (rules enforce both). Absent on dogs archived before 2026-11-16, which are never purged automatically. |
 
 `breedEstimate` map: `{ top: [ { label: string, confidence: number } ] (≤3, desc), indieOrMix: bool, modelId: string }` — label space and `indieOrMix` semantics are owned by [Breed Classification](../03-ai/breed-classification.md).
 
@@ -173,5 +174,5 @@ V1 queries need only single-field indexes (automatic): `dogs.registeredBy`, `sca
 
 - **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins expire 28 days after `seenAt` (TTL). An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
-- **Dog deletion:** V1 has none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
+- **Dog deletion (updated 2026-11-16, Vortex's ruling):** the owner's "Remove dog" archives at once and stamps `archivedAt`; 30 days later a server job deletes the photos and comments (the purge job and its ADR are Snoutbook 6's, `feat/archive-purge`). Before that change: V1 had none (archive instead) — identities are the product; deletion semantics for contested profiles is an open question (Q-005).
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.

@@ -33,6 +33,7 @@ const {
   getDocs,
   updateDoc,
   deleteDoc,
+  deleteField,
   writeBatch,
   query,
   where,
@@ -338,9 +339,34 @@ async function main() {
       updatedAt: serverTimestamp(),
     })
   );
-  await expectAllowed('registrant can archive their dog', () =>
+  await expectDenied('archiving without the removal clock is refused', () =>
     updateDoc(doc(alice, 'dogs', 'dog-ai'), {
       status: 'archived',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('registrant can archive their dog, stamping archivedAt', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-ai'), {
+      status: 'archived',
+      archivedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('an archived dog cannot reset its removal clock', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-ai'), {
+      archivedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('a restored dog cannot keep archivedAt', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-ai'), {
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('an active dog cannot carry archivedAt', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      archivedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );
@@ -352,6 +378,13 @@ async function main() {
   );
   await expectDenied('nobody can hard-delete a dog (archive only)', () =>
     deleteDoc(doc(alice, 'dogs', 'dog-alice'))
+  );
+  await expectDenied("a stranger cannot archive someone else's dog", () =>
+    updateDoc(doc(bob, 'dogs', 'dog-alice'), {
+      status: 'archived',
+      archivedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
   );
 
   console.log('\n— Dog photos —');
@@ -585,6 +618,10 @@ async function main() {
   );
   await expectDenied('user CANNOT comment as another uid (spoofing)', () =>
     addDoc(commentsA, newComment({ authorId: 'bob', authorName: 'Bob' }))
+  );
+  await expectDenied('nobody can comment on an archived dog', () =>
+    addDoc(collection(bob, 'dogs', 'dog-ai', 'comments'),
+      newComment({ authorId: 'bob', authorName: 'Bob' }))
   );
   await expectDenied('signed-out user cannot comment', () =>
     addDoc(collection(anon, 'dogs', 'dog-alice', 'comments'), newComment())
@@ -852,6 +889,23 @@ async function main() {
       doc(db, 'dogs', 'dog-archived'),
       mapDog('Gone', 'street', { status: 'archived' })
     );
+    // Removed by their owner (round 2): one inside the 30-day window, one
+    // past it (the purge job hasn't run yet), and dog-archived above has no
+    // stamp at all (archived before the clock existed).
+    await setDoc(
+      doc(db, 'dogs', 'dog-removed-recent'),
+      mapDog('Recent', 'street', {
+        status: 'archived',
+        archivedAt: Timestamp.fromMillis(Date.now() - 2 * DAY),
+      })
+    );
+    await setDoc(
+      doc(db, 'dogs', 'dog-removed-old'),
+      mapDog('Old', 'street', {
+        status: 'archived',
+        archivedAt: Timestamp.fromMillis(Date.now() - 31 * DAY),
+      })
+    );
     await setDoc(doc(db, 'dogs', 'dog-kind'), mapDog('Pixel', 'street'));
     await setDoc(doc(db, 'mapPins', 'dog-kind'), seededPin('Pixel', 'street'));
     await setDoc(doc(db, 'dogs', 'dog-archive-map'), mapDog('Tiger', 'street'));
@@ -1040,11 +1094,30 @@ async function main() {
     const b = writeBatch(alice);
     b.update(doc(alice, 'dogs', 'dog-archive-map'), {
       status: 'archived',
+      archivedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     b.delete(pinA('dog-archive-map'));
     return b.commit();
   });
+  const restore = (who, id) =>
+    updateDoc(doc(who, 'dogs', id), {
+      status: 'active',
+      archivedAt: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  await expectDenied("a stranger cannot restore someone else's removed dog", () =>
+    restore(bob, 'dog-removed-recent')
+  );
+  await expectAllowed('the owner restores a dog within 30 days', () =>
+    restore(alice, 'dog-removed-recent')
+  );
+  await expectDenied('no restore after 30 days (the purge owns it now)', () =>
+    restore(alice, 'dog-removed-old')
+  );
+  await expectAllowed('a dog archived before the clock existed can be restored', () =>
+    restore(alice, 'dog-archived')
+  );
   await expectDenied("nobody can take down someone else's pin", () =>
     deleteDoc(doc(bob, 'mapPins', 'dog-pet'))
   );
