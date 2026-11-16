@@ -18,6 +18,8 @@ from app.pipeline.detection import RawDetection, select_primary
 if TYPE_CHECKING:
     from PIL.Image import Image
 
+    from app.pipeline.client_detection import ClientDetection
+
 
 def _laplacian_variance(crop: Image) -> float:
     """Variance of a 3x3 discrete Laplacian over grayscale — a blur discriminator.
@@ -113,3 +115,34 @@ def gate(
         sharpness=round(sharpness, 4),
     )
     return _squared_crop(image, primary.bbox, settings.crop_pad_fraction), quality, primary
+
+
+def gate_client_box(
+    image: Image, client: ClientDetection, settings: Settings
+) -> tuple[Image, Quality, RawDetection]:
+    """``gate`` for a box the phone found (ADR-0025): same outputs, no detector.
+
+    ``image`` is the phone's crop, so "too small" is judged from the share of the
+    *original* photo the phone reports (``frame_area``); blur is measured here,
+    on the tight padded box, exactly as ``gate`` does. Whether the box holds a
+    dog at all is checked afterwards by the breed model's dog mass, and a caller
+    falls back to ``gate`` on any rejection from here, so a phone can save the
+    service work but never cause a wrong answer.
+    """
+    if client.frame_area < settings.gate_min_bbox_area:
+        raise LowQuality("too_small", "The dog is too far away — move closer and retake.")
+    x, y, w, h = client.bbox
+    bbox = (x * image.width, y * image.height, w * image.width, h * image.height)
+    primary = RawDetection(bbox=bbox, confidence=client.confidence)
+
+    tight = _pad_and_crop(image, bbox, settings.crop_pad_fraction)
+    sharpness = min(1.0, _laplacian_variance(tight) / settings.sharpness_var_full_scale)
+    if sharpness < settings.gate_min_sharpness:
+        raise LowQuality("too_blurry", "This photo is a little blurry — hold steady and retake.")
+
+    quality = Quality(
+        dogConfidence=round(client.confidence, 4),
+        bboxArea=round(client.frame_area, 4),
+        sharpness=round(sharpness, 4),
+    )
+    return _squared_crop(image, bbox, settings.crop_pad_fraction), quality, primary

@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from app.admin.store import AdminStore
 from app.api.schemas import (
@@ -22,19 +24,34 @@ from app.api.schemas import (
     DeleteResponse,
     Detection,
     IndexResponse,
+    Quality,
 )
 from app.config import Settings
 from app.errors import InvalidImage, LowQuality, NoDogDetected, NotFound, PipelineError
 from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import ModelIds, canonical_storage_path, decode_image
-from app.pipeline.breed import BreedClassifier, estimate_breed
-from app.pipeline.detection import Detector
+from app.pipeline.breed import BreedClassifier, estimate_breed, probs_with_dog_mass
+from app.pipeline.client_detection import ClientDetection
+from app.pipeline.detection import Detector, RawDetection
 from app.pipeline.embedding import Embedder
-from app.pipeline.gate import gate
+from app.pipeline.gate import gate, gate_client_box
 from app.pipeline.ranking import BreedGuess, DogMeta, aggregate, build_match, separation
 from app.search.index import Neighbor, VectorIndex
 
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
 logger = logging.getLogger("pawid")
+
+
+@dataclass(frozen=True)
+class _ClientGate:
+    """A phone's box that passed the gate and the dog-mass check (ADR-0025)."""
+
+    crop: Image
+    quality: Quality
+    primary: RawDetection
+    raw_probs: dict[int, float]
 
 
 class RealPipeline:
@@ -106,16 +123,39 @@ class RealPipeline:
 
     # -- entry points ---------------------------------------------------------
 
-    def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse:
+    def analyze(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+    ) -> AnalyzeResponse:
         timer = StageTimer()
         image = decode_image(image_bytes)
-        with timer("detect"):
-            detections = self._detector.detect(image)
-        crop, quality, primary = gate(image, detections, self._settings)  # may raise typed 422
+
+        # The phone's box first (ADR-0025): accepted, it saves the detector run
+        # and the breed pass that checked it doubles as the breed stage. Any doubt
+        # falls through to the server detector, exactly the pre-ADR-0025 path.
+        client_box = "absent"
+        accepted: _ClientGate | None = None
+        if client_detection is not None:
+            if self._settings.trust_client_detection:
+                accepted, client_box = self._client_gate(image, client_detection, timer)
+            else:
+                client_box = "disabled"
+
+        if accepted is not None:
+            crop, quality, primary = accepted.crop, accepted.quality, accepted.primary
+        else:
+            with timer("detect"):
+                detections = self._detector.detect(image)
+            crop, quality, primary = gate(image, detections, self._settings)  # may raise typed 422
 
         with timer("embed"):
             vector = self._embedder.embed(crop)
-        breed_block = self._safe_breed(crop, timer)
+        if accepted is not None:
+            breed_block = self._breed_from_raw(accepted.raw_probs)
+        else:
+            breed_block = self._safe_breed(crop, timer)
 
         with timer("search"):
             # Bound how stale this instance's view of the gallery can be before
@@ -132,7 +172,12 @@ class RealPipeline:
             )
             match = build_match(ranked, self._settings)
 
-        detection = Detection(found=True, bbox=list(primary.bbox), quality=quality)
+        detection = Detection(
+            found=True,
+            bbox=list(primary.bbox),
+            quality=quality,
+            source="client" if accepted is not None else "server",
+        )
         # Logged from `ranked` (uncapped), not `match.candidates` (capped at 3) --
         # the margin here is the true ranked margin. Historically this mattered far
         # more: build_match() used to empty candidates on a "low" band, silently
@@ -156,6 +201,10 @@ class RealPipeline:
             candidates=len(ranked),
             geo="sent" if geohash else "absent",
             breed="omitted" if breed_block is None else "ok",
+            # "accepted", "absent", "disabled", or why the phone's box was not
+            # used ("gate:too_blurry", "low_dog_mass", ...): how often the two
+            # detectors disagree is the number that tunes client_box_min_dog_mass.
+            clientBox=client_box,
             pipelineVersion=self._settings.pipeline_version,
         )
         return AnalyzeResponse(
@@ -294,6 +343,33 @@ class RealPipeline:
         return DeleteResponse(removed=True)
 
     # -- helpers --------------------------------------------------------------
+
+    def _client_gate(
+        self, image: Image, client: ClientDetection, timer: StageTimer
+    ) -> tuple[_ClientGate | None, str]:
+        """Gate the phone's box; (None, why) whenever the server should look itself."""
+        try:
+            crop, quality, primary = gate_client_box(image, client, self._settings)
+        except LowQuality as rejection:
+            return None, f"gate:{rejection.reason}"
+        try:
+            with timer("breed"):
+                raw, dog_mass = probs_with_dog_mass(self._breed, crop)
+        except Exception:  # an unverifiable box is simply not used
+            logger.exception("breed stage failed on a client box; running the detector")
+            return None, "breed_error"
+        if dog_mass is None:
+            return None, "no_dog_mass"
+        if dog_mass < self._settings.client_box_min_dog_mass:
+            return None, "low_dog_mass"
+        return _ClientGate(crop, quality, primary, raw), "accepted"
+
+    def _breed_from_raw(self, raw: dict[int, float]) -> Breed | None:
+        try:
+            return estimate_breed(raw, self._settings, self._breed.model_id)
+        except Exception:  # breed is never load-bearing for identity
+            logger.exception("breed stage failed; continuing without a breed estimate")
+            return None
 
     def _safe_breed(self, crop: object, timer: StageTimer | None) -> Breed | None:
         """Run the breed stage; on any failure log ERROR and return None."""
