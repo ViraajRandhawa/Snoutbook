@@ -126,3 +126,16 @@ class DeleteResponse(BaseModel):
     """200 body of the index DELETE."""
 
     removed: bool
+
+
+class DeleteDogResponse(BaseModel):
+    """200 body of ``DELETE /v1/dogs/{dogId}`` (ADR-0029).
+
+    ``heldForReview`` is true when an open report keeps some of the dog's
+    documents for a moderator; the dog is hidden from everyone either way.
+    """
+
+    model_config = _CAMEL
+
+    deleted: bool
+    held_for_review: bool = Field(default=False, alias="heldForReview")

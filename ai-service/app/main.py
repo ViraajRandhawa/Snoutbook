@@ -15,8 +15,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
+from app.admin.dog_eraser import RecordingDogEraser
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
+from app.api.dogs import router as dogs_router
 from app.api.health import router as health_router
 from app.api.index import router as index_router
 from app.config import Settings, get_settings
@@ -34,6 +36,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # set the pipeline in the factory, so this is a no-op for it.
     if getattr(app.state, "pipeline", None) is None:
         app.state.pipeline = build_pipeline(get_settings())
+    if getattr(app.state, "dog_eraser", None) is None:
+        # After the pipeline: its FirebaseAdminStore initialises the Admin SDK.
+        from app.admin.dog_eraser import FirestoreDogEraser
+
+        app.state.dog_eraser = FirestoreDogEraser()
     yield
 
 
@@ -63,11 +70,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analyze_router, prefix="/v1")
     app.include_router(breed_router, prefix="/v1")
     app.include_router(index_router, prefix="/v1")
+    app.include_router(dogs_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.
     if settings.stub_pipeline:
         app.state.pipeline = build_pipeline(settings)
+        app.state.dog_eraser = RecordingDogEraser()
     else:
         app.state.pipeline = None
 
