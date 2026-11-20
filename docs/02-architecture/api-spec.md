@@ -35,6 +35,8 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 
 The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR-0014](decisions/ADR-0014-client-side-image-compression.md)); optional field `geohash` (scanner's coarse location, precision 5, used only as a soft ranking signal and discarded — never stored by the service). From the camera it is the phone's cell. From a gallery photo it is the photo's own EXIF cell, or absent ([ADR-0029](decisions/ADR-0029-scan-area-breed-first.md)). Archived dogs are never candidates.
 
+Optional field `source` ([ADR-0031](decisions/ADR-0031-pack-board.md)): `camera` or `gallery`; absent counts as `camera`. Only a camera scan can earn a pack-board meet; the match itself is the same either way.
+
 Optional field `clientDetection` ([ADR-0025](decisions/ADR-0025-on-device-dog-check.md)): the phone already found the dog, and `image` is a square crop around it. JSON `{"source": "apple-vision", "confidence": 0.91, "bbox": [x, y, w, h], "frameArea": 0.34}`, where `bbox` is fractions of the **uploaded** image (top-left origin) and `frameArea` is the box's share of the **original** photo, which the crop no longer shows (it decides `too_small`). The service skips its detector only when the box passes the blur gate (measured by the service) and the breed model puts at least `client_box_min_dog_mass` of its full softmax on dog classes; any doubt runs the detector as if the field were absent. A malformed field is ignored, never a 400. Scans only: `/v1/index` always runs the service's detector.
 
 **200 response:**
@@ -59,6 +61,7 @@ Semantics:
 - `candidates` is ≤ 3, best-first, already soft-re-ranked (breed + location, [ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md)). Candidates are returned on **every** band, `low` included ([ADR-0020](decisions/ADR-0020-scan-always-surfaces-closest-dog.md)) — the band tells the app how loudly it may speak, not whether it may show anything. Empty candidates mean there genuinely are none (empty index / no neighbors), never a filtered-out weak match.
 - `candidates[].nearby` (optional bool) — whether that dog's coarse home area is near where the scan happened. **Omitted means unknown**, not "far": either the request carried no `geohash` or the dog has no `approxLocation` on file. Clients must render it only when explicitly `true`; treating an omission as "not from around here" would turn a missing signal into a claim about the dog.
 - `breed.top` labels come from the label space in [Breed Classification](../03-ai/breed-classification.md); the app maps labels to display strings via the `breeds` collection.
+- `meet` (optional, [ADR-0031](decisions/ADR-0031-pack-board.md)) — `{ "dogId": "abc123", "points": 15, "first": true }` when this scan was the caller's first confident camera meet of someone else's dog (band `high`, top candidate, score under 0.97). Absent otherwise, and absent if recording it failed. A `mid` camera scan instead remembers its candidates for 10 minutes for `POST /v1/meets`.
 - The service is **stateless about scans**: recording the scan (Firestore `scans/{scanId}`, photo upload) is the app's job after this response.
 
 ## POST /v1/breed
@@ -101,6 +104,8 @@ Registration-path indexing of one `body`/`face` photo the app already uploaded t
 
 Idempotent: re-indexing the same photoId overwrites the same fields and replaces the vector.
 
+The first photo of a dog that comes back `indexed: true` also records the registrant's pack-board add, once per dog ([ADR-0031](decisions/ADR-0031-pack-board.md)); a failure there never fails the index.
+
 ## DELETE /v1/dogs/{dogId}/photos/{photoId}/index
 
 Removes the photo's vector from the live index (used when a registrant deletes a photo; Firestore/Storage deletion is the app's job first). **Same registrant-only authorization as the POST**, with the same 404-not-403 rule — this route returned `200 {"removed": true}` for any dog to any signed-in caller until 2026-07-28 ([BUG-009](../07-tracking/bugs.md)), which was identity denial for the whole corpus. **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
@@ -114,6 +119,14 @@ Removes the photo's vector from the live index (used when a registrant deletes a
 ## DELETE /v1/dogs/{dogId}/index
 
 Removes every vector of the dog from the live index at once ([ADR-0029](decisions/ADR-0029-scan-area-breed-first.md)). The app calls it when the registrant archives the dog; without it, the next reconcile (≤ 120 s) drops the dog anyway. Registrant only, with the same 404-not-403 rule as the photo routes. **200:** `{ "removed": true }`, also when the dog had no vectors. It writes nothing: Firestore stays canonical, and a restored dog returns on the next rebuild.
+
+## POST /v1/meets
+
+"Yes, it's X" after a "Could this be…?" scan ([ADR-0031](decisions/ADR-0031-pack-board.md)). **Request:** `{ "dogId": "abc123" }`. It is a meet only if that dog was among the candidates of the caller's last `mid` camera scan, less than 10 minutes ago, is not the caller's own and was not met by them before. **200:** `{ "meet": { "dogId", "points", "first" } }` or `{ "meet": null }` (nothing earned, never an error). **Errors:** `UNAUTHENTICATED`, `MODEL_WARMING_UP`.
+
+## PUT /v1/board/me
+
+The show-name switch. **Request:** `{ "showName": true }`. Writes `scores/{uid}.showName`, and `name` from the caller's display name while it is on. **200:** `{ "showName": true }`. **Errors:** `INVALID_REQUEST` (missing field), `UNAUTHENTICATED`.
 
 ## GET /v1/healthz
 
