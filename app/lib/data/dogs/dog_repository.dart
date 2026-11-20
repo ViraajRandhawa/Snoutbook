@@ -311,7 +311,6 @@ class FirestoreDogRepository implements DogRepository {
           cell: draft.pinCell!,
           kind: kind,
           name: draft.details.name,
-          now: DateTime.now(),
           thumb: heroB64 == null ? null : mapThumbFromHero(heroB64),
         ),
       );

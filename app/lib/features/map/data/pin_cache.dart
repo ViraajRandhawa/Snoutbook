@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/location/geohash.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
@@ -19,7 +22,13 @@ typedef MapBox = ({double south, double west, double north, double east});
 ///
 /// Worst case per stop of the map: [maxCells] × 200 reads; panning around an
 /// area already seen costs nothing.
-class PinCache {
+///
+/// A dog removed on this phone, or found archived or gone when its sheet
+/// opens, is [forget]-ed: its pin leaves the map at once, and a stale answer
+/// that still holds it can't bring it back. The rules already keep an
+/// archived dog's pin out of Firestore (ADR-0027); this is the copy the phone
+/// had loaded before.
+class PinCache extends ChangeNotifier {
   PinCache({
     this.fresh = const Duration(minutes: 10),
     this.maxCells = 6,
@@ -33,6 +42,9 @@ class PinCache {
   final _pins = <String, MapPin>{};
   final _loadedAt = <String, DateTime>{};
   final _complete = <String>{};
+
+  /// Dogs taken off the map on this phone, and when.
+  final _forgotten = <String, DateTime>{};
 
   /// Every pin loaded so far.
   Iterable<MapPin> get pins => _pins.values;
@@ -86,9 +98,35 @@ class PinCache {
       _complete.remove(prefix);
     }
     for (final p in pins) {
+      if (_isForgotten(p)) continue;
       _pins[p.dogId] = p;
     }
     _loadedAt[prefix] = now;
+  }
+
+  /// A forgotten dog's pin stays out unless it was placed again since (a
+  /// restored dog put back on the map).
+  bool _isForgotten(MapPin p) {
+    final at = _forgotten[p.dogId];
+    return at != null && !p.seenAt.isAfter(at);
+  }
+
+  /// Whether [dogId] was taken off the map on this phone.
+  bool forgot(String dogId) => _forgotten.containsKey(dogId);
+
+  /// Takes [dogId]'s pin off the map now: the dog was archived or deleted.
+  void forget(String dogId, {DateTime? at}) {
+    _forgotten[dogId] = at ?? DateTime.now();
+    _pins.remove(dogId);
+    notifyListeners();
+  }
+
+  /// [dogId] is back (undo, restore): its pin may show again, and the areas
+  /// already loaded are asked for again on the next stop of the map.
+  void remember(String dogId) {
+    if (_forgotten.remove(dogId) == null) return;
+    expire();
+    notifyListeners();
   }
 
   /// Forget when things were loaded (pull to retry); the pins stay drawn.
@@ -97,3 +135,11 @@ class PinCache {
     _complete.clear();
   }
 }
+
+/// The map's pins for the session: one cache, so removing a dog anywhere in
+/// the app takes its pin off the map.
+final pinCacheProvider = Provider<PinCache>((ref) {
+  final cache = PinCache();
+  ref.onDispose(cache.dispose);
+  return cache;
+});

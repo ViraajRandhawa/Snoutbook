@@ -42,16 +42,15 @@ class MapPinRepository {
       .snapshots()
       .map((doc) => doc.exists ? MapPin.fromMap(doc.id, doc.data()!) : null);
 
-  /// Puts [dog] on the map at [cell], now: a new pin, or "seen here today" for
-  /// one that exists. The thumbnail is made fresh from the dog's hero photo.
-  Future<void> place(Dog dog, String cell, {DateTime? now}) {
+  /// Puts [dog] on the map at [cell], now: a new pin, or a moved one. The
+  /// thumbnail is made fresh from the dog's hero photo.
+  Future<void> place(Dog dog, String cell) {
     final kind = dog.kind;
     if (kind == null) throw StateError('A dog needs a kind to go on the map.');
     return _db.collection('mapPins').doc(dog.id).set(newPinFields(
           cell: cell,
           kind: kind,
           name: dog.name,
-          now: now ?? DateTime.now(),
           thumb: mapThumbFromHero(dog.photoBase64),
         ));
   }
