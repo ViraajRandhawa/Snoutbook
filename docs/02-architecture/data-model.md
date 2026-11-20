@@ -24,7 +24,7 @@ Document ID: auto. A dog's public identity.
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | 1–40 chars, required |
-| `status` | string | `active` \| `archived` \| `deleted`. `archived`: hidden from everyone but the registrant (rules), off the map and out of scans, kept until restored ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). `deleted`: written only by the AI service (Admin SDK) for a dog whose "Delete for good" an open report held back: a tombstone `{status, deletedAt, purgeHeldAt}`, or, when the report is on the dog itself, its fields with `registeredBy` moved to `deletedBy`. Clients can write only `active` and `archived` |
+| `status` | string | `active` \| `archived` \| `deleted`. `archived`: hidden from everyone but the registrant (rules), off the map and never a scan match ([ADR-0029](decisions/ADR-0029-scan-area-breed-first.md)), kept until restored ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). `deleted`: written only by the AI service (Admin SDK) for a dog whose "Delete for good" an open report held back: a tombstone `{status, deletedAt, purgeHeldAt}`, or, when the report is on the dog itself, its fields with `registeredBy` moved to `deletedBy`. Clients can write only `active` and `archived` |
 | `sex` | string | `male` \| `female` \| `unknown` |
 | `ageBand` | string | `puppy` \| `adult` \| `senior` \| `unknown` |
 | `temperamentTags` | array\<string\> | controlled vocab: `friendly`, `shy`, `playful`, `food-loving`, `keeps-distance`, `avoid` (vocab changes are decisions) |

@@ -58,6 +58,10 @@ class Pipeline(Protocol):
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse: ...
 
+    def remove_dog(self, dog_id: str) -> DeleteResponse:
+        """Take every photo of a dog out of search at once (archive/delete, ADR-0029)."""
+        ...
+
     @property
     def index_size(self) -> int: ...
 

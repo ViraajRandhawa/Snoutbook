@@ -27,6 +27,10 @@ geoProximity  ∈ [0,1]:  1.0 same geohash-5 cell, 0.5 within GEO_NEAR_KM (~one
 
 An absent location on either side scores 0, which is *no signal* and never a penalty: most dogs on file predate location capture, and the weights are one-sided bonuses so those dogs are never pushed down for it.
 
+### Area and breed first
+
+[ADR-0029](../02-architecture/decisions/ADR-0029-scan-area-breed-first.md). The service builds a **prior set** for each scan: the active dogs whose home cell lies within `geo_near_km` of the scan's cell **and** whose breed is compatible. A dog is compatible when either side is unknown, Indie or mixed, or when the two top-3 label lists share a label. With one signal, that signal alone decides; with neither, there is no prior. Search adds up to `prior_top_k` photos from prior dogs to the global top-k. A prior dog at raw cosine ≥ `prior_floor` gets `+ w_prior` in `adjusted` (**`w_prior = 0.06`, `prior_floor = 0.50`**, measured on dev data 2026-11-20). Like the other bonuses, it orders and never bands, so it sits outside the 0.10 budget above. A prior dog shown ahead of a higher-raw outsider makes the margin negative, so the band can be `mid` at most. Archived dogs are never in the index or the ranking.
+
 Then per-dog aggregation: `score(d) = max(adjusted(p))` over d's photos ([pipeline stage 4](identification-pipeline.md#stage-4--re-rank--aggregate)).
 
 ## Band policy

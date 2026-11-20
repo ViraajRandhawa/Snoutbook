@@ -33,7 +33,7 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 
 ## POST /v1/analyze
 
-The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR-0014](decisions/ADR-0014-client-side-image-compression.md)); optional field `geohash` (scanner's coarse location, precision 5, used only as a soft ranking signal and discarded — never stored by the service).
+The scan. Multipart form: `image` (JPEG, ≤ 4 MB — client compresses per [ADR-0014](decisions/ADR-0014-client-side-image-compression.md)); optional field `geohash` (scanner's coarse location, precision 5, used only as a soft ranking signal and discarded — never stored by the service). From the camera it is the phone's cell. From a gallery photo it is the photo's own EXIF cell, or absent ([ADR-0029](decisions/ADR-0029-scan-area-breed-first.md)). Archived dogs are never candidates.
 
 Optional field `clientDetection` ([ADR-0025](decisions/ADR-0025-on-device-dog-check.md)): the phone already found the dog, and `image` is a square crop around it. JSON `{"source": "apple-vision", "confidence": 0.91, "bbox": [x, y, w, h], "frameArea": 0.34}`, where `bbox` is fractions of the **uploaded** image (top-left origin) and `frameArea` is the box's share of the **original** photo, which the crop no longer shows (it decides `too_small`). The service skips its detector only when the box passes the blur gate (measured by the service) and the breed model puts at least `client_box_min_dog_mass` of its full softmax on dog classes; any doubt runs the detector as if the field were absent. A malformed field is ignored, never a 400. Scans only: `/v1/index` always runs the service's detector.
 
@@ -110,6 +110,10 @@ Removes the photo's vector from the live index (used when a registrant deletes a
 "Delete for good" ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). The app asks the owner to type the dog's name first. **Same registrant-only authorization as the index routes**: not the caller's dog, no such dog, or a dog already deleted all answer **`404 NOT_FOUND`**, which the app reads as "already gone". In this order, the route checks the caller, removes every vector of the dog from the live index (so a warm container can never match it again), then erases through the Admin SDK everything under `dogs/{dogId}` at any depth, the `mapPins/{dogId}` doc and the dog document. An open report holds back its comment, or the whole dog when the dog itself is reported; the dog is then marked `deleted` and finished by the daily `purge_deleted` job.
 
 **Request:** no body. **200:** `{ "deleted": true, "heldForReview": false }` (`true` when a report held part of it back; the owner sees the same "deleted"). **Errors:** `NOT_FOUND`, `UNAUTHENTICATED`, `MODEL_WARMING_UP` (503, retried by the app).
+
+## DELETE /v1/dogs/{dogId}/index
+
+Removes every vector of the dog from the live index at once ([ADR-0029](decisions/ADR-0029-scan-area-breed-first.md)). The app calls it when the registrant archives the dog; without it, the next reconcile (≤ 120 s) drops the dog anyway. Registrant only, with the same 404-not-403 rule as the photo routes. **200:** `{ "removed": true }`, also when the dog had no vectors. It writes nothing: Firestore stays canonical, and a restored dog returns on the next rebuild.
 
 ## GET /v1/healthz
 

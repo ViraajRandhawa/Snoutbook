@@ -6,8 +6,8 @@ typing the dog's name; this route then, in this order:
 1. checks the caller registered the dog (404 otherwise, as on the index
    routes: "no such dog" and "not yours" look the same from outside). This
    must come first, while the dog document still names its registrant;
-2. takes the dog out of the in-memory search index, so it can never be a scan
-   match again, not even until the next rebuild;
+2. takes the dog out of the in-memory search index (``remove_dog``, ADR-0029),
+   so it can never be a scan match again, not even until the next rebuild;
 3. erases it in Firestore: every document under ``dogs/{dogId}``, its map pin,
    then the dog itself (``app/admin/dog_purge.py``, shared with the daily
    Modal job that finishes deletes an open report held back).
@@ -39,17 +39,6 @@ def get_dog_eraser(request: Request) -> DogEraser:
 EraserDep = Annotated[DogEraser, Depends(get_dog_eraser)]
 
 
-def _drop_from_index(pipeline: PipelineDep, eraser: DogEraser, dog_id: str) -> None:
-    # `remove_dog` arrives with Snoutbook 7's scan prior (their ADR-0029); until then
-    # every photo vector goes one by one through the existing delete.
-    remove_dog = getattr(pipeline, "remove_dog", None)
-    if callable(remove_dog):
-        remove_dog(dog_id)
-        return
-    for photo_id in eraser.photo_ids(dog_id):
-        pipeline.delete_photo(dog_id, photo_id)
-
-
 @router.delete("/dogs/{dog_id}", response_model=DeleteDogResponse)
 async def delete_dog(
     dog_id: str,
@@ -58,6 +47,6 @@ async def delete_dog(
     uid: AuthedUid,
 ) -> DeleteDogResponse:
     _authorize(pipeline, dog_id, uid)
-    _drop_from_index(pipeline, eraser, dog_id)
+    pipeline.remove_dog(dog_id)
     outcome = eraser.erase(dog_id)
     return DeleteDogResponse(deleted=True, heldForReview=not outcome.finished)

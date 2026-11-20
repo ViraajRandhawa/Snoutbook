@@ -13,10 +13,6 @@ log = logging.getLogger(__name__)
 
 
 class DogEraser(Protocol):
-    def photo_ids(self, dog_id: str) -> list[str]:
-        """Ids of the dog's photos, for taking them out of the search index."""
-        ...
-
     def erase(self, dog_id: str) -> DogOutcome:
         """Delete the dog and everything that belongs to it."""
         ...
@@ -33,11 +29,6 @@ class FirestoreDogEraser:
             self._bucket = storage.bucket()
         except Exception:  # no bucket configured: photos are inline (ADR-0024)
             self._bucket = None
-
-    def photo_ids(self, dog_id: str) -> list[str]:
-        photos = self._db.collection("dogs").document(dog_id).collection("photos")
-        # list_documents reads names only, never the inline photo bytes.
-        return [ref.id for ref in photos.list_documents()]
 
     def erase(self, dog_id: str) -> DogOutcome:
         outcome = erase_dog(self._db, dog_id)
@@ -61,14 +52,9 @@ class FirestoreDogEraser:
 class RecordingDogEraser:
     """Stub mode and tests: remembers what it was asked to erase."""
 
-    def __init__(self, photos: dict[str, list[str]] | None = None) -> None:
-        self.photos = photos or {}
+    def __init__(self) -> None:
         self.erased: list[str] = []
-
-    def photo_ids(self, dog_id: str) -> list[str]:
-        return list(self.photos.get(dog_id, []))
 
     def erase(self, dog_id: str) -> DogOutcome:
         self.erased.append(dog_id)
-        self.photos.pop(dog_id, None)
         return DogOutcome(dog_id)

@@ -34,16 +34,9 @@ class FakePipeline:
     def dog_registrant(self, dog_id: str) -> str | None:
         return self.owners.get(dog_id)
 
-    def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
-        self.calls.append(("delete_photo", dog_id, photo_id))
-        return DeleteResponse(removed=True)
-
-
-class PipelineWithRemoveDog(FakePipeline):
-    """The pipeline once Snoutbook 7's scan prior lands: one call drops every vector."""
-
-    def remove_dog(self, dog_id: str) -> None:
+    def remove_dog(self, dog_id: str) -> DeleteResponse:
         self.calls.append(("remove_dog", dog_id))
+        return DeleteResponse(removed=True)
 
 
 class HoldingEraser(RecordingDogEraser):
@@ -62,30 +55,19 @@ def client_as(uid: str, pipeline: Any, eraser: RecordingDogEraser) -> TestClient
 
 def test_the_owner_deletes_their_dog_and_its_vectors_go_first() -> None:
     pipeline = FakePipeline({"d1": OWNER})
-    eraser = RecordingDogEraser({"d1": ["p1", "p2"]})
+    eraser = RecordingDogEraser()
 
     response = client_as(OWNER, pipeline, eraser).delete("/v1/dogs/d1")
 
     assert response.status_code == 200
     assert response.json() == {"deleted": True, "heldForReview": False}
-    assert pipeline.calls == [("delete_photo", "d1", "p1"), ("delete_photo", "d1", "p2")]
-    assert eraser.erased == ["d1"]
-
-
-def test_a_pipeline_with_remove_dog_drops_the_whole_dog_in_one_call() -> None:
-    pipeline = PipelineWithRemoveDog({"d1": OWNER})
-    eraser = RecordingDogEraser({"d1": ["p1", "p2"]})
-
-    response = client_as(OWNER, pipeline, eraser).delete("/v1/dogs/d1")
-
-    assert response.status_code == 200
     assert pipeline.calls == [("remove_dog", "d1")]
     assert eraser.erased == ["d1"]
 
 
 def test_a_stranger_gets_404_and_nothing_is_touched() -> None:
-    pipeline = PipelineWithRemoveDog({"d1": OWNER})
-    eraser = RecordingDogEraser({"d1": ["p1"]})
+    pipeline = FakePipeline({"d1": OWNER})
+    eraser = RecordingDogEraser()
 
     response = client_as(STRANGER, pipeline, eraser).delete("/v1/dogs/d1")
 

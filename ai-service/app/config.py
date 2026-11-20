@@ -179,6 +179,22 @@ class Settings(BaseSettings):
     # Distance under which two geohash-5 cells count as neighbouring (~one cell).
     geo_near_km: float = 6.0
 
+    # Area + breed first (ADR-0029). A dog in the scan's area and of a compatible
+    # breed whose raw cosine is at least `prior_floor` is ordered ahead of dogs
+    # from elsewhere unless one of them leads it by more than `w_prior`. Below the
+    # floor the whole index decides (a dog seen far from home is still found).
+    # Ordering only, like w_breed/w_geo: bands read the raw cosine (BUG-012/013),
+    # so it cannot create a `high`. Dev-data eval 2026-11-20 (scripts/scan_eval.py,
+    # ADR-0029): every w_prior from 0.04 to 0.12 scored the same at floor 0.50, and
+    # floor 0.40 won one extra re-scan out of three; the smallest weight that
+    # takes the floor-0.40 gain is 0.06, kept with the safer 0.50 floor until
+    # field data says otherwise.
+    w_prior: float = 0.06
+    prior_floor: float = 0.50
+    # Extra neighbours fetched from inside the prior set, so a nearby dog of the
+    # right breed is considered even when it is outside the global top-k.
+    prior_top_k: int = 20
+
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
     rate_limit_per_uid: int = 30  # requests per window; 0 disables
 
