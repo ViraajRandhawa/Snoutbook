@@ -47,8 +47,19 @@ class _NoLocation implements LocationService {
   Future<String?> currentGeohash() async => null;
 }
 
+/// A phone that knows where it is, and counts how often it was asked.
+class _Here implements LocationService {
+  int asked = 0;
+
+  @override
+  Future<String?> currentGeohash() async {
+    asked++;
+    return 'tdr1y';
+  }
+}
+
 class _Harness {
-  _Harness(DogCheck check, {ScanUpload? crop})
+  _Harness(DogCheck check, {ScanUpload? crop, LocationService? location})
       : vision = FakeDogVision(check) {
     container = ProviderContainer(
       overrides: [
@@ -57,7 +68,7 @@ class _Harness {
           cropRequests.add(request);
           return crop;
         }),
-        locationServiceProvider.overrideWithValue(_NoLocation()),
+        locationServiceProvider.overrideWithValue(location ?? _NoLocation()),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
         aiClientProvider.overrideWithValue(
           AiClient(
@@ -89,6 +100,17 @@ class _Harness {
     await container
         .read(scanControllerProvider.notifier)
         .analyze(_photo, geohash: 'tdr1', forceServer: forceServer);
+    return container.read(scanControllerProvider).value;
+  }
+
+  /// A scan sent to the server, located the way the screen locates it.
+  Future<ScanResult?> scanAt({String? geohash, bool askLocation = true}) async {
+    await container.read(scanControllerProvider.notifier).analyze(
+          _photo,
+          geohash: geohash,
+          askLocation: askLocation,
+          forceServer: true,
+        );
     return container.read(scanControllerProvider).value;
   }
 }
@@ -154,5 +176,46 @@ void main() {
     expect(h.cropRequests, hasLength(1));
     expect(h.sent.single, contains('WHOLE-PHOTO'));
     expect(h.sent.single, isNot(contains('clientDetection')));
+  });
+
+  // ADR-0029: where the scan says it is. Only a geohash-5 cell is ever sent.
+  group('scan location', () {
+    test('a camera scan sends the phone\'s cell', () async {
+      final here = _Here();
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog), location: here);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      expect(here.asked, 1);
+      expect(h.sent.single, contains('name="geohash"'));
+      expect(h.sent.single, contains('tdr1y'));
+    });
+
+    test('a camera scan with location denied still scans, unlocated', () async {
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog));
+      addTearDown(h.container.dispose);
+      final r = await h.scanAt();
+      expect(r, isNotNull);
+      expect(r!.outcome, isNot(ScanOutcome.rejected));
+      expect(h.sent.single, isNot(contains('name="geohash"')));
+    });
+
+    test('a gallery photo sends its own cell, not the phone\'s', () async {
+      final here = _Here();
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog), location: here);
+      addTearDown(h.container.dispose);
+      await h.scanAt(geohash: 'ttnfv', askLocation: false);
+      expect(here.asked, 0);
+      expect(h.sent.single, contains('ttnfv'));
+      expect(h.sent.single, isNot(contains('tdr1y')));
+    });
+
+    test('a gallery photo without GPS sends no location at all', () async {
+      final here = _Here();
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog), location: here);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askLocation: false);
+      expect(here.asked, 0);
+      expect(h.sent.single, isNot(contains('name="geohash"')));
+    });
   });
 }

@@ -35,8 +35,15 @@ from app.pipeline.client_detection import ClientDetection
 from app.pipeline.detection import Detector, RawDetection
 from app.pipeline.embedding import Embedder
 from app.pipeline.gate import gate, gate_client_box
-from app.pipeline.ranking import BreedGuess, DogMeta, aggregate, build_match, separation
-from app.search.index import Neighbor, VectorIndex
+from app.pipeline.ranking import (
+    BreedGuess,
+    DogMeta,
+    aggregate,
+    build_match,
+    prior_dogs,
+    separation,
+)
+from app.search.index import VectorIndex
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -75,6 +82,9 @@ class RealPipeline:
         # Wall-clock of the last full rebuild. Set on every rebuild_index(),
         # including the one at startup (BUG-010).
         self._index_built_at = monotonic()
+        # dogId -> ranking meta, read with every rebuild (ADR-0029): no Firestore
+        # read on the scan path, and the archived filter in one place.
+        self._dog_meta: dict[str, DogMeta] = {}
 
     @property
     def index_size(self) -> int:
@@ -85,8 +95,22 @@ class RealPipeline:
         return ModelIds(self._detector.model_id, self._embedder.model_id, self._breed.model_id)
 
     def rebuild_index(self) -> None:
-        """Rebuild the index from every active-model vector in Firestore."""
-        self._index.rebuild(self._store.iter_active_embeddings(self._embedder.model_id))
+        """Rebuild the index from every active-model vector in Firestore.
+
+        Only photos of dogs that exist and are active go in: an archived dog, or
+        one whose document is gone (deleted, or mid-purge), is never a match
+        (ADR-0029). The dog meta read here also feeds ranking, so a scan reads
+        nothing from Firestore.
+        """
+        meta = dict(self._store.iter_dog_meta())
+        self._dog_meta = meta
+        self._index.rebuild(
+            (photo_id, dog_id, vector)
+            for photo_id, dog_id, vector in self._store.iter_active_embeddings(
+                self._embedder.model_id
+            )
+            if dog_id in meta and meta[dog_id].active
+        )
         self._index_built_at = monotonic()
 
     def _reconcile_index(self) -> None:
@@ -157,18 +181,34 @@ class RealPipeline:
         else:
             breed_block = self._safe_breed(crop, timer)
 
+        scan_breed = _scan_breed(breed_block)
         with timer("search"):
             # Bound how stale this instance's view of the gallery can be before
             # searching it (BUG-010).
             self._reconcile_index()
-            neighbors = self._index.search(vector.tolist(), self._settings.search_top_k)
+            # Area + breed first (ADR-0029): those dogs are always considered,
+            # the global top-k is the fallback to the whole index.
+            prior = prior_dogs(
+                self._dog_meta,
+                self._settings,
+                scan_breed=scan_breed,
+                scan_indie_or_mix=breed_block is not None and breed_block.indie_or_mix,
+                scan_geohash=geohash,
+            )
+            neighbors = self._index.search(
+                vector.tolist(),
+                self._settings.search_top_k,
+                also_from=prior,
+                also_k=self._settings.prior_top_k,
+            )
         with timer("rank"):
             ranked = aggregate(
                 neighbors,
                 self._settings,
-                scan_breed=_scan_breed(breed_block),
+                scan_breed=scan_breed,
                 scan_geohash=geohash,
-                dog_meta=self._maybe_dog_meta(neighbors, geohash),
+                dog_meta=self._dog_meta,
+                prior=prior,
             )
             match = build_match(ranked, self._settings)
 
@@ -200,6 +240,10 @@ class RealPipeline:
             separation=None if sep is None else round(sep, 4),
             candidates=len(ranked),
             geo="sent" if geohash else "absent",
+            # How many dogs the scan checked first (null: no area or breed), and
+            # whether the top candidate came from them (ADR-0029).
+            prior=None if prior is None else len(prior),
+            topInPrior=bool(ranked) and prior is not None and ranked[0].dog_id in prior,
             breed="omitted" if breed_block is None else "ok",
             # "accepted", "absent", "disabled", or why the phone's box was not
             # used ("gate:too_blurry", "low_dog_mass", ...): how often the two
@@ -327,7 +371,12 @@ class RealPipeline:
             embedding_model_id=self._embedder.model_id,
             quality=quality,
         )
-        self._index.add(photo_id, dog_id, vector.tolist())
+        # The dog's ranking meta, read once here so a new dog ranks by its area and
+        # breed before the next rebuild; an archived dog stays out of the index.
+        meta = self._store.get_dog_meta([dog_id]).get(dog_id, DogMeta())
+        self._dog_meta[dog_id] = meta
+        if meta.active:
+            self._index.add(photo_id, dog_id, vector.tolist())
 
         breed_written = False
         if not self._store.has_other_indexed_photo(dog_id, photo_id):
@@ -340,6 +389,18 @@ class RealPipeline:
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
         # Missing vectors still return removed=True — the index converges on rebuild.
         self._index.remove(photo_id)
+        return DeleteResponse(removed=True)
+
+    def remove_dog(self, dog_id: str) -> DeleteResponse:
+        """Take a whole dog out of search now, on archive or delete (ADR-0029).
+
+        Marked inactive until the next rebuild, which then reads the truth from
+        Firestore: still archived or gone stays out, restored comes back.
+        """
+        self._index.remove_dog(dog_id)
+        meta = self._dog_meta.get(dog_id, DogMeta())
+        meta.active = False
+        self._dog_meta[dog_id] = meta
         return DeleteResponse(removed=True)
 
     # -- helpers --------------------------------------------------------------
@@ -383,18 +444,6 @@ class RealPipeline:
         except Exception:  # breed is never load-bearing for identity
             logger.exception("breed stage failed; continuing without a breed estimate")
             return None
-
-    def _maybe_dog_meta(self, neighbors: list[Neighbor], geohash: str | None) -> dict[str, DogMeta]:
-        """Per-dog soft-signal metadata, read only when something will use it.
-
-        Needed when a soft weight is live, and also when the scan carried a
-        location even if it weren't — the candidate's ``nearby`` flag is derived
-        from the same read, and a Firestore round-trip per candidate is not worth
-        paying for a signal nothing consumes.
-        """
-        if self._settings.soft_weight_sum <= 0.0 and geohash is None:
-            return {}
-        return self._store.get_dog_meta(list({n.dog_id for n in neighbors}))
 
 
 def _scan_breed(breed_block: Breed | None) -> list[BreedGuess]:

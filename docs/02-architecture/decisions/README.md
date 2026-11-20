@@ -36,5 +36,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0026](ADR-0026-map-v2-picker-clusters.md) | Map v2: location picker on the phone geocoder (cell out, exact point stays), photo pins clustered at every zoom from ≤6 cached prefix queries, profile in a sheet over the map | Accepted |
 | [ADR-0027](ADR-0027-archived-dog-purge.md) | A dog its owner removed is deleted for good 30 days later by a daily Modal job (Admin SDK); comments under an open report, and a dog with one, are held (tombstone); dry run until `PURGE_LIVE` | Accepted |
 | [ADR-0028](ADR-0028-dog-walk-and-lasting-pins.md) | Dog walk: up to 10 street dogs ordered exactly on the phone (Held-Karp), drawn as a paw-stamp trail, turns handed to Apple Maps (no free routing allows apps); street pins no longer expire (supersedes ADR-0023's 28 days) | Accepted |
+| [ADR-0029](ADR-0029-scan-area-breed-first.md) | A scan searches dogs in its area and of a compatible breed first (ordering only, never a `high`), archived dogs never match, a gallery photo sends its own EXIF cell or none | Proposed |
 
-Next available number: **ADR-0028**.
+Next available number: **ADR-0030** (ADR-0028 is taken on `feat/map-route`).

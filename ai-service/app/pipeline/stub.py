@@ -95,3 +95,6 @@ class StubPipeline:
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
         return DeleteResponse(removed=True)
+
+    def remove_dog(self, dog_id: str) -> DeleteResponse:
+        return DeleteResponse(removed=True)

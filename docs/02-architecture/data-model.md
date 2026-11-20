@@ -24,7 +24,7 @@ Document ID: auto. A dog's public identity.
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | 1–40 chars, required |
-| `status` | string | `active` \| `archived` (archived = hidden from search results, profile reachable by direct link; no hard deletes of identities in V1, except a dog its owner removed: deleted for good 30 days after `archivedAt`, [ADR-0027](decisions/ADR-0027-archived-dog-purge.md)). A dog held by an open report is left as a tombstone `{status, archivedAt, purgeHeldAt}` until the report is handled |
+| `status` | string | `active` \| `archived` (archived = hidden from search results and never a scan match, [ADR-0029](decisions/ADR-0029-scan-area-breed-first.md); profile reachable by direct link; no hard deletes of identities in V1, except a dog its owner removed: deleted for good 30 days after `archivedAt`, [ADR-0027](decisions/ADR-0027-archived-dog-purge.md)). A dog held by an open report is left as a tombstone `{status, archivedAt, purgeHeldAt}` until the report is handled |
 | `sex` | string | `male` \| `female` \| `unknown` |
 | `ageBand` | string | `puppy` \| `adult` \| `senior` \| `unknown` |
 | `temperamentTags` | array\<string\> | controlled vocab: `friendly`, `shy`, `playful`, `food-loving`, `keeps-distance`, `avoid` (vocab changes are decisions) |

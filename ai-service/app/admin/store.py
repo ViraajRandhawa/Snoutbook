@@ -44,6 +44,12 @@ class AdminStore(Protocol):
 
     def get_dog_meta(self, dog_ids: list[str]) -> dict[str, DogMeta]: ...
 
+    def iter_dog_meta(self) -> Iterable[tuple[str, DogMeta]]:
+        """Every existing dog's ranking meta (status, area, breed), one read per
+        dog, streamed with each index rebuild (ADR-0029). A dog absent here does
+        not exist: its photos are left out of the index."""
+        ...
+
 
 @dataclass
 class _PhotoRecord:
@@ -108,4 +114,15 @@ class InMemoryAdminStore:
                 yield photo_id, rec.dog_id, rec.embedding
 
     def get_dog_meta(self, dog_ids: list[str]) -> dict[str, DogMeta]:
-        return {d: self.dog_meta[d] for d in dog_ids if d in self.dog_meta}
+        known = set(self.dog_registrant) | {rec.dog_id for rec in self.photos.values()}
+        return {
+            d: self.dog_meta.get(d, DogMeta()) for d in dog_ids if d in self.dog_meta or d in known
+        }
+
+    def iter_dog_meta(self) -> Iterable[tuple[str, DogMeta]]:
+        # Any dog the store knows of exists here: tests seed photos without a
+        # dog document, and those dogs must stay searchable.
+        known = set(self.dog_meta) | set(self.dog_registrant)
+        known |= {rec.dog_id for rec in self.photos.values()}
+        for dog_id in sorted(known):
+            yield dog_id, self.dog_meta.get(dog_id, DogMeta())

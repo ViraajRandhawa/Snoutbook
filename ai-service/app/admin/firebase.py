@@ -65,8 +65,11 @@ class FirebaseAdminStore:
             return None
         photo_id = parts[3].removesuffix(".jpg")
         snap = (
-            self._db.collection("dogs").document(parts[1])
-            .collection("photos").document(photo_id).get()
+            self._db.collection("dogs")
+            .document(parts[1])
+            .collection("photos")
+            .document(photo_id)
+            .get()
         )
         inline = (snap.to_dict() or {}).get("inlineData") if snap.exists else None
         if not isinstance(inline, str) or not inline:
@@ -180,14 +183,34 @@ class FirebaseAdminStore:
 
     def get_dog_meta(self, dog_ids: list[str]) -> dict[str, DogMeta]:
         result: dict[str, DogMeta] = {}
-        for dog_id in dog_ids:
-            snap = self._db.collection("dogs").document(dog_id).get()
-            if not snap.exists:
-                continue
-            data = snap.to_dict() or {}
-            geohash = (data.get("approxLocation") or {}).get("geohash")
-            result[dog_id] = DogMeta(breed_top=_breed_signal(data), geohash=geohash)
+        refs = [self._db.collection("dogs").document(dog_id) for dog_id in dog_ids]
+        # One batched round trip instead of one get() per dog.
+        for snap in self._db.get_all(refs) if refs else []:
+            if snap.exists:
+                result[snap.id] = dog_meta_from_doc(snap.to_dict() or {})
         return result
+
+    def iter_dog_meta(self) -> Iterable[tuple[str, DogMeta]]:
+        query = self._db.collection("dogs").select(list(_META_FIELDS))
+        for snap in query.stream():
+            yield snap.id, dog_meta_from_doc(snap.to_dict() or {})
+
+
+_META_FIELDS = ("status", "approxLocation", "breedLabel", "breedEstimate")
+
+
+def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
+    """Ranking meta from a dog document. ``status`` other than ``active`` (today
+    ``archived``) means the dog is never a match; a missing one predates the field."""
+    geohash = (data.get("approxLocation") or {}).get("geohash")
+    status = data.get("status")
+    estimate = data.get("breedEstimate") or {}
+    return DogMeta(
+        breed_top=_breed_signal(data),
+        geohash=geohash if isinstance(geohash, str) and geohash else None,
+        active=status is None or status == "active",
+        indie_or_mix=not data.get("breedLabel") and bool(estimate.get("indieOrMix")),
+    )
 
 
 def _breed_signal(dog: dict[str, Any]) -> list[BreedGuess]:
