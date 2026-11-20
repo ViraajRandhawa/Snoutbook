@@ -23,7 +23,9 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   /// lets the service prefer dogs known to live around here (ADR-0008). Pass
   /// [geohash] explicitly to bypass the lookup; leave it null and the location
   /// service is asked, and a null answer from it is simply a scan without the
-  /// signal — never an error, never a blocked scan.
+  /// signal — never an error, never a blocked scan. A gallery photo passes
+  /// [askLocation] false: where the phone is now says nothing about where that
+  /// photo was taken, so it sends its own EXIF cell or nothing (ADR-0029).
   ///
   /// The phone looks first (ADR-0025): a photo it is sure has no usable dog is
   /// answered at once with no upload, and a dog it found is sent as a square
@@ -32,6 +34,7 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   Future<void> analyze(
     Uint8List photo, {
     String? geohash,
+    bool askLocation = true,
     bool forceServer = false,
   }) async {
     state = const AsyncLoading<ScanResult?>();
@@ -60,8 +63,10 @@ class ScanController extends AsyncNotifier<ScanResult?> {
           }
         }
       }
-      final where =
-          geohash ?? await ref.read(locationServiceProvider).currentGeohash();
+      final where = geohash ??
+          (askLocation
+              ? await ref.read(locationServiceProvider).currentGeohash()
+              : null);
       final dogs = await ref.read(dogRepositoryProvider).watchDogs().first;
       return ref.read(aiClientProvider).identify(
             photo: upload,

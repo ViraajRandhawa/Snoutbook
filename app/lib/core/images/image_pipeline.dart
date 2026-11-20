@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
+import '../location/photo_location.dart';
 import 'image_capture.dart';
 import 'key_frame.dart';
 
@@ -73,6 +74,24 @@ final galleryPickProvider = Provider<Stream<Uint8List> Function(int limit)>(
 /// can drive capture flows without a platform camera.
 final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
   (ref) => captureAndPrepare,
+);
+
+/// A gallery photo picked to scan, upload-ready, with the cell it was taken in.
+typedef ScanPhoto = ({Uint8List bytes, String? geohash});
+
+/// Picks a photo to scan from the library (ADR-0029): the same privacy-safe
+/// bytes as [captureAndPrepare], plus [photoGeohash] read from the original
+/// first, the only moment the GPS is on the phone in reach.
+Future<ScanPhoto?> pickScanPhoto() async {
+  final raw = await captureImage(ImageSource.gallery);
+  if (raw == null) return null;
+  final cell = photoGeohash(raw);
+  return (bytes: await compute(normalizeImage, raw), geohash: cell);
+}
+
+/// The scan screen's gallery pick, injectable for widget tests (BUG-024).
+final scanGalleryPickProvider = Provider<Future<ScanPhoto?> Function()>(
+  (ref) => pickScanPhoto,
 );
 
 /// Captures (camera) or picks (gallery) a photo and returns upload-ready,
