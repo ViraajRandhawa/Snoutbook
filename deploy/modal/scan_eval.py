@@ -1,4 +1,4 @@
-"""One-off scan eval for ADR-0028 on Modal: read-only, ephemeral, capped.
+"""One-off scan eval for ADR-0029 on Modal: read-only, ephemeral, capped.
 
     modal run deploy/modal/scan_eval.py --out <path.json>
 
@@ -40,8 +40,9 @@ app = modal.App("snoutbook-scan-eval")
 def run_eval() -> dict:
     _use_firebase_secret()
     sys.path.insert(0, "/srv")
-    from app.config import Settings
     from scripts.scan_eval import run
+
+    from app.config import Settings
 
     return run(Settings())
 

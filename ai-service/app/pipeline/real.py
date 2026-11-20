@@ -82,7 +82,7 @@ class RealPipeline:
         # Wall-clock of the last full rebuild. Set on every rebuild_index(),
         # including the one at startup (BUG-010).
         self._index_built_at = monotonic()
-        # dogId -> ranking meta, read with every rebuild (ADR-0028): no Firestore
+        # dogId -> ranking meta, read with every rebuild (ADR-0029): no Firestore
         # read on the scan path, and the archived filter in one place.
         self._dog_meta: dict[str, DogMeta] = {}
 
@@ -99,7 +99,7 @@ class RealPipeline:
 
         Only photos of dogs that exist and are active go in: an archived dog, or
         one whose document is gone (deleted, or mid-purge), is never a match
-        (ADR-0028). The dog meta read here also feeds ranking, so a scan reads
+        (ADR-0029). The dog meta read here also feeds ranking, so a scan reads
         nothing from Firestore.
         """
         meta = dict(self._store.iter_dog_meta())
@@ -186,7 +186,7 @@ class RealPipeline:
             # Bound how stale this instance's view of the gallery can be before
             # searching it (BUG-010).
             self._reconcile_index()
-            # Area + breed first (ADR-0028): those dogs are always considered,
+            # Area + breed first (ADR-0029): those dogs are always considered,
             # the global top-k is the fallback to the whole index.
             prior = prior_dogs(
                 self._dog_meta,
@@ -241,7 +241,7 @@ class RealPipeline:
             candidates=len(ranked),
             geo="sent" if geohash else "absent",
             # How many dogs the scan checked first (null: no area or breed), and
-            # whether the top candidate came from them (ADR-0028).
+            # whether the top candidate came from them (ADR-0029).
             prior=None if prior is None else len(prior),
             topInPrior=bool(ranked) and prior is not None and ranked[0].dog_id in prior,
             breed="omitted" if breed_block is None else "ok",
@@ -392,7 +392,7 @@ class RealPipeline:
         return DeleteResponse(removed=True)
 
     def remove_dog(self, dog_id: str) -> DeleteResponse:
-        """Take a whole dog out of search now, on archive or delete (ADR-0028).
+        """Take a whole dog out of search now, on archive or delete (ADR-0029).
 
         Marked inactive until the next rebuild, which then reads the truth from
         Firestore: still archived or gone stays out, restored comes back.

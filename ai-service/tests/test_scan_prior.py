@@ -1,4 +1,4 @@
-"""Area + breed first, and archived dogs never match (ADR-0028, round 3).
+"""Area + breed first, and archived dogs never match (ADR-0029, round 3).
 
 The ranking half is pure; the pipeline half reuses the torch-free fakes of
 test_pipeline_integration.py so the rebuild filter and the dog-removal route run

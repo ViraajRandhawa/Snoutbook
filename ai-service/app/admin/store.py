@@ -46,7 +46,7 @@ class AdminStore(Protocol):
 
     def iter_dog_meta(self) -> Iterable[tuple[str, DogMeta]]:
         """Every existing dog's ranking meta (status, area, breed), one read per
-        dog, streamed with each index rebuild (ADR-0028). A dog absent here does
+        dog, streamed with each index rebuild (ADR-0029). A dog absent here does
         not exist: its photos are left out of the index."""
         ...
 

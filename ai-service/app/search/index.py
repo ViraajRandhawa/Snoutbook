@@ -67,7 +67,7 @@ class VectorIndex:
         return True
 
     def remove_dog(self, dog_id: str) -> int:
-        """Remove every photo of a dog (archive/delete, ADR-0028). Returns how many."""
+        """Remove every photo of a dog (archive/delete, ADR-0029). Returns how many."""
         photo_ids = [pid for pid, did in self._int_to_meta.values() if did == dog_id]
         for photo_id in photo_ids:
             self.remove(photo_id)
@@ -112,7 +112,7 @@ class VectorIndex:
         """Top-k neighbors by cosine. Empty index -> [] (the no-match path).
 
         With ``also_from`` (a set of dogIds), the best ``also_k`` photos of those
-        dogs are added even when they rank below the global top-k (ADR-0028: a
+        dogs are added even when they rank below the global top-k (ADR-0029: a
         nearby dog of the right breed is always considered). That pass scores
         the whole index, which at pilot scale is the same brute force ADR-0007
         already chose; results stay sorted by score, without duplicates.

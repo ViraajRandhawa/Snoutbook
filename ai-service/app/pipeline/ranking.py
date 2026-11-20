@@ -54,7 +54,7 @@ _OPEN_LABELS = frozenset({INDIE_LABEL, MIXED_LABEL})
 
 
 def breed_compatible(scan: list[BreedGuess], scan_indie_or_mix: bool, meta: DogMeta) -> bool:
-    """Whether a dog could be the breed this scan estimated (ADR-0028).
+    """Whether a dog could be the breed this scan estimated (ADR-0029).
 
     True unless both sides name pure breeds and their top-3 lists share none.
     Unknown on either side, or Indie/mixed on either side, is compatible: an
@@ -85,7 +85,7 @@ def prior_dogs(
     scan_geohash: str | None,
 ) -> frozenset[str] | None:
     """The dogs a scan checks first: in the scan's area **and** of a compatible
-    breed (ADR-0028). None when the scan carries neither signal.
+    breed (ADR-0029). None when the scan carries neither signal.
 
     Each signal narrows only when the scan has it: no location → breed alone,
     no breed → area alone. A dog with no stored location can't be *in* the area,
@@ -192,7 +192,7 @@ def aggregate(
     What the weights still do — and all they were ever justified in doing under
     [ADR-0008] — is decide which of two similar dogs is shown first.
 
-    ``prior`` (ADR-0028) is the set of dogs in the scan's area and of a
+    ``prior`` (ADR-0029) is the set of dogs in the scan's area and of a
     compatible breed. One of them that already looks like the photo (raw cosine
     at least ``prior_floor``) is shown before dogs from elsewhere, unless an
     outsider leads it by more than ``w_prior``; below the floor nothing is

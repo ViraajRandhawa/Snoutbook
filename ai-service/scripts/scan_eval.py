@@ -1,4 +1,4 @@
-"""Scan eval for ADR-0028: area + breed first, archived dogs out.
+"""Scan eval for ADR-0029: area + breed first, archived dogs out.
 
 Runs on Modal (``modal run deploy/modal/scan_eval.py``) because it needs the
 models and the dev Firestore credentials; see that file for the guard rails.
@@ -23,7 +23,7 @@ on that vector.
   photo without GPS), and at a far cell (a dog seen far from home).
 
 "before" is the code as deployed (global top-20, archived dogs searchable,
-dog meta read per scan). "after" is ADR-0028 over a grid of w_prior x prior_floor.
+dog meta read per scan). "after" is ADR-0029 over a grid of w_prior x prior_floor.
 """
 
 from __future__ import annotations

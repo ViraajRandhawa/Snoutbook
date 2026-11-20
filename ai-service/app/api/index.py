@@ -71,7 +71,7 @@ async def delete_dog_index(
     pipeline: PipelineDep,
     uid: AuthedUid,
 ) -> DeleteResponse:
-    """Take a whole dog out of search now (ADR-0028). The app calls it when the
+    """Take a whole dog out of search now (ADR-0029). The app calls it when the
     owner archives or deletes the dog, *before* a delete removes the document
     (the ownership check reads it). Best effort: the next index rebuild, at most
     ``INDEX_TTL_SECONDS`` later, drops archived and deleted dogs on its own."""
