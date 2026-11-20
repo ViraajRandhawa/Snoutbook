@@ -21,7 +21,8 @@ from statistics import median
 
 from app.api.schemas import Candidate, Match
 from app.config import Settings
-from app.pipeline.geo import distance_km
+from app.pipeline.breed_labels import INDIE_LABEL, MIXED_LABEL
+from app.pipeline.geo import decode_center, distance_km
 from app.search.index import Neighbor
 
 
@@ -33,10 +34,73 @@ class BreedGuess:
 
 @dataclass
 class DogMeta:
-    """Stored per-dog signals used for soft re-ranking (all optional)."""
+    """Stored per-dog signals used for soft re-ranking (all optional).
+
+    ``active`` is false for an archived dog (``status != "active"``): such a dog
+    is never a scan match (round 3, Vortex: "never a scan match ... for anyone").
+    A dog with no ``status`` field at all predates the field and counts as active.
+    """
 
     breed_top: list[BreedGuess] = field(default_factory=list)
     geohash: str | None = None
+    active: bool = True
+    indie_or_mix: bool = False
+
+
+# Labels that say "no single breed": a dog carrying one is compatible with any
+# scan, and a scan carrying one is compatible with any dog (the Indie problem,
+# docs/03-ai/breed-classification.md). Breed may narrow, never wrongly exclude.
+_OPEN_LABELS = frozenset({INDIE_LABEL, MIXED_LABEL})
+
+
+def breed_compatible(scan: list[BreedGuess], scan_indie_or_mix: bool, meta: DogMeta) -> bool:
+    """Whether a dog could be the breed this scan estimated (ADR-0028).
+
+    True unless both sides name pure breeds and their top-3 lists share none.
+    Unknown on either side, or Indie/mixed on either side, is compatible: an
+    Indie that the classifier calls a "basenji" must still be found.
+    """
+    if not scan or not meta.breed_top:
+        return True
+    if scan_indie_or_mix or meta.indie_or_mix:
+        return True
+    scan_labels = {g.label for g in scan}
+    stored = {g.label for g in meta.breed_top}
+    if scan_labels & _OPEN_LABELS or stored & _OPEN_LABELS:
+        return True
+    return bool(scan_labels & stored)
+
+
+def in_area(scan_geohash: str | None, meta: DogMeta, settings: Settings) -> bool:
+    """The dog's coarse home cell is within ``geo_near_km`` of the scan's."""
+    return geo_proximity(scan_geohash, meta.geohash, settings) > 0.0
+
+
+def prior_dogs(
+    dog_meta: dict[str, DogMeta],
+    settings: Settings,
+    *,
+    scan_breed: list[BreedGuess],
+    scan_indie_or_mix: bool,
+    scan_geohash: str | None,
+) -> frozenset[str] | None:
+    """The dogs a scan checks first: in the scan's area **and** of a compatible
+    breed (ADR-0028). None when the scan carries neither signal.
+
+    Each signal narrows only when the scan has it: no location → breed alone,
+    no breed → area alone. A dog with no stored location can't be *in* the area,
+    so with a scan location it is left to the whole-index fallback.
+    """
+    has_geo = scan_geohash is not None and decode_center(scan_geohash) is not None
+    if not has_geo and not scan_breed:
+        return None
+    return frozenset(
+        dog_id
+        for dog_id, meta in dog_meta.items()
+        if meta.active
+        and (not has_geo or in_area(scan_geohash, meta, settings))
+        and breed_compatible(scan_breed, scan_indie_or_mix, meta)
+    )
 
 
 def breed_agreement(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
@@ -75,6 +139,7 @@ def _adjusted(
     scan_breed: list[BreedGuess],
     scan_geohash: str | None,
     meta: DogMeta,
+    in_prior: bool = False,
 ) -> float:
     """Cosine plus the bounded soft bonuses, clamped back into [0, 1].
 
@@ -90,6 +155,7 @@ def _adjusted(
         neighbor.score
         + settings.w_breed * breed_agreement(scan_breed, meta.breed_top)
         + settings.w_geo * geo_proximity(scan_geohash, meta.geohash, settings)
+        + (settings.w_prior if in_prior and neighbor.score >= settings.prior_floor else 0.0)
     )
 
 
@@ -100,6 +166,7 @@ def aggregate(
     scan_breed: list[BreedGuess] | None = None,
     scan_geohash: str | None = None,
     dog_meta: dict[str, DogMeta] | None = None,
+    prior: frozenset[str] | None = None,
 ) -> list[Candidate]:
     """Per-dog aggregation: **order** by the adjusted score, **report** the raw cosine.
 
@@ -124,6 +191,14 @@ def aggregate(
     move a candidate across a band boundary**, because the band never sees them.
     What the weights still do — and all they were ever justified in doing under
     [ADR-0008] — is decide which of two similar dogs is shown first.
+
+    ``prior`` (ADR-0028) is the set of dogs in the scan's area and of a
+    compatible breed. One of them that already looks like the photo (raw cosine
+    at least ``prior_floor``) is shown before dogs from elsewhere, unless an
+    outsider leads it by more than ``w_prior``; below the floor nothing is
+    preferred and the whole index decides, so a dog seen far from home is still
+    found. Like the soft weights, it only orders: bands read the raw cosine.
+    Dogs whose meta says they are archived never appear at all.
     """
     scan_breed = scan_breed or []
     dog_meta = dog_meta or {}
@@ -131,7 +206,10 @@ def aggregate(
     best: dict[str, tuple[float, float]] = {}
     for neighbor in neighbors:
         meta = dog_meta.get(neighbor.dog_id, DogMeta())
-        adjusted = _adjusted(neighbor, settings, scan_breed, scan_geohash, meta)
+        if not meta.active:
+            continue
+        in_prior = prior is not None and neighbor.dog_id in prior
+        adjusted = _adjusted(neighbor, settings, scan_breed, scan_geohash, meta, in_prior)
         current = best.get(neighbor.dog_id)
         if current is None or adjusted > current[0]:
             best[neighbor.dog_id] = (adjusted, neighbor.score)

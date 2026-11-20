@@ -66,6 +66,13 @@ class VectorIndex:
         self._index.remove_ids(np.asarray([int_id], dtype="int64"))
         return True
 
+    def remove_dog(self, dog_id: str) -> int:
+        """Remove every photo of a dog (archive/delete, ADR-0028). Returns how many."""
+        photo_ids = [pid for pid, did in self._int_to_meta.values() if did == dog_id]
+        for photo_id in photo_ids:
+            self.remove(photo_id)
+        return len(photo_ids)
+
     def rebuild(self, records: Iterable[tuple[str, str, Sequence[float]]]) -> None:
         """Rebuild the whole index from (photoId, dogId, vector) records.
 
@@ -94,20 +101,44 @@ class VectorIndex:
                 np.asarray(int_ids, dtype="int64"),
             )
 
-    def search(self, vector: Sequence[float], k: int) -> list[Neighbor]:
-        """Top-k neighbors by cosine. Empty index -> [] (the no-match path)."""
+    def search(
+        self,
+        vector: Sequence[float],
+        k: int,
+        *,
+        also_from: frozenset[str] | None = None,
+        also_k: int = 0,
+    ) -> list[Neighbor]:
+        """Top-k neighbors by cosine. Empty index -> [] (the no-match path).
+
+        With ``also_from`` (a set of dogIds), the best ``also_k`` photos of those
+        dogs are added even when they rank below the global top-k (ADR-0028: a
+        nearby dog of the right breed is always considered). That pass scores
+        the whole index, which at pilot scale is the same brute force ADR-0007
+        already chose; results stay sorted by score, without duplicates.
+        """
         import numpy as np
 
         if self.size == 0:
             return []
+        wide = bool(also_from) and also_k > 0
         vec = np.asarray(vector, dtype="float32").reshape(1, -1)
-        scores, ids = self._index.search(vec, min(k, self.size))
+        scores, ids = self._index.search(vec, self.size if wide else min(k, self.size))
         neighbors: list[Neighbor] = []
-        for score, int_id in zip(scores[0].tolist(), ids[0].tolist(), strict=True):
+        extra = 0
+        for rank, (score, int_id) in enumerate(
+            zip(scores[0].tolist(), ids[0].tolist(), strict=True)
+        ):
             if int_id == -1:
                 continue
             meta = self._int_to_meta.get(int(int_id))
             if meta is None:
                 continue
+            if rank >= k:
+                if not wide or extra >= also_k:
+                    break
+                if also_from is None or meta[1] not in also_from:
+                    continue
+                extra += 1
             neighbors.append(Neighbor(photo_id=meta[0], dog_id=meta[1], score=float(score)))
         return neighbors

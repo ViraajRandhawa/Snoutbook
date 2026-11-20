@@ -63,3 +63,17 @@ async def delete_photo_index(
 ) -> DeleteResponse:
     _authorize(pipeline, dog_id, uid)
     return pipeline.delete_photo(dog_id, photo_id)
+
+
+@router.delete("/dogs/{dog_id}/index", response_model=DeleteResponse)
+async def delete_dog_index(
+    dog_id: str,
+    pipeline: PipelineDep,
+    uid: AuthedUid,
+) -> DeleteResponse:
+    """Take a whole dog out of search now (ADR-0028). The app calls it when the
+    owner archives or deletes the dog, *before* a delete removes the document
+    (the ownership check reads it). Best effort: the next index rebuild, at most
+    ``INDEX_TTL_SECONDS`` later, drops archived and deleted dogs on its own."""
+    _authorize(pipeline, dog_id, uid)
+    return pipeline.remove_dog(dog_id)
