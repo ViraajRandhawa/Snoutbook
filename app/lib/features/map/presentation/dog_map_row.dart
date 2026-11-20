@@ -172,6 +172,22 @@ class _MapHomeSheetState extends State<_MapHomeSheet> {
   PickedLocation? _picked;
 
   @override
+  void initState() {
+    super.initState();
+    // The picker only reports changes, and a start pin is already a place
+    // the person can keep as it is.
+    final start = widget.startCell;
+    if (start != null) {
+      _picked = PickedLocation(
+        areaLabel: widget.dog.areaLabel ?? '',
+        city: widget.dog.city ?? '',
+        status: PickStatus.placed,
+        cell: start,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = context.snout;
