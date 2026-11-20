@@ -77,7 +77,7 @@ service cloud.firestore {
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
                // Where the dog lives, in words and how it was set (round 3,
-               // ADR-0026 addendum). A dog without homeSource was placed where
+               // data-model.md § dogs). A dog without homeSource was placed where
                // the phone was; the app offers its owner a one-time fix-up.
                && optStr(d, 'city', 60)
                && (!('homeSource' in d)
