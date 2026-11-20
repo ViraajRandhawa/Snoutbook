@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../my_dogs/application/home_fixup.dart';
 
 import 'shell_menu.dart';
 
@@ -49,13 +52,16 @@ class ShellTabScope extends InheritedWidget {
 /// The frame every main screen sits in: the active tab's screen, with the
 /// bottom menu under it. Pushed screens go on the root navigator and cover
 /// this frame, menu included.
-class MainShell extends StatelessWidget {
+class MainShell extends ConsumerWidget {
   const MainShell({required this.navigationShell, super.key});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Starts the one-time fix-up of older dogs' places when the app opens
+    // (round 3); My Dogs shows any it couldn't place.
+    ref.watch(homeFixupProvider);
     final index = navigationShell.currentIndex;
     return ShellTabScope(
       index: index,

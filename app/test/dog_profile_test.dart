@@ -80,7 +80,12 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(photos);
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) async {}
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {}
+
+  @override
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {}
 
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
