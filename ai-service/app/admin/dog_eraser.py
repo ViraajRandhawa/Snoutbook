@@ -1,4 +1,4 @@
-"""Who carries out "Delete for good" (ADR-0029): Firestore in real mode, a
+"""Who carries out "Delete for good" (ADR-0030): Firestore in real mode, a
 recorder in stub mode and tests. The routine itself is ``dog_purge.erase_dog``,
 shared with the daily Modal job."""
 

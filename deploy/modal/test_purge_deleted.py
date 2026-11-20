@@ -1,5 +1,5 @@
 """Delete for good, and the daily job that finishes held deletes, on an in-memory
-Firestore (ADR-0029). Run: pytest deploy/modal"""
+Firestore (ADR-0030). Run: pytest deploy/modal"""
 
 from __future__ import annotations
 

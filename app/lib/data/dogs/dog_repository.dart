@@ -177,7 +177,7 @@ abstract class DogRepository {
       required Uint8List photo,
       required KeyFrame frame});
 
-  /// The owner's "Archive" (ADR-0029). At once the dog is hidden from
+  /// The owner's "Archive" (ADR-0030). At once the dog is hidden from
   /// everyone else (the rules let only its registrant read it), from scan
   /// matches and from the map; it stays in the owner's Archive until they
   /// restore or delete it. The map pin goes in the same batch, which the
@@ -190,7 +190,7 @@ abstract class DogRepository {
   /// on the map from the profile.
   Future<void> restoreDog(String dogId);
 
-  /// The owner's "Delete for good" (ADR-0029): gone at once, with its photos,
+  /// The owner's "Delete for good" (ADR-0030): gone at once, with its photos,
   /// comments, map pin and search-index entries. Clients can't delete a dog
   /// under the rules, so this goes through the AI service. Returns true when
   /// an open report holds part of it back for review. Throws on failure.
@@ -402,7 +402,7 @@ class FirestoreDogRepository implements DogRepository {
       return doc.exists ? Dog.fromDoc(doc) : null;
     } on FirebaseException catch (e) {
       // Someone else's archived dog, or a deleted one, is unreadable under
-      // the rules (ADR-0029). To this caller it doesn't exist.
+      // the rules (ADR-0030). To this caller it doesn't exist.
       if (e.code == 'permission-denied') return null;
       rethrow;
     }

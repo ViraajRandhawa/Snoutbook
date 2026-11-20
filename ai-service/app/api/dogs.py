@@ -1,4 +1,4 @@
-"""DELETE /v1/dogs/{dogId} — "Delete for good" (ADR-0029).
+"""DELETE /v1/dogs/{dogId} — "Delete for good" (ADR-0030).
 
 Contract: docs/02-architecture/api-spec.md. The owner confirms in the app by
 typing the dog's name; this route then, in this order:
@@ -40,7 +40,7 @@ EraserDep = Annotated[DogEraser, Depends(get_dog_eraser)]
 
 
 def _drop_from_index(pipeline: PipelineDep, eraser: DogEraser, dog_id: str) -> None:
-    # `remove_dog` arrives with ADR-0028 (Snoutbook 7's scan prior); until then
+    # `remove_dog` arrives with Snoutbook 7's scan prior (their ADR-0029); until then
     # every photo vector goes one by one through the existing delete.
     remove_dog = getattr(pipeline, "remove_dog", None)
     if callable(remove_dog):

@@ -148,7 +148,7 @@ class Dog {
 
   bool get isArchived => status == 'archived';
 
-  /// When the owner archived the dog (ADR-0029). It stays archived until they
+  /// When the owner archived the dog (ADR-0030). It stays archived until they
   /// restore or delete it. Null for active dogs and for dogs archived before
   /// the stamp existed.
   final DateTime? archivedAt;

@@ -1,4 +1,4 @@
-"""Erase one dog for good (ADR-0029). One routine, two callers.
+"""Erase one dog for good (ADR-0030). One routine, two callers.
 
 - ``DELETE /v1/dogs/{dogId}`` (``app/api/dogs.py``) runs it the moment the owner
   confirms "Delete for good".

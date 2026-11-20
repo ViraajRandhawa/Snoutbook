@@ -1,4 +1,4 @@
-# Unit tests for the Modal jobs in deploy/modal (finishing deletes an open report held back, ADR-0029).
+# Unit tests for the Modal jobs in deploy/modal (finishing deletes an open report held back, ADR-0030).
 # They run on an in-memory Firestore: no Firebase project, no Modal, no secrets.
 
 name: Modal jobs

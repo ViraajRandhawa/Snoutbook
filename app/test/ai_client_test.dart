@@ -226,7 +226,7 @@ class _StubAuthRepository implements AuthRepository {
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not used here');
 
-  group('deleteDog (ADR-0029)', () {
+  group('deleteDog (ADR-0030)', () {
     AiClient client(http.Response Function(http.Request) reply,
             {List<http.Request>? seen}) =>
         AiClient(

@@ -1,4 +1,4 @@
-"""Finishes deleting dogs an open report held back (ADR-0029).
+"""Finishes deleting dogs an open report held back (ADR-0030).
 
 "Delete for good" in the app erases a dog at once through the AI service
 (``DELETE /v1/dogs/{dogId}``), using ``dog_purge.erase_dog``. The one thing it
@@ -8,7 +8,7 @@ so nobody sees it. This daily job (a Modal cron in ``snoutbook_ai.py``) runs
 the same routine on every such dog and finishes it once its reports are
 handled.
 
-Archived dogs are never touched: since ADR-0029 an archived dog is kept in its
+Archived dogs are never touched: since ADR-0030 an archived dog is kept in its
 owner's Archive until they restore or delete it. (The 30-day purge of archived
 dogs, ADR-0027, is retired.)
 

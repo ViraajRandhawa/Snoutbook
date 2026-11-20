@@ -1,4 +1,4 @@
-"""DELETE /v1/dogs/{dogId} — "Delete for good" (ADR-0029).
+"""DELETE /v1/dogs/{dogId} — "Delete for good" (ADR-0030).
 
 The route is a door to Admin SDK deletes that firestore.rules never sees, so
 the ownership check is the whole story (the BUG-009 lesson): a stranger must
@@ -40,7 +40,7 @@ class FakePipeline:
 
 
 class PipelineWithRemoveDog(FakePipeline):
-    """The pipeline once ADR-0028 lands: one call drops every vector."""
+    """The pipeline once Snoutbook 7's scan prior lands: one call drops every vector."""
 
     def remove_dog(self, dog_id: str) -> None:
         self.calls.append(("remove_dog", dog_id))

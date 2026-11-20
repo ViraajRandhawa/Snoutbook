@@ -20,7 +20,7 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    // The dog-level read rule (ADR-0029) for a dog's photos and comments: one
+    // The dog-level read rule (ADR-0030) for a dog's photos and comments: one
     // extra document read per request.
     function dogVisible(dogId) {
       let dog = get(/databases/$(database)/documents/dogs/$(dogId)).data;
@@ -132,7 +132,7 @@ service cloud.firestore {
                    && getAfter(pinPath()).data.name == d.name);
       }
 
-      // Archive (ADR-0029, superseding ADR-0027's 30-day clock). Archiving
+      // Archive (ADR-0030, superseding ADR-0027's 30-day clock). Archiving
       // stamps archivedAt; the dog stays in its owner's Archive until they
       // restore it (any time, which clears the stamp) or delete it for good
       // through the AI service. An archived dog's stamp can't move.
@@ -144,7 +144,7 @@ service cloud.firestore {
                       : after.get('archivedAt', null) == before.get('archivedAt', null));
       }
 
-      // Who may see a dog (ADR-0029, superseding ADR-0012's "dogs are public"
+      // Who may see a dog (ADR-0030, superseding ADR-0012's "dogs are public"
       // for dogs that aren't active): an active dog, anyone; an archived dog,
       // only its registrant. A deleted dog's tombstone (status 'deleted',
       // written only by the Admin SDK) has no registeredBy, so nobody. A get
@@ -477,7 +477,7 @@ service cloud.firestore {
     // de-attribution writes address each comment by path, which the nested
     // validCommentDeattribution covers.
     match /{path=**}/comments/{commentId} {
-      // Only your own comments (ADR-0029): the nested rule hides an archived
+      // Only your own comments (ADR-0030): the nested rule hides an archived
       // or deleted dog's comments, and a collection-group read must not be
       // a way round that. The one query (account deletion) asks for exactly
       // authorId == the caller.

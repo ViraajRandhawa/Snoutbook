@@ -10,7 +10,7 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import 'dog_profile_screen.dart';
 
-/// The owner's two ways to take a dog down (ADR-0029, round 3; Vortex: "delete
+/// The owner's two ways to take a dog down (ADR-0030, round 3; Vortex: "delete
 /// = gone for good, archive = kept in the owner's Archive; in both cases never
 /// a scan match and never on the map, for anyone"). They sit in two places:
 /// the full profile screen's app bar and each row of My Dogs. Deliberately not

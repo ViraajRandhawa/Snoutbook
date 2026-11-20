@@ -329,7 +329,7 @@ void main() {
     });
   });
 
-  // Round 3 (ADR-0029): the owner archives a dog (hidden from everyone
+  // Round 3 (ADR-0030): the owner archives a dog (hidden from everyone
   // else, kept in their Archive, restore any time) or deletes it for good
   // after typing its name.
   group('archive and delete a dog', () {

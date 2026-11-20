@@ -10,7 +10,7 @@ service can stop"):
   cost reaches STOP_AT_USD, well inside the $30 monthly credit. The workspace's
   own spend limit (dashboard, Usage & Billing) is the second lock.
 - `purge_deleted` runs daily on a quarter core: it finishes deleting dogs an
-  open report held back when their owner deleted them (ADR-0029; archived dogs
+  open report held back when their owner deleted them (ADR-0030; archived dogs
   are kept). It stays a dry run until PURGE_LIVE is True. The delete itself
   runs at once in the web app (`DELETE /v1/dogs/{dogId}`), whatever this says.
 """
@@ -25,7 +25,7 @@ import modal
 APP_NAME = "snoutbook-ai"
 STOP_AT_USD = 20.0  # metered this month; the free credit is $30
 # The daily held-delete job only logs what it would delete until this is True. Flip it
-# in a reviewed commit once a dry run's log has been read (ADR-0029).
+# in a reviewed commit once a dry run's log has been read (ADR-0030).
 PURGE_LIVE = False
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
@@ -170,7 +170,7 @@ def spend_guard():
     retries=0,
 )
 def purge_deleted():
-    """Finish deleting dogs an open report held back (ADR-0029)."""
+    """Finish deleting dogs an open report held back (ADR-0030)."""
     _use_firebase_secret()
     import firebase_admin
     from firebase_admin import firestore

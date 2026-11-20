@@ -30,7 +30,7 @@ class MyDogsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dogs = ref.watch(myDogsProvider);
-    // Archived dogs sit at the bottom until restored or deleted (ADR-0029). A
+    // Archived dogs sit at the bottom until restored or deleted (ADR-0030). A
     // failed or slow load just leaves the section out; the list still shows.
     final removed = ref.watch(removedDogsProvider).value ?? const <Dog>[];
 

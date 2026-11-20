@@ -890,7 +890,7 @@ async function main() {
       mapDog('Gone', 'street', { status: 'archived' })
     );
     // Archived by their owner: recently, long ago (round 2 would have purged
-    // it at 30 days; ADR-0029 keeps archived dogs until restored or deleted),
+    // it at 30 days; ADR-0030 keeps archived dogs until restored or deleted),
     // and dog-archived above has no stamp at all (archived before the stamp
     // existed).
     await setDoc(
@@ -1113,7 +1113,7 @@ async function main() {
   await expectAllowed('the owner restores a recently archived dog', () =>
     restore(alice, 'dog-removed-recent')
   );
-  await expectAllowed('the owner restores a dog archived long ago (no 30-day limit, ADR-0029)', () =>
+  await expectAllowed('the owner restores a dog archived long ago (no 30-day limit, ADR-0030)', () =>
     restore(alice, 'dog-removed-old')
   );
   await expectAllowed('a dog archived before the clock existed can be restored', () =>
@@ -1162,7 +1162,7 @@ async function main() {
     return b.commit();
   });
 
-  console.log('\n— Archive and delete: who sees what (ADR-0029) —');
+  console.log('\n— Archive and delete: who sees what (ADR-0030) —');
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(

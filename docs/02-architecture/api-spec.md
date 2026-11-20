@@ -105,6 +105,12 @@ Idempotent: re-indexing the same photoId overwrites the same fields and replaces
 
 Removes the photo's vector from the live index (used when a registrant deletes a photo; Firestore/Storage deletion is the app's job first). **Same registrant-only authorization as the POST**, with the same 404-not-403 rule — this route returned `200 {"removed": true}` for any dog to any signed-in caller until 2026-07-28 ([BUG-009](../07-tracking/bugs.md)), which was identity denial for the whole corpus. **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
 
+## DELETE /v1/dogs/{dogId}
+
+"Delete for good" ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). The app asks the owner to type the dog's name first. **Same registrant-only authorization as the index routes**: not the caller's dog, no such dog, or a dog already deleted all answer **`404 NOT_FOUND`**, which the app reads as "already gone". In this order, the route checks the caller, removes every vector of the dog from the live index (so a warm container can never match it again), then erases through the Admin SDK everything under `dogs/{dogId}` at any depth, the `mapPins/{dogId}` doc and the dog document. An open report holds back its comment, or the whole dog when the dog itself is reported; the dog is then marked `deleted` and finished by the daily `purge_deleted` job.
+
+**Request:** no body. **200:** `{ "deleted": true, "heldForReview": false }` (`true` when a report held part of it back; the owner sees the same "deleted"). **Errors:** `NOT_FOUND`, `UNAUTHENTICATED`, `MODEL_WARMING_UP` (503, retried by the app).
+
 ## GET /v1/healthz
 
 No auth. `{ "status": "ok", "indexSize": 1234, "pipelineVersion": "2026-07-a", "modelIds": { "detector": "...", "embedder": "...", "breed": "..." } }` — used by Cloud Run health checks and the deploy checklist ([Deployment](../06-operations/deployment.md)).

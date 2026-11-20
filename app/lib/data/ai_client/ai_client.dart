@@ -305,7 +305,7 @@ class AiClient {
     // swallowed by design — see the doc comment above.
   }
 
-  /// "Delete for good" (ADR-0029, api-spec.md `DELETE /v1/dogs/{dogId}`).
+  /// "Delete for good" (ADR-0030, api-spec.md `DELETE /v1/dogs/{dogId}`).
   /// Only the AI service can delete a dog: it takes the dog out of the search
   /// index and erases it, its photos, comments and map pin. Returns true when
   /// an open report holds part of it back for review (the dog is hidden all

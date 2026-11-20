@@ -129,7 +129,7 @@ class DeleteResponse(BaseModel):
 
 
 class DeleteDogResponse(BaseModel):
-    """200 body of ``DELETE /v1/dogs/{dogId}`` (ADR-0029).
+    """200 body of ``DELETE /v1/dogs/{dogId}`` (ADR-0030).
 
     ``heldForReview`` is true when an open report keeps some of the dog's
     documents for a moderator; the dog is hidden from everyone either way.
