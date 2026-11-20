@@ -76,6 +76,12 @@ service cloud.firestore {
                && (!('kind' in d) || d.kind in ['street', 'pet'])
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
+               // Where the dog lives, in words and how it was set (round 3,
+               // data-model.md § dogs). A dog without homeSource was placed where
+               // the phone was; the app offers its owner a one-time fix-up.
+               && optStr(d, 'city', 60)
+               && (!('homeSource' in d)
+                   || d.homeSource in ['area', 'pin', 'here', 'checked'])
                // The registrant's own breed answer (F-009). Shape only — rules
                // can't hold the display vocabulary (it lives in the app and the
                // AI service), and a stale client sending a label a newer build
@@ -146,6 +152,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'city', 'homeSource',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
@@ -173,6 +180,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
+                          'city', 'homeSource',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
