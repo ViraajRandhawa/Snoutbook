@@ -29,6 +29,10 @@ class AiClientException implements Exception {
 ///
 /// The service owns band policy ([ADR-0010]) and candidate re-ranking; this
 /// client never re-derives either, it only renders what comes back.
+/// Where a scan's photo came from. Only a camera scan can record a meet on the
+/// pack board (ADR-0031).
+enum ScanSource { camera, gallery }
+
 class AiClient {
   /// [_clock] is for tests of the warm-up throttle.
   AiClient(
@@ -79,6 +83,7 @@ class AiClient {
     required List<Dog> candidates,
     String? geohash,
     String? clientDetection,
+    ScanSource source = ScanSource.camera,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException(
@@ -90,6 +95,7 @@ class AiClient {
       candidates: candidates,
       geohash: geohash,
       clientDetection: clientDetection,
+      source: source,
       forceRefreshToken: false,
       warmupAttempt: 0,
     );
@@ -100,6 +106,7 @@ class AiClient {
     required List<Dog> candidates,
     required String? geohash,
     String? clientDetection,
+    ScanSource source = ScanSource.camera,
     required bool forceRefreshToken,
     required int warmupAttempt,
   }) async {
@@ -124,6 +131,10 @@ class AiClient {
     if (clientDetection != null) {
       request.fields['clientDetection'] = clientDetection;
     }
+    // Only a camera scan can record a meet on the pack board (ADR-0031): a
+    // gallery photo shows the dog but earns nothing. An absent field counts as
+    // camera, so the app always says which it is.
+    request.fields['source'] = source.name;
 
     final http.StreamedResponse streamed;
     try {
@@ -171,6 +182,7 @@ class AiClient {
         candidates: candidates,
         geohash: geohash,
         clientDetection: clientDetection,
+        source: source,
         forceRefreshToken: forceRefreshToken,
         warmupAttempt: warmupAttempt + 1,
       );
@@ -183,6 +195,7 @@ class AiClient {
         candidates: candidates,
         geohash: geohash,
         clientDetection: clientDetection,
+        source: source,
         forceRefreshToken: true,
         warmupAttempt: warmupAttempt,
       );

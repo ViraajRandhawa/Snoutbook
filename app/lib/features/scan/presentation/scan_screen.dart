@@ -12,6 +12,12 @@ import 'scan_camera_view.dart';
 import 'scan_result_view.dart';
 import 'scan_wait.dart';
 
+/// How a scan's photo is located and where it came from (ADR-0029, ADR-0031).
+typedef _Where = ({String? geohash, bool askLocation, ScanSource source});
+
+const _Where _camera =
+    (geohash: null, askLocation: true, source: ScanSource.camera);
+
 /// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
 /// photo is scanned — the product's reason to exist.
 ///
@@ -29,6 +35,7 @@ import 'scan_wait.dart';
 ///     what stands between this screen and a false identification
 ///     ([Principle 5](docs/01-product/product-principles.md), ADR-0019).
 ///     Nose prints are no longer collected (ADR-0022).
+
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -42,8 +49,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   /// How the shown photo is located: a camera shot asks the phone, a gallery
   /// photo brings its own EXIF cell or none (ADR-0029). Kept so "Check it
   /// anyway" re-sends the same thing.
-  ({String? geohash, bool askLocation}) _where =
-      (geohash: null, askLocation: true);
+  _Where _where = _camera;
   AppLifecycleListener? _lifecycle;
 
   @override
@@ -72,11 +78,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   Future<void> _onCaptured(Uint8List bytes) =>
-      _scan(bytes, (geohash: null, askLocation: true));
+      _scan(bytes, _camera);
 
   Future<void> _scan(
     Uint8List bytes,
-    ({String? geohash, bool askLocation}) where,
+    _Where where,
   ) async {
     if (!mounted) return;
     setState(() {
@@ -87,6 +93,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           bytes,
           geohash: where.geohash,
           askLocation: where.askLocation,
+          source: where.source,
         );
   }
 
@@ -100,6 +107,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           photo,
           geohash: _where.geohash,
           askLocation: _where.askLocation,
+          source: _where.source,
           forceServer: true,
         );
   }
@@ -115,7 +123,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // EXIF cell first and never asks where the phone is now (ADR-0029).
     final picked = await ref.read(scanGalleryPickProvider)();
     if (picked == null) return;
-    await _scan(picked.bytes, (geohash: picked.geohash, askLocation: false));
+    await _scan(
+      picked.bytes,
+      (geohash: picked.geohash, askLocation: false, source: ScanSource.gallery),
+    );
   }
 
   void _reset() {

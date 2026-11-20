@@ -10,6 +10,8 @@ Through the Admin SDK it deletes:
 - everything under ``dogs/{dogId}``, at any depth (photos, nose prints,
   comments, and any subcollection added later),
 - the dog's map pin ``mapPins/{dogId}``,
+- its pack-board records, ``meets`` of it and ``adds/{dogId}`` (ADR-0031); the
+  points they earned fall away at the nightly recount,
 - and last the dog document itself.
 
 Reports are the exception (kept from ADR-0027). A comment with an *open* report
@@ -133,6 +135,15 @@ def erase_dog(
     if pin.get().exists:
         writes.append(("delete", pin, None))
         outcome.deleted["mapPins"] += 1
+
+    # Pack-board records go whatever happens too: they are points, not evidence.
+    board = list(db.collection("meets").where(filter=FieldFilter("dogId", "==", dog_id)).stream())
+    add = db.collection("adds").document(dog_id)
+    if add.get().exists:
+        board.append(add.get())
+    for b in board:
+        writes.append(("delete", b.reference, None))
+        outcome.deleted[b.reference.parent.id] += 1
 
     held, dog_reported = open_reports(db, dog_id)
     if dog_reported:

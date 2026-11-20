@@ -26,6 +26,8 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   /// signal — never an error, never a blocked scan. A gallery photo passes
   /// [askLocation] false: where the phone is now says nothing about where that
   /// photo was taken, so it sends its own EXIF cell or nothing (ADR-0029).
+  /// It also passes [source] gallery: only a camera scan can record a meet on
+  /// the pack board (ADR-0031).
   ///
   /// The phone looks first (ADR-0025): a photo it is sure has no usable dog is
   /// answered at once with no upload, and a dog it found is sent as a square
@@ -36,6 +38,7 @@ class ScanController extends AsyncNotifier<ScanResult?> {
     String? geohash,
     bool askLocation = true,
     bool forceServer = false,
+    ScanSource source = ScanSource.camera,
   }) async {
     state = const AsyncLoading<ScanResult?>();
     state = await AsyncValue.guard<ScanResult?>(() async {
@@ -73,6 +76,7 @@ class ScanController extends AsyncNotifier<ScanResult?> {
             candidates: dogs,
             geohash: where,
             clientDetection: clientDetection,
+            source: source,
           );
     });
   }

@@ -13,6 +13,9 @@ service can stop"):
   open report held back when their owner deleted them (ADR-0030; archived dogs
   are kept). It stays a dry run until PURGE_LIVE is True. The delete itself
   runs at once in the web app (`DELETE /v1/dogs/{dogId}`), whatever this says.
+- `recount_scores` runs daily just after it: it recounts the pack board from
+  its records so archived and deleted dogs stop counting (ADR-0031). It stays a
+  dry run until RECOUNT_LIVE is True.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ STOP_AT_USD = 20.0  # metered this month; the free credit is $30
 # The daily held-delete job only logs what it would delete until this is True. Flip it
 # in a reviewed commit once a dry run's log has been read (ADR-0030).
 PURGE_LIVE = False
+# Off until the first dry run's summary has been read in the Modal logs (ADR-0031).
+RECOUNT_LIVE = False
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
@@ -91,6 +96,8 @@ purge_image = (
     .env({"PYTHONUNBUFFERED": "1"})
     .add_local_file(str(HERE / "purge_deleted.py"), "/root/purge_deleted.py")
     .add_local_file(str(SERVICE / "app" / "admin" / "dog_purge.py"), "/root/dog_purge.py")
+    .add_local_file(str(HERE / "recount_scores.py"), "/root/recount_scores.py")
+    .add_local_file(str(SERVICE / "app" / "admin" / "scoreboard.py"), "/root/scoreboard.py")
 )
 
 app = modal.App(APP_NAME)
@@ -179,3 +186,25 @@ def purge_deleted():
     if not firebase_admin._apps:
         firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
     run(firestore.client(), dry_run=not PURGE_LIVE)
+
+
+@app.function(
+    image=purge_image,
+    secrets=[modal.Secret.from_name("snoutbook-firebase")],
+    # 03:15 in India, after purge_deleted, so tonight's deletes already count.
+    schedule=modal.Cron("45 21 * * *"),
+    cpu=0.25,
+    memory=512,
+    timeout=600,
+    retries=0,
+)
+def recount_scores():
+    """Recount the pack board from its records (ADR-0031)."""
+    _use_firebase_secret()
+    import firebase_admin
+    from firebase_admin import firestore
+    from recount_scores import recount_scores as run
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+    run(firestore.client(), dry_run=not RECOUNT_LIVE)

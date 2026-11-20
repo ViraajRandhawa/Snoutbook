@@ -92,6 +92,16 @@ class Match(BaseModel):
     candidates: list[Candidate] = Field(default_factory=list)
 
 
+class MeetSlip(BaseModel):
+    """What a meet earned: the slip the app shows under the result (ADR-0031)."""
+
+    model_config = _CAMEL
+
+    dog_id: str = Field(alias="dogId")
+    points: int
+    first: bool
+
+
 class AnalyzeResponse(BaseModel):
     """200 body of POST /v1/analyze. ``breed`` is omitted on breed-stage failure
     (response_model_exclude_none on the route), never faking a guess."""
@@ -102,6 +112,8 @@ class AnalyzeResponse(BaseModel):
     breed: Breed | None = None
     match: Match
     pipeline_version: str = Field(alias="pipelineVersion")
+    # Present only when this scan earned a meet on the pack board (ADR-0031).
+    meet: MeetSlip | None = None
 
 
 class IndexRequest(BaseModel):
@@ -139,3 +151,32 @@ class DeleteDogResponse(BaseModel):
 
     deleted: bool
     held_for_review: bool = Field(default=False, alias="heldForReview")
+
+
+class MeetRequest(BaseModel):
+    """POST /v1/meets body: "yes, that's them" on a "Could this be…?" result."""
+
+    model_config = _CAMEL
+
+    dog_id: str = Field(alias="dogId", min_length=1, max_length=128)
+
+
+class MeetResponse(BaseModel):
+    """``meet`` is null when nothing was earned (not offered, expired, your own
+    dog, or met before): one answer, so it says nothing about why."""
+
+    meet: MeetSlip | None
+
+
+class BoardMeRequest(BaseModel):
+    """PUT /v1/board/me body."""
+
+    model_config = _CAMEL
+
+    show_name: bool = Field(alias="showName")
+
+
+class BoardMeResponse(BaseModel):
+    model_config = _CAMEL
+
+    show_name: bool = Field(alias="showName")

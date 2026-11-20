@@ -104,11 +104,16 @@ class _Harness {
   }
 
   /// A scan sent to the server, located the way the screen locates it.
-  Future<ScanResult?> scanAt({String? geohash, bool askLocation = true}) async {
+  Future<ScanResult?> scanAt({
+    String? geohash,
+    bool askLocation = true,
+    ScanSource source = ScanSource.camera,
+  }) async {
     await container.read(scanControllerProvider.notifier).analyze(
           _photo,
           geohash: geohash,
           askLocation: askLocation,
+          source: source,
           forceServer: true,
         );
     return container.read(scanControllerProvider).value;
@@ -216,6 +221,35 @@ void main() {
       await h.scanAt(askLocation: false);
       expect(here.asked, 0);
       expect(h.sent.single, isNot(contains('name="geohash"')));
+    });
+  });
+
+  // ADR-0031: only a camera scan can record a meet on the pack board, and the
+  // service counts a missing field as camera, so the app always says which.
+  group('scan source', () {
+    test('a camera scan says source=camera', () async {
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog));
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      expect(h.sent.single, contains('name="source"'));
+      expect(h.sent.single, matches(RegExp(r'name="source"\r\n\r\ncamera')));
+    });
+
+    test('a gallery photo says source=gallery', () async {
+      final h = _Harness(const DogCheck(verdict: DogVerdict.noDog));
+      addTearDown(h.container.dispose);
+      await h.scanAt(askLocation: false, source: ScanSource.gallery);
+      expect(h.sent.single, matches(RegExp(r'name="source"\r\n\r\ngallery')));
+    });
+
+    test('a phone-checked crop still says where it came from', () async {
+      final h = _Harness(
+        const DogCheck(verdict: DogVerdict.dog, box: _box),
+        crop: ScanUpload(jpeg: _cropBytes, clientDetection: '{}'),
+      );
+      addTearDown(h.container.dispose);
+      await h.scan();
+      expect(h.sent.single, matches(RegExp(r'name="source"\r\n\r\ncamera')));
     });
   });
 }
