@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/location/location_service.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -49,22 +48,11 @@ class RegisterController extends AsyncNotifier<void> {
         return draftId;
       }
 
-      // Asked for here rather than earlier in the wizard so an abandoned draft
-      // never triggers a permission prompt, and so the reading describes where
-      // the dog actually was. A refusal or a device with location off yields
-      // null and the dog registers exactly as before — location never gates
-      // registration (F-003 AC2's "nothing blocks the wizard" spirit).
-      final geohash =
-          draft.geohash ?? await ref.read(locationServiceProvider).currentGeohash();
+      // The dog's place is the one picked in the wizard, never where the
+      // phone is at this moment (round 3: people register dogs they are not
+      // standing next to).
       final id = await dogs.registerDog(
-        DogDraft(
-          details: draft.details,
-          bodyPhotos: draft.bodyPhotos,
-          geohash: geohash,
-          pinCell: draft.pinCell,
-          dogId: draftId,
-          keyFrame: draft.keyFrame,
-        ),
+        draft,
         registeredBy: user.uid,
         onPhotoSaved: (saved, total) =>
             progress.set((saved: saved, total: total)),

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
+import '../../core/location/geohash.dart' show kGeohashPrecision;
 import '../../core/images/key_frame.dart';
 import '../ai_client/ai_client.dart';
 import '../map/map_pin.dart';
@@ -27,6 +28,7 @@ class DogDetails {
     this.temperamentTags = const [],
     this.notes,
     this.areaLabel,
+    this.city,
     this.breedLabel,
     this.kind,
   });
@@ -39,6 +41,9 @@ class DogDetails {
   final List<String> temperamentTags;
   final String? notes;
   final String? areaLabel;
+
+  /// The town or city the area is in (round 3), so the area can be found.
+  final String? city;
 
   /// The breed the registrant settled on — a slug from `kBreedDisplayNames`,
   /// pre-filled from the AI's estimate but owned by the person (F-009).
@@ -63,6 +68,7 @@ class DogDraft {
     this.bodyPhotos = const [],
     this.geohash,
     this.pinCell,
+    this.homeSource,
     this.dogId,
     this.keyFrame,
   });
@@ -89,6 +95,10 @@ class DogDraft {
   /// Where to put the dog on the map, already reduced to its kind's cell
   /// (geohash-7 street, geohash-6 pet), or null to leave it off (ADR-0023).
   final String? pinCell;
+
+  /// How the place was set (`HomeSource`: area, pin or here), stored as the
+  /// dog's `homeSource` with [geohash].
+  final String? homeSource;
 }
 
 const _idChars =
@@ -143,7 +153,17 @@ abstract class DogRepository {
 
   /// Registrant edit (F-006): rewrites the identity fields. A map pin follows
   /// in the same batch: renamed with the dog, removed if the kind changes.
-  Future<void> updateDetails(String dogId, DogDetails details);
+  /// A new [place] (round 3) moves the dog's ~5 km area and, if the dog is on
+  /// the map with the same kind, its pin.
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place});
+
+  /// The one-time fix-up of an older dog's place (round 3): [place] found
+  /// from its area text, or null when the owner says the place it has is
+  /// right (stored as `homeSource: checked`). Owner only, like any edit.
+  /// [areaLabel] and [city], when given, replace the dog's area words too.
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city});
 
   /// Adds body photos from the profile's edit mode (F-006 / F-004).
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
@@ -174,6 +194,19 @@ abstract class DogRepository {
   Stream<List<Dog>> watchRemovedDogs(String uid);
 }
 
+/// Where a dog lives, as the location picker set it: the cell at the dog's
+/// pin precision and how it was set (`HomeSource`). Only the first five
+/// characters go on the public dog document; the full cell only on the map
+/// pin, which signed-in people alone can read.
+class HomePlace {
+  const HomePlace({required this.cell, required this.source});
+
+  final String cell;
+  final String source;
+
+  String get geohash => cell.substring(0, kGeohashPrecision);
+}
+
 /// The real repository — the only layer that talks to Firestore for dogs.
 /// Returns domain [Dog]s, never `DocumentSnapshot`s (frontend.md). AI-written
 /// `breedEstimate`/embeddings are never touched here (rules deny them anyway).
@@ -198,6 +231,7 @@ class FirestoreDogRepository implements DogRepository {
         'temperamentTags': d.temperamentTags,
         if (d.areaLabel != null && d.areaLabel!.isNotEmpty)
           'areaLabel': d.areaLabel,
+        if (d.city != null && d.city!.isNotEmpty) 'city': d.city,
         if (d.notes != null && d.notes!.isNotEmpty) 'notes': d.notes,
         if (d.breedLabel != null && d.breedLabel!.isNotEmpty)
           'breedLabel': d.breedLabel,
@@ -275,6 +309,8 @@ class FirestoreDogRepository implements DogRepository {
       ..._detailFields(draft.details),
       'status': 'active',
       if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
+      if (draft.geohash != null && draft.homeSource != null)
+        'homeSource': draft.homeSource,
       // Denormalized hero for list cards; the full gallery lives in photo docs.
       // A *thumbnail*, never the full photo — see BUG-015 and `makeThumbnail`.
       // The old comment here claimed the full photo could fail the batch
@@ -370,7 +406,8 @@ class FirestoreDogRepository implements DogRepository {
   }
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) async {
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {
     final pinRef = _db.collection('mapPins').doc(dogId);
     final docs = await Future.wait([pinRef.get(), _dogs.doc(dogId).get()]);
     final pin = docs[0].data();
@@ -383,23 +420,88 @@ class FirestoreDogRepository implements DogRepository {
       // An emptied optional field is removed, not left stale.
       if (details.areaLabel == null || details.areaLabel!.isEmpty)
         'areaLabel': FieldValue.delete(),
+      if (details.city == null || details.city!.isEmpty)
+        'city': FieldValue.delete(),
       if (details.notes == null || details.notes!.isEmpty)
         'notes': FieldValue.delete(),
       if (details.breedLabel == null || details.breedLabel!.isEmpty)
         'breedLabel': FieldValue.delete(),
+      if (place != null) ...{
+        'approxLocation': {'geohash': place.geohash},
+        'homeSource': place.source,
+      },
     });
 
     // The rules refuse a dog edit that leaves its pin out of step. A new kind
     // takes the dog off the map (the cell size differs; the registrant puts it
-    // back where they stand). A new name renames the pin, keeping its cell
-    // and time, and its thumbnail is made again from the current hero.
+    // back from the profile). A new name renames the pin, keeping its cell
+    // and time, and its thumbnail is made again from the current hero. A new
+    // place moves the pin there, as a fresh placing.
     if (pin != null) {
+      final kind = details.kind ?? DogKind.parse(pin['kind']);
       if (details.kind != null && details.kind!.name != pin['kind']) {
         batch.delete(pinRef);
+      } else if (place != null &&
+          kind != null &&
+          place.cell.length == kind.pinPrecision &&
+          place.cell != pin['cell']) {
+        final thumb =
+            mapThumbFromHero(docs[1].data()?['photoBase64'] as String?);
+        batch.set(
+            pinRef,
+            newPinFields(
+                cell: place.cell,
+                kind: kind,
+                name: details.name,
+                now: DateTime.now(),
+                thumb: thumb));
       } else {
         final thumb =
             mapThumbFromHero(docs[1].data()?['photoBase64'] as String?);
         batch.update(pinRef, {'name': details.name, 'thumb': ?thumb});
+      }
+    }
+    await batch.commit();
+  }
+
+  @override
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {
+    final dogRef = _dogs.doc(dogId);
+    if (place == null) {
+      await dogRef.update({
+        'homeSource': HomeSource.checked,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+    final pinRef = _db.collection('mapPins').doc(dogId);
+    final docs = await Future.wait([pinRef.get(), dogRef.get()]);
+    final pin = docs[0].data();
+    final dog = docs[1].data() ?? const <String, dynamic>{};
+    final batch = _db.batch()
+      ..update(dogRef, {
+        'approxLocation': {'geohash': place.geohash},
+        'homeSource': place.source,
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (areaLabel != null)
+          'areaLabel': areaLabel.isEmpty ? FieldValue.delete() : areaLabel,
+        if (city != null) 'city': city.isEmpty ? FieldValue.delete() : city,
+      });
+    // An older pin sits where the phone was when it was placed. Move it to
+    // the place found, at the pin's own precision.
+    final kind = DogKind.parse(pin?['kind']);
+    if (pin != null && kind != null && place.cell.length >= kind.pinPrecision) {
+      final cell = place.cell.substring(0, kind.pinPrecision);
+      if (cell != pin['cell']) {
+        batch.set(
+            pinRef,
+            newPinFields(
+                cell: cell,
+                kind: kind,
+                name: dog['name'] as String? ?? pin['name'] as String,
+                now: DateTime.now(),
+                thumb: mapThumbFromHero(dog['photoBase64'] as String?)));
       }
     }
     await batch.commit();

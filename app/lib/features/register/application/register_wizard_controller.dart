@@ -35,6 +35,10 @@ class WizardState {
     this.temperamentTags = const [],
     this.notes = '',
     this.areaLabel = '',
+    this.city = '',
+    this.homeCell,
+    this.homeSource,
+    this.placeReady = false,
     this.breedLabel,
     this.breedSuggestion,
     this.breedSuggestionLoading = false,
@@ -86,6 +90,14 @@ class WizardState {
   final List<String> temperamentTags;
   final String notes;
   final String areaLabel;
+  final String city;
+
+  /// Where the dog lives, as the location picker reports it: the cell at the
+  /// kind's precision (the map pin, and its first five characters the ~5 km
+  /// area), how it was set (`HomeSource`), and whether it can be saved.
+  final String? homeCell;
+  final String? homeSource;
+  final bool placeReady;
 
   /// The breed the registrant is going with — a slug from
   /// [kBreedDisplayNames], or null while nothing has been chosen or suggested.
@@ -125,7 +137,8 @@ class WizardState {
         // At least one photo: a profile the scanner can't recognize anyone
         // from isn't an identity. 2–5 recommended in UI copy.
         WizardStep.photos => bodyPhotos.isNotEmpty,
-        WizardStep.details => nameValid && notesValid && kind != null,
+        WizardStep.details =>
+          nameValid && notesValid && kind != null && placeReady,
         WizardStep.confirm => true,
       };
 
@@ -136,10 +149,10 @@ class WizardState {
 
   bool get notesValid => notes.trim().length <= 280;
 
-  /// The draft to register. [pinCell] is the map cell, found at submit time;
-  /// its first five characters are also the dog's ~5 km area, so one fix
-  /// serves both.
-  DogDraft toDraft({String? pinCell}) => DogDraft(
+  /// The draft to register. The place from the picker is the map pin (if
+  /// the dog goes on the map), and its first five characters the dog's ~5 km
+  /// area, so one place serves both.
+  DogDraft toDraft() => DogDraft(
         details: DogDetails(
           name: name.trim(),
           sex: sex,
@@ -149,6 +162,7 @@ class WizardState {
           temperamentTags: temperamentTags,
           notes: notes.trim().isEmpty ? null : notes.trim(),
           areaLabel: areaLabel.trim().isEmpty ? null : areaLabel.trim(),
+          city: city.trim().isEmpty ? null : city.trim(),
           // Only a label this build recognises is persisted — the write path
           // must never be the thing that puts an unjoinable breed on a dog.
           breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
@@ -161,8 +175,13 @@ class WizardState {
             if (i != keyIndex) bodyPhotos[i],
         ],
         keyFrame: effectiveKeyFrame,
-        pinCell: onMap ? pinCell : null,
-        geohash: pinCell?.substring(0, kGeohashPrecision),
+        // A kind change re-reports the place at the new precision; until it
+        // does, a longer cell is cut down and a shorter one is no pin.
+        pinCell: onMap && homeCell != null && homeCell!.length >= kind!.pinPrecision
+            ? homeCell!.substring(0, kind!.pinPrecision)
+            : null,
+        geohash: homeCell?.substring(0, kGeohashPrecision),
+        homeSource: homeCell == null ? null : homeSource,
         dogId: draftId.isEmpty ? null : draftId,
       );
 
@@ -177,6 +196,11 @@ class WizardState {
     List<String>? temperamentTags,
     String? notes,
     String? areaLabel,
+    String? city,
+    String? homeCell,
+    String? homeSource,
+    bool? placeReady,
+    bool resetHome = false,
     String? breedLabel,
     BreedSuggestion? breedSuggestion,
     bool? breedSuggestionLoading,
@@ -200,6 +224,10 @@ class WizardState {
         temperamentTags: temperamentTags ?? this.temperamentTags,
         notes: notes ?? this.notes,
         areaLabel: areaLabel ?? this.areaLabel,
+        city: city ?? this.city,
+        homeCell: resetHome ? homeCell : (homeCell ?? this.homeCell),
+        homeSource: resetHome ? homeSource : (homeSource ?? this.homeSource),
+        placeReady: placeReady ?? this.placeReady,
         breedLabel: breedLabel ?? this.breedLabel,
         breedSuggestion: breedSuggestion ?? this.breedSuggestion,
         breedSuggestionLoading:
@@ -333,7 +361,24 @@ class RegisterWizardController extends Notifier<WizardState> {
   void setEarNotch(String v) => state = state.copyWith(earNotch: v);
   void setCollar(String v) => state = state.copyWith(collar: v);
   void setNotes(String v) => state = state.copyWith(notes: v);
-  void setAreaLabel(String v) => state = state.copyWith(areaLabel: v);
+
+  /// What the location picker reports. A place without a source is the one
+  /// already held (the picker re-opened on it), so its source stays.
+  void setPlace({
+    required String areaLabel,
+    required String city,
+    required String? cell,
+    required String? source,
+    required bool ready,
+  }) =>
+      state = state.copyWith(
+        areaLabel: areaLabel,
+        city: city,
+        resetHome: true,
+        homeCell: cell,
+        homeSource: cell == null ? null : (source ?? state.homeSource),
+        placeReady: ready,
+      );
 
   /// A new kind brings back that kind's map default: a pet never inherits a
   /// "show" that was meant for a street dog.
