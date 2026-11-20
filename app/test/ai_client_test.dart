@@ -216,6 +216,56 @@ void main() {
     expect(result.outcome, ScanOutcome.rejected);
     expect(result.rejectionReason, RejectionReason.noDog);
   });
+
+  group('deleteDog (ADR-0030)', () {
+    AiClient client(http.Response Function(http.Request) reply,
+            {List<http.Request>? seen}) =>
+        AiClient(
+          MockClient((req) async {
+            seen?.add(req);
+            return reply(req);
+          }),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+          _StubAuthRepository(),
+        );
+
+    test('sends an authorised DELETE and reads heldForReview', () async {
+      final seen = <http.Request>[];
+      final held = await client(
+          (_) => http.Response('{"deleted":true,"heldForReview":true}', 200),
+          seen: seen).deleteDog('d1');
+      expect(held, isTrue);
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.toString(), 'https://ai.example/v1/dogs/d1');
+      expect(seen.single.headers['Authorization'], startsWith('Bearer '));
+    });
+
+    test('a 404 is "already gone", which is success', () async {
+      expect(await client((_) => http.Response('{}', 404)).deleteDog('d1'),
+          isFalse);
+    });
+
+    test('any other failure throws, so the owner is told', () async {
+      expect(client((_) => http.Response('{}', 500)).deleteDog('d1'),
+          throwsA(isA<AiClientException>()));
+    });
+
+    test('archive drops the dog from search, and a failure stays silent',
+        () async {
+      final seen = <http.Request>[];
+      await client((_) => http.Response('{}', 500), seen: seen)
+          .dropFromSearch('d1');
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.toString(), 'https://ai.example/v1/dogs/d1/index');
+    });
+
+    test('with no AI service configured it throws instead of pretending',
+        () async {
+      final ai = AiClient(MockClient((_) async => http.Response('{}', 200)),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: ''), _StubAuthRepository());
+      expect(ai.deleteDog('d1'), throwsA(isA<AiClientException>()));
+    });
+  });
 }
 
 class _StubAuthRepository implements AuthRepository {

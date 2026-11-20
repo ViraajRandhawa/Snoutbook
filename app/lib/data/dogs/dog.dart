@@ -148,14 +148,10 @@ class Dog {
 
   bool get isArchived => status == 'archived';
 
-  /// When the owner removed the dog ("Remove dog", round 2). The purge job
-  /// deletes its photos and comments 30 days later; the owner can restore it
-  /// until then. Null for active dogs and for dogs archived before the stamp
-  /// existed (never purged automatically).
+  /// When the owner archived the dog (ADR-0030). It stays archived until they
+  /// restore or delete it. Null for active dogs and for dogs archived before
+  /// the stamp existed.
   final DateTime? archivedAt;
-
-  /// The day a removed dog's photos and comments go for good, if it has one.
-  DateTime? get purgeAt => archivedAt?.add(const Duration(days: 30));
 
   /// The one temperament tag with safety semantics (S-08 caution banner).
   bool get hasAvoidTag => temperamentTags.contains('avoid');

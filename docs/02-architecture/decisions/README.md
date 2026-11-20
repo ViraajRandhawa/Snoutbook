@@ -34,7 +34,8 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0024](ADR-0024-ai-on-modal-photos-inline.md) | AI service on Modal (one container, hourly spend guard, card never charged); photos inline in Firestore while Storage is down | Accepted |
 | [ADR-0025](ADR-0025-on-device-dog-check.md) | The phone finds the dog first (Apple Vision: dog, size, blur, face point); scans skip the server detector with a checked client box; indexing always runs the server detector | Proposed |
 | [ADR-0026](ADR-0026-map-v2-picker-clusters.md) | Map v2: location picker on the phone geocoder (cell out, exact point stays), photo pins clustered at every zoom from ≤6 cached prefix queries, profile in a sheet over the map | Accepted |
-| [ADR-0027](ADR-0027-archived-dog-purge.md) | A dog its owner removed is deleted for good 30 days later by a daily Modal job (Admin SDK); comments under an open report, and a dog with one, are held (tombstone); dry run until `PURGE_LIVE` | Accepted |
+| [ADR-0027](ADR-0027-archived-dog-purge.md) | A dog its owner removed is deleted for good 30 days later by a daily Modal job (Admin SDK); comments under an open report, and a dog with one, are held (tombstone); dry run until `PURGE_LIVE` | Superseded by [ADR-0030](ADR-0030-delete-for-good-and-archive.md) |
 | [ADR-0029](ADR-0029-scan-area-breed-first.md) | A scan searches dogs in its area and of a compatible breed first (ordering only, never a `high`), archived dogs never match, a gallery photo sends its own EXIF cell or none | Proposed |
+| [ADR-0030](ADR-0030-delete-for-good-and-archive.md) | Archive hides a dog from everyone but its owner (rules) and is kept until restored; Delete for good goes through `DELETE /v1/dogs/{dogId}` at once (index first, then Admin SDK); open reports still hold evidence; supersedes [ADR-0027](ADR-0027-archived-dog-purge.md), amends [ADR-0012](ADR-0012-public-read-dog-profiles.md) | Accepted |
 
-Next available number: **ADR-0030** (ADR-0028 is taken on `feat/map-route`).
+Next available number: **ADR-0031** (ADR-0028 is taken on `feat/map-route`).

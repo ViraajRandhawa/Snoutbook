@@ -889,9 +889,10 @@ async function main() {
       doc(db, 'dogs', 'dog-archived'),
       mapDog('Gone', 'street', { status: 'archived' })
     );
-    // Removed by their owner (round 2): one inside the 30-day window, one
-    // past it (the purge job hasn't run yet), and dog-archived above has no
-    // stamp at all (archived before the clock existed).
+    // Archived by their owner: recently, long ago (round 2 would have purged
+    // it at 30 days; ADR-0030 keeps archived dogs until restored or deleted),
+    // and dog-archived above has no stamp at all (archived before the stamp
+    // existed).
     await setDoc(
       doc(db, 'dogs', 'dog-removed-recent'),
       mapDog('Recent', 'street', {
@@ -1109,10 +1110,10 @@ async function main() {
   await expectDenied("a stranger cannot restore someone else's removed dog", () =>
     restore(bob, 'dog-removed-recent')
   );
-  await expectAllowed('the owner restores a dog within 30 days', () =>
+  await expectAllowed('the owner restores a recently archived dog', () =>
     restore(alice, 'dog-removed-recent')
   );
-  await expectDenied('no restore after 30 days (the purge owns it now)', () =>
+  await expectAllowed('the owner restores a dog archived long ago (no 30-day limit, ADR-0030)', () =>
     restore(alice, 'dog-removed-old')
   );
   await expectAllowed('a dog archived before the clock existed can be restored', () =>
@@ -1160,6 +1161,109 @@ async function main() {
     b.set(doc(alice, 'mapPins', dogRef.id), streetPin({ name: 'Laddu' }));
     return b.commit();
   });
+
+  console.log('\n— Archive and delete: who sees what (ADR-0030) —');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(
+      doc(db, 'dogs', 'dog-hidden'),
+      mapDog('Kalu', 'street', {
+        status: 'archived',
+        archivedAt: Timestamp.fromMillis(Date.now() - DAY),
+      })
+    );
+    await setDoc(doc(db, 'dogs', 'dog-hidden', 'photos', 'p1'), { type: 'body' });
+    await setDoc(doc(db, 'dogs', 'dog-hidden', 'comments', 'c1'), {
+      authorId: 'bob',
+      text: 'Seen near the gate',
+      createdAt: Timestamp.now(),
+    });
+    // What "Delete for good" leaves while an open report holds it back: a
+    // tombstone the Admin SDK wrote, naming nobody.
+    await setDoc(doc(db, 'dogs', 'dog-tombstone'), {
+      status: 'deleted',
+      deletedBy: 'alice',
+      deletedAt: Timestamp.now(),
+      purgeHeldAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'dogs', 'dog-tombstone', 'comments', 'c1'), {
+      authorId: 'bob',
+      text: 'Reported comment',
+      createdAt: Timestamp.now(),
+    });
+  });
+  await expectAllowed('the owner reads their archived dog (their Archive list)', () =>
+    getDoc(doc(alice, 'dogs', 'dog-hidden'))
+  );
+  await expectDenied("a stranger cannot read someone else's archived dog", () =>
+    getDoc(doc(bob, 'dogs', 'dog-hidden'))
+  );
+  await expectDenied('signed out cannot read an archived dog', () =>
+    getDoc(doc(anon, 'dogs', 'dog-hidden'))
+  );
+  await expectAllowed('the owner sees their archived dog\'s photos', () =>
+    getDoc(doc(alice, 'dogs', 'dog-hidden', 'photos', 'p1'))
+  );
+  await expectDenied("a stranger cannot read an archived dog's photos", () =>
+    getDoc(doc(bob, 'dogs', 'dog-hidden', 'photos', 'p1'))
+  );
+  await expectDenied("signed out cannot list an archived dog's photos", () =>
+    getDocs(collection(anon, 'dogs', 'dog-hidden', 'photos'))
+  );
+  await expectAllowed("the owner reads their archived dog's comments", () =>
+    getDocs(collection(alice, 'dogs', 'dog-hidden', 'comments'))
+  );
+  await expectDenied("a stranger cannot read an archived dog's comments", () =>
+    getDocs(collection(bob, 'dogs', 'dog-hidden', 'comments'))
+  );
+  await expectDenied('nobody reads a deleted dog, not even its former owner', () =>
+    getDoc(doc(alice, 'dogs', 'dog-tombstone'))
+  );
+  await expectDenied("nobody reads a deleted dog's held comments through the dog", () =>
+    getDocs(collection(alice, 'dogs', 'dog-tombstone', 'comments'))
+  );
+  await expectAllowed('a missing dog reads as not found, not denied', () =>
+    getDoc(doc(bob, 'dogs', 'no-such-dog'))
+  );
+  await expectAllowed('the public dog list (status == active) still works', () =>
+    getDocs(query(collection(anon, 'dogs'), where('status', '==', 'active')))
+  );
+  await expectDenied('an unfiltered dog list is refused (it could hold hidden dogs)', () =>
+    getDocs(collection(bob, 'dogs'))
+  );
+  await expectAllowed("the owner's Archive query (registeredBy + archived) works", () =>
+    getDocs(
+      query(
+        collection(alice, 'dogs'),
+        where('registeredBy', '==', 'alice'),
+        where('status', '==', 'archived')
+      )
+    )
+  );
+  await expectAllowed("the owner's query on registeredBy alone works (account deletion)", () =>
+    getDocs(query(collection(alice, 'dogs'), where('registeredBy', '==', 'alice')))
+  );
+  await expectDenied("a stranger cannot query someone else's Archive", () =>
+    getDocs(
+      query(
+        collection(bob, 'dogs'),
+        where('registeredBy', '==', 'alice'),
+        where('status', '==', 'archived')
+      )
+    )
+  );
+  await expectAllowed('a comment author still finds their own comments (account deletion)', () =>
+    getDocs(query(collectionGroup(bob, 'comments'), where('authorId', '==', 'bob')))
+  );
+  await expectDenied("a collection-group query cannot read other people's comments", () =>
+    getDocs(query(collectionGroup(alice, 'comments'), where('authorId', '==', 'bob')))
+  );
+  await expectDenied('the app cannot mark a dog deleted (only the AI service can)', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-hidden'), {
+      status: 'deleted',
+      updatedAt: serverTimestamp(),
+    })
+  );
 
   // Where the dog lives (round 3): city words and how the place was set.
   console.log('\n— Where the dog lives —');
