@@ -1,0 +1,33 @@
+import 'dart:async';
+
+import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/board/pack_board.dart';
+
+/// The pack board in memory: [rows] answer every board query (sorted and
+/// capped like Firestore would), [mine] is the signed-in person's score.
+class FakeBoardRepository implements BoardRepository {
+  FakeBoardRepository({this.rows = const [], this.mine});
+
+  final List<BoardRow> rows;
+  final Score? mine;
+  final queries = <(BoardPeriod, BoardMetric, String)>[];
+
+  @override
+  Stream<Score?> watchScore(String uid) => Stream.value(mine);
+
+  @override
+  Future<List<BoardRow>> top(
+    BoardPeriod period,
+    BoardMetric metric, {
+    required String week,
+  }) async {
+    queries.add((period, metric, week));
+    final out = [
+      for (final r in rows)
+        if (r.score.value(period, metric, week) > 0) r,
+    ]..sort((a, b) => b.score
+        .value(period, metric, week)
+        .compareTo(a.score.value(period, metric, week)));
+    return out.take(boardSize).toList();
+  }
+}

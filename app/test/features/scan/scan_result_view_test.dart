@@ -77,12 +77,18 @@ Widget _app(
   );
 }
 
-Widget _view(ScanResult result, {VoidCallback? onReset, Widget? extra}) =>
+Widget _view(
+  ScanResult result, {
+  VoidCallback? onReset,
+  Widget? extra,
+  Future<MeetSlip?> Function(String dogId)? onConfirmMeet,
+}) =>
     ScanResultView(
       photo: _photo,
       result: result,
       onReset: onReset ?? () {},
       rejectedAction: extra,
+      onConfirmMeet: onConfirmMeet,
     );
 
 ScanResult _result(
@@ -396,6 +402,73 @@ void main() {
       expect(find.text('Reading their face and coat…'), findsOneWidget);
       expect(find.text('Looking for the dog…'), findsNothing);
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('the pack board slip', () {
+    testWidgets('a meet shows what it earned', (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(ScanResult(
+        outcome: ScanOutcome.match,
+        matchedDog: _fofo,
+        score: 0.82,
+        meet: const MeetSlip(dogId: 'k7qm2xab', points: 15, first: true),
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('+15'), findsOneWidget);
+      expect(find.text('You’re the first to meet Fofo'), findsOneWidget);
+    });
+
+    testWidgets('met before or your own dog: no slip, just the result',
+        (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(
+        _result(ScanOutcome.match, dog: _fofo, score: 0.82),
+        onConfirmMeet: (_) async => null,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('+'), findsNothing);
+      expect(find.textContaining('Yes, it’s'), findsNothing);
+    });
+
+    testWidgets('"Yes, it’s Fofo" on an unsure scan makes it a meet',
+        (tester) async {
+      _phone(tester);
+      final asked = <String>[];
+      await tester.pumpWidget(_app(_view(
+        _result(ScanOutcome.uncertain, dog: _fofo, score: 0.6),
+        onConfirmMeet: (id) async {
+          asked.add(id);
+          return MeetSlip(dogId: id, points: 5, first: false);
+        },
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes, it’s Fofo'));
+      await tester.pumpAndSettle();
+      expect(asked, ['k7qm2xab']);
+      expect(find.text('+5'), findsOneWidget);
+      expect(find.text('You met Fofo'), findsOneWidget);
+    });
+
+    testWidgets('a confirmation that earns nothing just says thanks',
+        (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(
+        _result(ScanOutcome.uncertain, dog: _fofo, score: 0.6),
+        onConfirmMeet: (_) async => null,
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes, it’s Fofo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thanks. No points for this one.'), findsOneWidget);
+    });
+
+    testWidgets('a gallery scan does not ask', (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(
+          _view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.6))));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Yes, it’s'), findsNothing);
     });
   });
 }

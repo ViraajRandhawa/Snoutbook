@@ -374,6 +374,60 @@ class AiClient {
     return body['heldForReview'] == true;
   }
 
+  /// "Yes, it's them" on a "Could this be…?" result (ADR-0031, api-spec.md
+  /// `POST /v1/meets`). Returns the meet it earned, or null when it earned
+  /// nothing (met before, your own dog, or the scan is over ten minutes old).
+  /// Throws [AiClientException] when the service can't be reached.
+  Future<MeetSlip?> confirmMeet(String dogId, {int warmupAttempt = 0}) async {
+    final response = await _sendJson(
+      'POST',
+      '/v1/meets',
+      {'dogId': dogId},
+    );
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return confirmMeet(dogId, warmupAttempt: warmupAttempt + 1);
+    }
+    if (response.statusCode != 200) {
+      throw AiClientException('Meet failed (${response.statusCode})');
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return MeetSlip.fromJson(body['meet']);
+  }
+
+  /// Show or hide the caller's name on the pack board (`PUT /v1/board/me`).
+  Future<void> setShowName(bool show, {int warmupAttempt = 0}) async {
+    final response = await _sendJson('PUT', '/v1/board/me', {'showName': show});
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return setShowName(show, warmupAttempt: warmupAttempt + 1);
+    }
+    if (response.statusCode != 200) {
+      throw AiClientException('Name setting failed (${response.statusCode})');
+    }
+  }
+
+  Future<http.Response> _sendJson(
+    String method,
+    String path,
+    Map<String, Object?> body,
+  ) async {
+    if (_envConfig.aiBaseUrl.isEmpty) {
+      throw const AiClientException('AI service not configured');
+    }
+    final token = await _authRepository.idToken();
+    if (token == null) throw const AiClientException('Not signed in');
+    final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(body);
+    try {
+      return await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
+  }
+
   RejectionReason _mapRejectionReason(_AiError? error) {
     return switch (error?.code) {
       'NO_DOG_DETECTED' => RejectionReason.noDog,
@@ -411,7 +465,10 @@ class AiClient {
       final spokenBand = i == 0
           ? band
           : (band == ScanBand.high ? ScanBand.mid : band);
+      final meet = MeetSlip.fromJson(body['meet']);
       return ScanResult(
+        // Only for the dog it was earned on (always the top candidate).
+        meet: meet != null && meet.dogId == dog.id ? meet : null,
         outcome: switch (spokenBand) {
           ScanBand.high => ScanOutcome.match,
           ScanBand.mid => ScanOutcome.uncertain,

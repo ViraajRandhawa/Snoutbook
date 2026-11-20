@@ -91,6 +91,7 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
     await _deleteComments(uid);
 
     onProgress?.call(DeletionStep.profile);
+    await _deleteBoard(uid);
     await _deleteProfile(uid);
 
     // Irreversible, and only now that everything above has succeeded.
@@ -167,6 +168,19 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   /// `users/{uid}` last of the Firestore work: while it exists, attribution
   /// still resolves, so an interrupted run leaves the app coherent rather than
   /// showing dogs owned by a profile that has already vanished.
+  /// The person's pack-board records (ADR-0031): their meets, their adds and
+  /// their score. Other people's meets of dogs they added stay with those
+  /// people; the de-attributed dogs simply stop earning anyone the +3.
+  Future<void> _deleteBoard(String uid) async {
+    for (final name in const ['meets', 'adds']) {
+      final snap = await _db.collection(name).where('uid', isEqualTo: uid).get();
+      for (final d in snap.docs) {
+        await d.reference.delete();
+      }
+    }
+    await _db.collection('scores').doc(uid).delete();
+  }
+
   Future<void> _deleteProfile(String uid) async {
     final user = _db.collection('users').doc(uid);
     final blocks = await user.collection('blocks').get();

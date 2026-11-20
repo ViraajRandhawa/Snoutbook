@@ -161,6 +161,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                         state: state,
                         onReset: _reset,
                         onCheckAnyway: _checkAnyway,
+                        // Only a camera scan can be a meet (ADR-0031).
+                        onConfirmMeet: _where.source == ScanSource.camera
+                            ? ref.read(aiClientProvider).confirmMeet
+                            : null,
                       ),
               ),
             ],
@@ -177,12 +181,14 @@ class _ScanBody extends StatelessWidget {
     required this.state,
     required this.onReset,
     required this.onCheckAnyway,
+    this.onConfirmMeet,
   });
 
   final Uint8List photo;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
   final VoidCallback onCheckAnyway;
+  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
 
   @override
   Widget build(BuildContext context) {
@@ -202,6 +208,7 @@ class _ScanBody extends StatelessWidget {
               photo: photo,
               result: result,
               onReset: onReset,
+              onConfirmMeet: onConfirmMeet,
               // The phone's own check can miss a dog the service would find
               // (ADR-0025), so its "no" can be overruled.
               rejectedAction: result.checkedOnDevice

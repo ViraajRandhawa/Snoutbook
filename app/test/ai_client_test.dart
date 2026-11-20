@@ -52,6 +52,8 @@ Future<ScanResult> _analyze(
 }
 
 void main() {
+  _packBoardTests();
+
   test('high band asserts a match', () async {
     final result = await _analyze(
       _body('high', [('a', 0.91)]),
@@ -264,6 +266,64 @@ void main() {
       final ai = AiClient(MockClient((_) async => http.Response('{}', 200)),
           const EnvConfig(env: AppEnv.dev, aiBaseUrl: ''), _StubAuthRepository());
       expect(ai.deleteDog('d1'), throwsA(isA<AiClientException>()));
+    });
+  });
+}
+
+void _packBoardTests() {
+  AiClient ai(MockClient client) => AiClient(
+        client,
+        const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+        _StubAuthRepository(),
+      );
+
+  group('the pack board', () {
+    test('a meet the scan earned rides on the result', () async {
+      final body = jsonDecode(_body('high', [('a', 0.82)])) as Map<String, dynamic>;
+      body['meet'] = {'dogId': 'a', 'points': 15, 'first': true};
+      final result = await _analyze(jsonEncode(body), known: [_dog('a')]);
+      expect(result.meet?.points, 15);
+      expect(result.meet?.first, isTrue);
+    });
+
+    test('no meet in the reply, no slip', () async {
+      final result =
+          await _analyze(_body('high', [('a', 0.82)]), known: [_dog('a')]);
+      expect(result.meet, isNull);
+    });
+
+    test('a meet for a dog this phone fell past is not shown on another',
+        () async {
+      final body =
+          jsonDecode(_body('high', [('x', 0.82), ('a', 0.7)])) as Map<String, dynamic>;
+      body['meet'] = {'dogId': 'x', 'points': 5, 'first': false};
+      final result = await _analyze(jsonEncode(body), known: [_dog('a')]);
+      expect(result.matchedDog?.id, 'a');
+      expect(result.meet, isNull);
+    });
+
+    test('"yes, it\'s them" posts the dog and reads the meet', () async {
+      late http.Request sent;
+      final client = MockClient((r) async {
+        sent = r;
+        return http.Response(
+            jsonEncode({'meet': {'dogId': 'a', 'points': 5, 'first': false}}), 200);
+      });
+      final meet = await ai(client).confirmMeet('a');
+      expect(sent.method, 'POST');
+      expect(sent.url.path, '/v1/meets');
+      expect(sent.headers['Authorization'], 'Bearer test-token');
+      expect(jsonDecode(sent.body), {'dogId': 'a'});
+      expect(meet?.points, 5);
+    });
+
+    test('nothing earned is null, a failure throws', () async {
+      final none = MockClient(
+          (_) async => http.Response(jsonEncode({'meet': null}), 200));
+      expect(await ai(none).confirmMeet('a'), isNull);
+      final down = MockClient((_) async => http.Response('', 500));
+      expect(() => ai(down).confirmMeet('a'), throwsA(isA<AiClientException>()));
+      expect(() => ai(down).setShowName(true), throwsA(isA<AiClientException>()));
     });
   });
 }
