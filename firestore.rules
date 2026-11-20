@@ -531,6 +531,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // --- The pack board (ADR-0031) -----------------------------------------
+    // Only the AI service writes points (Admin SDK, outside these rules): a
+    // client that could write a score could write any score. Scores are the
+    // board, so any signed-in person reads them; a score carries a name only
+    // when its person chose to show it. Meets and adds are a person's own
+    // record. Each person may delete their own, which account deletion does
+    // (F-014); the nightly recount then drops what no longer counts.
+    match /scores/{uid} {
+      allow read: if signedIn();
+      allow delete: if isUser(uid);
+      allow create, update: if false;
+    }
+    match /meets/{meetId} {
+      allow read, delete: if signedIn()
+                          && resource.data.uid == request.auth.uid;
+      allow create, update: if false;
+    }
+    match /adds/{dogId} {
+      allow read, delete: if signedIn()
+                          && resource.data.uid == request.auth.uid;
+      allow create, update: if false;
+    }
+    // "Could this be…?" offers: the service's own memory, nobody reads them.
+    match /pendingMeets/{uid} {
+      allow read, write: if false;
+    }
+
     // Everything else is closed until its schema + rules are designed.
     match /{document=**} {
       allow read, write: if false;
