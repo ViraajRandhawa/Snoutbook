@@ -21,6 +21,10 @@ _OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.g
 # --- a fake with the Admin SDK's shape --------------------------------------
 
 
+class AlreadyExists(Exception):
+    pass
+
+
 class FakeDB:
     def __init__(self) -> None:
         self.docs: dict[str, dict[str, Any]] = {}
@@ -115,8 +119,15 @@ class FakeBatch:
     def update(self, ref: FakeDoc, data: dict[str, Any]) -> None:
         self.ops.append(("update", ref.path, dict(data)))
 
+    def create(self, ref: FakeDoc, data: dict[str, Any]) -> None:
+        self.ops.append(("create", ref.path, dict(data)))
+
     def commit(self) -> None:
         assert len(self.ops) <= 500, "Firestore refuses more than 500 writes"
+        # All or nothing, like Firestore: a create of an existing doc fails the batch.
+        for kind, path, _ in self.ops:
+            if kind == "create" and path in self.db.docs:
+                raise AlreadyExists(path)
         for kind, path, data in self.ops:
             if kind == "delete":
                 self.db.docs.pop(path, None)

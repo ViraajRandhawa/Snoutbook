@@ -31,6 +31,7 @@ class ScanResult {
     this.serviceHadCandidates = false,
     this.others = const [],
     this.checkedOnDevice = false,
+    this.meet,
   });
 
   final ScanOutcome outcome;
@@ -66,6 +67,29 @@ class ScanResult {
   /// miss a dog the service would find, so such a result offers "Check it
   /// anyway", which sends the photo to the service.
   final bool checkedOnDevice;
+
+  /// What this scan earned on the pack board (ADR-0031), when it earned
+  /// anything: a confident camera scan of someone else's dog, met for the
+  /// first time. Null for everything else, which shows no slip at all.
+  final MeetSlip? meet;
+}
+
+/// A meet the service recorded: [points] it earned and whether this person is
+/// the first ever to meet the dog.
+class MeetSlip {
+  const MeetSlip({required this.dogId, required this.points, required this.first});
+
+  final String dogId;
+  final int points;
+  final bool first;
+
+  static MeetSlip? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final dogId = raw['dogId'];
+    final points = raw['points'];
+    if (dogId is! String || points is! num) return null;
+    return MeetSlip(dogId: dogId, points: points.toInt(), first: raw['first'] == true);
+  }
 }
 
 /// One dog the service ranked, as the scan result shows it.

@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../board/presentation/pack_board_section.dart';
 
 /// SETTINGS (S-11, F014-T1). Identity, display-name editing, sign out, version,
 /// the safety disclaimer, the privacy policy, terms and Grievance Officer
@@ -31,6 +32,11 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(AppSpace.l),
         children: [
+          // The pack board (ADR-0031) leads the You tab.
+          if (user != null) ...[
+            PackBoardSection(uid: user.uid),
+            const SizedBox(height: AppSpace.l),
+          ],
           _Section(
             title: 'You',
             child: Column(

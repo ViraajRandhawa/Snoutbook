@@ -160,6 +160,32 @@ Records only the owner may read. Document ID: `consent` (the only one allowed).
 
 **Writes/Reads:** owner only; create once, never update; delete with the account. It is not on `users/{userId}` because that document is readable by every signed-in user. The app also remembers the confirmation on the device, so start-up doesn't wait for this read.
 
+## scores/{uid}
+
+A person's pack-board numbers ([ADR-0031](decisions/ADR-0031-pack-board.md)). Written only by the AI service; read by any signed-in person; deletable by its owner.
+
+| Field | Type | Notes |
+|---|---|---|
+| `points`, `met`, `added` | int | All time |
+| `weekKey` | string | ISO week in India time, e.g. `2026-W47`; the week the `week*` numbers belong to |
+| `weekPoints`, `weekMet`, `weekAdded` | int | This week; an older `weekKey` reads as 0 |
+| `showName` | bool | Default `false` ("a neighbor") |
+| `name` | string? | Present only while `showName` is on |
+| `addDay`, `addDayCount` | string, int | The 20-adds-a-day cap |
+| `updatedAt` | timestamp | |
+
+## meets/{uid}_{dogId}
+
+`{ uid, dogId, at, week, first }`. One per person per dog, created (never overwritten) by the AI service. Readable and deletable by its `uid`. Deleted with the dog (`erase_dog`) and with the account.
+
+## adds/{dogId}
+
+`{ uid, dogId, at, week, day, counted }`. One per dog; `counted` is false past the day's cap. Readable and deletable by its `uid`.
+
+## pendingMeets/{uid}
+
+`{ dogIds, at }`: the candidates of the person's last "Could this be…?" camera scan, good for 10 minutes. Service only; no client access.
+
 ## Cloud Storage layout
 
 ```
@@ -172,11 +198,11 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). The pack board adds three `scores` composites: `weekKey` ASC with `weekPoints` / `weekMet` / `weekAdded` DESC; all time uses single-field indexes. Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins no longer expire ([ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)); only older builds' pins carry a TTL `expireAt`. An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion (updated 2026-11-21, round 3):** the owner either archives (hidden, kept, restore any time) or deletes for good: `DELETE /v1/dogs/{dogId}` on the AI service drops the dog's vectors from the index and erases everything under the dog, its map pin and the dog at once ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). Before that: a 30-day purge after Remove (ADR-0027, 2026-11-16), and before that no hard deletes in V1.
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.

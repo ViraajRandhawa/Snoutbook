@@ -2,7 +2,9 @@
 
 Contract: docs/02-architecture/api-spec.md#post-v1analyze. Multipart ``image``
 (JPEG <= 4 MB) + optional ``geohash`` soft signal, discarded after ranking (never
-stored by the service). ``response_model_exclude_none`` drops the breed block when
+stored by the service) + optional ``source`` (camera | gallery), which decides
+whether a confident match can be a meet on the pack board (``app/api/meets.py``,
+ADR-0031). ``response_model_exclude_none`` drops the breed block when
 the breed stage failed — an omitted estimate, never a faked one.
 """
 
@@ -12,6 +14,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile
 
+from app.api.meets import BoardDep, meet_after_scan
 from app.api.schemas import AnalyzeResponse
 from app.deps import AuthedUid, PipelineDep
 from app.errors import InvalidImage
@@ -26,10 +29,12 @@ _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 @router.post("/analyze", response_model=AnalyzeResponse, response_model_exclude_none=True)
 async def analyze(
     pipeline: PipelineDep,
-    _uid: AuthedUid,
+    uid: AuthedUid,
+    board: BoardDep,
     image: Annotated[UploadFile, File()],
     geohash: Annotated[str | None, Form()] = None,
     client_detection: Annotated[str | None, Form(alias="clientDetection")] = None,
+    source: Annotated[str | None, Form()] = None,
 ) -> AnalyzeResponse:
     data = await image.read()
     if not data:
@@ -37,4 +42,7 @@ async def analyze(
     if len(data) > _MAX_IMAGE_BYTES:
         raise InvalidImage("That photo is too large. Please retake and try again.")
     # The phone's own detection (ADR-0025); malformed means absent, never a 400.
-    return pipeline.analyze(data, geohash, parse_client_detection(client_detection))
+    result = pipeline.analyze(data, geohash, parse_client_detection(client_detection))
+    # The pack board (ADR-0031): camera | gallery, absent counts as camera.
+    result.meet = meet_after_scan(pipeline, board, uid, result, source)
+    return result

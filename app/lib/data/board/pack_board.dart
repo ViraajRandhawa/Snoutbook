@@ -1,0 +1,115 @@
+/// The pack board (ADR-0031): scores, levels and weeks as the app reads them.
+///
+/// Only the AI service writes scores (`ai-service/app/admin/scoreboard.py`);
+/// the app reads `scores/{uid}` and never computes points itself. What it does
+/// compute must agree with the service: [weekKeyOf] is the same ISO week in
+/// India time, so "this week" means the same Monday to Sunday on both sides.
+library;
+
+enum BoardPeriod { week, allTime }
+
+enum BoardMetric { points, met, added }
+
+/// One person's numbers. All-time ones next to this week's; a score last
+/// written in an earlier week still carries that week's numbers, which
+/// [value] reads as zero.
+class Score {
+  const Score({
+    this.points = 0,
+    this.met = 0,
+    this.added = 0,
+    this.weekKey,
+    this.weekPoints = 0,
+    this.weekMet = 0,
+    this.weekAdded = 0,
+    this.showName = false,
+    this.name,
+  });
+
+  factory Score.fromMap(Map<String, dynamic> d) {
+    int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+    final name = d['name'];
+    return Score(
+      points: n('points'),
+      met: n('met'),
+      added: n('added'),
+      weekKey: d['weekKey'] as String?,
+      weekPoints: n('weekPoints'),
+      weekMet: n('weekMet'),
+      weekAdded: n('weekAdded'),
+      showName: d['showName'] == true,
+      name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+    );
+  }
+
+  final int points;
+  final int met;
+  final int added;
+  final String? weekKey;
+  final int weekPoints;
+  final int weekMet;
+  final int weekAdded;
+  final bool showName;
+
+  /// Present only while its person has chosen to show it.
+  final String? name;
+
+  int value(BoardPeriod period, BoardMetric metric, String currentWeek) {
+    if (period == BoardPeriod.week && weekKey != currentWeek) return 0;
+    return switch ((period, metric)) {
+      (BoardPeriod.week, BoardMetric.points) => weekPoints,
+      (BoardPeriod.week, BoardMetric.met) => weekMet,
+      (BoardPeriod.week, BoardMetric.added) => weekAdded,
+      (BoardPeriod.allTime, BoardMetric.points) => points,
+      (BoardPeriod.allTime, BoardMetric.met) => met,
+      (BoardPeriod.allTime, BoardMetric.added) => added,
+    };
+  }
+}
+
+class BoardRow {
+  const BoardRow({required this.uid, required this.score});
+
+  final String uid;
+  final Score score;
+}
+
+/// How a person who hasn't chosen to show their name appears. The same words
+/// account deletion leaves on a dog (`AccountDeletionRepository`).
+const hiddenName = 'a neighbor';
+
+class Level {
+  const Level(this.number, this.name, this.from);
+
+  final int number;
+  final String name;
+  final int from; // points
+}
+
+const levels = [
+  Level(1, 'Pup', 0),
+  Level(2, 'Sniffer', 50),
+  Level(3, 'Tracker', 150),
+  Level(4, 'Ranger', 400),
+  Level(5, 'Pack leader', 1000),
+];
+
+Level levelFor(int points) => levels.lastWhere((l) => points >= l.from);
+
+/// The level after [points]' one, or null at the top.
+Level? nextLevel(int points) {
+  for (final l in levels) {
+    if (l.from > points) return l;
+  }
+  return null;
+}
+
+/// ISO week in India time, e.g. `2026-W47`, exactly as `scoreboard.week_key`.
+String weekKeyOf(DateTime now) {
+  final ist = now.toUtc().add(const Duration(hours: 5, minutes: 30));
+  final day = DateTime.utc(ist.year, ist.month, ist.day);
+  // The ISO year is the one this week's Thursday falls in.
+  final thursday = day.add(Duration(days: DateTime.thursday - day.weekday));
+  final week = thursday.difference(DateTime.utc(thursday.year)).inDays ~/ 7 + 1;
+  return '${thursday.year}-W${week.toString().padLeft(2, '0')}';
+}

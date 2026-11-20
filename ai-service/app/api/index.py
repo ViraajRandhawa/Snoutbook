@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.meets import BoardDep, add_after_index
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
 from app.deps import AuthedUid, PipelineDep
 from app.errors import NotFound
@@ -43,6 +44,7 @@ async def index_photo(
     photo_id: str,
     body: IndexRequest,
     pipeline: PipelineDep,
+    board: BoardDep,
     uid: AuthedUid,
 ) -> IndexResponse:
     _authorize(pipeline, dog_id, uid)
@@ -51,7 +53,11 @@ async def index_photo(
     # the URL now (BUG-009 — see `canonical_storage_path`). Deleting the field
     # outright is an api-spec break for a client we can't upgrade atomically.
     del body
-    return pipeline.index_photo(dog_id, photo_id)
+    result = pipeline.index_photo(dog_id, photo_id)
+    # A dog counts as added once it has a checked photo in search (ADR-0031).
+    if result.indexed:
+        add_after_index(board, uid, dog_id)
+    return result
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)

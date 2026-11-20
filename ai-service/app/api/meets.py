@@ -1,0 +1,116 @@
+"""Meets on the pack board (ADR-0031): who may earn one, and the two small
+routes around it. Contract: docs/02-architecture/api-spec.md.
+
+A scan earns a meet only when all of these hold (decided here, written by
+``app/admin/scoreboard.py``):
+
+- the photo came from the camera (``source`` is not ``gallery``; an absent
+  field counts as camera, so the app always sends it);
+- the band is ``high``: the service is confident, not asking;
+- the top candidate is not a near-copy of one of the dog's own photos (a raw
+  score of ``NEAR_COPY`` or more means a photo of a photo, a screen or the
+  registration shot itself, not a dog met in the street);
+- the dog is someone else's: never your own. Archived and deleted dogs are never
+  candidates (ADR-0029, ADR-0030), so the dog is active;
+- the person has not met this dog before (once per person per dog).
+
+A ``mid`` camera scan ("Could this be…?") earns nothing by itself; the dogs it
+showed are remembered for ten minutes, and ``POST /v1/meets`` with one of them
+is the person saying "yes, that's them".
+
+A failure of any of this never fails the scan: the scan's answer is the
+product, the points are a bonus.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+
+from app.admin.board import Board
+from app.api.schemas import (
+    AnalyzeResponse,
+    BoardMeRequest,
+    BoardMeResponse,
+    MeetRequest,
+    MeetResponse,
+    MeetSlip,
+)
+from app.deps import AuthedUid, PipelineDep
+from app.pipeline.base import Pipeline
+
+logger = logging.getLogger("pawid")
+router = APIRouter(tags=["board"])
+
+# Uncalibrated guard (ADR-0031): band high starts at 0.70, and a second photo of
+# the same dog in the street rarely clears 0.95. At or above this it is a copy.
+NEAR_COPY = 0.97
+
+
+def get_board(request: Request) -> Board:
+    """The process-wide board set up next to the pipeline (main.py)."""
+    return request.app.state.board
+
+
+BoardDep = Annotated[Board, Depends(get_board)]
+
+
+def _slip(meet: object) -> MeetSlip | None:
+    if meet is None:
+        return None
+    return MeetSlip(dogId=meet.dog_id, points=meet.points, first=meet.first)  # type: ignore[attr-defined]
+
+
+def meet_after_scan(
+    pipeline: Pipeline, board: Board, uid: str, result: AnalyzeResponse, source: str | None
+) -> MeetSlip | None:
+    """Record what [result] earns [uid], if anything. Never raises."""
+    if source == "gallery" or not result.match.candidates:
+        return None
+    try:
+        if result.match.band == "high":
+            top = result.match.candidates[0]
+            if top.score >= NEAR_COPY:
+                return None
+            owner = pipeline.dog_registrant(top.dog_id)
+            if owner is None or owner == uid:
+                return None
+            return _slip(board.record_meet(uid, top.dog_id, owner))
+        if result.match.band == "mid":
+            board.offer(uid, [c.dog_id for c in result.match.candidates])
+    except Exception:  # noqa: BLE001 — the scan answers whatever the board does
+        logger.warning("pack board: meet not recorded", exc_info=True)
+    return None
+
+
+def add_after_index(board: Board, uid: str, dog_id: str) -> None:
+    """A dog's checked photo is in search: count the add once. Never raises."""
+    try:
+        board.record_add(uid, dog_id)
+    except Exception:  # noqa: BLE001 — indexing succeeded whatever the board does
+        logger.warning("pack board: add not recorded", exc_info=True)
+
+
+@router.post("/meets", response_model=MeetResponse)
+async def confirm_meet(
+    body: MeetRequest, pipeline: PipelineDep, board: BoardDep, uid: AuthedUid
+) -> MeetResponse:
+    """ "Yes, that's them" on a "Could this be…?" result. Only a dog that scan
+    offered, within ten minutes, and never your own; anything else is simply no
+    meet (200 with ``meet: null``), the same answer as "met before"."""
+    if not board.was_offered(uid, body.dog_id):
+        return MeetResponse(meet=None)
+    owner = pipeline.dog_registrant(body.dog_id)
+    if owner is None or owner == uid:
+        return MeetResponse(meet=None)
+    return MeetResponse(meet=_slip(board.record_meet(uid, body.dog_id, owner)))
+
+
+@router.put("/board/me", response_model=BoardMeResponse)
+async def show_my_name(body: BoardMeRequest, board: BoardDep, uid: AuthedUid) -> BoardMeResponse:
+    """Show or hide the caller's display name on the board (hidden by default:
+    listed as "a neighbor")."""
+    board.set_show_name(uid, body.show_name)
+    return BoardMeResponse(showName=body.show_name)

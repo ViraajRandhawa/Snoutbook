@@ -15,12 +15,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
+from app.admin.board import RecordingBoard
 from app.admin.dog_eraser import RecordingDogEraser
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
 from app.api.dogs import router as dogs_router
 from app.api.health import router as health_router
 from app.api.index import router as index_router
+from app.api.meets import router as meets_router
 from app.config import Settings, get_settings
 from app.deps import RateLimiter
 from app.errors import register_error_handlers
@@ -41,6 +43,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.admin.dog_eraser import FirestoreDogEraser
 
         app.state.dog_eraser = FirestoreDogEraser()
+    if getattr(app.state, "board", None) is None:
+        from app.admin.board import FirestoreBoard
+
+        app.state.board = FirestoreBoard()
     yield
 
 
@@ -71,12 +77,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(breed_router, prefix="/v1")
     app.include_router(index_router, prefix="/v1")
     app.include_router(dogs_router, prefix="/v1")
+    app.include_router(meets_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.
     if settings.stub_pipeline:
         app.state.pipeline = build_pipeline(settings)
         app.state.dog_eraser = RecordingDogEraser()
+        app.state.board = RecordingBoard()
     else:
         app.state.pipeline = None
 

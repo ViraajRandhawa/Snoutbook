@@ -36,12 +36,17 @@ class ScanResultView extends StatelessWidget {
     required this.result,
     required this.onReset,
     this.rejectedAction,
+    this.onConfirmMeet,
   });
 
   final Uint8List photo;
   final ScanResult result;
   final VoidCallback onReset;
   final Widget? rejectedAction;
+
+  /// "Yes, it's them" on a "Could this be…?" result (ADR-0031). Null hides
+  /// the button: a gallery photo can't be a meet, so its scan doesn't ask.
+  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +118,8 @@ class ScanResultView extends StatelessWidget {
           candidate: top,
           confident: result.outcome == ScanOutcome.match,
           onReset: onReset,
+          meet: result.meet,
+          onConfirmMeet: onConfirmMeet,
         ),
     };
   }
@@ -197,12 +204,16 @@ class _DogRevealView extends StatelessWidget {
     required this.candidate,
     required this.confident,
     required this.onReset,
+    this.meet,
+    this.onConfirmMeet,
   });
 
   final Uint8List photo;
   final ScanCandidate candidate;
   final bool confident;
   final VoidCallback onReset;
+  final MeetSlip? meet;
+  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
 
   @override
   Widget build(BuildContext context) {
@@ -275,6 +286,16 @@ class _DogRevealView extends StatelessWidget {
               ),
               const SizedBox(height: AppSpace.s),
               _DogFacts(candidate: candidate),
+              // The pack board (ADR-0031). Met before, your own dog or a
+              // gallery photo: no slip, just the result.
+              if (confident && meet != null) ...[
+                const SizedBox(height: AppSpace.m),
+                MeetSlipCard(meet: meet!, dogName: dog.name),
+              ],
+              if (!confident && onConfirmMeet != null) ...[
+                const SizedBox(height: AppSpace.m),
+                _ConfirmMeet(dog: dog, onConfirm: onConfirmMeet!),
+              ],
               const SizedBox(height: AppSpace.l),
               IntrinsicHeight(
                 child: Row(
@@ -1044,4 +1065,121 @@ class _Beat {
   double get stamp => _seg(t, 0.3, 0.55);
   bool get highlight => t >= 0.55;
   double get body => _seg(t, 0.45, 0.9);
+}
+
+
+/// What a meet earned, under the scan's answer: "+15 · You're the first to
+/// meet Biscuit". A slip of paper with the points in green ink.
+class MeetSlipCard extends StatelessWidget {
+  const MeetSlipCard({super.key, required this.meet, required this.dogName});
+
+  final MeetSlip meet;
+  final String dogName;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      label: '${meet.points} points on the pack board',
+      child: Container(
+        padding: const EdgeInsets.all(AppSpace.m),
+        decoration: BoxDecoration(
+          color: t.raised,
+          border: Border(left: BorderSide(color: t.greenInk, width: 3)),
+        ),
+        child: Row(
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                '+${meet.points}',
+                style: text.headlineMedium?.copyWith(color: t.greenInk),
+              ),
+            ),
+            const SizedBox(width: AppSpace.m),
+            Expanded(
+              child: Text(
+                meet.first
+                    ? 'You’re the first to meet $dogName'
+                    : 'You met $dogName',
+                style: text.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Yes, it's Moti" on an unsure result: the person vouches for the match the
+/// service only suggested, and it becomes a meet (ADR-0031).
+class _ConfirmMeet extends StatefulWidget {
+  const _ConfirmMeet({required this.dog, required this.onConfirm});
+
+  final Dog dog;
+  final Future<MeetSlip?> Function(String dogId) onConfirm;
+
+  @override
+  State<_ConfirmMeet> createState() => _ConfirmMeetState();
+}
+
+class _ConfirmMeetState extends State<_ConfirmMeet> {
+  bool _busy = false;
+  bool _done = false;
+  bool _failed = false;
+  MeetSlip? _meet;
+
+  Future<void> _confirm() async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final meet = await widget.onConfirm(widget.dog.id);
+      if (!mounted) return;
+      setState(() {
+        _meet = meet;
+        _done = true;
+      });
+    } on Exception {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final meet = _meet;
+    if (_done) {
+      return meet != null
+          ? MeetSlipCard(meet: meet, dogName: widget.dog.name)
+          : Text(
+              'Thanks. No points for this one.',
+              style: text.bodyMedium?.copyWith(color: t.inkMuted),
+            );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _confirm,
+          icon: Icon(PhosphorIcons.checkCircle(), size: 18),
+          label: Text('Yes, it’s ${widget.dog.name}'),
+        ),
+        if (_failed)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Text(
+              'We couldn’t reach Snoutbook. Try again.',
+              style: text.bodySmall?.copyWith(color: t.redPencil),
+            ),
+          ),
+      ],
+    );
+  }
 }

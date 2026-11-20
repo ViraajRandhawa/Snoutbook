@@ -1314,6 +1314,79 @@ async function main() {
     })
   );
 
+  // The pack board (ADR-0031): only the AI service writes points.
+  console.log('\n— The pack board —');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'scores', 'alice'), {
+      points: 15, met: 1, added: 0, weekKey: '2026-W47',
+      weekPoints: 15, weekMet: 1, weekAdded: 0, showName: false,
+    });
+    await setDoc(doc(db, 'scores', 'bob'), {
+      points: 40, met: 2, added: 2, weekKey: '2026-W47',
+      weekPoints: 40, weekMet: 2, weekAdded: 2, showName: true, name: 'Bob',
+    });
+    await setDoc(doc(db, 'meets', 'alice_dog-bob'), {
+      uid: 'alice', dogId: 'dog-bob', week: '2026-W47', first: true,
+    });
+    await setDoc(doc(db, 'adds', 'dog-bob'), {
+      uid: 'bob', dogId: 'dog-bob', week: '2026-W47', counted: true,
+    });
+    await setDoc(doc(db, 'pendingMeets', 'alice'), { dogIds: ['dog-bob'] });
+  });
+  await expectAllowed('a signed-in person reads the week board', () =>
+    getDocs(query(collection(alice, 'scores'), where('weekKey', '==', '2026-W47'), limit(50)))
+  );
+  await expectAllowed('a signed-in person reads someone else’s score', () =>
+    getDoc(doc(alice, 'scores', 'bob'))
+  );
+  await expectDenied('signed out, the board is closed', () =>
+    getDoc(doc(anon, 'scores', 'bob'))
+  );
+  await expectDenied('nobody writes their own score', () =>
+    updateDoc(doc(alice, 'scores', 'alice'), { points: 9999 })
+  );
+  await expectDenied('nobody creates a score', () =>
+    setDoc(doc(bob, 'scores', 'carol'), { points: 1 })
+  );
+  await expectDenied('nobody deletes someone else’s score', () =>
+    deleteDoc(doc(alice, 'scores', 'bob'))
+  );
+  await expectAllowed('a person reads their own meets', () =>
+    getDocs(query(collection(alice, 'meets'), where('uid', '==', 'alice')))
+  );
+  await expectDenied('nobody lists everyone’s meets', () =>
+    getDocs(collection(alice, 'meets'))
+  );
+  await expectDenied('nobody reads someone else’s meet', () =>
+    getDoc(doc(bob, 'meets', 'alice_dog-bob'))
+  );
+  await expectDenied('nobody writes a meet', () =>
+    setDoc(doc(alice, 'meets', 'alice_dog-x'), { uid: 'alice', dogId: 'dog-x' })
+  );
+  await expectDenied('nobody writes an add', () =>
+    setDoc(doc(bob, 'adds', 'dog-x'), { uid: 'bob', dogId: 'dog-x', counted: true })
+  );
+  await expectDenied('nobody reads someone else’s add', () =>
+    getDoc(doc(alice, 'adds', 'dog-bob'))
+  );
+  await expectDenied('pending offers are the service’s alone', () =>
+    getDoc(doc(alice, 'pendingMeets', 'alice'))
+  );
+  await expectDenied('nobody writes an offer', () =>
+    setDoc(doc(alice, 'pendingMeets', 'alice'), { dogIds: ['dog-x'] })
+  );
+  // Account deletion (F-014) clears a person's own board records.
+  await expectAllowed('a person deletes their own add', () =>
+    deleteDoc(doc(bob, 'adds', 'dog-bob'))
+  );
+  await expectAllowed('a person deletes their own meet', () =>
+    deleteDoc(doc(alice, 'meets', 'alice_dog-bob'))
+  );
+  await expectAllowed('a person deletes their own score', () =>
+    deleteDoc(doc(alice, 'scores', 'alice'))
+  );
+
   console.log('\n— Everything else —');
   await expectDenied('undeclared collections are closed', () =>
     setDoc(doc(alice, 'shadow', 'doc'), { anything: true })
