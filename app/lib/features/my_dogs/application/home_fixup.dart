@@ -43,7 +43,16 @@ class HomeFixup extends Notifier<Set<String>> {
       ];
 
   Future<void> _run(List<Dog> dogs) async {
-    final geocoder = ref.read(areaGeocoderProvider);
+    if (!dogs.any((d) => d.homeSource == null && d.status == 'active')) return;
+    final AreaGeocoder geocoder;
+    try {
+      geocoder = ref.read(areaGeocoderProvider);
+    } catch (_) {
+      // No geocoder on this device (or in a test): change nothing, and don't
+      // ask the owner about dogs we never tried to look up. Next app run
+      // tries again.
+      return;
+    }
     final repo = ref.read(dogRepositoryProvider);
     final unsure = <String>{};
     // One at a time: a handful of dogs, and the phone's geocoder is rate

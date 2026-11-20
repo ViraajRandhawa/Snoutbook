@@ -239,6 +239,13 @@ void main() {
       wizard.setName('Laddu');
       expect(state().canProceed, isFalse, reason: 'street dog or pet is required');
       wizard.setKind(DogKind.street);
+      expect(state().canProceed, isFalse, reason: 'where it lives is required');
+      wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: 'tdr1v9q',
+          source: HomeSource.area,
+          ready: true);
       expect(state().canProceed, isTrue);
 
       wizard.setNotes('x' * 281);
@@ -252,6 +259,12 @@ void main() {
       wizard.next();
       wizard.setName('Laddu');
       wizard.setKind(DogKind.pet);
+      wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: 'tdr1v9q',
+          source: HomeSource.area,
+          ready: true);
       wizard.next();
       expect(state().step, WizardStep.confirm);
 
@@ -373,6 +386,12 @@ void main() {
         ..next()
         ..setName('Fofo')
         ..setKind(DogKind.pet)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9q',
+            source: HomeSource.area,
+            ready: true)
         ..next();
       return container.read(registerWizardProvider);
     }
@@ -645,6 +664,7 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), name);
       await tester.tap(find.text('Street dog'));
       await tester.pumpAndSettle();
+      await livesIn(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
     }
