@@ -136,8 +136,12 @@ struct Luma {
   private let pixels: [UInt8]
 
   init?(_ image: CGImage) {
-    width = image.width
-    height = image.height
+    // Locals, not self.width/height: a closure below may not capture self
+    // before every stored property is set.
+    let width = image.width
+    let height = image.height
+    self.width = width
+    self.height = height
     guard width > 0, height > 0,
           let space = CGColorSpace(name: CGColorSpace.sRGB)
     else { return nil }
@@ -158,7 +162,7 @@ struct Luma {
       // PIL's ITU-R 601-2 luma in 16-bit fixed point, rounded.
       gray[i] = UInt8((r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16)
     }
-    pixels = gray
+    self.pixels = gray
   }
 
   /// Variance of the 3×3 Laplacian over the box padded by `pad` of its size on
