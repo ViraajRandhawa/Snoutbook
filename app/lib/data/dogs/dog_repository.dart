@@ -529,7 +529,8 @@ class FirestoreDogRepository implements DogRepository {
         'archivedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
-    await batch.commit();
+    await batch.commit();    // Out of scans now, not at the next index reconcile (best effort).
+    unawaited(_aiClient.dropFromSearch(dogId));
   }
 
   @override

@@ -216,15 +216,6 @@ void main() {
     expect(result.outcome, ScanOutcome.rejected);
     expect(result.rejectionReason, RejectionReason.noDog);
   });
-}
-
-class _StubAuthRepository implements AuthRepository {
-  @override
-  Future<String?> idToken({bool forceRefresh = false}) async => 'test-token';
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw UnimplementedError('${invocation.memberName} is not used here');
 
   group('deleteDog (ADR-0030)', () {
     AiClient client(http.Response Function(http.Request) reply,
@@ -259,6 +250,15 @@ class _StubAuthRepository implements AuthRepository {
           throwsA(isA<AiClientException>()));
     });
 
+    test('archive drops the dog from search, and a failure stays silent',
+        () async {
+      final seen = <http.Request>[];
+      await client((_) => http.Response('{}', 500), seen: seen)
+          .dropFromSearch('d1');
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.toString(), 'https://ai.example/v1/dogs/d1/index');
+    });
+
     test('with no AI service configured it throws instead of pretending',
         () async {
       final ai = AiClient(MockClient((_) async => http.Response('{}', 200)),
@@ -266,4 +266,13 @@ class _StubAuthRepository implements AuthRepository {
       expect(ai.deleteDog('d1'), throwsA(isA<AiClientException>()));
     });
   });
+}
+
+class _StubAuthRepository implements AuthRepository {
+  @override
+  Future<String?> idToken({bool forceRefresh = false}) async => 'test-token';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
 }

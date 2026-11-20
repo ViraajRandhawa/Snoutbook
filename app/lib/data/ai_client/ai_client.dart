@@ -305,6 +305,25 @@ class AiClient {
     // swallowed by design — see the doc comment above.
   }
 
+  /// Archive: take the dog out of search on the container that answers,
+  /// at once (Snoutbook 7's `DELETE /v1/dogs/{dogId}/index`, ADR-0029).
+  /// Best effort and silent, like [indexPhoto]: the other containers drop an
+  /// archived dog on their next reconcile (<= 120 s) on their own, and a cold
+  /// one never loads it.
+  Future<void> dropFromSearch(String dogId) async {
+    if (_envConfig.aiBaseUrl.isEmpty) return;
+    final token = await _authRepository.idToken();
+    if (token == null) return;
+    try {
+      await _httpClient.delete(
+        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/index'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+    } on Exception {
+      return;
+    }
+  }
+
   /// "Delete for good" (ADR-0030, api-spec.md `DELETE /v1/dogs/{dogId}`).
   /// Only the AI service can delete a dog: it takes the dog out of the search
   /// index and erases it, its photos, comments and map pin. Returns true when
