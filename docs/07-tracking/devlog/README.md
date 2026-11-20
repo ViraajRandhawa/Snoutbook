@@ -8,7 +8,8 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
-| 2026-11-20 | 001 | [A smarter scan](2026-11-20-001-smarter-scan.md) | Area + breed first, archived dogs never match, gallery photos send their own cell (ADR-0029); read-only eval on Modal |
+| 2026-11-20 | 002 | [A smarter scan](2026-11-20-002-smarter-scan.md) | Area + breed first, archived dogs never match, gallery photos send their own cell (ADR-0029); read-only eval on Modal |
+| 2026-11-20 | 001 | [A dog's home is where the person says](2026-11-20-001-dog-location.md) | Round 3, Snoutbook 2 (row added at merge; the entry has the detail) |
 | 2026-11-16 | 004 | [Map v2](2026-11-16-004-map-v2.md) | Location picker, photo pins clustered at every zoom on a read budget, profile sheet over the map (ADR-0026) |
 | 2026-11-16 | 003 | [The dog map](2026-11-16-003-dog-map.md) | Dogs near you on a map: street dogs by default at ~150 m, pets only by choice at ~1 km (ADR-0023) |
 | 2026-11-16 | 002 | [Legal in the app](2026-11-16-002-legal-in-app.md) | Policy/terms/grievance links, 18+ gate, yearly comment rules, report expiry |

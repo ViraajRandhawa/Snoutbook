@@ -18,7 +18,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
-import '../../map/data/map_location.dart';
+import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
@@ -110,8 +110,6 @@ class _SubmitButton extends ConsumerStatefulWidget {
 }
 
 class _SubmitButtonState extends ConsumerState<_SubmitButton> {
-  bool _locating = false;
-
   /// Set before the first await so a fast second tap does nothing.
   bool _tapped = false;
 
@@ -132,18 +130,7 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
     // screen on its first step.
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.maybeOf(context);
-    // One fix serves both the map pin and the ~5 km matching area. A failed
-    // fix never blocks registering: the dog is saved without a pin and the
-    // snackbar says why (ADR-0023 § 3, trade-offs).
-    PinFix? fix;
-    if (wizard.onMap) {
-      setState(() => _locating = true);
-      fix = await ref.read(mapLocationProvider).pinCell(wizard.kind!);
-      if (!mounted) return false;
-      setState(() => _locating = false);
-    }
-    final draft = wizard.toDraft(pinCell: fix?.cell);
-    final problem = fix?.problem;
+    final draft = wizard.toDraft();
     try {
       final id =
           await ref.read(registerControllerProvider.notifier).submit(draft);
@@ -156,11 +143,7 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
               ? '$name is registered, but only ${saved.saved} of '
                   '${saved.total} photos were saved. You can add the rest '
                   'from their profile.'
-              : problem == null
-                  ? '$name is registered. Thank you!'
-                  : '$name is registered, but not on the map yet. '
-                      '${pinProblemText(problem)} You can add them from '
-                      'their profile.'),
+              : '$name is registered. Thank you!'),
         ),
       );
       // Add dog is a tab, so "My dogs" underneath and the new dog on top.
@@ -178,15 +161,11 @@ class _SubmitButtonState extends ConsumerState<_SubmitButton> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = widget.submitting || _locating || _tapped;
+    final busy = widget.submitting || _tapped;
     return FilledButton.icon(
       onPressed: busy ? null : _submit,
       icon: Icon(PhosphorIcons.check()),
-      label: Text(_locating
-          ? 'Finding where you are…'
-          : widget.submitting
-              ? 'Registering…'
-              : 'Register'),
+      label: Text(widget.submitting ? 'Registering…' : 'Register'),
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
     );
   }
@@ -531,8 +510,12 @@ class _DetailsStep extends ConsumerWidget {
     final wizard = ref.watch(registerWizardProvider);
     final controller = ref.read(registerWizardProvider.notifier);
 
-    return ListView(
+    // Not a lazy list: the location picker holds its own state (the map,
+    // a lookup on its way) and must not be dropped when scrolled away.
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextFormField(
           initialValue: wizard.name,
@@ -553,6 +536,29 @@ class _DetailsStep extends ConsumerWidget {
           onChanged: (v) => controller.setKind(DogKind.parse(v)!),
         ),
         const SizedBox(height: AppSpace.m),
+        if (wizard.kind != null) ...[
+          Text(
+            'WHERE ${wizard.name.trim().isEmpty ? 'THE DOG' : wizard.name.trim().toUpperCase()} LIVES *',
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: context.snout.inkMuted),
+          ),
+          const SizedBox(height: 8),
+          LocationPicker(
+            kind: wizard.kind!,
+            dogName: wizard.name,
+            initialAreaLabel: wizard.areaLabel,
+            initialCity: wizard.city,
+            initialCell: wizard.homeCell,
+            onChanged: (p) => controller.setPlace(
+              areaLabel: p.areaLabel,
+              city: p.city,
+              cell: p.cell,
+              source: p.source,
+              ready: p.ready,
+            ),
+          ),
+          const SizedBox(height: AppSpace.m),
+        ],
         ChoiceField(
           label: 'Sex',
           value: wizard.sex,
@@ -625,17 +631,6 @@ class _DetailsStep extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.m),
         TextFormField(
-          initialValue: wizard.areaLabel,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Area / locality',
-            hintText: 'e.g. Koramangala 5th block',
-            border: OutlineInputBorder(),
-          ),
-          onChanged: controller.setAreaLabel,
-        ),
-        const SizedBox(height: AppSpace.m),
-        TextFormField(
           initialValue: wizard.notes,
           maxLength: 280,
           maxLines: 3,
@@ -647,6 +642,7 @@ class _DetailsStep extends ConsumerWidget {
           onChanged: controller.setNotes,
         ),
       ],
+      ),
     );
   }
 
@@ -705,8 +701,8 @@ class _ConfirmStep extends ConsumerWidget {
             ('Breed', Text(breedDisplayName(wizard.breedLabel))),
           if (wizard.temperamentTags.isNotEmpty)
             ('Temperament', Text(wizard.temperamentTags.join(', '))),
-          if (wizard.areaLabel.trim().isNotEmpty)
-            ('Area', Text(wizard.areaLabel.trim())),
+          if (wizard.homeCell != null)
+            ('Lives in', Text(placeText(wizard.areaLabel, wizard.city))),
           if (wizard.notes.trim().isNotEmpty)
             ('Notes', Text(wizard.notes.trim())),
         ]),

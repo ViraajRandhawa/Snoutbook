@@ -35,6 +35,11 @@ String? photoGeohash(Uint8List bytes) {
 /// Degrees from EXIF's degrees/minutes/seconds rationals and N/S/E/W ref.
 double? _coordinate(img.IfdValue? value, img.IfdValue? ref) {
   if (value == null || value.length == 0) return null;
+  // package:image reads n/0 as 0, which would be a real-looking 0°.
+  if (value is img.IfdValueRational &&
+      value.value.any((r) => r.denominator == 0)) {
+    return null;
+  }
   const scale = [1.0, 60.0, 3600.0];
   var degrees = 0.0;
   for (var i = 0; i < value.length && i < scale.length; i++) {
