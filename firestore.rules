@@ -20,6 +20,13 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // The dog-level read rule (ADR-0030) for a dog's photos and comments: one
+    // extra document read per request.
+    function dogVisible(dogId) {
+      let dog = get(/databases/$(database)/documents/dogs/$(dogId)).data;
+      return dog.status == 'active' || isUser(dog.get('registeredBy', null));
+    }
+
     // An optional field either is absent or passes the given check. Rules have
     // no generics, so each optional field gets its own line at the call site;
     // these helpers keep the vocab in one place.
@@ -125,24 +132,28 @@ service cloud.firestore {
                    && getAfter(pinPath()).data.name == d.name);
       }
 
-      // The removal clock (round 2, 2026-11-16). "Remove dog" archives and
-      // stamps archivedAt; a purge job (Admin SDK) deletes the dog's photos
-      // and comments 30 days later. Until then the owner can restore, which
-      // clears the stamp. An archived dog's stamp can't move, so the clock
-      // can't be reset by editing it. Dogs archived before the stamp existed
-      // have none: never purged until it is set, restorable any time.
-      function archiveClockOk(before, after) {
+      // Archive (ADR-0030, superseding ADR-0027's 30-day clock). Archiving
+      // stamps archivedAt; the dog stays in its owner's Archive until they
+      // restore it (any time, which clears the stamp) or delete it for good
+      // through the AI service. An archived dog's stamp can't move.
+      function archiveStampOk(before, after) {
         return after.status == 'active'
-                 ? (!('archivedAt' in after)
-                    && (before.status == 'active'
-                        || !('archivedAt' in before)
-                        || request.time < before.archivedAt + duration.value(30, 'd')))
+                 ? !('archivedAt' in after)
                  : (before.status == 'active'
                       ? after.archivedAt == request.time
                       : after.get('archivedAt', null) == before.get('archivedAt', null));
       }
 
-      allow read: if true;
+      // Who may see a dog (ADR-0030, superseding ADR-0012's "dogs are public"
+      // for dogs that aren't active): an active dog, anyone; an archived dog,
+      // only its registrant. A deleted dog's tombstone (status 'deleted',
+      // written only by the Admin SDK) has no registeredBy, so nobody. A get
+      // of a missing dog stays allowed, so the app can say "not found" rather
+      // than "denied". The owner clause doesn't test the status so that a
+      // query on registeredBy alone (account deletion) can be proven safe.
+      allow read: if resource == null
+                     || resource.data.status == 'active'
+                     || isUser(resource.data.get('registeredBy', null));
 
       // A dog is attributed to its registrant or it isn't created. breedEstimate
       // is deliberately NOT in the allowlist: only the AI service writes it
@@ -186,7 +197,7 @@ service cloud.firestore {
                           'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate', 'archivedAt'])
-                    && archiveClockOk(resource.data, request.resource.data)
+                    && archiveStampOk(resource.data, request.resource.data)
                     && validDogShape(request.resource.data)
                     && pinInStep(request.resource.data);
 
@@ -222,7 +233,7 @@ service cloud.firestore {
       // Public read like the dog itself — nose photos included: they are dog
       // biometrics, not user data (data-model.md).
       match /photos/{photoId} {
-        allow read: if true;
+        allow read: if dogVisible(dogId);
 
         // Only the dog's registrant adds photos. getAfter(), not get(): the
         // registration wizard commits the dog doc and its photo docs in ONE
@@ -317,7 +328,7 @@ service cloud.firestore {
                       .hasOnly(['body', 'authorId', 'authorName', 'deletedAt']);
         }
 
-        allow read: if signedIn();
+        allow read: if signedIn() && dogVisible(dogId);
         allow create: if signedIn() && validNewComment();
         allow update: if signedIn() && validTombstone();
         allow update: if signedIn() && validCommentDeattribution();
@@ -469,7 +480,11 @@ service cloud.firestore {
     // de-attribution writes address each comment by path, which the nested
     // validCommentDeattribution covers.
     match /{path=**}/comments/{commentId} {
-      allow read: if signedIn();
+      // Only your own comments (ADR-0030): the nested rule hides an archived
+      // or deleted dog's comments, and a collection-group read must not be
+      // a way round that. The one query (account deletion) asks for exactly
+      // authorId == the caller.
+      allow read: if signedIn() && resource.data.authorId == request.auth.uid;
     }
 
     // --- Reports ---------------------------------------------------------

@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-21 | 001 | [Delete for good, and Archive](2026-11-21-001-delete-and-archive.md) | Archive kept until restored, Delete for good at once through the AI service, no ghost matches (ADR-0030) |
 | 2026-11-20 | 002 | [A smarter scan](2026-11-20-002-smarter-scan.md) | Area + breed first, archived dogs never match, gallery photos send their own cell (ADR-0029); read-only eval on Modal |
 | 2026-11-20 | 001 | [Where the dog lives](2026-11-20-001-dog-location.md) | Round 3, Snoutbook 2 (row added at merge; the entry has the detail) |
 | 2026-11-16 | 004 | [Map v2](2026-11-16-004-map-v2.md) | Location picker, photo pins clustered at every zoom on a read budget, profile sheet over the map (ADR-0026) |

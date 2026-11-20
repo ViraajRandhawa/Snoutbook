@@ -30,8 +30,8 @@ class MyDogsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dogs = ref.watch(myDogsProvider);
-    // Removed dogs sit at the bottom for their 30 days (round 2). A failed or
-    // slow load just leaves the section out; the active list still shows.
+    // Archived dogs sit at the bottom until restored or deleted (ADR-0030). A
+    // failed or slow load just leaves the section out; the list still shows.
     final removed = ref.watch(removedDogsProvider).value ?? const <Dog>[];
 
     return Scaffold(
@@ -99,13 +99,14 @@ class _DogRow extends ConsumerWidget {
       if (dog.areaLabel != null && dog.areaLabel!.isNotEmpty) dog.areaLabel!,
     ].join(' · ');
 
-    // Swipe left to remove, or use the row's menu. Either way the confirm
-    // decides; the row then leaves with the dog list, not with the swipe.
+    // Swipe left to archive, or use the row's menu (which also has Delete for
+    // good). Either way the confirm decides; the row then leaves with the dog
+    // list, not with the swipe.
     return Dismissible(
       key: ValueKey('dismiss-${dog.id}'),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        await confirmAndRemoveDog(context, ref, dog);
+        await confirmAndArchiveDog(context, ref, dog);
         return false;
       },
       background: Container(
@@ -115,9 +116,7 @@ class _DogRow extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(PhosphorIcons.trash(), color: t.paper, size: 20),
-            const SizedBox(width: 6),
-            Text('Remove', style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
+            Text('Archive', style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
           ],
         ),
       ),
@@ -167,7 +166,7 @@ class _DogRow extends ConsumerWidget {
   }
 }
 
-/// "REMOVED", and what that means, above the owner's removed dogs.
+/// "ARCHIVE", and what that means, above the owner's archived dogs.
 class _RemovedHeader extends StatelessWidget {
   const _RemovedHeader();
 
@@ -179,11 +178,11 @@ class _RemovedHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('REMOVED', style: notebookData(t, size: 12)),
+          Text('ARCHIVE', style: notebookData(t, size: 12)),
           const SizedBox(height: 4),
           Text(
-            'Their photos and comments are deleted for good 30 days after you '
-            'removed them. Restore one to bring it back.',
+            'Only you can see these. Restore one to bring it back, or delete '
+            'it for good from its menu.',
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
@@ -195,7 +194,8 @@ class _RemovedHeader extends StatelessWidget {
   }
 }
 
-/// A removed dog: faded photo, name, when it goes for good, and Restore.
+/// An archived dog: faded photo, name, when it was archived, Restore, and the
+/// owner's menu (Delete for good).
 class _RemovedRow extends ConsumerWidget {
   const _RemovedRow({required this.dog});
 
@@ -210,13 +210,9 @@ class _RemovedRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.snout;
     final theme = Theme.of(context);
-    final purgeAt = dog.purgeAt;
-    final restorable = canRestore(dog);
-    final when = purgeAt == null
-        ? 'Removed'
-        : restorable
-            ? 'Deleted for good on ${purgeAt.day} ${_months[purgeAt.month - 1]}'
-            : 'Being deleted';
+    final at = dog.archivedAt;
+    final when =
+        at == null ? 'Archived' : 'Archived ${at.day} ${_months[at.month - 1]}';
 
     return Container(
       constraints: const BoxConstraints(minHeight: 64),
@@ -246,11 +242,11 @@ class _RemovedRow extends ConsumerWidget {
               ],
             ),
           ),
-          if (restorable)
-            TextButton(
-              onPressed: () => restoreRemovedDog(context, ref, dog),
-              child: Text('Restore', semanticsLabel: 'Restore ${dog.name}'),
-            ),
+          TextButton(
+            onPressed: () => restoreArchivedDog(context, ref, dog),
+            child: Text('Restore', semanticsLabel: 'Restore ${dog.name}'),
+          ),
+          OwnerDogMenu(dog: dog),
         ],
       ),
     );
