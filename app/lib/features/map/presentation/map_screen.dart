@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -10,6 +11,8 @@ import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
+import '../../dog_profile/presentation/dog_profile_screen.dart';
+import '../application/dog_walk.dart';
 import '../data/map_location.dart';
 import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
@@ -20,13 +23,18 @@ import 'map_attribution.dart';
 /// pets by their area if their owner chose to show it.
 ///
 /// Location is asked for the first time this screen opens, not at launch.
-/// Your position only centres the map and draws your dot; it stays on the
-/// phone.
+/// Your position only centres the map, draws your dot and starts a dog walk;
+/// it stays on the phone.
+///
+/// The dog walk ([ADR-0028]): add street dogs from their sheets, and the map
+/// orders them into a short walk from where you are, draws it as a trail of
+/// paw stamps and hands turn-by-turn directions to Apple Maps.
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     this.mapBuilder,
     this.clock,
     @visibleForTesting this.sheetBodyBuilder,
+    @visibleForTesting this.openUrl,
     super.key,
   });
 
@@ -38,6 +46,9 @@ class MapScreen extends ConsumerStatefulWidget {
   /// Tests swap the profile in the sheet (it reads Firestore) for a stand-in.
   final Widget Function(String dogId, ScrollController controller)?
       sheetBodyBuilder;
+
+  /// Opens Apple Maps; tests watch the link instead.
+  final Future<bool> Function(Uri url)? openUrl;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -61,9 +72,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
   ({String id, String name})? _open;
 
   /// Every pin loaded this session, by the prefixes that held them (reads
-  /// budget: see [PinCache]).
-  final _cache = PinCache();
+  /// budget: see [PinCache]). Shared with the rest of the app, so a dog
+  /// removed anywhere leaves the map.
+  late final PinCache _cache;
   List<MapPin> _pinList = const [];
+
+  /// Dogs picked for a walk, in the order they were added.
+  final _walkIds = <String>[];
+
+  /// The planned walk, once asked for; replanned as dogs are added or taken
+  /// off.
+  DogWalk? _walk;
+  bool _planning = false;
+
+  /// No fix when the walk was planned: it starts at the first dog.
+  bool _walkFromDog = false;
 
   /// The time the pins on the map were judged against (fresh or faded). Set
   /// when they load, so a rebuild doesn't redraw them.
@@ -78,13 +101,31 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _cache = ref.read(pinCacheProvider)..addListener(_onCacheChanged);
+    _pinList = List.unmodifiable(_cache.pins);
+    if (_pinList.isNotEmpty) _drawnAt = _now();
     unawaited(_checkAccess(ask: true));
   }
 
   @override
   void dispose() {
+    _cache.removeListener(_onCacheChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// A dog was taken off the map (removed here, or found archived or gone):
+  /// its pin, its sheet and its place on the walk go with it.
+  void _onCacheChanged() {
+    if (!mounted) return;
+    setState(() {
+      _pinList = List.unmodifiable(_cache.pins);
+      if (_open case final open? when _cache.forgot(open.id)) _open = null;
+      if (_walkIds.any(_cache.forgot)) {
+        _walkIds.removeWhere(_cache.forgot);
+        _replan();
+      }
+    });
   }
 
   // Coming back from Settings: look again.
@@ -163,6 +204,130 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (mounted && _open != null) setState(() => _open = null);
   }
 
+  /// The open dog turned out archived or deleted (the copy loaded earlier
+  /// was stale): off the map it goes, and the map says so.
+  void _watchOpenDog(String dogId, String name) {
+    ref.listen(dogByIdProvider(dogId), (_, next) {
+      if (next case AsyncData(:final value)
+          when value == null || value.status != 'active') {
+        // Not during build: forgetting rebuilds the map.
+        scheduleMicrotask(() {
+          if (!mounted || _cache.forgot(dogId)) return;
+          _cache.forget(dogId);
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text(name.isEmpty
+                ? 'That dog isn’t on the map any more.'
+                : '$name isn’t on the map any more.'),
+          ));
+        });
+      }
+    }, fireImmediately: true);
+  }
+
+  MapPin? _pinOf(String dogId) =>
+      _pinList.where((p) => p.dogId == dogId).firstOrNull;
+
+  List<WalkStop> get _walkStops => [
+        for (final id in _walkIds)
+          if (_pinOf(id) case final pin?) WalkStop.fromPin(pin),
+      ];
+
+  /// Orders the walk again from the same start, after a change of dogs.
+  void _replan() {
+    final walk = _walk;
+    if (walk == null) return;
+    final stops = _walkStops;
+    _walk = stops.isEmpty ? null : DogWalk.plan(walk.start, stops);
+  }
+
+  void _toggleWalk(String dogId) {
+    if (_walkIds.contains(dogId)) {
+      setState(() {
+        _walkIds.remove(dogId);
+        _replan();
+      });
+      return;
+    }
+    if (_walkIds.length >= kMaxWalkStops) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text('A walk takes up to $kMaxWalkStops dogs. '
+            'Take one off to add another.'),
+      ));
+      return;
+    }
+    setState(() {
+      _walkIds.add(dogId);
+      _replan();
+    });
+  }
+
+  Future<void> _planWalk() async {
+    if (_walkIds.isEmpty || _planning) return;
+    setState(() => _planning = true);
+    // Your rough position, for the order only: held here, never stored.
+    final here = await ref.read(mapLocationProvider).roughPosition();
+    if (!mounted) return;
+    setState(() {
+      _planning = false;
+      final stops = _walkStops;
+      if (stops.isEmpty) return;
+      _walkFromDog = here == null;
+      _walk = DogWalk.plan(here ?? stops.first.at, stops);
+    });
+  }
+
+  void _clearWalk() => setState(() {
+        _walkIds.clear();
+        _walk = null;
+      });
+
+  Future<void> _openInMaps() async {
+    final walk = _walk;
+    if (walk == null) return;
+    final open = widget.openUrl ??
+        ((Uri url) => launchUrl(url, mode: LaunchMode.externalApplication));
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    var ok = false;
+    try {
+      ok = await open(walk.appleMapsUri());
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      messenger?.showSnackBar(const SnackBar(
+        content: Text('Couldn’t open Apple Maps. The walk is still drawn '
+            'on this map.'),
+      ));
+    }
+  }
+
+  /// The line under the dog's name in its sheet: on or off the walk.
+  Widget? _walkAction(String dogId) {
+    final pin = _pinOf(dogId);
+    if (pin == null) return null;
+    if (pin.kind == DogKind.pet) {
+      final t = context.snout;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(
+          'Pets aren’t walk stops: their pin is the area they live in, '
+          'not a street.',
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: t.inkMuted),
+        ),
+      );
+    }
+    final on = _walkIds.contains(dogId);
+    return TextButton.icon(
+      key: const Key('walk-toggle'),
+      onPressed: () => _toggleWalk(dogId),
+      icon: Icon(on ? PhosphorIcons.check() : PhosphorIcons.plus()),
+      label: Text(on ? 'On your walk · take off' : 'Add to walk'),
+    );
+  }
+
   /// Dogs shown on screen right now.
   int get _inView {
     final v = _viewport;
@@ -194,6 +359,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   Widget _map() {
+    if (_open case final open?) _watchOpenDog(open.id, open.name);
     final props = DogMapProps(
       start: _start!,
       startZoom: _noFix ? 4 : _startZoom,
@@ -202,6 +368,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       onIdle: _onIdle,
       selected: _open?.id,
       onPinTap: _openSheet,
+      walk: _walk,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
       },
@@ -215,10 +382,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
           top: 0,
           left: 0,
           right: 0,
-          child: _CountStrip(
-            state: _state,
-            count: _inView,
-            onRetry: _retry,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _CountStrip(
+                state: _state,
+                count: _inView,
+                onRetry: _retry,
+              ),
+              if (_walkIds.isNotEmpty)
+                _WalkCard(
+                  stops: _walk?.stops ?? _walkStops,
+                  walk: _walk,
+                  fromDog: _walkFromDog,
+                  planning: _planning,
+                  onPlan: _planWalk,
+                  onClear: _clearWalk,
+                  onOpenInMaps: _openInMaps,
+                ),
+            ],
           ),
         ),
         const Positioned(left: 0, bottom: 0, child: MapAttribution()),
@@ -238,11 +421,164 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 dogId: open.id,
                 name: open.name,
                 onClose: _closeSheet,
+                action: _walkAction(open.id),
                 bodyBuilder: widget.sheetBodyBuilder,
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// The dog walk, under the count strip: the dogs picked so far, then the
+/// planned walk's length and time and the way to Apple Maps. Every stop is a
+/// coarse cell, and the card says so.
+class _WalkCard extends StatelessWidget {
+  const _WalkCard({
+    required this.stops,
+    required this.walk,
+    required this.fromDog,
+    required this.planning,
+    required this.onPlan,
+    required this.onClear,
+    required this.onOpenInMaps,
+  });
+
+  final List<WalkStop> stops;
+  final DogWalk? walk;
+  final bool fromDog;
+  final bool planning;
+  final VoidCallback onPlan;
+  final VoidCallback onClear;
+  final VoidCallback onOpenInMaps;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final walk = this.walk;
+    final n = stops.length;
+    return DecoratedBox(
+      key: const Key('walk-card'),
+      decoration: BoxDecoration(
+        color: t.paper,
+        border: Border(bottom: BorderSide(color: t.rule)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(PhosphorIcons.mapTrifold(), size: 18, color: t.ink),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    (n == 1 ? 'Dog walk · 1 dog' : 'Dog walk · $n dogs')
+                        .toUpperCase(),
+                    style: theme.textTheme.labelSmall?.copyWith(color: t.ink),
+                  ),
+                ),
+                TextButton(onPressed: onClear, child: const Text('Clear')),
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (var i = 0; i < n; i++)
+                  _StopChip(
+                    number: walk == null ? null : i + 1,
+                    name: stops[i].name,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (walk == null)
+              FilledButton.icon(
+                onPressed: planning ? null : onPlan,
+                icon: planning
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(PhosphorIcons.mapTrifold()),
+                label: Text(n == 1 ? 'Walk to this dog' : 'Plan the walk'),
+              )
+            else ...[
+              Text(
+                '${walkDistanceLabel(walk.walkMetres)} · '
+                '${walkTimeLabel(walk.minutes)} on foot',
+                key: const Key('walk-summary'),
+                style: theme.textTheme.titleSmall?.copyWith(color: t.ink),
+              ),
+              Text(
+                '${fromDog ? 'From ${walk.stops.first.name}, as we couldn’t '
+                        'find you. ' : 'From where you are. '}'
+                'Each stop is around where the dog lives, within about '
+                '150 m: look around when you get there.',
+                style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
+              ),
+              const SizedBox(height: 6),
+              FilledButton.icon(
+                onPressed: onOpenInMaps,
+                icon: Icon(PhosphorIcons.appleLogo()),
+                label: const Text('Open in Apple Maps'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A dog on the walk card: its stop number once planned, and its name.
+class _StopChip extends StatelessWidget {
+  const _StopChip({required this.number, required this.name});
+
+  final int? number;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
+      decoration: BoxDecoration(
+        color: t.raised,
+        border: Border.all(color: t.rule),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (number case final number?)
+            Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(
+                color: t.highlighter,
+                shape: BoxShape.circle,
+                border: Border.all(color: t.ink),
+              ),
+              child: Text(
+                '$number',
+                style: style?.copyWith(
+                    color: t.onHighlighter, fontWeight: FontWeight.bold),
+              ),
+            )
+          else
+            const SizedBox(width: 4),
+          Text(name, style: style?.copyWith(color: t.ink)),
+        ],
+      ),
     );
   }
 }

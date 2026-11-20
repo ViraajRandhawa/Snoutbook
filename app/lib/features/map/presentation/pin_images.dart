@@ -108,3 +108,45 @@ Future<ui.Image?> _decode(String? base64) async {
     return null; // a junk thumbnail gives a letter, not a crash
   }
 }
+
+/// The size of a paw stamp on the walk's trail, in logical pixels.
+const kPawSize = 16.0;
+
+/// A paw print stamped in [color] (the trail's ink), toes pointing up, as PNG
+/// bytes at [pixelRatio]. Laid along the walk's line, turned to face the way
+/// you walk.
+Future<Uint8List> renderPawStamp({
+  required ui.Color color,
+  double pixelRatio = 3,
+}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)..scale(pixelRatio);
+  final ink = ui.Paint()..color = color;
+  const s = kPawSize;
+  // The pad: a soft, wide oval in the lower half.
+  canvas.drawOval(
+    ui.Rect.fromCenter(
+        center: const ui.Offset(s / 2, s * 0.68), width: s * 0.5, height: s * 0.4),
+    ink,
+  );
+  // Four toes on an arc above it, the outer two lower.
+  const toes = [(-0.31, 0.42), (-0.12, 0.22), (0.12, 0.22), (0.31, 0.42)];
+  for (final (dx, y) in toes) {
+    canvas.drawOval(
+      ui.Rect.fromCenter(
+          center: ui.Offset(s / 2 + dx * s, y * s),
+          width: s * 0.17,
+          height: s * 0.22),
+      ink,
+    );
+  }
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    (s * pixelRatio).ceil(),
+    (s * pixelRatio).ceil(),
+  );
+  picture.dispose();
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return bytes!.buffer.asUint8List();
+}

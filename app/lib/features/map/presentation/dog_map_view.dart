@@ -9,6 +9,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/map/map_pin.dart';
+import '../application/dog_walk.dart';
 import 'map_style.dart';
 import 'pin_images.dart';
 
@@ -34,6 +35,7 @@ class DogMapProps {
     required this.onPinTap,
     required this.onReady,
     this.selected,
+    this.walk,
   });
 
   final ({double lat, double lon}) start;
@@ -48,6 +50,10 @@ class DogMapProps {
 
   /// The style and the pin layers are in; the skeleton can go.
   final VoidCallback onReady;
+
+  /// The planned dog walk, drawn as a dotted trail of paw stamps from where
+  /// you are past each dog, with each stop's number on its pin.
+  final DogWalk? walk;
 }
 
 /// The MapLibre map: notebook style, your dot, the dogs.
@@ -71,6 +77,7 @@ class _DogMapViewState extends State<DogMapView> {
   static const _source = 'dog-pins';
   static const _pinLayer = 'pins';
   static const _clusterLayers = ['clusters', 'cluster-count'];
+  static const _walkSource = 'dog-walk';
 
   /// Cluster scores: a dog with a photo beats one without, then the most
   /// recently seen, then the image number (unique, so a cluster's best score
@@ -101,6 +108,61 @@ class _DogMapViewState extends State<DogMapView> {
             old.props.selected != widget.props.selected)) {
       unawaited(_syncPins());
     }
+    if (_styleReady && old.props.walk != widget.props.walk) {
+      unawaited(_syncWalk());
+    }
+  }
+
+  /// Hands the map the walk and brings all of it into view.
+  Future<void> _syncWalk() async {
+    final c = _controller;
+    if (c == null || !_styleReady) return;
+    await c.setGeoJsonSource(_walkSource, _walkFeatures());
+    final walk = widget.props.walk;
+    if (walk == null || !mounted) return;
+    final path = walk.path;
+    final lats = path.map((p) => p.lat);
+    final lons = path.map((p) => p.lon);
+    await c.animateCamera(CameraUpdate.newLatLngBounds(
+      LatLngBounds(
+        southwest: LatLng(lats.reduce(math.min), lons.reduce(math.min)),
+        northeast: LatLng(lats.reduce(math.max), lons.reduce(math.max)),
+      ),
+      // Room for the pins above their places and the walk card on top.
+      left: 48,
+      right: 48,
+      top: 220,
+      bottom: 64,
+    ));
+  }
+
+  Map<String, Object?> _walkFeatures() {
+    final walk = widget.props.walk;
+    if (walk == null) return const {'type': 'FeatureCollection', 'features': []};
+    return {
+      'type': 'FeatureCollection',
+      'features': [
+        {
+          'type': 'Feature',
+          'properties': <String, Object?>{},
+          'geometry': {
+            'type': 'LineString',
+            'coordinates': [
+              for (final p in walk.path) [p.lon, p.lat],
+            ],
+          },
+        },
+        for (var i = 0; i < walk.stops.length; i++)
+          {
+            'type': 'Feature',
+            'properties': {'n': '${i + 1}'},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [walk.stops[i].at.lon, walk.stops[i].at.lat],
+            },
+          },
+      ],
+    };
   }
 
   String _imageKey(MapPin pin) =>
@@ -214,6 +276,50 @@ class _DogMapViewState extends State<DogMapView> {
     final t = context.snout;
     _styleReady = false;
     _imageBytes.clear();
+    // The walk goes under the pins: a dotted ink line with paw stamps along
+    // it, facing the way you walk.
+    await c.addImage(
+      'paw',
+      await renderPawStamp(
+        color: t.ink,
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
+    );
+    if (!mounted) return;
+    await c.addSource(
+      _walkSource,
+      GeojsonSourceProperties(data: _walkFeatures()),
+    );
+    await c.addLineLayer(
+      _walkSource,
+      'walk-trail',
+      LineLayerProperties(
+        lineColor: css(t.ink),
+        lineWidth: 2.5,
+        lineOpacity: 0.55,
+        lineDasharray: const [0.1, 2.2],
+        lineCap: 'round',
+        lineJoin: 'round',
+      ),
+      filter: ['==', ['geometry-type'], 'LineString'],
+      enableInteraction: false,
+    );
+    await c.addSymbolLayer(
+      _walkSource,
+      'walk-paws',
+      const SymbolLayerProperties(
+        iconImage: 'paw',
+        symbolPlacement: 'line',
+        symbolSpacing: 64,
+        iconRotationAlignment: 'map',
+        iconRotate: 90,
+        iconAllowOverlap: true,
+        iconIgnorePlacement: true,
+        iconOpacity: 0.85,
+      ),
+      filter: ['==', ['geometry-type'], 'LineString'],
+      enableInteraction: false,
+    );
     await c.addSource(
       _source,
       GeojsonSourceProperties(
@@ -311,6 +417,38 @@ class _DogMapViewState extends State<DogMapView> {
       ),
       filter: ['!', ['has', 'point_count']],
       minzoom: 15,
+      enableInteraction: false,
+    );
+    // Each stop's number on its pin's top left, in highlighter.
+    const stopBadge = [-15.0, -(kPinHeight - 23) - 14];
+    await c.addCircleLayer(
+      _walkSource,
+      'walk-stop',
+      CircleLayerProperties(
+        circleRadius: 10,
+        circleColor: css(t.highlighter),
+        circleStrokeColor: css(t.ink),
+        circleStrokeWidth: 1.5,
+        circleTranslate: stopBadge,
+        circleTranslateAnchor: 'viewport',
+      ),
+      filter: ['==', ['geometry-type'], 'Point'],
+      enableInteraction: false,
+    );
+    await c.addSymbolLayer(
+      _walkSource,
+      'walk-stop-n',
+      SymbolLayerProperties(
+        textField: ['get', 'n'],
+        textFont: ['Noto Sans Bold'],
+        textSize: 11,
+        textColor: css(t.onHighlighter),
+        textAllowOverlap: true,
+        textIgnorePlacement: true,
+        textTranslate: stopBadge,
+        textTranslateAnchor: 'viewport',
+      ),
+      filter: ['==', ['geometry-type'], 'Point'],
       enableInteraction: false,
     );
     if (!mounted) return;
