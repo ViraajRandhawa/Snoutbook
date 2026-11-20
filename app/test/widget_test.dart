@@ -67,6 +67,8 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> restoreDog(String dogId) async {}
   @override
+  Future<bool> deleteDog(String dogId) async => false;
+  @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
 }
 
