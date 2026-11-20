@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_theme.dart';
@@ -39,6 +38,12 @@ class ScanScreen extends ConsumerStatefulWidget {
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
+
+  /// How the shown photo is located: a camera shot asks the phone, a gallery
+  /// photo brings its own EXIF cell or none (ADR-0029). Kept so "Check it
+  /// anyway" re-sends the same thing.
+  ({String? geohash, bool askLocation}) _where =
+      (geohash: null, askLocation: true);
   AppLifecycleListener? _lifecycle;
 
   @override
@@ -66,10 +71,23 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  Future<void> _onCaptured(Uint8List bytes) async {
+  Future<void> _onCaptured(Uint8List bytes) =>
+      _scan(bytes, (geohash: null, askLocation: true));
+
+  Future<void> _scan(
+    Uint8List bytes,
+    ({String? geohash, bool askLocation}) where,
+  ) async {
     if (!mounted) return;
-    setState(() => _photo = bytes);
-    await ref.read(scanControllerProvider.notifier).analyze(bytes);
+    setState(() {
+      _photo = bytes;
+      _where = where;
+    });
+    await ref.read(scanControllerProvider.notifier).analyze(
+          bytes,
+          geohash: where.geohash,
+          askLocation: where.askLocation,
+        );
   }
 
   /// The phone said "no dog" but the person disagrees: ask the AI service.
@@ -78,7 +96,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     if (photo == null) return;
     await ref
         .read(scanControllerProvider.notifier)
-        .analyze(photo, forceServer: true);
+        .analyze(
+          photo,
+          geohash: _where.geohash,
+          askLocation: _where.askLocation,
+          forceServer: true,
+        );
   }
 
   Future<void> _pickFromGallery() async {
@@ -88,10 +111,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // one with no test able to reach it. The provider still resolves to exactly
     // that function in production — every capture flow produces identical
     // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
-    // to how the dog was registered.
-    final bytes = await ref.read(imageCaptureProvider)(ImageSource.gallery);
-    if (bytes == null) return;
-    await _onCaptured(bytes);
+    // to how the dog was registered. The gallery pick also reads the photo's own
+    // EXIF cell first and never asks where the phone is now (ADR-0029).
+    final picked = await ref.read(scanGalleryPickProvider)();
+    if (picked == null) return;
+    await _scan(picked.bytes, (geohash: picked.geohash, askLocation: false));
   }
 
   void _reset() {
