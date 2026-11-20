@@ -124,7 +124,7 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('map-move-pin'),
-              onPressed: _busy ? null : () => _place(pinCell: pin?.cell),
+              onPressed: _busy ? null : () => _place(pinCell: pin.cell),
               icon: Icon(PhosphorIcons.mapPin()),
               label: const Text('Move the pin'),
             ),
