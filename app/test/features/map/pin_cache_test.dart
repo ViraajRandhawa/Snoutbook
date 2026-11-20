@@ -81,4 +81,50 @@ void main() {
     expect(cache.toLoad({'tdr1v'}, _t0), ['tdr1v']);
     expect(cache.pins, hasLength(1));
   });
+
+  group('forget (a dog archived or deleted on this phone)', () {
+    test('takes the pin off at once and tells the map', () {
+      final cache = PinCache()
+        ..put('tdr1v', [_pin('moti', 'tdr1vab'), _pin('bruno', 'tdr1vcd')], _t0);
+      var told = 0;
+      cache.addListener(() => told++);
+      cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));
+      expect(cache.pins.map((p) => p.dogId), ['bruno']);
+      expect(cache.forgot('moti'), isTrue);
+      expect(told, 1);
+    });
+
+    test('a stale answer that still holds the pin can’t bring it back', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));
+      // Firestore's answer was older than the removal and still had the
+      // dog: it stays off anyway.
+      cache.put('tdr1', [_pin('moti', 'tdr1vab')], _t0);
+      expect(cache.pins, isEmpty);
+    });
+
+    test('a pin placed again after it (a restored dog) comes back', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));
+      final again = MapPin(
+        dogId: 'moti',
+        cell: 'tdr1vab',
+        kind: DogKind.street,
+        name: 'moti',
+        seenAt: _t0.add(const Duration(hours: 1)),
+      );
+      cache.put('tdr1v', [again], _t0.add(const Duration(hours: 1)));
+      expect(cache.pins.single.seenAt, again.seenAt);
+    });
+
+    test('remember (undo, restore) lets it back and reloads the area', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));
+      cache.remember('moti');
+      expect(cache.forgot('moti'), isFalse);
+      expect(cache.toLoad({'tdr1v'}, _t0), ['tdr1v']);
+      cache.put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      expect(cache.pins.single.dogId, 'moti');
+    });
+  });
 }

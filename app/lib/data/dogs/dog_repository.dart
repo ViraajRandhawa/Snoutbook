@@ -353,7 +353,6 @@ class FirestoreDogRepository implements DogRepository {
           cell: draft.pinCell!,
           kind: kind,
           name: draft.details.name,
-          now: DateTime.now(),
           thumb: heroB64 == null ? null : mapThumbFromHero(heroB64),
         ),
       );
@@ -466,7 +465,6 @@ class FirestoreDogRepository implements DogRepository {
                 cell: place.cell,
                 kind: kind,
                 name: details.name,
-                now: DateTime.now(),
                 thumb: thumb));
       } else {
         final thumb =
@@ -513,7 +511,6 @@ class FirestoreDogRepository implements DogRepository {
                 cell: cell,
                 kind: kind,
                 name: dog['name'] as String? ?? pin['name'] as String,
-                now: DateTime.now(),
                 thumb: mapThumbFromHero(dog['photoBase64'] as String?)));
       }
     }

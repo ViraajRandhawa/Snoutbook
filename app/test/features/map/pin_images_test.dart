@@ -47,4 +47,16 @@ void main() {
       expect(junk, equals(letter));
     });
   });
+
+  testWidgets('a paw stamp for the walk is drawn at the screen’s pixel ratio',
+      (tester) async {
+    await tester.runAsync(() async {
+      final png = await renderPawStamp(
+          color: const Color(0xFF1B2333), pixelRatio: 3);
+      final codec = await ui.instantiateImageCodec(png);
+      final image = (await codec.getNextFrame()).image;
+      expect(image.width, (kPawSize * 3).ceil());
+      expect(image.height, (kPawSize * 3).ceil());
+    });
+  });
 }

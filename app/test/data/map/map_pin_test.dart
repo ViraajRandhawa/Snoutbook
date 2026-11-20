@@ -36,13 +36,28 @@ void main() {
     );
   });
 
-  test('a street pin is full strength for a week, then fades', () {
+  test("an older build's street pin is full strength for a week, then fades",
+      () {
     final pin = street();
     expect(pin.isFadedAt(seen.add(const Duration(days: 6))), isFalse);
     expect(pin.isFadedAt(seen.add(const Duration(days: 8))), isTrue);
   });
 
-  test('a street pin is hidden once it expires', () {
+  test('a street pin placed from where the dog lives never fades or expires',
+      () {
+    final pin = MapPin(
+      dogId: 'dog-3',
+      cell: 'tdr1v9q',
+      kind: DogKind.street,
+      name: 'Moti',
+      seenAt: seen,
+    );
+    final later = seen.add(const Duration(days: 400));
+    expect(pin.isShownAt(later), isTrue);
+    expect(pin.isFadedAt(later), isFalse);
+  });
+
+  test("an older build's street pin is hidden once it expires", () {
     final pin = street();
     expect(pin.isShownAt(seen.add(const Duration(days: 27))), isTrue);
     expect(pin.isShownAt(seen.add(const Duration(days: 29))), isFalse);
@@ -73,24 +88,20 @@ void main() {
   });
 
   group('newPinFields', () {
-    final now = DateTime.utc(2026, 11, 16, 9);
-
-    test('a street pin carries a 28-day expiry and a server seenAt', () {
+    test('a street pin carries a server seenAt and no expiry', () {
       final f = newPinFields(
-          cell: 'tdr1v9q', kind: DogKind.street, name: 'Laddu', now: now);
+          cell: 'tdr1v9q', kind: DogKind.street, name: 'Laddu');
       expect(f['cell'], 'tdr1v9q');
       expect(f['kind'], 'street');
       expect(f['name'], 'Laddu');
       expect(f['seenAt'], isA<FieldValue>());
-      expect((f['expireAt']! as Timestamp)
-          .toDate()
-          .isAtSameMomentAs(now.add(MapPin.lifetime)), isTrue);
+      expect(f.containsKey('expireAt'), isFalse);
       expect(f.containsKey('thumb'), isFalse);
     });
 
     test('a pet pin never expires', () {
       final f = newPinFields(
-          cell: 'tdr1v9', kind: DogKind.pet, name: 'Bruno', now: now, thumb: 'x');
+          cell: 'tdr1v9', kind: DogKind.pet, name: 'Bruno', thumb: 'x');
       expect(f.containsKey('expireAt'), isFalse);
       expect(f['thumb'], 'x');
     });
@@ -98,11 +109,11 @@ void main() {
     test('a cell of the wrong precision for the kind is refused', () {
       expect(
           () => newPinFields(
-              cell: 'tdr1v9', kind: DogKind.street, name: 'L', now: now),
+              cell: 'tdr1v9', kind: DogKind.street, name: 'L'),
           throwsArgumentError);
       expect(
           () => newPinFields(
-              cell: 'tdr1v9q', kind: DogKind.pet, name: 'B', now: now),
+              cell: 'tdr1v9q', kind: DogKind.pet, name: 'B'),
           throwsArgumentError);
     });
 

@@ -927,7 +927,6 @@ async function main() {
     kind: 'street',
     name: 'Moti',
     seenAt: serverTimestamp(),
-    expireAt: in28d(),
     ...over,
   });
   const petPin = (over = {}) => ({
@@ -992,8 +991,14 @@ async function main() {
       })
     )
   );
-  await expectDenied('street pin without an expiry rejected', () =>
-    setDoc(pinA('dog-street'), streetPin({ expireAt: null }))
+  await expectAllowed('street pin with no expiry allowed (placed from where the dog lives)', () =>
+    setDoc(pinA('dog-street'), streetPin())
+  );
+  await expectAllowed("street pin with an older build's 28-day expiry still allowed", () =>
+    setDoc(pinA('dog-street'), streetPin({ expireAt: in28d() }))
+  );
+  await expectDenied('street pin with a non-timestamp expiry rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ expireAt: 'never' }))
   );
   await expectDenied('street pin that lasts 60 days rejected', () =>
     setDoc(
@@ -1039,11 +1044,10 @@ async function main() {
   await expectDenied('moving a pin without a new sighting time rejected', () =>
     updateDoc(pinA('dog-street'), { cell: 'tdr1v9r' })
   );
-  await expectAllowed('"Seen here today" moves the pin and restarts its 28 days', () =>
+  await expectAllowed('the owner moves the pin to where the dog lives, stamped now', () =>
     updateDoc(pinA('dog-street'), {
       cell: 'tdr1v9r',
       seenAt: serverTimestamp(),
-      expireAt: in28d(),
     })
   );
   await expectDenied("nobody can move someone else's pin", () =>

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
 import '../dogs/dog.dart';
-import '../dogs/dog_repository.dart' show firestoreProvider;
+import '../dogs/dog_repository.dart' show HomePlace, firestoreProvider;
 import 'map_pin.dart';
 
 /// Reads `mapPins` for the map, and places or removes one dog's pin on its own
@@ -42,18 +42,39 @@ class MapPinRepository {
       .snapshots()
       .map((doc) => doc.exists ? MapPin.fromMap(doc.id, doc.data()!) : null);
 
-  /// Puts [dog] on the map at [cell], now: a new pin, or "seen here today" for
-  /// one that exists. The thumbnail is made fresh from the dog's hero photo.
-  Future<void> place(Dog dog, String cell, {DateTime? now}) {
+  /// Puts [dog] on the map at [place]: where its person says it lives, from
+  /// the location picker (round 3), never wherever the phone is. The dog's
+  /// ~5 km area and how the place was set go in the same batch, so the
+  /// profile and the pin agree. [areaLabel] and [city], when given, replace
+  /// the dog's area words ('' removes them). The thumbnail is made fresh from
+  /// the dog's hero photo.
+  Future<void> place(Dog dog, HomePlace place,
+      {String? areaLabel, String? city}) {
     final kind = dog.kind;
     if (kind == null) throw StateError('A dog needs a kind to go on the map.');
-    return _db.collection('mapPins').doc(dog.id).set(newPinFields(
-          cell: cell,
-          kind: kind,
-          name: dog.name,
-          now: now ?? DateTime.now(),
-          thumb: mapThumbFromHero(dog.photoBase64),
-        ));
+    if (place.cell.length != kind.pinPrecision) {
+      throw ArgumentError.value(place.cell, 'place',
+          'a ${kind.name} pin is a geohash-${kind.pinPrecision} cell');
+    }
+    final batch = _db.batch()
+      ..set(
+          _db.collection('mapPins').doc(dog.id),
+          newPinFields(
+            cell: place.cell,
+            kind: kind,
+            name: dog.name,
+            thumb: mapThumbFromHero(dog.photoBase64),
+          ))
+      ..update(_db.collection('dogs').doc(dog.id), {
+        'approxLocation': {'geohash': place.geohash},
+        'homeSource': place.source,
+        // Rules require the server stamp on every dog update.
+        'updatedAt': FieldValue.serverTimestamp(),
+        if (areaLabel != null)
+          'areaLabel': areaLabel.isEmpty ? FieldValue.delete() : areaLabel,
+        if (city != null) 'city': city.isEmpty ? FieldValue.delete() : city,
+      });
+    return batch.commit();
   }
 
   /// Takes the dog off the map at once.
