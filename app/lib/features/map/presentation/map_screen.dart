@@ -207,21 +207,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// The open dog turned out archived or deleted (the copy loaded earlier
   /// was stale): off the map it goes, and the map says so.
   void _watchOpenDog(String dogId, String name) {
-    ref.listen(dogByIdProvider(dogId), (_, next) {
-      if (next case AsyncData(:final value)
-          when value == null || value.status != 'active') {
-        // Not during build: forgetting rebuilds the map.
-        scheduleMicrotask(() {
-          if (!mounted || _cache.forgot(dogId)) return;
-          _cache.forget(dogId);
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-            content: Text(name.isEmpty
-                ? 'That dog isn’t on the map any more.'
-                : '$name isn’t on the map any more.'),
-          ));
-        });
-      }
-    }, fireImmediately: true);
+    // Watched (not listened to) so an answer already cached counts too.
+    if (ref.watch(dogByIdProvider(dogId))
+        case AsyncData(:final value)
+        when value == null || value.status != 'active') {
+      // Not during build: forgetting rebuilds the map.
+      scheduleMicrotask(() {
+        if (!mounted || _cache.forgot(dogId)) return;
+        _cache.forget(dogId);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(name.isEmpty
+              ? 'That dog isn’t on the map any more.'
+              : '$name isn’t on the map any more.'),
+        ));
+      });
+    }
   }
 
   MapPin? _pinOf(String dogId) =>
