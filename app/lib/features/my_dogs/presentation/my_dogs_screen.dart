@@ -13,6 +13,7 @@ import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../../dog_profile/presentation/remove_dog.dart';
 import '../application/my_dogs_providers.dart';
+import 'check_home.dart';
 
 /// MY DOGS (S-09). Dogs **this user registered** — nobody else's.
 ///
@@ -66,6 +67,7 @@ class MyDogsScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
             children: [
+              CheckHomeList(dogs: list),
               for (final dog in list) _DogRow(dog: dog),
               if (removed.isNotEmpty) ...[
                 const _RemovedHeader(),

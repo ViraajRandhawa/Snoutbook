@@ -14,6 +14,25 @@ const kTemperamentVocab = <String>[
   'avoid',
 ];
 
+/// How a dog's place was set: the dog document's `homeSource`
+/// (data-model.md § dogs). A dog without one was placed where the phone was,
+/// before round 3, and is what the one-time fix-up looks for.
+abstract final class HomeSource {
+  /// Looked up from the area and city.
+  static const area = 'area';
+
+  /// A pin dropped (or moved) on the map by hand.
+  static const pin = 'pin';
+
+  /// "I'm with the dog now": the phone's own position, by the person's choice.
+  static const here = 'here';
+
+  /// The owner looked at an old place and said it is right.
+  static const checked = 'checked';
+
+  static const all = [area, pin, here, checked];
+}
+
 /// A dog's public identity — the M1 subset of the `dogs/{dogId}` schema in
 /// data-model.md (breed estimate and embeddings arrive with the AI milestones).
 /// Domain type: repositories return this, never a raw `DocumentSnapshot`
@@ -36,7 +55,9 @@ class Dog {
     required this.registeredBy,
     this.nosePrintStatus,
     this.areaLabel,
+    this.city,
     this.approxGeohash,
+    this.homeSource,
     this.kind,
     this.notes,
     this.photoBase64,
@@ -60,6 +81,15 @@ class Dog {
   /// prints (ADR-0022), so new dogs leave it unset.
   final String? nosePrintStatus;
   final String? areaLabel;
+
+  /// The town or city [areaLabel] is in (round 3). Null for older dogs.
+  final String? city;
+
+  /// How the home place was set: `area`, `pin`, `here` or `checked` (the
+  /// owner confirmed an older place). Null means the place predates round 3
+  /// and may be wherever the phone was at registration; the app offers to
+  /// fix those once (`HomeFixup`).
+  final String? homeSource;
 
   /// `approxLocation.geohash` — the dog's coarse home area (precision 5, ~4.9 km),
   /// captured at registration when the device allowed it. Null for every dog
@@ -140,6 +170,8 @@ class Dog {
           (data['temperamentTags'] as List?) ?? const <String>[]),
       nosePrintStatus: data['nosePrintStatus'] as String?,
       areaLabel: data['areaLabel'] as String?,
+      city: data['city'] as String?,
+      homeSource: data['homeSource'] as String?,
       approxGeohash:
           (data['approxLocation'] as Map<String, dynamic>?)?['geohash'] as String?,
       kind: DogKind.parse(data['kind']),

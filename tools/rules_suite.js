@@ -1265,6 +1265,51 @@ async function main() {
     })
   );
 
+  // Where the dog lives (round 3): city words and how the place was set.
+  console.log('\n— Where the dog lives —');
+  await expectAllowed('register with a city and homeSource area', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      city: 'Bengaluru',
+      homeSource: 'area',
+      approxLocation: { geohash: 'tdr1w' },
+    })
+  );
+  await expectDenied('a homeSource outside area|pin|here|checked rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), homeSource: 'gps' })
+  );
+  await expectDenied('a city over 60 chars rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), city: 'x'.repeat(61) })
+  );
+  await expectAllowed('owner fix-up: new area cell and homeSource', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'tdr1w' },
+      homeSource: 'area',
+      city: 'Bengaluru',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('owner says the old place is right (checked)', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      homeSource: 'checked',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('someone else cannot fix another owner’s dog’s place', () =>
+    updateDoc(doc(bob, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'tdr1w' },
+      homeSource: 'area',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('the public dog doc still refuses a cell finer than 5', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'tdr1wxy' },
+      homeSource: 'pin',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
   console.log('\n— Everything else —');
   await expectDenied('undeclared collections are closed', () =>
     setDoc(doc(alice, 'shadow', 'doc'), { anything: true })

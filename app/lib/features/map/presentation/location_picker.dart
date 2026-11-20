@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../data/dogs/dog.dart' show HomeSource;
 import '../../../data/map/map_pin.dart';
 import '../data/area_geocoder.dart';
 import '../data/map_location.dart';
@@ -24,10 +25,11 @@ enum PickStatus {
   found,
 
   /// The typed area couldn't be found and there is no pin: one must be placed
-  /// by hand before the dog can be registered.
+  /// by hand before the dog can be saved.
   notFound,
 
-  /// The pin was put by hand (moving the map, or "Use where I am").
+  /// The pin was put by hand (moving the map, or "I'm with the dog now"), or
+  /// is the place saved before (Edit dog).
   placed,
 }
 
@@ -38,11 +40,16 @@ class PickedLocation {
   const PickedLocation({
     required this.areaLabel,
     required this.status,
+    this.city = '',
     this.cell,
+    this.source,
   });
 
-  /// What the person typed, trimmed; '' if nothing.
+  /// What the person typed as the area, trimmed; '' if nothing.
   final String areaLabel;
+
+  /// The town or city, trimmed; '' if nothing.
+  final String city;
 
   final PickStatus status;
 
@@ -51,41 +58,65 @@ class PickedLocation {
   /// null while there is no pin.
   final String? cell;
 
+  /// How the pin got there ([HomeSource]), or null while there is none or it
+  /// is still the place saved before.
+  final String? source;
+
   /// The dog's ~5 km area (`approxLocation.geohash`): the cell's first five
   /// characters.
   String? get areaGeohash => cell?.substring(0, kGeohashPrecision);
 
-  /// The area couldn't be found: registering must wait for a pin.
+  /// The area couldn't be found: saving must wait for a pin.
   bool get pinRequired => status == PickStatus.notFound;
 
-  /// The person put the pin themselves (moved the map, or "Use where I am"),
-  /// rather than it coming from the typed area.
+  /// The person put the pin themselves rather than it coming from the area.
   bool get placedByHand => status == PickStatus.placed;
 
   /// A lookup is running; its answer may still move the pin.
   bool get busy => status == PickStatus.searching;
 
+  /// A place that can be saved: there is a pin, no lookup is running, and a
+  /// pin that came from the area has its city (the city is only optional when
+  /// the pin was put by hand).
+  bool get ready =>
+      cell != null &&
+      !busy &&
+      (status != PickStatus.found || city.isNotEmpty);
+
   @override
   bool operator ==(Object other) =>
       other is PickedLocation &&
       other.areaLabel == areaLabel &&
+      other.city == city &&
       other.status == status &&
-      other.cell == cell;
+      other.cell == cell &&
+      other.source == source;
 
   @override
-  int get hashCode => Object.hash(areaLabel, status, cell);
+  int get hashCode => Object.hash(areaLabel, city, status, cell, source);
 
   @override
-  String toString() => 'PickedLocation($status, "$areaLabel", $cell)';
+  String toString() =>
+      'PickedLocation($status, "$areaLabel", "$city", $cell, $source)';
 }
 
-/// Where a dog lives, for Add Dog and Edit details: the area as text, turned
-/// into a pin by the phone's geocoder, and a small map to drop or move the pin
-/// by hand ("couldn't find that place" makes the pin required).
+/// Tests put a stand-in for the MapLibre view here, so a screen that holds a
+/// picker (Add dog, Edit dog) can be pumped without a map.
+final pickerMapBuilderProvider =
+    Provider<Widget Function(PickerMapProps props)?>((ref) => null);
+
+/// Where a dog lives, for Add Dog and Edit dog: the area and city as text,
+/// turned into a pin by the phone's geocoder. "Drop a pin instead" opens a
+/// small map to put the pin anywhere by hand, and the map also opens to show
+/// (and adjust) a place that was found, or when a place can't be found.
 ///
-/// The pin is the map's centre: moving the map moves the place under it, and a
-/// tap moves the map there. It only counts from street-level zoom (13) in. The
-/// highlighted square is exactly what will be saved.
+/// The phone's position is only used for the dog's place when the person taps
+/// "I'm with the dog now". If location is already allowed, the map may *start*
+/// near the phone, zoomed out so that no pin is placed by it.
+///
+/// The pin is the map's centre: moving the map moves the place under it. It
+/// only counts from street-level zoom (13) in. The highlighted square is
+/// exactly what will be saved.
 class LocationPicker extends ConsumerStatefulWidget {
   const LocationPicker({
     super.key,
@@ -93,6 +124,7 @@ class LocationPicker extends ConsumerStatefulWidget {
     required this.onChanged,
     this.dogName,
     this.initialAreaLabel = '',
+    this.initialCity = '',
     this.initialCell,
     this.mapBuilder,
   });
@@ -107,8 +139,10 @@ class LocationPicker extends ConsumerStatefulWidget {
   final String? dogName;
 
   final String initialAreaLabel;
+  final String initialCity;
 
-  /// A cell saved before (Edit details): the pin starts at its centre.
+  /// A cell saved before (Edit dog): the pin starts at its centre. Without
+  /// one, a saved area is looked up as soon as the picker opens.
   final String? initialCell;
 
   /// Tests swap the MapLibre view for a stand-in.
@@ -125,7 +159,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   static const _india = (lat: 22.5, lon: 79.0);
   static const _debounce = Duration(milliseconds: 900);
 
-  late final TextEditingController _text;
+  late final TextEditingController _area;
+  late final TextEditingController _city;
   Timer? _timer;
   int _lookup = 0;
   int _seq = 0;
@@ -136,8 +171,23 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   String? _problem;
   bool _locating = false;
 
-  late LatLon _start;
-  late double _startZoom;
+  /// The person asked for the map ("Drop a pin instead").
+  bool _pinMode = false;
+
+  /// The pin is the phone's position ("I'm with the dog now").
+  bool _here = false;
+
+  /// The pin is still the place saved before (Edit dog).
+  bool _saved = false;
+
+  /// Where the phone roughly is, if location was already allowed: only where
+  /// the map starts.
+  LatLon? _nearby;
+
+  /// The map has been shown; from then on it stays.
+  bool _mapOpen = false;
+  LatLon _start = _india;
+  double _startZoom = 4;
   double _zoom = 4;
   PickerGoTo? _goTo;
 
@@ -146,30 +196,33 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   @override
   void initState() {
     super.initState();
-    _text = TextEditingController(text: widget.initialAreaLabel);
+    _area = TextEditingController(text: widget.initialAreaLabel);
+    _city = TextEditingController(text: widget.initialCity);
     final saved = widget.initialCell;
     if (saved != null && saved.length >= kGeohashPrecision) {
       final c = decodeGeohash(saved);
       _point = (lat: c.centreLatitude, lon: c.centreLongitude);
       _status = PickStatus.placed;
-      _start = _point!;
-      _startZoom = _zoom = _pinZoom;
-    } else {
-      _start = _india;
-      _startZoom = _zoom = 4;
-      unawaited(_startNearby());
+      _saved = true;
+    } else if (widget.initialAreaLabel.trim().length >= 2) {
+      // Edit dog for a dog with an area but no pin: find it now. The city may
+      // be missing on older dogs; the area alone is tried then.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_search(cityOptional: true));
+      });
     }
+    unawaited(_findNearby());
   }
 
-  /// If location is already allowed, start the map near the phone, zoomed out
-  /// past [minPinZoom] so no pin is placed without a person moving the map.
-  /// Never asks for permission.
-  Future<void> _startNearby() async {
+  /// Never asks for permission, and never places a pin.
+  Future<void> _findNearby() async {
     final location = ref.read(mapLocationProvider);
     if (await location.access(ask: false) != MapAccess.granted) return;
     final p = await location.roughPosition();
-    if (p == null || !mounted || _point != null || _goTo != null) return;
-    _move(p, 12);
+    if (p == null || !mounted) return;
+    _nearby = p;
+    // The map is already up with nothing on it: bring it near.
+    if (_mapOpen && _point == null && _goTo == null) _move(p, 12);
   }
 
   @override
@@ -187,7 +240,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   @override
   void dispose() {
     _timer?.cancel();
-    _text.dispose();
+    _area.dispose();
+    _city.dispose();
     super.dispose();
   }
 
@@ -196,10 +250,19 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       : encodeGeohash(_point!.lat, _point!.lon,
           precision: widget.kind.pinPrecision);
 
+  String? get _source => switch (_status) {
+        PickStatus.found => HomeSource.area,
+        PickStatus.placed when _saved => null,
+        PickStatus.placed => _here ? HomeSource.here : HomeSource.pin,
+        _ => null,
+      };
+
   void _emit() => widget.onChanged(PickedLocation(
-        areaLabel: _text.text.trim(),
+        areaLabel: _area.text.trim(),
+        city: _city.text.trim(),
         status: _status,
         cell: _cell,
+        source: _source,
       ));
 
   void _set(void Function() change) {
@@ -212,15 +275,17 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
     setState(() => _goTo = (at: to, zoom: zoom, seq: ++_seq));
   }
 
-  void _onTextChanged(String v) {
+  bool get _canLookUp =>
+      _area.text.trim().length >= 2 && _city.text.trim().length >= 2;
+
+  void _onTextChanged(String _) {
     _timer?.cancel();
-    if (v.trim().length < 3) {
+    if (!_canLookUp) {
       _lookup++; // drop an answer still on its way
       _set(() {
         _lookupFailed = false;
-        if (_status == PickStatus.searching ||
-            _status == PickStatus.notFound ||
-            (_status == PickStatus.found && v.trim().isEmpty)) {
+        // A pin from a lookup goes when its text does; one put by hand stays.
+        if (_status != PickStatus.placed) {
           _status = PickStatus.empty;
           _point = null;
         }
@@ -231,10 +296,12 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
     _timer = Timer(_debounce, _search);
   }
 
-  Future<void> _search() async {
+  Future<void> _search({bool cityOptional = false}) async {
     _timer?.cancel();
-    final query = _text.text.trim();
-    if (query.length < 3) return;
+    final area = _area.text.trim();
+    final city = _city.text.trim();
+    if (area.length < 2 || (city.length < 2 && !cityOptional)) return;
+    final query = city.isEmpty ? area : '$area, $city';
     final token = ++_lookup;
     final before = _status;
     _set(() {
@@ -260,6 +327,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       _lookupFailed = false;
       _point = hit;
       _status = PickStatus.found;
+      _here = false;
+      _saved = false;
     });
     _move(hit, _pinZoom);
   }
@@ -275,14 +344,28 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       return;
     }
     if (zoom < minPinZoom) return;
+    final before = _cell;
+    _point = centre;
+    // Nudging the map inside the same square changes nothing that is saved.
+    if (_saved && _cell == before) return;
     _set(() {
-      _point = centre;
       _status = PickStatus.placed;
       _problem = null;
+      _here = false;
+      _saved = false;
     });
   }
 
-  Future<void> _useWhereIAm() async {
+  void _dropPin() {
+    setState(() {
+      _pinMode = true;
+      _problem = null;
+    });
+    final p = _point ?? _nearby;
+    if (p != null) _move(p, _point != null ? _pinZoom : 12);
+  }
+
+  Future<void> _withTheDog() async {
     setState(() {
       _locating = true;
       _problem = null;
@@ -304,6 +387,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       _point = at;
       _status = PickStatus.placed;
       _lookupFailed = false;
+      _here = true;
+      _saved = false;
     });
     _move(at, _pinZoom);
   }
@@ -315,49 +400,80 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
 
   String get _hint {
     final zoomedOut = _zoom < minPinZoom;
+    final hasArea = _area.text.trim().isNotEmpty;
+    final hasCity = _city.text.trim().isNotEmpty;
     return switch (_status) {
       PickStatus.searching => 'Looking for that place…',
       PickStatus.notFound =>
         'We couldn’t find that place. Move the map to put the pin where '
             '$_name lives.',
+      PickStatus.found when !hasCity =>
+        'Found it. Add the city too, so we know it’s the right one.',
       PickStatus.found => 'Found it. Move the map if the pin is off.',
       PickStatus.placed when _lookupFailed =>
         'We couldn’t find that place, so the pin stays where you put it.',
+      PickStatus.placed when _here =>
+        'Pinned where you are. Move the map if the pin is off.',
       PickStatus.placed => 'Pin placed. Move the map to change it.',
-      PickStatus.empty when zoomedOut =>
-        'Type the area, or zoom in and move the map to where $_name lives.',
-      PickStatus.empty => 'Move the map to where $_name lives.',
+      PickStatus.empty when _pinMode && zoomedOut =>
+        'Zoom in and move the map to where $_name lives.',
+      PickStatus.empty when _pinMode => 'Move the map to where $_name lives.',
+      PickStatus.empty when hasArea && !hasCity => 'Add the city too.',
+      PickStatus.empty => 'Type the area and city where $_name lives.',
     };
   }
+
+  bool get _showMap =>
+      _pinMode || _point != null || _status == PickStatus.notFound;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = context.snout;
+    final showMap = _showMap;
+    if (showMap && !_mapOpen) {
+      // A fresh map starts where it should look; later moves go by _goTo.
+      _mapOpen = true;
+      final p = _point ?? _nearby;
+      _start = p ?? _india;
+      _startZoom = _zoom = _point != null ? _pinZoom : (p != null ? 12 : 4);
+    }
     final cell = _cell;
-    final props = PickerMapProps(
-      start: _start,
-      startZoom: _startZoom,
-      goTo: _goTo,
-      cell: cell == null ? null : decodeGeohash(cell),
-      onIdle: _onIdle,
-    );
-    final showPin = _zoom >= minPinZoom;
     final warn = _status == PickStatus.notFound || _problem != null;
     final muted =
         theme.textTheme.bodySmall?.copyWith(color: t.inkMuted, height: 1.4);
+    final searching = _status == PickStatus.searching;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextField(
-          controller: _text,
+          key: const Key('picker-area'),
+          controller: _area,
+          textInputAction: TextInputAction.next,
+          textCapitalization: TextCapitalization.words,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            labelText: 'Area / locality',
+            hintText: 'e.g. Indiranagar',
+            counterText: '',
+          ),
+          onChanged: _onTextChanged,
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('picker-city'),
+          controller: _city,
           textInputAction: TextInputAction.search,
           textCapitalization: TextCapitalization.words,
+          maxLength: 60,
           decoration: InputDecoration(
-            labelText: 'Area / locality',
-            hintText: 'e.g. Indiranagar, Bengaluru',
-            suffixIcon: _status == PickStatus.searching
+            labelText: _pinMode || _status == PickStatus.placed
+                ? 'City (optional)'
+                : 'City',
+            hintText: 'e.g. Bengaluru',
+            counterText: '',
+            suffixIcon: searching
                 ? const Padding(
                     padding: EdgeInsets.all(14),
                     child: SizedBox.square(
@@ -368,53 +484,85 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
                 : IconButton(
                     tooltip: 'Find this place',
                     icon: Icon(PhosphorIcons.magnifyingGlass()),
-                    onPressed: _search,
+                    onPressed: _canLookUp ? _search : null,
                   ),
           ),
           onChanged: _onTextChanged,
           onSubmitted: (_) => _search(),
         ),
-        const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(color: warn ? t.redPencil : t.rule),
-              borderRadius: BorderRadius.circular(4),
+        Wrap(
+          spacing: 4,
+          children: [
+            if (!showMap)
+              TextButton.icon(
+                onPressed: _dropPin,
+                icon: Icon(PhosphorIcons.mapPin()),
+                label: const Text('Drop a pin instead'),
+              ),
+            TextButton.icon(
+              onPressed: _locating ? null : _withTheDog,
+              icon: Icon(PhosphorIcons.crosshair()),
+              label: Text(_locating
+                  ? 'Finding where you are…'
+                  : 'I’m with the dog now'),
             ),
-            child: SizedBox(
-              height: 200,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: Semantics(
-                      label: 'Map. Move it to put the pin where $_name lives.',
-                      child: widget.mapBuilder?.call(props) ??
-                          PickerMapView(props),
-                    ),
-                  ),
-                  if (showPin)
-                    IgnorePointer(
-                      child: Center(
-                        // The icon's tip sits on the centre.
-                        child: Transform.translate(
-                          offset: const Offset(0, -14),
-                          child: Icon(PhosphorIcons.mapPin(),
-                              key: const Key('picker-pin'),
-                              size: 30,
-                              color: t.ink),
-                        ),
+          ],
+        ),
+        if (showMap) ...[
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border.all(color: warn ? t.redPencil : t.rule),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: SizedBox(
+                height: 200,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Semantics(
+                        label:
+                            'Map. Move it to put the pin where $_name lives.',
+                        child: Builder(builder: (context) {
+                          final props = PickerMapProps(
+                            start: _start,
+                            startZoom: _startZoom,
+                            goTo: _goTo,
+                            cell: cell == null ? null : decodeGeohash(cell),
+                            onIdle: _onIdle,
+                          );
+                          return (widget.mapBuilder ??
+                                      ref.read(pickerMapBuilderProvider))
+                                  ?.call(props) ??
+                              PickerMapView(props);
+                        }),
                       ),
                     ),
-                  const Positioned(
-                      left: 0, bottom: 0, child: MapAttribution()),
-                ],
+                    if (_zoom >= minPinZoom)
+                      IgnorePointer(
+                        child: Center(
+                          // The icon's tip sits on the centre.
+                          child: Transform.translate(
+                            offset: const Offset(0, -14),
+                            child: Icon(PhosphorIcons.mapPin(),
+                                key: const Key('picker-pin'),
+                                size: 30,
+                                color: t.ink),
+                          ),
+                        ),
+                      ),
+                    const Positioned(
+                        left: 0, bottom: 0, child: MapAttribution()),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -437,15 +585,17 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
               : 'Only the ~1 km square is saved, never the exact spot.',
           style: muted,
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _locating ? null : _useWhereIAm,
-            icon: Icon(PhosphorIcons.crosshair()),
-            label: Text(_locating ? 'Finding where you are…' : 'Use where I am'),
-          ),
-        ),
       ],
     );
   }
+}
+
+/// How a dog's place reads in a sentence or a ledger: "Indiranagar,
+/// Bengaluru", or "Pinned on the map" for a pin with no words to it.
+String placeText(String? area, String? city) {
+  final parts = [
+    for (final p in [area?.trim() ?? '', city?.trim() ?? ''])
+      if (p.isNotEmpty) p,
+  ];
+  return parts.isEmpty ? 'Pinned on the map' : parts.join(', ');
 }

@@ -13,13 +13,16 @@ import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/register/application/register_controller.dart';
@@ -50,6 +53,19 @@ class _PinHere implements MapLocation {
     asked.add(kind);
     return PinFix.cell(kind == DogKind.street ? 'tdr1v9q' : 'tdr1v9');
   }
+}
+
+const _indiranagar = (lat: 12.9719, lon: 77.6412);
+final _streetCell =
+    encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 7);
+
+/// The phone's geocoder: knows Indiranagar, nothing else.
+class _Geocoder implements AreaGeocoder {
+  const _Geocoder();
+
+  @override
+  Future<({double lat, double lon})?> find(String area) async =>
+      area.toLowerCase().startsWith('indiranagar') ? _indiranagar : null;
 }
 
 /// A device that will not give a location — the common real case (permission
@@ -123,7 +139,12 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) async {}
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {}
+
+  @override
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {}
 
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
@@ -220,6 +241,13 @@ void main() {
       wizard.setName('Laddu');
       expect(state().canProceed, isFalse, reason: 'street dog or pet is required');
       wizard.setKind(DogKind.street);
+      expect(state().canProceed, isFalse, reason: 'where it lives is required');
+      wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: 'tdr1v9q',
+          source: HomeSource.area,
+          ready: true);
       expect(state().canProceed, isTrue);
 
       wizard.setNotes('x' * 281);
@@ -233,6 +261,12 @@ void main() {
       wizard.next();
       wizard.setName('Laddu');
       wizard.setKind(DogKind.pet);
+      wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: 'tdr1v9q',
+          source: HomeSource.area,
+          ready: true);
       wizard.next();
       expect(state().step, WizardStep.confirm);
 
@@ -255,35 +289,61 @@ void main() {
         ..toggleTemperamentTag('friendly')
         ..toggleTemperamentTag('avoid')
         ..setNotes('Sweet but startles easily')
-        ..setAreaLabel('Koramangala');
+        ..setKind(DogKind.street)
+        ..setPlace(
+            areaLabel: 'Koramangala',
+            city: ' Bengaluru ',
+            cell: 'tdr1v9q',
+            source: HomeSource.area,
+            ready: true);
 
       final draft = wizard.state.toDraft();
       expect(draft.details.name, 'Laddu');
+      expect(draft.details.areaLabel, 'Koramangala');
+      expect(draft.details.city, 'Bengaluru');
+      expect(draft.homeSource, HomeSource.area);
       expect(draft.details.sex, 'female');
       expect(draft.details.temperamentTags, ['friendly', 'avoid']);
       expect(draft.bodyPhotos, hasLength(2));
     });
 
-    test('map: a street dog defaults on, a pet off, and one fix serves both',
+    test('map: a street dog defaults on, a pet off, and one place serves both',
         () {
+      void place(String cell) => wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: cell,
+          source: HomeSource.area,
+          ready: true);
       wizard.setKind(DogKind.street);
       expect(state().onMap, isTrue);
-      var draft = state().toDraft(pinCell: 'tdr1v9q');
+      expect(state().canProceed, isFalse, reason: 'no place yet');
+      place('tdr1v9q');
+      var draft = state().toDraft();
       expect(draft.details.kind, DogKind.street);
       expect(draft.pinCell, 'tdr1v9q');
       expect(draft.geohash, 'tdr1v', reason: 'the ~5 km area from the same fix');
 
       wizard.setShowOnMap(false);
-      draft = state().toDraft(pinCell: 'tdr1v9q');
+      draft = state().toDraft();
       expect(draft.pinCell, isNull);
       expect(draft.geohash, 'tdr1v');
 
       // Changing kind starts again from that kind's default.
       wizard.setKind(DogKind.pet);
       expect(state().onMap, isFalse);
-      expect(state().toDraft(pinCell: 'tdr1v9').pinCell, isNull);
+      place('tdr1v9');
+      expect(state().toDraft().pinCell, isNull);
       wizard.setShowOnMap(true);
-      expect(state().toDraft(pinCell: 'tdr1v9').pinCell, 'tdr1v9');
+      expect(state().toDraft().pinCell, 'tdr1v9');
+      // A place without a source keeps the one it had (picker re-opened).
+      wizard.setPlace(
+          areaLabel: 'Indiranagar',
+          city: 'Bengaluru',
+          cell: 'tdr1v9',
+          source: null,
+          ready: true);
+      expect(state().toDraft().homeSource, HomeSource.area);
     });
 
     test('abandoning the wizard (provider disposal) discards the draft', () async {
@@ -328,6 +388,12 @@ void main() {
         ..next()
         ..setName('Fofo')
         ..setKind(DogKind.pet)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9q',
+            source: HomeSource.area,
+            ready: true)
         ..next();
       return container.read(registerWizardProvider);
     }
@@ -392,6 +458,9 @@ void main() {
           // complete normally when location is unavailable or refused.
           locationServiceProvider.overrideWithValue(const _NoLocation()),
           mapLocationProvider.overrideWithValue(where ?? _PinHere()),
+          areaGeocoderProvider.overrideWithValue(const _Geocoder()),
+          pickerMapBuilderProvider.overrideWithValue(
+              (props) => const SizedBox(height: 200)),
         ],
         // The real app's router watches auth state before any screen builds;
         // stand in for that here so the submit's "who am I" read is resolved.
@@ -405,6 +474,14 @@ void main() {
           ),
         ),
       );
+    }
+
+    /// Types where the dog lives and waits out the lookup's pause.
+    Future<void> livesIn(WidgetTester tester) async {
+      await tester.enterText(find.byKey(const Key('picker-area')), 'Indiranagar');
+      await tester.enterText(find.byKey(const Key('picker-city')), 'Bengaluru');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
     }
 
     Future<void> pump(WidgetTester tester, Widget w) async {
@@ -441,10 +518,14 @@ void main() {
           reason: 'street dog or pet is required');
       await tester.tap(find.text('Street dog'));
       await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(next).onPressed, isNull,
+          reason: 'where the dog lives is required');
+      await livesIn(tester);
       await tester.tap(next);
       await tester.pumpAndSettle();
 
       // S-07d: everything captured is on the summary.
+      expect(find.text('Indiranagar, Bengaluru'), findsOneWidget);
       expect(find.text('Laddu'), findsOneWidget);
       expect(
           tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
@@ -466,8 +547,12 @@ void main() {
       expect(draft.details.temperamentTags, ['friendly']);
       expect(draft.bodyPhotos, hasLength(1));
       expect(draft.details.kind, DogKind.street);
-      expect(draft.pinCell, 'tdr1v9q');
-      expect(where.asked, [DogKind.street]);
+      expect(draft.pinCell, _streetCell);
+      expect(draft.geohash, _streetCell.substring(0, 5));
+      expect(draft.details.city, 'Bengaluru');
+      expect(draft.homeSource, 'area');
+      expect(where.asked, isEmpty,
+          reason: 'the phone’s position is never the dog’s home by default');
     });
 
     testWidgets('a pet stays off the map unless the warning is accepted',
@@ -485,6 +570,7 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), 'Bruno');
       await tester.tap(find.text('Pet'));
       await tester.pumpAndSettle();
+      await livesIn(tester);
       await tester.tap(next);
       await tester.pumpAndSettle();
 
@@ -509,7 +595,8 @@ void main() {
       await tester.pumpAndSettle();
       final draft = repo.registered.single;
       expect(draft.details.kind, DogKind.pet);
-      expect(draft.pinCell, 'tdr1v9', reason: 'a pet pin is the ~1 km cell');
+      expect(draft.pinCell, _streetCell.substring(0, 6),
+          reason: 'a pet pin is the ~1 km cell');
     });
 
     testWidgets('a pet left off the map never asks for a location',
@@ -527,6 +614,7 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), 'Bruno');
       await tester.tap(find.text('Pet'));
       await tester.pumpAndSettle();
+      await livesIn(tester);
       await tester.tap(next);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Register'));
@@ -578,6 +666,7 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), name);
       await tester.tap(find.text('Street dog'));
       await tester.pumpAndSettle();
+      await livesIn(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
     }
@@ -704,6 +793,7 @@ void main() {
           find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
       await tester.tap(find.text('Street dog'));
       await tester.pumpAndSettle();
+      await livesIn(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
 

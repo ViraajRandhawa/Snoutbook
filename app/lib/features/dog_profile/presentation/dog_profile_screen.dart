@@ -27,7 +27,10 @@ import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../comments/presentation/report_sheet.dart';
+import '../../../core/location/geohash.dart';
+import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
 import '../../map/presentation/dog_map_row.dart';
+import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../application/identity_line.dart';
 import 'breed_knowledge_block.dart';
@@ -557,6 +560,44 @@ class _Facts extends StatelessWidget {
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 }
 
+/// The location picker over the dog's saved place. It opens on the map pin's
+/// cell when the dog is on the map, or on the middle of its ~5 km area when
+/// the place was set in round 3 or later. An older place (no `homeSource`,
+/// likely where the phone was) opens on the area text instead, so saving
+/// puts the dog where its area is.
+class _HomePicker extends ConsumerWidget {
+  const _HomePicker(
+      {required this.dog, required this.kind, required this.onChanged});
+
+  final Dog dog;
+  final DogKind kind;
+  final ValueChanged<PickedLocation> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pin = ref.watch(dogPinProvider(dog.id));
+    if (pin.isLoading) return const SizedBox(height: 56);
+    final cell = pin.value?.cell;
+    String? start;
+    if (cell != null && cell.length == kind.pinPrecision) {
+      start = cell;
+    } else if (dog.homeSource != null && dog.approxGeohash != null) {
+      final c = decodeGeohash(dog.approxGeohash!);
+      start = encodeGeohash(c.centreLatitude, c.centreLongitude,
+          precision: kind.pinPrecision);
+    }
+    return LocationPicker(
+      key: ValueKey(kind),
+      kind: kind,
+      dogName: dog.name,
+      initialAreaLabel: dog.areaLabel ?? '',
+      initialCity: dog.city ?? '',
+      initialCell: start,
+      onChanged: onChanged,
+    );
+  }
+}
+
 /// Registrant edit sheet (F006-T4): the wizard's field widgets over the
 /// existing values; Save persists via the repository and the profile
 /// re-renders from what Firestore actually stored.
@@ -590,7 +631,14 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   late String _collar = widget.dog.collar;
   late final List<String> _tags = [...widget.dog.temperamentTags];
   late String _notes = widget.dog.notes ?? '';
+  // Where the dog lives (round 3): the picker's latest report. Only a place
+  // the person set here (a source) is saved; the one the dog already has is
+  // left alone.
   late String _area = widget.dog.areaLabel ?? '';
+  late String _city = widget.dog.city ?? '';
+  String? _cell;
+  String? _source;
+  bool _placeReady = true;
   // Seeded from the registrant's own answer only. A dog whose breed line comes
   // from the AI estimate opens this sheet with the field *empty*, so saving
   // doesn't silently convert a machine guess into the registrant's statement.
@@ -599,6 +647,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   bool _saving = false;
 
   bool get _valid =>
+      _placeReady &&
       _name.trim().isNotEmpty &&
       _name.trim().length <= 40 &&
       _notes.trim().length <= 280;
@@ -617,9 +666,13 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               temperamentTags: _tags,
               notes: _notes.trim().isEmpty ? null : _notes.trim(),
               areaLabel: _area.trim().isEmpty ? null : _area.trim(),
+              city: _city.trim().isEmpty ? null : _city.trim(),
               breedLabel: _breedLabel,
               kind: _kind,
             ),
+            place: _cell != null && _source != null
+                ? HomePlace(cell: _cell!, source: _source!)
+                : null,
           );
       // Re-render from persisted truth, not local optimism (AC4).
       ref.invalidate(dogByIdProvider(widget.dog.id));
@@ -749,14 +802,28 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             ],
           ),
           const SizedBox(height: AppSpace.m),
-          TextFormField(
-            initialValue: _area,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Area / locality',
+          Text('WHERE ${widget.dog.name.toUpperCase()} LIVES',
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(color: context.snout.inkMuted)),
+          const SizedBox(height: 8),
+          if (_kind == null)
+            Text(
+              'Say whether ${widget.dog.name} is a street dog or a pet first.',
+              style: theme.textTheme.bodyLarge
+                  ?.copyWith(color: context.snout.inkMuted),
+            )
+          else
+            _HomePicker(
+              dog: widget.dog,
+              kind: _kind!,
+              onChanged: (p) => setState(() {
+                _area = p.areaLabel;
+                _city = p.city;
+                _cell = p.cell;
+                _source = p.source;
+                _placeReady = p.ready || (p.source == null && !p.busy);
+              }),
             ),
-            onChanged: (v) => setState(() => _area = v),
-          ),
           const SizedBox(height: AppSpace.m),
           TextFormField(
             initialValue: _notes,
