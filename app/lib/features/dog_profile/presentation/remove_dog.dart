@@ -10,27 +10,28 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import 'dog_profile_screen.dart';
 
-/// The owner's "Remove dog" (round 2, 2026-11-16: "I'm not able to find a way
-/// to delete a dog's profile easily"). It sits in two places: the full profile
-/// screen's app bar and each row of My Dogs. Deliberately not inside the
-/// profile body, which the map also shows in a bottom sheet.
+/// The owner's two ways to take a dog down (ADR-0029, round 3; Vortex: "delete
+/// = gone for good, archive = kept in the owner's Archive; in both cases never
+/// a scan match and never on the map, for anyone"). They sit in two places:
+/// the full profile screen's app bar and each row of My Dogs. Deliberately not
+/// inside the profile body, which the map also shows in a bottom sheet.
 ///
-/// Vortex's ruling: the dog comes off the map, scans, search and My Dogs at
-/// once ([DogRepository.archiveDog]); its photos and comments are deleted for
-/// good 30 days later by a server job; until then the owner can restore it
-/// from "Removed" at the bottom of My Dogs ([DogRepository.restoreDog]).
-enum _OwnerAction { remove, restore }
+/// - **Archive** ([DogRepository.archiveDog]): hidden at once from everyone
+///   else, scans and the map; kept in the Archive at the bottom of My Dogs
+///   until the owner restores it ([DogRepository.restoreDog]), at any time.
+/// - **Delete for good** ([DogRepository.deleteDog]): the owner types the
+///   dog's name, then the dog, its photos, comments and map pin are erased.
+enum _OwnerAction { archive, restore, delete }
 
-/// The owner's menu on a dog: "Remove dog" while it is active, "Restore dog"
-/// while it is removed and still restorable. Everyone else gets nothing (they
-/// have [ReportDogMenu] instead).
+/// The owner's menu on a dog: Archive (or Restore, once archived) and Delete
+/// for good. Everyone else gets nothing (they have [ReportDogMenu] instead).
 class OwnerDogMenu extends ConsumerWidget {
   const OwnerDogMenu({super.key, required this.dog, this.leaveOnRemove = false});
 
   final Dog dog;
 
-  /// True on the dog's own page: once the dog is removed there is nothing to
-  /// show, so the page closes.
+  /// True on the dog's own page: once the dog is archived or deleted there is
+  /// nothing to show, so the page closes.
   final bool leaveOnRemove;
 
   @override
@@ -39,17 +40,20 @@ class OwnerDogMenu extends ConsumerWidget {
     if (me == null || me.uid != dog.registeredBy) {
       return const SizedBox.shrink();
     }
-    if (dog.isArchived && !canRestore(dog)) return const SizedBox.shrink();
     final t = context.snout;
     return PopupMenuButton<_OwnerAction>(
       tooltip: 'Options for ${dog.name}',
       onSelected: (action) async {
-        if (action == _OwnerAction.restore) {
-          await restoreRemovedDog(context, ref, dog);
-          return;
+        var gone = false;
+        switch (action) {
+          case _OwnerAction.restore:
+            await restoreArchivedDog(context, ref, dog);
+          case _OwnerAction.archive:
+            gone = await confirmAndArchiveDog(context, ref, dog);
+          case _OwnerAction.delete:
+            gone = await confirmAndDeleteDog(context, ref, dog);
         }
-        final removed = await confirmAndRemoveDog(context, ref, dog);
-        if (removed && leaveOnRemove && context.mounted) {
+        if (gone && leaveOnRemove && context.mounted) {
           final nav = Navigator.of(context);
           if (nav.canPop()) {
             nav.pop();
@@ -65,29 +69,26 @@ class OwnerDogMenu extends ConsumerWidget {
             child: Text('Restore dog'),
           )
         else
-          PopupMenuItem(
-            value: _OwnerAction.remove,
-            child: Text('Remove dog', style: TextStyle(color: t.redPencil)),
+          const PopupMenuItem(
+            value: _OwnerAction.archive,
+            child: Text('Archive dog'),
           ),
+        PopupMenuItem(
+          value: _OwnerAction.delete,
+          child: Text('Delete for good', style: TextStyle(color: t.redPencil)),
+        ),
       ],
     );
   }
 }
 
-/// Whether a removed dog can still come back: inside its 30 days, or removed
-/// before the clock existed. The rules make the same check.
-bool canRestore(Dog dog, {DateTime? now}) {
-  final purgeAt = dog.purgeAt;
-  return purgeAt == null || (now ?? DateTime.now()).isBefore(purgeAt);
-}
-
-/// Asks first, then removes. Returns true when the dog was removed. The
+/// Asks first, then archives. Returns true when the dog was archived. The
 /// snackbar offers Undo, which restores at once.
-Future<bool> confirmAndRemoveDog(
+Future<bool> confirmAndArchiveDog(
     BuildContext context, WidgetRef ref, Dog dog) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (context) => RemoveDogDialog(dog: dog),
+    builder: (context) => ArchiveDogDialog(dog: dog),
   );
   if (ok != true || !context.mounted) return false;
 
@@ -98,13 +99,13 @@ Future<bool> confirmAndRemoveDog(
     await repo.archiveDog(dog.id);
   } catch (_) {
     messenger?.showSnackBar(SnackBar(
-      content: Text('Couldn’t remove ${dog.name}. Check your connection and try again.'),
+      content: Text('Couldn’t archive ${dog.name}. Check your connection and try again.'),
     ));
     return false;
   }
   ref.invalidate(dogByIdProvider(dog.id));
   messenger?.showSnackBar(SnackBar(
-    content: Text('${dog.name} was removed.'),
+    content: Text('${dog.name} was archived.'),
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () => repo.restoreDog(dog.id).then((_) {}, onError: (_) {
@@ -117,9 +118,9 @@ Future<bool> confirmAndRemoveDog(
   return true;
 }
 
-/// Brings a removed dog back. Its map pin isn't recreated (where it was seen
+/// Brings an archived dog back. Its map pin isn't recreated (where it was seen
 /// lived only in the pin), and the snackbar says so.
-Future<bool> restoreRemovedDog(
+Future<bool> restoreArchivedDog(
     BuildContext context, WidgetRef ref, Dog dog) async {
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -138,43 +139,148 @@ Future<bool> restoreRemovedDog(
   return true;
 }
 
-/// The confirm. Three ledger lines: what happens now, what happens in 30
-/// days, and how to change your mind before then.
-class RemoveDogDialog extends StatelessWidget {
-  const RemoveDogDialog({super.key, required this.dog});
+/// Asks the owner to type the dog's name, then deletes it for good. Returns
+/// true when the dog was deleted. There is no Undo.
+Future<bool> confirmAndDeleteDog(
+    BuildContext context, WidgetRef ref, Dog dog) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => DeleteDogDialog(dog: dog),
+  );
+  if (ok != true || !context.mounted) return false;
+
+  final repo = ref.read(dogRepositoryProvider);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await repo.deleteDog(dog.id);
+  } catch (_) {
+    messenger?.showSnackBar(SnackBar(
+      content: Text('Couldn’t delete ${dog.name}. Check your connection and try again.'),
+    ));
+    return false;
+  }
+  ref.invalidate(dogByIdProvider(dog.id));
+  messenger?.showSnackBar(SnackBar(content: Text('${dog.name} was deleted.')));
+  return true;
+}
+
+/// One ledger line in the confirms: a mono label and what it means.
+class _LedgerLine extends StatelessWidget {
+  const _LedgerLine(this.label, this.text);
+
+  final String label;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.s),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(label, style: notebookData(t, size: 11)),
+          ),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The archive confirm: what happens now, and how to change your mind.
+class ArchiveDogDialog extends StatelessWidget {
+  const ArchiveDogDialog({super.key, required this.dog});
 
   final Dog dog;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.snout;
-    final theme = Theme.of(context);
     final name = dog.name;
-
-    Widget line(String label, String text) => Padding(
-          padding: const EdgeInsets.only(top: AppSpace.s),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 96,
-                child: Text(label, style: notebookData(t, size: 11)),
-              ),
-              Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-            ],
-          ),
-        );
-
     return AlertDialog(
-      title: Text('Remove $name?'),
+      title: Text('Archive $name?'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            line('RIGHT AWAY', 'Off the map, scans, search and My Dogs.'),
-            line('IN 30 DAYS', 'Photos and comments are deleted for good.'),
-            line('UNTIL THEN', 'Bring $name back from “Removed” at the bottom of My Dogs.'),
+            const _LedgerLine('RIGHT AWAY',
+                'Hidden from everyone else. Off the map and out of scans.'),
+            _LedgerLine('KEPT',
+                'In your Archive at the bottom of My Dogs. Restore $name any time.'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text('Archive $name'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The delete confirm. The button stays off until the owner has typed the
+/// dog's name (any case; "DELETE" for a dog with no name).
+class DeleteDogDialog extends StatefulWidget {
+  const DeleteDogDialog({super.key, required this.dog});
+
+  final Dog dog;
+
+  /// What the owner must type.
+  static String phraseFor(Dog dog) =>
+      dog.name.trim().isEmpty ? 'DELETE' : dog.name.trim();
+
+  @override
+  State<DeleteDogDialog> createState() => _DeleteDogDialogState();
+}
+
+class _DeleteDogDialogState extends State<DeleteDogDialog> {
+  final _typed = TextEditingController();
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  bool get _matches =>
+      _typed.text.trim().toLowerCase() ==
+      DeleteDogDialog.phraseFor(widget.dog).toLowerCase();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final name = widget.dog.name;
+    final phrase = DeleteDogDialog.phraseFor(widget.dog);
+    return AlertDialog(
+      title: Text('Delete $name for good?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _LedgerLine('GONE AT ONCE',
+                'The profile, photos, comments and map pin. Scans never match it again.'),
+            const _LedgerLine('NO UNDO',
+                'To hide a dog for now, archive it instead.'),
+            const SizedBox(height: AppSpace.m),
+            TextField(
+              controller: _typed,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.none,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
+            ),
           ],
         ),
       ),
@@ -185,8 +291,8 @@ class RemoveDogDialog extends StatelessWidget {
         ),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: t.redPencil),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text('Remove $name'),
+          onPressed: _matches ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('Delete for good'),
         ),
       ],
     );

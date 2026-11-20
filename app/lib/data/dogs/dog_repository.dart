@@ -157,20 +157,26 @@ abstract class DogRepository {
       required Uint8List photo,
       required KeyFrame frame});
 
-  /// The owner's "Remove dog" (round 2, 2026-11-16). Archives at once: the
-  /// dog leaves My Dogs, scan results, search and the map, and `archivedAt`
-  /// starts a 30-day clock after which a server job deletes its photos and
-  /// comments for good (Vortex's ruling). The map pin goes in the same batch,
-  /// which the rules require (`pinInStep`); deleting a pin that isn't there is
-  /// a no-op, so this is safe for a dog that was never on the map.
-    Future<void> archiveDog(String dogId);
+  /// The owner's "Archive" (ADR-0029). At once the dog is hidden from
+  /// everyone else (the rules let only its registrant read it), from scan
+  /// matches and from the map; it stays in the owner's Archive until they
+  /// restore or delete it. The map pin goes in the same batch, which the
+  /// rules require (`pinInStep`); deleting a pin that isn't there is a no-op,
+  /// so this is safe for a dog that was never on the map.
+  Future<void> archiveDog(String dogId);
 
-  /// Brings a removed dog back within its 30 days (the rules refuse it after).
-  /// The map pin is not recreated: where the dog was seen lived only in the
-  /// pin, so the owner puts it back on the map from the profile.
+  /// Brings an archived dog back, at any time. The map pin is not recreated:
+  /// where the dog was seen lived only in the pin, so the owner puts it back
+  /// on the map from the profile.
   Future<void> restoreDog(String dogId);
 
-  /// The owner's removed dogs, for the "Removed" section of My Dogs.
+  /// The owner's "Delete for good" (ADR-0029): gone at once, with its photos,
+  /// comments, map pin and search-index entries. Clients can't delete a dog
+  /// under the rules, so this goes through the AI service. Returns true when
+  /// an open report holds part of it back for review. Throws on failure.
+  Future<bool> deleteDog(String dogId);
+
+  /// The owner's archived dogs, for the Archive at the bottom of My Dogs.
   Stream<List<Dog>> watchRemovedDogs(String uid);
 }
 
@@ -355,8 +361,15 @@ class FirestoreDogRepository implements DogRepository {
 
   @override
   Future<Dog?> getDog(String id) async {
-    final doc = await _dogs.doc(id).get();
-    return doc.exists ? Dog.fromDoc(doc) : null;
+    try {
+      final doc = await _dogs.doc(id).get();
+      return doc.exists ? Dog.fromDoc(doc) : null;
+    } on FirebaseException catch (e) {
+      // Someone else's archived dog, or a deleted one, is unreadable under
+      // the rules (ADR-0029). To this caller it doesn't exist.
+      if (e.code == 'permission-denied') return null;
+      rethrow;
+    }
   }
 
   @override
@@ -423,6 +436,9 @@ class FirestoreDogRepository implements DogRepository {
         'archivedAt': FieldValue.delete(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  @override
+  Future<bool> deleteDog(String dogId) => _aiClient.deleteDog(dogId);
 
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => _dogs
