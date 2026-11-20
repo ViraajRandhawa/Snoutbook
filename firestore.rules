@@ -380,13 +380,16 @@ service cloud.firestore {
                && p.cell.size() == (p.kind == 'street' ? 7 : 6)
                && optStr(p, 'thumb', 12000)
                && p.seenAt is timestamp
-               // Street sightings expire 28 days after they were placed (TTL
-               // on expireAt). The phone computes it, so allow a day either
-               // way for its clock. Pets never expire.
+               // Round 3: a pin is where the dog lives (from its profile's
+               // area or a dropped pin), not a sighting, so it doesn't expire.
+               // Street pins written by older builds carried a 28-day expiry
+               // (TTL on expireAt); one is still accepted, within a day either
+               // way for the phone's clock, never longer. Pets never expire.
                && (p.kind == 'street'
-                     ? (p.expireAt is timestamp
-                        && p.expireAt > p.seenAt + duration.value(27, 'd')
-                        && p.expireAt < p.seenAt + duration.value(29, 'd'))
+                     ? (!('expireAt' in p)
+                        || (p.expireAt is timestamp
+                            && p.expireAt > p.seenAt + duration.value(27, 'd')
+                            && p.expireAt < p.seenAt + duration.value(29, 'd')))
                      : !('expireAt' in p));
       }
 
@@ -399,8 +402,8 @@ service cloud.firestore {
                     && validPin(request.resource.data)
                     && request.resource.data.seenAt == request.time;
 
-      // Moving the pin is a new sighting, stamped now. A name or thumbnail
-      // edit keeps the cell and the time it was seen.
+      // Moving the pin (the owner fixed where the dog lives) is stamped now.
+      // A name or thumbnail edit keeps the cell and its time.
       allow update: if signedIn()
                     && validPin(request.resource.data)
                     && (request.resource.data.seenAt == request.time

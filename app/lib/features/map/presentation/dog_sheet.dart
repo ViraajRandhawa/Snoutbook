@@ -19,6 +19,7 @@ class DogSheet extends StatefulWidget {
     required this.name,
     required this.onClose,
     this.bodyBuilder,
+    this.action,
   });
 
   final String dogId;
@@ -26,6 +27,9 @@ class DogSheet extends StatefulWidget {
   /// The pin's name, shown at once while the profile loads.
   final String name;
   final VoidCallback onClose;
+
+  /// A line under the name, from the map (the dog walk's add/remove).
+  final Widget? action;
 
   /// Tests swap the profile (which reads Firestore) for a stand-in.
   final Widget Function(String dogId, ScrollController controller)?
@@ -113,7 +117,8 @@ class _DogSheetState extends State<DogSheet> {
               builder: (context, c) => OverflowBox(
                 alignment: Alignment.topCenter,
                 minHeight: 0,
-                maxHeight: math.max(c.maxHeight, _minContent),
+                maxHeight: math.max(c.maxHeight,
+                    _minContent + (widget.action == null ? 0 : _actionRow)),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: t.paper,
@@ -127,6 +132,7 @@ class _DogSheetState extends State<DogSheet> {
                         onVerticalDragEnd: _settleHeader,
                         child: _Header(
                           name: widget.name,
+                          action: widget.action,
                           onOpen: () => context.push('/dog/${widget.dogId}'),
                           onClose: _close,
                         ),
@@ -151,6 +157,9 @@ class _DogSheetState extends State<DogSheet> {
   }
 
   static const _minContent = 96.0;
+
+  /// The header's extra row (the dog walk's button or note).
+  static const _actionRow = 56.0;
 }
 
 class _Header extends StatelessWidget {
@@ -158,9 +167,11 @@ class _Header extends StatelessWidget {
     required this.name,
     required this.onOpen,
     required this.onClose,
+    this.action,
   });
 
   final String name;
+  final Widget? action;
   final VoidCallback onOpen;
   final VoidCallback onClose;
 
@@ -201,6 +212,8 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
+          if (action case final action?)
+            Align(alignment: Alignment.centerLeft, child: action),
         ],
       ),
     );

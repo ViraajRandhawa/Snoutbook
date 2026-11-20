@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/map/application/dog_walk.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 
@@ -62,24 +66,46 @@ MapPin _pin(String id, String cell, DogKind kind, {int daysAgo = 1}) {
   );
 }
 
+Dog _dog(String id, {String status = 'active'}) => Dog(
+      id: id,
+      name: id,
+      status: status,
+      sex: 'unknown',
+      ageBand: 'adult',
+      earNotch: 'unsure',
+      collar: 'unsure',
+      temperamentTags: const [],
+      registeredBy: 'owner',
+    );
+
 void main() {
   late DogMapProps props;
+  late List<Uri> opened;
 
   Future<void> open(
     WidgetTester tester,
     _FakeLocation location, [
     _FakePins? pins,
+    Map<String, Dog?> dogs = const {},
   ]) async {
+    opened = [];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           mapLocationProvider.overrideWithValue(location),
           mapPinRepositoryProvider.overrideWithValue(pins ?? _FakePins([])),
+          // Every dog is active unless a test says otherwise.
+          dogByIdProvider.overrideWith(
+              (ref, id) async => dogs.containsKey(id) ? dogs[id] : _dog(id)),
         ],
         child: MaterialApp(
           theme: buildLightTheme(),
           home: MapScreen(
             clock: () => _now,
+            openUrl: (url) async {
+              opened.add(url);
+              return true;
+            },
             sheetBodyBuilder: (dogId, controller) => ListView(
               controller: controller,
               children: [
@@ -274,6 +300,186 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dog-sheet')), findsNothing);
       expect(find.byType(MapScreen), findsOneWidget);
+    });
+  });
+
+  group('a dog that is no longer active', () {
+    final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+
+    Future<void> openWith(WidgetTester tester, Dog? moti) async {
+      await open(
+        tester,
+        _FakeLocation(MapAccess.granted),
+        _FakePins([
+          _pin('moti', here, DogKind.street),
+          _pin('bruno', here, DogKind.street),
+        ]),
+        {'moti': moti},
+      );
+      props.onReady();
+      props.onIdle(around(here.substring(0, 5)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('archived since the pins loaded: tapping it takes it off',
+        (tester) async {
+      await openWith(tester, _dog('moti', status: 'archived'));
+      expect(props.pins.map((p) => p.dogId), containsAll(['moti', 'bruno']));
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(props.pins.map((p) => p.dogId), ['bruno']);
+      expect(find.text('moti isn’t on the map any more.'), findsOneWidget);
+    });
+
+    testWidgets('deleted for good (no dog at all): the same', (tester) async {
+      await openWith(tester, null);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(props.pins.map((p) => p.dogId), ['bruno']);
+    });
+
+    testWidgets('removed elsewhere in the app: pin, sheet and walk stop go',
+        (tester) async {
+      await openWith(tester, _dog('moti'));
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to walk'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('walk-card')), findsOneWidget);
+
+      ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+          .read(pinCacheProvider)
+          .forget('moti');
+      await tester.pumpAndSettle();
+      expect(props.pins.map((p) => p.dogId), ['bruno']);
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(find.byKey(const Key('walk-card')), findsNothing);
+    });
+  });
+
+  group('the dog walk', () {
+    const me = (lat: 12.9716, lon: 77.5946);
+    final near = encodeGeohash(12.9730, 77.5950, precision: 7);
+    final far = encodeGeohash(12.9790, 77.5990, precision: 7);
+    final pet = encodeGeohash(12.9750, 77.5900, precision: 6);
+
+    Future<void> openWalk(WidgetTester tester, {List<MapPin>? pins}) async {
+      await open(
+        tester,
+        _FakeLocation(MapAccess.granted, at: me),
+        _FakePins(pins ??
+            [
+              _pin('far', far, DogKind.street),
+              _pin('near', near, DogKind.street),
+              _pin('kiwi', pet, DogKind.pet),
+            ]),
+      );
+      props.onReady();
+      props.onIdle(around(near.substring(0, 5)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> add(WidgetTester tester, String id) async {
+      props.onPinTap(id);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('walk-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('pick dogs, plan from where you are, open in Apple Maps',
+        (tester) async {
+      await openWalk(tester);
+      await add(tester, 'far');
+      expect(find.text('DOG WALK · 1 DOG'), findsOneWidget);
+      expect(props.walk, isNull);
+      await add(tester, 'near');
+      expect(find.text('DOG WALK · 2 DOGS'), findsOneWidget);
+
+      await tester.tap(find.text('Plan the walk'));
+      await tester.pumpAndSettle();
+      final walk = props.walk!;
+      expect(walk.start, me);
+      expect(walk.stops.map((s) => s.dogId), ['near', 'far']);
+      expect(find.byKey(const Key('walk-summary')), findsOneWidget);
+      expect(find.textContaining('on foot'), findsOneWidget);
+      expect(find.textContaining('around where the dog lives'), findsOneWidget);
+
+      await tester.tap(find.text('Open in Apple Maps'));
+      await tester.pump();
+      expect(opened.single.host, 'maps.apple.com');
+      expect(opened.single.queryParameters['mode'], 'walking');
+      expect(opened.single.queryParameters.containsKey('source'), isFalse);
+    });
+
+    testWidgets('taking a dog off replans; Clear ends the walk',
+        (tester) async {
+      await openWalk(tester);
+      await add(tester, 'far');
+      await add(tester, 'near');
+      await tester.tap(find.text('Plan the walk'));
+      await tester.pumpAndSettle();
+
+      props.onPinTap('near');
+      await tester.pumpAndSettle();
+      expect(find.text('On your walk · take off'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('walk-toggle')));
+      await tester.pumpAndSettle();
+      expect(props.walk!.stops.map((s) => s.dogId), ['far']);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(props.walk, isNull);
+      expect(find.byKey(const Key('walk-card')), findsNothing);
+    });
+
+    testWidgets('pets aren’t walk stops', (tester) async {
+      await openWalk(tester);
+      props.onPinTap('kiwi');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('walk-toggle')), findsNothing);
+      expect(find.textContaining('Pets aren’t walk stops'), findsOneWidget);
+    });
+
+    testWidgets('no fix: the walk starts at the first dog and says so',
+        (tester) async {
+      await open(
+        tester,
+        _FakeLocation(MapAccess.granted, at: null),
+        _FakePins([_pin('near', near, DogKind.street)]),
+      );
+      props.onReady();
+      props.onIdle(around(near.substring(0, 5)));
+      await tester.pump();
+      await tester.pump();
+      await add(tester, 'near');
+      await tester.tap(find.text('Walk to this dog'));
+      await tester.pumpAndSettle();
+      expect(props.walk!.stops.single.dogId, 'near');
+      expect(find.textContaining('as we couldn’t find you'), findsOneWidget);
+    });
+
+    testWidgets('a walk takes up to $kMaxWalkStops dogs', (tester) async {
+      final ids = [for (var i = 0; i <= kMaxWalkStops; i++) 'dog$i'];
+      await openWalk(tester, pins: [
+        for (var i = 0; i < ids.length; i++)
+          _pin(ids[i],
+              encodeGeohash(12.9716 + i * 0.001, 77.5946, precision: 7),
+              DogKind.street),
+      ]);
+      for (final id in ids) {
+        await add(tester, id);
+      }
+      expect(find.text('DOG WALK · $kMaxWalkStops DOGS'), findsOneWidget);
+      expect(find.textContaining('A walk takes up to'), findsOneWidget);
     });
   });
 }

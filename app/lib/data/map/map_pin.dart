@@ -24,9 +24,10 @@ enum DogKind {
       this == DogKind.street ? kStreetPinPrecision : kPetPinPrecision;
 }
 
-/// The fields of a pin placed now, for a batch write. [seenAt] is the server's
-/// time, as the rules require; a street pin expires [MapPin.lifetime] after
-/// [now], the phone's view of that time (the rules allow a day either way).
+/// The fields of a pin placed now, for a batch write. `seenAt` is the server's
+/// time, as the rules require. Since round 3 a pin is where the dog lives
+/// (its profile's area, or a pin dropped by hand), not a sighting, so it has no
+/// `expireAt` and stays until its owner moves or removes it.
 ///
 /// Throws [ArgumentError] for a cell of the wrong length, so nothing finer
 /// than the kind's cell can be written even by mistake.
@@ -34,7 +35,6 @@ Map<String, Object?> newPinFields({
   required String cell,
   required DogKind kind,
   required String name,
-  required DateTime now,
   String? thumb,
 }) {
   if (cell.length != kind.pinPrecision) {
@@ -46,8 +46,6 @@ Map<String, Object?> newPinFields({
     'name': name,
     'thumb': ?thumb,
     'seenAt': FieldValue.serverTimestamp(),
-    if (kind == DogKind.street)
-      'expireAt': Timestamp.fromDate(now.add(MapPin.lifetime)),
   };
 }
 
@@ -66,12 +64,12 @@ class MapPin {
     this.expireAt,
   });
 
-  /// A street sighting is full strength for a week, then fades ([ADR-0023]
-  /// § 6).
+  /// A street sighting from an older build (one with `expireAt`) is full
+  /// strength for a week, then fades ([ADR-0023] § 6)…
   static const fadeAfter = Duration(days: 7);
 
-  /// …and is gone 28 days after it was placed. `firestore.rules` holds
-  /// `expireAt` to this, give or take a day for the phone's clock.
+  /// …and is gone 28 days after it was placed. Pins placed since round 3
+  /// have no expiry and never fade ([ADR-0028]).
   static const lifetime = Duration(days: 28);
 
   final String dogId;
@@ -81,7 +79,7 @@ class MapPin {
   final DateTime seenAt;
   final String? thumb;
 
-  /// Street pins only. Pets don't expire.
+  /// Street pins from older builds only. Pets and round-3 pins don't expire.
   final DateTime? expireAt;
 
   /// Null for a document this version can't read (an unknown kind, a missing
@@ -115,7 +113,9 @@ class MapPin {
   bool isShownAt(DateTime now) => expireAt == null || now.isBefore(expireAt!);
 
   bool isFadedAt(DateTime now) =>
-      kind == DogKind.street && now.difference(seenAt) > fadeAfter;
+      expireAt != null &&
+      kind == DogKind.street &&
+      now.difference(seenAt) > fadeAfter;
 
   /// Where the map draws the pin: inside the cell, nudged off the centre by an
   /// amount fixed by the dog's id, so dogs sharing a cell don't sit on one

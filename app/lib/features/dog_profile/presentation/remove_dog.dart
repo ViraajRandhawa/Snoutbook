@@ -8,6 +8,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../map/data/pin_cache.dart';
 import 'dog_profile_screen.dart';
 
 /// The owner's two ways to take a dog down (ADR-0030, round 3; Vortex: "delete
@@ -104,11 +105,15 @@ Future<bool> confirmAndArchiveDog(
     return false;
   }
   ref.invalidate(dogByIdProvider(dog.id));
+  // The map's copy of the pin goes too. Held here: Undo can come after this
+  // screen has gone.
+  final pins = ref.read(pinCacheProvider)..forget(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} was archived.'),
     action: SnackBarAction(
       label: 'Undo',
-      onPressed: () => repo.restoreDog(dog.id).then((_) {}, onError: (_) {
+      onPressed: () =>
+          repo.restoreDog(dog.id).then((_) => pins.remember(dog.id), onError: (_) {
         messenger.showSnackBar(SnackBar(
           content: Text('Couldn’t undo. Restore ${dog.name} from My Dogs.'),
         ));
@@ -133,6 +138,7 @@ Future<bool> restoreArchivedDog(
     return false;
   }
   ref.invalidate(dogByIdProvider(dog.id));
+  ref.read(pinCacheProvider).remember(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} is back. Put them on the map again from their page.'),
   ));
@@ -159,6 +165,8 @@ Future<bool> confirmAndDeleteDog(
     ));
     return false;
   }
+  // The service deletes the pin too; this takes it off this phone's map now.
+  ref.read(pinCacheProvider).forget(dog.id);
   ref.invalidate(dogByIdProvider(dog.id));
   messenger?.showSnackBar(SnackBar(content: Text('${dog.name} was deleted.')));
   return true;
