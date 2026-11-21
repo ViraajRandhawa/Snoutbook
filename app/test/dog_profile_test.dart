@@ -373,13 +373,13 @@ void main() {
 
     final twoDaysAgo = DateTime.now().subtract(const Duration(days: 2));
 
-    testWidgets('the owner finds Archive and Delete for good in the app bar menu',
+    testWidgets('the owner finds Archive and Delete in the app bar menu',
         (tester) async {
       await pump(tester, _app(_dog(), viewerUid: 'alice'));
       await tester.tap(find.byTooltip('Options for Bruno'));
       await tester.pumpAndSettle();
-      expect(find.text('Archive dog'), findsOneWidget);
-      expect(find.text('Delete for good'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
     });
 
     testWidgets('a visitor gets neither, only the report menu', (tester) async {
@@ -391,7 +391,7 @@ void main() {
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await openMenuItem(tester, 'Archive dog');
+      await openMenuItem(tester, 'Archive');
 
       expect(find.text('Archive Bruno?'), findsOneWidget);
       for (final label in ['RIGHT AWAY', 'KEPT']) {
@@ -413,7 +413,7 @@ void main() {
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await openMenuItem(tester, 'Archive dog');
+      await openMenuItem(tester, 'Archive');
       await tester.tap(find.text('Archive Bruno'));
       await tester.pumpAndSettle();
       expect(repo.archived, ['d1']);
@@ -434,8 +434,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Options for Bruno'));
       await tester.pumpAndSettle();
-      expect(find.text('Archive dog'), findsNothing);
-      expect(find.text('Delete for good'), findsOneWidget);
+      expect(find.text('Archive'), findsNothing);
+      expect(find.text('Delete'), findsOneWidget);
       await tester.tap(find.text('Restore dog'));
       await tester.pumpAndSettle();
       expect(repo.restored, ['d1']);
@@ -457,7 +457,7 @@ void main() {
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await openMenuItem(tester, 'Delete for good');
+      await openMenuItem(tester, 'Delete');
 
       expect(find.text('Delete Bruno for good?'), findsOneWidget);
       for (final label in ['GONE AT ONCE', 'NO UNDO']) {
@@ -484,7 +484,7 @@ void main() {
     testWidgets('cancelling the delete deletes nothing', (tester) async {
       final repo = _FakeDogRepository([_dog()]);
       await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
-      await openMenuItem(tester, 'Delete for good');
+      await openMenuItem(tester, 'Delete');
       await tester.enterText(
           find.widgetWithText(TextField, 'Type Bruno to confirm'), 'Bruno');
       await tester.tap(find.text('Cancel'));
@@ -518,6 +518,23 @@ void main() {
       await tester.tap(find.text('Restore'));
       await tester.pumpAndSettle();
       expect(repo.restored, ['d2']);
+    });
+
+    testWidgets('My Dogs: the ⋯ menu offers Edit, which opens the edit sheet',
+        (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice', repo: repo, home: const MyDogsScreen()));
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Bruno'), findsOneWidget);
     });
 
     testWidgets('My Dogs: swipe left on a row opens the archive confirm',

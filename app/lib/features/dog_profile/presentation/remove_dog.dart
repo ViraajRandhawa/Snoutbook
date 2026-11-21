@@ -20,16 +20,26 @@ import 'dog_profile_screen.dart';
 /// - **Archive** ([DogRepository.archiveDog]): hidden at once from everyone
 ///   else, scans and the map; kept in the Archive at the bottom of My Dogs
 ///   until the owner restores it ([DogRepository.restoreDog]), at any time.
-/// - **Delete for good** ([DogRepository.deleteDog]): the owner types the
+/// - **Delete** ([DogRepository.deleteDog]): the owner types the
 ///   dog's name, then the dog, its photos, comments and map pin are erased.
-enum _OwnerAction { archive, restore, delete }
+enum _OwnerAction { edit, archive, restore, delete }
 
-/// The owner's menu on a dog: Archive (or Restore, once archived) and Delete
-/// for good. Everyone else gets nothing (they have [ReportDogMenu] instead).
+/// The owner's menu on a dog: Edit (in My Dogs), Archive (or Restore, once
+/// archived) and Delete. Everyone else gets nothing (they have
+/// [ReportDogMenu] instead).
 class OwnerDogMenu extends ConsumerWidget {
-  const OwnerDogMenu({super.key, required this.dog, this.leaveOnRemove = false});
+  const OwnerDogMenu({
+    super.key,
+    required this.dog,
+    this.leaveOnRemove = false,
+    this.showEdit = false,
+  });
 
   final Dog dog;
+
+  /// True in My Dogs: Edit opens the same sheet as the profile's pencil. The
+  /// profile has the pencil already, so its menu leaves Edit out.
+  final bool showEdit;
 
   /// True on the dog's own page: once the dog is archived or deleted there is
   /// nothing to show, so the page closes.
@@ -47,6 +57,8 @@ class OwnerDogMenu extends ConsumerWidget {
       onSelected: (action) async {
         var gone = false;
         switch (action) {
+          case _OwnerAction.edit:
+            await showEditDogSheet(context, ref, dog);
           case _OwnerAction.restore:
             await restoreArchivedDog(context, ref, dog);
           case _OwnerAction.archive:
@@ -64,6 +76,11 @@ class OwnerDogMenu extends ConsumerWidget {
         }
       },
       itemBuilder: (_) => [
+        if (showEdit && !dog.isArchived)
+          const PopupMenuItem(
+            value: _OwnerAction.edit,
+            child: Text('Edit'),
+          ),
         if (dog.isArchived)
           const PopupMenuItem(
             value: _OwnerAction.restore,
@@ -72,11 +89,11 @@ class OwnerDogMenu extends ConsumerWidget {
         else
           const PopupMenuItem(
             value: _OwnerAction.archive,
-            child: Text('Archive dog'),
+            child: Text('Archive'),
           ),
         PopupMenuItem(
           value: _OwnerAction.delete,
-          child: Text('Delete for good', style: TextStyle(color: t.redPencil)),
+          child: Text('Delete', style: TextStyle(color: t.redPencil)),
         ),
       ],
     );

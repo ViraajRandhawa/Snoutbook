@@ -21,6 +21,11 @@ final kGrievanceMailUri = Uri(
   query: 'subject=Grievance',
 );
 
+/// Help with the app (the You page's last row; site/support.html).
+const kSupportEmail = 'support@snoutbook.in';
+
+final kSupportMailUri = Uri(scheme: 'mailto', path: kSupportEmail);
+
 /// Opens a link and reports whether it opened. Overridden in tests.
 typedef LinkOpener = Future<bool> Function(Uri uri);
 
