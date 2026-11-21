@@ -180,3 +180,7 @@ figure { margin: 0; display: flex; flex-direction: column; align-items: center; 
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: var(--s-m); top: var(--s-s); background: var(--paper); padding: 6px 10px; z-index: 5; }
 .legal h2 + .ledger { border-top: 1px solid var(--rule); }
+ol.alpha { list-style: none; padding-left: 0; counter-reset: a; }
+ol.alpha > li { counter-increment: a; padding-left: 2.2em; text-indent: -2.2em; }
+ol.alpha > li::before { content: "(" counter(a, lower-alpha) ")"; display: inline-block; width: 2.2em; text-indent: 0; }
+.legal h3 { margin: var(--s-m) 0 var(--s-s); }

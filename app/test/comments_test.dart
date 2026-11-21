@@ -343,7 +343,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Fed him today');
       await tester.tap(find.byTooltip('Post'));
       await tester.pumpAndSettle();
-      expect(find.text('Before you comment'), findsOneWidget);
+      expect(find.text('Comment rules'), findsOneWidget);
       expect(find.textContaining(kCommentsContactEmail), findsOneWidget);
       await tester.ensureVisible(find.text('I agree'));
       await tester.tap(find.text('I agree'));
@@ -354,7 +354,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'And again');
       await tester.tap(find.byTooltip('Post'));
       await tester.pumpAndSettle();
-      expect(find.text('Before you comment'), findsNothing);
+      expect(find.text('Comment rules'), findsNothing);
       expect(repo.posted.map((p) => p.body), ['Fed him today', 'And again']);
     });
 
@@ -371,8 +371,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Still here');
       await tester.tap(find.byTooltip('Post'));
       await tester.pumpAndSettle();
-      expect(find.text('Before you comment'), findsOneWidget);
-      expect(find.text('We show these rules again once a year.'), findsOneWidget);
+      expect(find.text('Comment rules'), findsOneWidget);
+      expect(find.text('These rules are shown again every 12 months.'), findsOneWidget);
       await tester.ensureVisible(find.text('I agree'));
       await tester.tap(find.text('I agree'));
       await tester.pumpAndSettle();
@@ -393,7 +393,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Fed him');
       await tester.tap(find.byTooltip('Post'));
       await tester.pumpAndSettle();
-      expect(find.text('Before you comment'), findsNothing);
+      expect(find.text('Comment rules'), findsNothing);
       expect(repo.posted.single.body, 'Fed him');
     });
 

@@ -151,13 +151,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 _LinkRow(
                   icon: PhosphorIcons.lock(),
-                  label: 'Privacy policy',
+                  label: 'Privacy Policy',
                   onTap: () => openLink(context, ref, kPrivacyPolicyUrl,
                       fallback: kPrivacyPolicyUrl.toString()),
                 ),
                 _LinkRow(
                   icon: PhosphorIcons.info(),
-                  label: 'Terms of use',
+                  label: 'Terms of Service',
                   onTap: () => openLink(context, ref, kTermsUrl,
                       fallback: kTermsUrl.toString()),
                 ),

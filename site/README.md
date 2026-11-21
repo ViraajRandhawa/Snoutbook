@@ -15,11 +15,12 @@ no build step, no JavaScript, no third-party requests (fonts are self-hosted). H
 **The phone pictures on the home page are drawn in HTML/CSS from the design, not screenshots.** Replace
 them with real screenshots (or widget goldens) when there are some; never with botcam output.
 
-**Legal text.** `privacy.html` and `terms.html` are the published policy. They were rebuilt from
-`docs/06-operations/store-submission/{privacy-policy,terms-of-use}.md` (PR #13 versions) and updated for
-round 3: scan location cells (camera and gallery EXIF), lasting map pins (ADR-0028), the pack board
-(ADR-0031), archive / delete for good (ADR-0030), photos in Firestore (ADR-0024) and the recognition
-service on Modal. When the app's data handling changes, change these pages and the effective date in the
-same PR. Addresses: hello@, support@, privacy@, reports@, grievance@snoutbook.in.
+**Legal text.** `privacy.html` (Privacy Policy) and `terms.html` (Terms of Service) are the canonical,
+published policy; `docs/06-operations/store-submission/privacy-policy.md` only points here. They are formal
+documents (numbered clauses, defined terms, no second-person chat), rewritten for round 5 and checked against
+the app as built. The in-app legal text (age gate, comment rules sheet, settings links) must match them in
+substance. When the app's data handling changes, change these pages and their "Last updated" date in the same
+PR, and bump the effective date if publication slips. Addresses: hello@, support@, privacy@, reports@,
+grievance@snoutbook.in.
 
 Preview locally: `python3 -m http.server --directory site` (clean URLs only work on Vercel; use `/privacy.html`).

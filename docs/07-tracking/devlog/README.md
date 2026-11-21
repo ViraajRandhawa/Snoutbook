@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-21 | 009 | [Formal Terms of Service and Privacy Policy](2026-11-21-009-legal-formal.md) | Both legal pages rewritten formally and checked against the app; in-app legal text to match; the comment sheet's personal address replaced. |
 | 2026-11-21 | 008 | [Faster Pi scans, and zoom on the scan camera](2026-11-21-008-pi-speed.md) | The safety-net rebuild leaves the scan path; flip views in one batch; four cores and breed beside embed unless someone streams on Jellyfin (ADR-0034); pinch and 1×/2× zoom. |
 | 2026-11-21 | 007 | [My Dogs and You](2026-11-21-007-mydogs-you.md) | Edit in the My Dogs menu, a notebook-style My Dogs, the You page re-checked (support mail, no rubber-band), the sign-up name as profile name. |
 | 2026-11-21 | 006 | [Map first, tabs that reset, sheets that stay](2026-11-21-006-nav-sheets.md) | Map and My dogs swapped; tapping the current tab resets it; every sheet closes only on a fling down or a half drag; map zoom buttons and clearer circles. |

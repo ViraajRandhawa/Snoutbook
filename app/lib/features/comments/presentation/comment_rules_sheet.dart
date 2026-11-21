@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
 import '../../../core/widgets/spring_sheet.dart';
 
-/// Contact for problems with comments. Also in the privacy policy and the App
-/// Store listing (App Store guideline 1.2 asks for published contact details).
-const kCommentsContactEmail = 'viraajrandhawa27@gmail.com';
+/// Contact for problems with comments: the support address, as in the Terms of
+/// Service and the App Store listing (App Store guideline 1.2 asks for
+/// published contact details).
+const kCommentsContactEmail = kSupportEmail;
 
 /// Shows the comment rules before someone's first comment, and again once a
 /// year ([kCommentRulesValidFor]), and returns whether they agreed. Asks per uid
@@ -39,15 +41,15 @@ class CommentRulesSheet extends StatelessWidget {
   const CommentRulesSheet({super.key});
 
   static const rules = <String>[
-    'Be kind to people, even when you disagree.',
-    'No abuse, slurs, threats or spam.',
-    'Don’t post anyone’s phone number, address or other personal details, '
-        'including your own.',
-    'Don’t tell people a dog is safe. Share your own experience instead.',
-    'Anyone can report a comment. We review every report and remove comments '
-        'that break these rules.',
-    'Press and hold a comment to report it or to block the person who wrote '
-        'it.',
+    'Be courteous to other people, including when you disagree.',
+    'Do not post abuse, slurs, threats, spam or advertising.',
+    'Do not post any person’s phone number, address or other personal '
+        'details, including your own.',
+    'Do not state that a dog is safe to touch or feed. Describe your own '
+        'experience instead.',
+    'Any user may report a comment. Snoutbook reviews every report and '
+        'removes comments that break these rules or the Terms of Service.',
+    'Press and hold a comment to report it or to block its author.',
   ];
 
   @override
@@ -66,7 +68,7 @@ class CommentRulesSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Before you comment', style: text.headlineMedium),
+              Text('Comment rules', style: text.headlineMedium),
               const SizedBox(height: AppSpace.m),
               for (final rule in rules)
                 Padding(
@@ -80,10 +82,10 @@ class CommentRulesSheet extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: AppSpace.xs),
-              Text('Questions or problems? Write to $kCommentsContactEmail',
+              Text('Questions and complaints: $kCommentsContactEmail',
                   style: body),
               const SizedBox(height: AppSpace.xs),
-              Text('We show these rules again once a year.', style: body),
+              Text('These rules are shown again every 12 months.', style: body),
               const SizedBox(height: AppSpace.l),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
