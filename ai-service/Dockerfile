@@ -22,6 +22,9 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu \
 
 # 2) The rest of the runtime deps (torch-free + ML).
 COPY requirements.txt requirements-ml.txt ./
+# berry's uplink stalls now and then; pip's 15 s read timeout failed a build.
+ARG PIP_DEFAULT_TIMEOUT=120
+ARG PIP_RETRIES=10
 RUN pip install -r requirements.txt -r requirements-ml.txt
 
 # 3) Application code.
