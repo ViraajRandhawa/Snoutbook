@@ -27,7 +27,7 @@ if [ "$BUILD" = 1 ]; then
     bridge=$!
     trap 'kill $bridge 2>/dev/null' EXIT
     sleep 1
-    proxy=(--network host --build-arg HTTPS_PROXY=http://127.0.0.1:3128 --build-arg HTTP_PROXY=http://127.0.0.1:3128)
+    proxy=(--network host --build-arg HTTPS_PROXY=http://127.0.0.1:3128)  # HTTPS only: apt uses plain-HTTP mirrors, direct
   fi
   flock /run/lock/berry-heavy.lock \
     docker build --pull=false "${proxy[@]}" -t "snoutbook-ai:$sha" -t snoutbook-ai:current "$REPO/ai-service"
