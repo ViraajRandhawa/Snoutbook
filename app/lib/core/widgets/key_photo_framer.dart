@@ -194,7 +194,9 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
     final stageW = math.min(screen.width - 32, 480.0);
     var w = stageW - 2 * KeyPhotoFramer.sideMargin;
     var h = w / aspect;
-    final maxH = screen.height * 0.5;
+    // The whole stage, margins included, takes at most half the screen, so
+    // the sheet's title and buttons fit even on a small phone.
+    final maxH = screen.height * 0.5 - 2 * KeyPhotoFramer.endMargin;
     if (h > maxH) {
       h = maxH;
       w = h * aspect;

@@ -76,9 +76,10 @@ void main() {
       ),
     ));
     final centre = tester.getCenter(find.byType(KeyPhotoFramer));
-    final a = await tester.startGesture(centre - const Offset(20, 0));
+    final a = await tester.startGesture(centre - const Offset(20, 0),
+        pointer: 11);
     final b = await tester.startGesture(centre + const Offset(20, 0),
-        pointer: 2);
+        pointer: 12);
     await tester.pump();
     await a.moveBy(const Offset(-60, 0));
     await b.moveBy(const Offset(60, 0));
@@ -98,8 +99,9 @@ void main() {
   testWidgets('in its sheet, a drag on the photo moves the photo, not the sheet',
       (tester) async {
     final bytes = Uint8List.fromList(
-        img.encodeJpg(img.Image(width: 300, height: 400)));
-    final initial = KeyFrame.around(300, 400);
+        img.encodeJpg(img.Image(width: 300, height: 600)));
+    // A 1:2 photo in a 3:4 frame leaves a third of its height to move in.
+    final initial = KeyFrame.around(300, 600);
     KeyFrame? result;
     await tester.pumpWidget(MaterialApp(
       theme: buildLightTheme(),
