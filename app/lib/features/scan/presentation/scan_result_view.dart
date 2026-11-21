@@ -14,6 +14,7 @@ import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../comments/presentation/dog_comments_section.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// A scan's answer, in design C ("the big reveal", Vortex's pick 2026-11-16):
 /// your photo across the top, the dog we think it is popping up over its
@@ -530,17 +531,11 @@ class _UnknownDogView extends StatelessWidget {
 /// Comments on the scanned dog, in a sheet over the result, so leaving a note
 /// about a dog you just met doesn't take you away from the scan.
 Future<void> showScanComments(BuildContext context, Dog dog) {
-  return showModalBottomSheet<void>(
+  return showSpringSheet<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: 0.85,
-      child: Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: ListView(
+    heightFactor: 0.85,
+    builder: (context, scroll) => ListView(
+          controller: scroll,
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, 0, AppSpace.l, AppSpace.l),
           children: [
@@ -548,8 +543,6 @@ Future<void> showScanComments(BuildContext context, Dog dog) {
             DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
           ],
         ),
-      ),
-    ),
   );
 }
 

@@ -5,6 +5,7 @@ import '../../data/breeds/breed_labels.dart';
 import '../theme/snout_tokens.dart';
 import '../theme/app_theme.dart';
 import 'skeleton.dart';
+import 'spring_sheet.dart';
 
 /// The editable breed field (F-009), shared by the registration wizard's
 /// details step and the profile's edit sheet.
@@ -50,11 +51,11 @@ class BreedField extends StatelessWidget {
       value != null && suggestedLabel != null && value == suggestedLabel;
 
   Future<void> _pick(BuildContext context) async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showSpringSheet<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => _BreedPicker(selected: value),
+      heightFactor: 0.8,
+      builder: (context, scroll) =>
+          _BreedPicker(selected: value, scroll: scroll),
     );
     if (picked != null) onChanged(picked);
   }
@@ -128,9 +129,10 @@ class BreedField extends StatelessWidget {
 }
 
 class _BreedPicker extends StatefulWidget {
-  const _BreedPicker({this.selected});
+  const _BreedPicker({required this.scroll, this.selected});
 
   final String? selected;
+  final ScrollController scroll;
 
   @override
   State<_BreedPicker> createState() => _BreedPickerState();
@@ -148,13 +150,10 @@ class _BreedPickerState extends State<_BreedPicker> {
         if (needle.isEmpty || entry.value.toLowerCase().contains(needle)) entry,
     ];
 
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.8,
-      builder: (context, scrollController) => Column(
+    return Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -191,7 +190,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                     ),
                   )
                 : ListView.builder(
-                    controller: scrollController,
+                    controller: widget.scroll,
                     itemCount: entries.length,
                     itemBuilder: (context, i) {
                       final entry = entries[i];
@@ -209,7 +208,6 @@ class _BreedPickerState extends State<_BreedPicker> {
                   ),
           ),
         ],
-      ),
     );
   }
 }

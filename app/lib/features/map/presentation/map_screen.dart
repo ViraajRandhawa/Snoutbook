@@ -18,6 +18,8 @@ import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
 import 'dog_sheet.dart';
 import 'map_attribution.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart';
 
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
 /// pets by their area if their owner chose to show it.
@@ -94,6 +96,20 @@ class _MapScreenState extends ConsumerState<MapScreen>
   MapViewport? _viewport;
   _PinsState _state = _PinsState.idle;
   int _load = 0;
+
+  /// Goes up when the Map tab is tapped again: the map flies home.
+  int _recentre = 0;
+
+  /// The Map tab tapped while showing (round 5): the sheet closes and the
+  /// map goes back to where you are. A planned walk stays: it is the
+  /// person's own picks, and Clear is one tap away.
+  void _onTabReset() {
+    if (!mounted) return;
+    setState(() {
+      _open = null;
+      _recentre++;
+    });
+  }
 
   DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
@@ -345,6 +361,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.onTabReset(ShellTab.map, _onTabReset);
     return Scaffold(
       appBar: AppBar(title: const Text('Map')),
       body: switch (_access) {
@@ -369,6 +386,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       selected: _open?.id,
       onPinTap: _openSheet,
       walk: _walk,
+      recentre: _recentre,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
       },

@@ -5,6 +5,7 @@ import '../../../data/comments/report.dart';
 import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// Asks why, sends the report with [send], then says whether it was sent.
 /// Used for both comments and dog profiles.
@@ -12,12 +13,11 @@ Future<void> reportWithReason(
   BuildContext context,
   Future<bool> Function(ReportReason reason) send,
 ) async {
-  final reason = await showModalBottomSheet<ReportReason>(
+  final reason = await showSpringSheet<ReportReason>(
     context: context,
     // Scrollable and height-capped: six reasons do not fit a short screen, and
     // a reason nobody can reach is a report that never gets sent.
-    isScrollControlled: true,
-    builder: (sheetContext) => SafeArea(
+    builder: (sheetContext, _) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
