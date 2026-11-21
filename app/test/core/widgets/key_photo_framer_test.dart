@@ -33,7 +33,8 @@ void main() {
     expect(last!.y, 0);
     expect(last!.w, closeTo(initial.w, 1e-6));
     expect(last!.x + last!.w, lessThanOrEqualTo(1 + 1e-9));
-  })
+  });
+
   testWidgets('a portrait photo gets a portrait window, the rest dimmed',
       (tester) async {
     final bytes = Uint8List.fromList(
