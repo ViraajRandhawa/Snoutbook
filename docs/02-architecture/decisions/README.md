@@ -15,7 +15,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0005](ADR-0005-standalone-ai-service.md) | Standalone Python/FastAPI AI service | Accepted |
 | [ADR-0006](ADR-0006-pretrained-models-only.md) | Pretrained models only — no custom training in V1 | Accepted |
 | [ADR-0007](ADR-0007-faiss-firestore-canonical.md) | FAISS in-process; Firestore is the canonical embedding store | Accepted |
-| [ADR-0008](ADR-0008-soft-candidate-filtering.md) | Breed & coarse location are soft ranking signals, never hard filters | Accepted |
+| [ADR-0008](ADR-0008-soft-candidate-filtering.md) | Breed & coarse location are soft ranking signals, never hard filters (a confident pure-breed disagreement removes, [ADR-0035](ADR-0035-breed-gate-show-floor.md)) | Accepted |
 | [ADR-0009](ADR-0009-nose-print-capture-now.md) | Nose prints: capture and store now, match later | Superseded by [ADR-0022](ADR-0022-drop-nose-print-capture.md) (capture dropped; stored data stays) |
 | [ADR-0010](ADR-0010-confidence-bands.md) | Three confidence bands decide scan UX; service owns the policy (`low`-band payload amended by [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md)) | Accepted |
 | [ADR-0011](ADR-0011-curated-breed-knowledge.md) | Breed knowledge is curated static content — no RAG in V1 | Accepted |
@@ -27,7 +27,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0017](ADR-0017-ios-first-testing.md) | iOS-first development testing, built on a Mac (dev on Windows); amends ADR-0003 workflow | Accepted |
 | [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Paw Pack Chats (breed chat rooms) enter V1; community dog directory removed; amends [Principle 1](../../01-product/product-principles.md#1-identity-not-social) | Superseded by [ADR-0021](ADR-0021-dog-comments-replace-chat.md) (chat only; the directory removal stands) |
 | [ADR-0019](ADR-0019-background-normalized-banding.md) | Confidence bands read the top score against the field, not a fixed number; extends [ADR-0010](ADR-0010-confidence-bands.md) | Accepted |
-| [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md) | Scans always surface the closest dog; `low` band hedges instead of dead-ending; amends [ADR-0010](ADR-0010-confidence-bands.md)'s payload | Accepted |
+| [ADR-0020](ADR-0020-scan-always-surfaces-closest-dog.md) | Scans always surface the closest dog; `low` band hedges instead of dead-ending; amends [ADR-0010](ADR-0010-confidence-bands.md)'s payload (rows under 0.55 no longer shown, [ADR-0035](ADR-0035-breed-gate-show-floor.md)) | Accepted |
 | [ADR-0021](ADR-0021-dog-comments-replace-chat.md) | Comments on dog profiles replace Paw Pack Chats; moderation floor for guideline 1.2; supersedes [ADR-0018](ADR-0018-paw-pack-chats-in-v1.md) | Accepted |
 | [ADR-0022](ADR-0022-drop-nose-print-capture.md) | Stop collecting nose prints; scan frames the whole dog; stored nose data left alone; supersedes [ADR-0009](ADR-0009-nose-print-capture-now.md) | Accepted |
 | [ADR-0023](ADR-0023-dog-map-pins.md) | Dog map: separate `mapPins` collection; street dogs at geohash-7 (~150 m) for 28 days, pets at geohash-6 (~1 km) only by opt-in; your own location never leaves the phone (precision superseded by ADR-0033) | Accepted |
@@ -42,5 +42,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0032](ADR-0032-ai-service-on-berry.md) | The AI service runs on berry first, Modal as the fallback (Pi first with a short timeout, cached health check); both are Firestore caches kept in step by a realtime listener; the Pi sheds load with a 503 when Minecraft needs the CPU; exposed only through the existing tunnel at `ai.snoutbook.in`; its own dev service-account key | Accepted |
 | [ADR-0033](ADR-0033-centred-pin-area.md) | A dog's pin is the spot its person chose, stored as geohash-8 (~38 × 19 m) for both kinds (legacy 7/6 still accepted), drawn at its centre with a 200 m circle in the picker and on the map from zoom 14 (supersedes ADR-0023's precision) | Accepted |
 | [ADR-0034](ADR-0034-scans-first-on-berry.md) | Scans come first on berry, Minecraft included, except while someone streams on Jellyfin: four cores, weight 4096, breed and embed side by side when nobody streams, two threads one stage at a time while someone does; the safety-net rebuild leaves the scan path; flip views in one batch (supersedes ADR-0032 § (c) CPU limits and the players shed rule) | Accepted |
+| [ADR-0035](ADR-0035-breed-gate-show-floor.md) | A confident pure-breed disagreement (both top-1 ≥ 0.60, top-3 overlap < 0.25, cosine < 0.80) removes the candidate, Indie/mixed never gated; rows under 0.55 are not shown; a dog registered twice is one row (amends ADR-0008, supersedes ADR-0020's low-band candidates) | Accepted |
 
-Next available number: **ADR-0034**.
+Next available number: **ADR-0036**.
