@@ -11,26 +11,57 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/pack_board_section.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart';
 
 /// SETTINGS (S-11, F014-T1). Identity, display-name editing, sign out, version,
 /// the safety disclaimer, the privacy policy, terms and Grievance Officer
-/// links — and the entry to account deletion.
+/// links, the support address — and the entry to account deletion.
 ///
 /// Both stores require account deletion to be reachable *inside* the app, not
 /// only by emailing support (Play "Data deletion" policy; Apple Guideline
 /// 5.1.1(v)). This screen is that route.
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Tapping You while it shows goes back to the top.
+    ref.onTabReset(ShellTab.you, () {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(0,
+            duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
     final user = ref.watch(authControllerProvider).value;
     final text = Theme.of(context).textTheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
+      // One column in a plain scroll view, not a lazy ListView: the page is
+      // short, and a lazy list re-estimates its length as the pack board
+      // and the lower sections lay out, so a fling past the end kept
+      // moving and snapping back (Vortex, round 5). Clamping physics: the
+      // page stops at its ends instead of rubber-banding.
+      body: SingleChildScrollView(
+        controller: _scroll,
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.all(AppSpace.l),
+        child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The pack board (ADR-0031) leads the You tab.
           if (user != null) ...[
@@ -48,7 +79,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'Others see this on dogs you register.',
+                  'Others see this on your dogs and comments.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.s),
@@ -88,12 +119,13 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'We never keep your exact location. A dog gets a rough '
-                  'area (about 5 km). On the map, a dog shows at the spot '
-                  'its person pins, with a 200 m circle around it; a pet '
-                  'only if you choose, and you can pin a park instead of '
-                  'home. Location data is removed from '
-                  'photos on your phone before upload.',
+                  'We never keep your exact location or where you’ve been. '
+                  'A scan sends only a rough 5 km area, used once to rank '
+                  'matches, and the scan photo isn’t kept. On the map, a dog '
+                  'shows at the spot its person picks, with a 200 m circle '
+                  'around it (a pet only if you choose; you can pin a park '
+                  'instead). Photos lose their location data on your phone '
+                  'before upload.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.s),
@@ -140,6 +172,17 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpace.m),
+          _Section(
+            title: 'Help',
+            child: _LinkRow(
+              icon: PhosphorIcons.envelope(),
+              label: 'Contact support',
+              detail: kSupportEmail,
+              onTap: () => openLink(context, ref, kSupportMailUri,
+                  fallback: 'Write to $kSupportEmail'),
+            ),
+          ),
+          const SizedBox(height: AppSpace.l),
           FilledButton.tonalIcon(
             onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
             icon: Icon(PhosphorIcons.signOut()),
@@ -153,6 +196,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
