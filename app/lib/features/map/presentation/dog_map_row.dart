@@ -9,6 +9,7 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import 'location_picker.dart';
 import 'map_share.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// The registrant's map controls on a dog's profile (ADR-0023 § 5–6,
 /// ADR-0028).
@@ -149,11 +150,9 @@ Future<PickedLocation?> pickMapHome(BuildContext context, Dog dog,
     // the middle of its area, for them to move.
     start = pinCellAt(dog.approxGeohash!);
   }
-  return showModalBottomSheet<PickedLocation>(
+  return showSpringSheet<PickedLocation>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (sheetContext) => _MapHomeSheet(dog: dog, startCell: start),
+    builder: (sheetContext, _) => _MapHomeSheet(dog: dog, startCell: start),
   );
 }
 
@@ -191,10 +190,8 @@ class _MapHomeSheetState extends State<_MapHomeSheet> {
     final theme = Theme.of(context);
     final t = context.snout;
     final picked = _picked;
-    return Padding(
-      padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
+    // The spring sheet lifts it above the keyboard.
+    return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,7 +222,6 @@ class _MapHomeSheetState extends State<_MapHomeSheet> {
             ),
           ],
         ),
-      ),
     );
   }
 }
