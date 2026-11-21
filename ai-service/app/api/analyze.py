@@ -16,7 +16,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 
 from app.api.meets import BoardDep, meet_after_scan
 from app.api.schemas import AnalyzeResponse
-from app.deps import AuthedUid, PipelineDep
+from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import InvalidImage
 from app.pipeline.client_detection import parse_client_detection
 
@@ -31,6 +31,7 @@ async def analyze(
     pipeline: PipelineDep,
     uid: AuthedUid,
     board: BoardDep,
+    guard: GuardDep,
     image: Annotated[UploadFile, File()],
     geohash: Annotated[str | None, Form()] = None,
     client_detection: Annotated[str | None, Form(alias="clientDetection")] = None,
@@ -42,7 +43,13 @@ async def analyze(
     if len(data) > _MAX_IMAGE_BYTES:
         raise InvalidImage("That photo is too large. Please retake and try again.")
     # The phone's own detection (ADR-0025); malformed means absent, never a 400.
-    result = pipeline.analyze(data, geohash, parse_client_detection(client_detection))
-    # The pack board (ADR-0031): camera | gallery, absent counts as camera.
-    result.meet = meet_after_scan(pipeline, board, uid, result, source)
-    return result
+    detection = parse_client_detection(client_detection)
+
+    def scan() -> AnalyzeResponse:
+        result = pipeline.analyze(data, geohash, detection)
+        # The pack board (ADR-0031): camera | gallery, absent counts as camera.
+        result.meet = meet_after_scan(pipeline, board, uid, result, source)
+        return result
+
+    # Off the event loop, one at a time, or 503 SERVER_BUSY (ADR-0032).
+    return await guard.run(scan)

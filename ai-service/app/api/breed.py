@@ -20,7 +20,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, UploadFile
 
 from app.api.schemas import BreedResponse
-from app.deps import AuthedUid, PipelineDep, SettingsDep
+from app.deps import AuthedUid, GuardDep, PipelineDep, SettingsDep
 from app.errors import InvalidImage
 
 router = APIRouter(tags=["breed"])
@@ -33,6 +33,7 @@ _MAX_IMAGE_BYTES = 4 * 1024 * 1024
 async def breed(
     pipeline: PipelineDep,
     settings: SettingsDep,
+    guard: GuardDep,
     _uid: AuthedUid,
     images: Annotated[list[UploadFile], File()],
 ) -> BreedResponse:
@@ -53,4 +54,4 @@ async def breed(
             raise InvalidImage("One of the photos is too large. Please retake and try again.")
         payloads.append(data)
 
-    return pipeline.breed_from_photos(payloads)
+    return await guard.run(pipeline.breed_from_photos, payloads)

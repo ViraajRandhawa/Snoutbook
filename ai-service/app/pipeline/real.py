@@ -11,6 +11,7 @@ or skips the breedEstimate write (index) and logs ERROR — it never fails ident
 from __future__ import annotations
 
 import logging
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from time import monotonic
@@ -44,6 +45,7 @@ from app.pipeline.ranking import (
     separation,
 )
 from app.search.index import VectorIndex
+from app.search.sync import DogChange, PhotoChange, SyncStats, WatchHandle
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -85,6 +87,16 @@ class RealPipeline:
         # dogId -> ranking meta, read with every rebuild (ADR-0029): no Firestore
         # read on the scan path, and the archived filter in one place.
         self._dog_meta: dict[str, DogMeta] = {}
+        # Every active-model vector Firestore holds, active dog or not, so a dog
+        # coming back from the archive (or whose document arrives after its photo)
+        # goes into FAISS without another read (ADR-0032).
+        self._vectors: dict[str, tuple[str, list[float]]] = {}
+        # Guards the index, the meta and the vectors: the listener applies
+        # changes from its own thread while scans search (ADR-0032).
+        self._lock = threading.RLock()
+        self._watch: WatchHandle | None = None
+        self._watch_started_at: float | None = None
+        self.sync = SyncStats()
 
     @property
     def index_size(self) -> int:
@@ -103,15 +115,96 @@ class RealPipeline:
         nothing from Firestore.
         """
         meta = dict(self._store.iter_dog_meta())
-        self._dog_meta = meta
-        self._index.rebuild(
-            (photo_id, dog_id, vector)
+        vectors = {
+            photo_id: (dog_id, list(vector))
             for photo_id, dog_id, vector in self._store.iter_active_embeddings(
                 self._embedder.model_id
             )
-            if dog_id in meta and meta[dog_id].active
-        )
-        self._index_built_at = monotonic()
+        }
+        with self._lock:
+            self._dog_meta = meta
+            self._vectors = vectors
+            self._index.rebuild(
+                (photo_id, dog_id, vector)
+                for photo_id, (dog_id, vector) in vectors.items()
+                if dog_id in meta and meta[dog_id].active
+            )
+            self._index_built_at = monotonic()
+        self.sync.record_full_read(len(meta) + len(vectors))
+
+    # -- keeping in step with Firestore (ADR-0032) ----------------------------
+
+    def start_listening(self) -> bool:
+        """Open the Firestore listeners, if this store can and settings allow.
+
+        Returns whether listening is now on. A failure to open them leaves the
+        TTL rebuild in charge, exactly the pre-ADR-0032 behaviour.
+        """
+        if not self._settings.index_listen:
+            return False
+        watch_index = getattr(self._store, "watch_index", None)
+        if watch_index is None:
+            return False
+        if self._watch is not None:
+            self._watch.close()
+            self._watch = None
+        self._watch_started_at = monotonic()
+        try:
+            self._watch = watch_index(
+                self._embedder.model_id,
+                on_photos=self.apply_photo_changes,
+                on_dogs=self.apply_dog_changes,
+                stats=self.sync,
+            )
+        except Exception:  # never let a listener stop the service from serving
+            logger.exception("index listener failed to start; TTL rebuild stays in charge")
+            return False
+        self.sync.listen_starts += 1
+        logger.info("index listener started", extra={"listenStarts": self.sync.listen_starts})
+        return True
+
+    def stop_listening(self) -> None:
+        if self._watch is not None:
+            self._watch.close()
+            self._watch = None
+
+    @property
+    def listening(self) -> bool:
+        return self._watch is not None and self._watch.alive()
+
+    def apply_photo_changes(self, changes: list[PhotoChange]) -> None:
+        """Apply photo documents the listener saw added, changed or removed."""
+        with self._lock:
+            for change in changes:
+                if change.vector is None:
+                    self._vectors.pop(change.photo_id, None)
+                    self._index.remove(change.photo_id)
+                    continue
+                self._vectors[change.photo_id] = (change.dog_id, list(change.vector))
+                meta = self._dog_meta.get(change.dog_id)
+                if meta is not None and meta.active:
+                    self._index.add(change.photo_id, change.dog_id, change.vector)
+                else:
+                    self._index.remove(change.photo_id)
+        self.sync.record_changes(len(changes))
+
+    def apply_dog_changes(self, changes: list[DogChange]) -> None:
+        """Apply dog documents the listener saw: an archived or deleted dog
+        leaves FAISS, a new or restored one comes in with the vectors held."""
+        with self._lock:
+            for change in changes:
+                if change.meta is None:
+                    self._dog_meta.pop(change.dog_id, None)
+                    self._index.remove_dog(change.dog_id)
+                    continue
+                self._dog_meta[change.dog_id] = change.meta
+                if change.meta.active:
+                    for photo_id, (dog_id, vector) in self._vectors.items():
+                        if dog_id == change.dog_id:
+                            self._index.add(photo_id, dog_id, vector)
+                else:
+                    self._index.remove_dog(change.dog_id)
+        self.sync.record_changes(len(changes))
 
     def _reconcile_index(self) -> None:
         """Re-read the index from Firestore if it is older than the TTL (BUG-010).
@@ -132,6 +225,18 @@ class RealPipeline:
         design one rather than shipping the flakiness meanwhile.
         """
         ttl = self._settings.index_ttl_seconds
+        if self._settings.index_listen:
+            if self.listening:
+                # The listener keeps the copy fresh; the full read is only the
+                # safety net (ADR-0032).
+                ttl = self._settings.index_listen_ttl_seconds
+            elif (
+                self._watch_started_at is None
+                or monotonic() - self._watch_started_at >= self._settings.index_listen_retry_seconds
+            ):
+                # Closed for good (the client gives up on errors it cannot
+                # recover from): reopen it, and rebuild meanwhile on the short TTL.
+                self.start_listening()
         if ttl <= 0:
             return
         age = monotonic() - self._index_built_at
@@ -186,28 +291,32 @@ class RealPipeline:
             # Bound how stale this instance's view of the gallery can be before
             # searching it (BUG-010).
             self._reconcile_index()
-            # Area + breed first (ADR-0029): those dogs are always considered,
-            # the global top-k is the fallback to the whole index.
-            prior = prior_dogs(
-                self._dog_meta,
-                self._settings,
-                scan_breed=scan_breed,
-                scan_indie_or_mix=breed_block is not None and breed_block.indie_or_mix,
-                scan_geohash=geohash,
-            )
-            neighbors = self._index.search(
-                vector.tolist(),
-                self._settings.search_top_k,
-                also_from=prior,
-                also_k=self._settings.prior_top_k,
-            )
+            # The listener thread writes the index and meta (ADR-0032); hold the
+            # lock across search + ranking so one scan sees one consistent copy.
+            with self._lock:
+                # Area + breed first (ADR-0029): those dogs are always considered,
+                # the global top-k is the fallback to the whole index.
+                prior = prior_dogs(
+                    self._dog_meta,
+                    self._settings,
+                    scan_breed=scan_breed,
+                    scan_indie_or_mix=breed_block is not None and breed_block.indie_or_mix,
+                    scan_geohash=geohash,
+                )
+                neighbors = self._index.search(
+                    vector.tolist(),
+                    self._settings.search_top_k,
+                    also_from=prior,
+                    also_k=self._settings.prior_top_k,
+                )
+                meta_view = dict(self._dog_meta)
         with timer("rank"):
             ranked = aggregate(
                 neighbors,
                 self._settings,
                 scan_breed=scan_breed,
                 scan_geohash=geohash,
-                dog_meta=self._dog_meta,
+                dog_meta=meta_view,
                 prior=prior,
             )
             match = build_match(ranked, self._settings)
@@ -374,9 +483,11 @@ class RealPipeline:
         # The dog's ranking meta, read once here so a new dog ranks by its area and
         # breed before the next rebuild; an archived dog stays out of the index.
         meta = self._store.get_dog_meta([dog_id]).get(dog_id, DogMeta())
-        self._dog_meta[dog_id] = meta
-        if meta.active:
-            self._index.add(photo_id, dog_id, vector.tolist())
+        with self._lock:
+            self._dog_meta[dog_id] = meta
+            self._vectors[photo_id] = (dog_id, vector.tolist())
+            if meta.active:
+                self._index.add(photo_id, dog_id, vector.tolist())
 
         breed_written = False
         if not self._store.has_other_indexed_photo(dog_id, photo_id):
@@ -388,7 +499,9 @@ class RealPipeline:
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
         # Missing vectors still return removed=True — the index converges on rebuild.
-        self._index.remove(photo_id)
+        with self._lock:
+            self._vectors.pop(photo_id, None)
+            self._index.remove(photo_id)
         return DeleteResponse(removed=True)
 
     def remove_dog(self, dog_id: str) -> DeleteResponse:
@@ -397,10 +510,11 @@ class RealPipeline:
         Marked inactive until the next rebuild, which then reads the truth from
         Firestore: still archived or gone stays out, restored comes back.
         """
-        self._index.remove_dog(dog_id)
-        meta = self._dog_meta.get(dog_id, DogMeta())
-        meta.active = False
-        self._dog_meta[dog_id] = meta
+        with self._lock:
+            self._index.remove_dog(dog_id)
+            meta = self._dog_meta.get(dog_id, DogMeta())
+            meta.active = False
+            self._dog_meta[dog_id] = meta
         return DeleteResponse(removed=True)
 
     # -- helpers --------------------------------------------------------------

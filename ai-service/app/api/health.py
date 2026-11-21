@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings, get_settings
+from app.load_guard import ServerBusy
 
 router = APIRouter(tags=["health"])
 
@@ -35,9 +36,16 @@ class HealthResponse(BaseModel):
     index_size: int = Field(alias="indexSize")
     pipeline_version: str = Field(alias="pipelineVersion")
     model_ids: ModelIds = Field(alias="modelIds")
+    # ADR-0032, all optional (absent from older deploys): how this process keeps
+    # its gallery copy fresh ("listen" | "ttl"), when it last applied Firestore's
+    # state, what that cost in reads since boot, and the scan queue.
+    index_mode: str | None = Field(default=None, alias="indexMode")
+    index_synced_at: str | None = Field(default=None, alias="indexSyncedAt")
+    reads: dict[str, int | str | None] | None = None
+    load: dict[str, object] | None = None
 
 
-@router.get("/healthz", response_model=HealthResponse)
+@router.get("/healthz", response_model=HealthResponse, response_model_exclude_none=True)
 def healthz(
     request: Request, settings: Annotated[Settings, Depends(get_settings)]
 ) -> HealthResponse:
@@ -47,14 +55,25 @@ def healthz(
     (or in stub mode with unset models) it falls back to the configured ids and a
     size of 0 — an honest skeleton reading, never a crash.
     """
+    guard = getattr(request.app.state, "load_guard", None)
+    # Same rules as the heavy routes (ADR-0032), so the app's cached health
+    # check moves scans to the fallback before one is refused.
+    reason = None if guard is None else guard.busy_reason()
+    if reason is not None:
+        raise ServerBusy(reason, settings.shed_retry_after_seconds)
     pipeline = getattr(request.app.state, "pipeline", None)
     if pipeline is not None:
         ids = pipeline.model_ids
+        sync = getattr(pipeline, "sync", None)
         return HealthResponse(
             status="ok",
             index_size=pipeline.index_size,
             pipeline_version=settings.pipeline_version,
             model_ids=ModelIds(detector=ids.detector, embedder=ids.embedder, breed=ids.breed),
+            index_mode=None if sync is None else ("listen" if pipeline.listening else "ttl"),
+            index_synced_at=None if sync is None else sync.synced_at,
+            reads=None if sync is None else sync.as_dict(),
+            load=None if guard is None else guard.as_dict(),
         )
     return HealthResponse(
         status="ok",

@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 from app.admin.board import RecordingBoard
 from app.admin.dog_eraser import RecordingDogEraser
@@ -25,7 +26,8 @@ from app.api.index import router as index_router
 from app.api.meets import router as meets_router
 from app.config import Settings, get_settings
 from app.deps import RateLimiter
-from app.errors import register_error_handlers
+from app.errors import PipelineError, register_error_handlers
+from app.load_guard import LoadGuard
 from app.logging_config import setup_logging
 from app.service import build_pipeline
 
@@ -47,7 +49,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.admin.board import FirestoreBoard
 
         app.state.board = FirestoreBoard()
+    # ADR-0032: on berry, Firestore listeners keep the gallery copy fresh.
+    start = getattr(app.state.pipeline, "start_listening", None)
+    if start is not None:
+        start()
     yield
+    stop = getattr(app.state.pipeline, "stop_listening", None)
+    if stop is not None:
+        stop()
 
 
 def _install_request_id(app: FastAPI) -> None:
@@ -61,14 +70,41 @@ def _install_request_id(app: FastAPI) -> None:
         return response
 
 
+class Draining(PipelineError):
+    code, status = "DRAINING", 503
+    log_level = logging.INFO  # deliberate, not an incident
+
+
+def _install_drain(app: FastAPI, settings: Settings) -> None:
+    """AI_DRAIN (ADR-0032): every route answers 503, healthz included, so the
+    app's health check sends scans to the fallback while berry is worked on."""
+
+    @app.middleware("http")
+    async def drain(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if settings.ai_drain:
+            err = Draining("The service is being maintained. Please try again.")
+            return JSONResponse(
+                status_code=err.status,
+                content=err.envelope(),
+                headers={"Retry-After": str(settings.shed_retry_after_seconds)},
+            )
+        return await call_next(request)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
     settings = settings or get_settings()
     setup_logging(settings.env)
-    app = FastAPI(title="Snoutbook AI Service", version=settings.pipeline_version, lifespan=lifespan)
+    app = FastAPI(
+        title="Snoutbook AI Service", version=settings.pipeline_version, lifespan=lifespan
+    )
 
     register_error_handlers(app)
+    _install_drain(app, settings)
     _install_request_id(app)
+    app.state.load_guard = LoadGuard(settings)
     app.state.rate_limiter = RateLimiter(settings.rate_limit_per_uid)
 
     # Base path is /v1 (docs/02-architecture/api-spec.md#conventions).
