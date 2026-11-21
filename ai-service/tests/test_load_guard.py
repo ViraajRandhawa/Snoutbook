@@ -28,10 +28,11 @@ def _guard(load: float = 0.5, psi: float = 0.0, players: int | None = 0, **kw: A
     ("load", "psi", "players", "reason"),
     [
         (0.5, 0.0, 0, None),
-        (3.0, 0.0, 0, None),  # busy-ish but nobody on MC
-        (3.0, 0.0, 2, "load_with_players"),
-        (3.0, 0.0, None, "load_with_players"),  # unknown counts as present
-        (3.6, 0.0, 0, "load"),
+        (3.7, 0.0, 2, None),  # the measured burst: MC kept 20 TPS (ADR-0032)
+        (5.0, 0.0, 0, None),  # busy but nobody on MC
+        (5.0, 0.0, 2, "load_with_players"),
+        (5.0, 0.0, None, "load_with_players"),  # unknown counts as present
+        (6.1, 0.0, 0, "load"),
         (0.5, 12.0, 0, "memory"),
     ],
 )
@@ -118,7 +119,7 @@ def test_healthz_reports_queue(client: TestClient) -> None:
 
 def test_busy_healthz_tells_the_app_early() -> None:
     app = create_app()
-    app.state.load_guard = _guard(load=3.0, players=1)
+    app.state.load_guard = _guard(load=5.0, players=1)
     r = TestClient(app).get("/v1/healthz")
     assert r.status_code == 503
     assert r.json()["error"]["detail"] == {"reason": "load_with_players"}

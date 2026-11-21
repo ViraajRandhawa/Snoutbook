@@ -1,7 +1,7 @@
 # ADR-0032: The AI service runs on berry first, with Modal as the fallback; both are caches of Firestore kept in step by a listener
 
 > **Purpose:** Records how the scan service runs on berry (the Raspberry Pi that also hosts the Minecraft server) as the primary backend with Modal behind it, how the two never disagree about which dogs exist, how the app picks one, how the Minecraft server is protected, and how the Pi is exposed and given credentials.
-> **Class:** Permanent · **Status:** Proposed
+> **Class:** Permanent · **Status:** Accepted
 > **Up:** [ADR Index](README.md) · **Related:** [ADR-0024](ADR-0024-ai-on-modal-photos-inline.md) (AI on Modal) · [ADR-0007](ADR-0007-faiss-firestore-canonical.md) (Firestore canonical, FAISS derived) · [ADR-0029](ADR-0029-scan-area-breed-first.md) (archived dogs never match) · [ADR-0031](ADR-0031-pack-board.md) (pack board) · [API spec](../api-spec.md) · [TD-004](../../07-tracking/tech-debt.md)
 
 ## Context
@@ -85,18 +85,18 @@ The Pi serves scans only when it can spare the cycles. Otherwise it says so with
 | `cpu_shares` | `256` | A quarter of the default weight. When cores are contended, Minecraft and Jellyfin win. |
 | `OMP_NUM_THREADS`, `torch.set_num_threads` | `2` | Matches the cap. No thread storm. |
 | process priority | the entrypoint runs `nice -n 10` | Belt and braces. |
-| `mem_limit` | measured peak RSS + 25 %, never above `1800m`; `memswap_limit` the same, so no swap on the SD card | |
+| `mem_limit` | `1100m`: the measured peak, 834 MB, + 25 % (never above `1800m`); `memswap_limit` the same, so no swap on the SD card | |
 | `oom_score_adj` | `500` | If the host runs out of memory, this container dies before Minecraft. earlyoom already guards the host. |
 | `pids_limit` | `256` | |
 
 **Load shedding, done in the service** (`SHED_ENABLED=true` on berry only): the scan, breed and index routes run their pipeline call in a worker thread behind a semaphore of `SHED_MAX_INFLIGHT` (1). Until now they ran on the event loop, which blocked it, so waiting requests sat unseen in the socket backlog and nothing could count them. A request gets `503 SERVER_BUSY` with `Retry-After: 60` and `detail.reason` when any of these hold.
 
 - A scan is already running and `SHED_MAX_QUEUED` (1) more are waiting (`queue_full`). On four cores a second CPU-bound scan only slows both down.
-- `/run/idle-gate/status.json` (bind-mounted read-only) says `players > 0` and the host's 1-minute load average (`os.getloadavg()` is host-wide inside the container) is above `SHED_LOAD_WITH_PLAYERS` (`load_with_players`).
-- The load average is above `SHED_LOAD`, whoever is on (`load`).
+- `/run/idle-gate/status.json` (bind-mounted read-only) says `players > 0` and the host's 1-minute load average (`os.getloadavg()` is host-wide inside the container) is above `SHED_LOAD_WITH_PLAYERS`, `4.5` (`load_with_players`).
+- The load average is above `SHED_LOAD`, `6.0`, whoever is on (`load`).
 - Memory pressure (`/proc/pressure/memory`, `some avg10`) is above `SHED_MEM_PSI`, default `10` (`memory`).
 
-If `status.json` is missing or older than 60 s, players count as **present**: the cautious reading, since the idle gate being down says nothing about Minecraft. `/v1/healthz` applies the same rules and answers the same 503, which is how the app's cached choice learns early; `healthz.load` shows the queue and how many requests each rule refused. `AI_DRAIN=true` answers `503 DRAINING` to every route, healthz included. The load thresholds are set from the measured Minecraft TPS under a scan burst (§ Measurements).
+If `status.json` is missing or older than 60 s, players count as **present**: the cautious reading, since the idle gate being down says nothing about Minecraft. `/v1/healthz` applies the same rules and answers the same 503, which is how the app's cached choice learns early; `healthz.load` shows the queue and how many requests each rule refused. `AI_DRAIN=true` answers `503 DRAINING` to every route, healthz included. The load thresholds are set from the measured Minecraft TPS under a scan burst (§ Measurements): the queue cap is the guard that matters, and load only sheds a box that is already overloaded. Shedding and draining log at INFO, since a shedding Pi answers the docker healthcheck with a 503 every minute.
 
 **SD-card discipline:**
 
@@ -106,7 +106,7 @@ If `status.json` is missing or older than 60 s, players count as **present**: th
 - logging uses the `local` driver at `max-size 10m`, `max-file 2`, and the service logs only at INFO;
 - no volume is written.
 
-Building the image (~2–3 GB, arm64 CPU torch wheels) is heavy disk work:
+Building the image (1.35 GB measured, arm64 CPU torch wheels) is heavy disk work. berry's direct path to PyPI's CDN ran at 1.6 kB/s on 2026-11-21 (Cloudflare 9 MB/s) and failed two builds, so `deploy/berry/install.sh` sends the build's HTTPS through WARP's loopback SOCKS port via a stdlib CONNECT bridge (`connect_proxy.py`, 4 MB/s), for the build only; `BUILD_DIRECT=1` skips it.
 
 - it runs under `flock /run/lock/berry-heavy.lock` while the load is below 8;
 - it waits for the idle gate to say `idle`, so nobody is on Minecraft or watching Jellyfin;
@@ -122,6 +122,38 @@ Test output goes under `/srv/backups/tmp-test`.
 - Minecraft TPS during a burst of scans with a fake player load (`/run/idle-gate-fake-players`).
 
 If TPS drops, the shed thresholds go down before anything else changes.
+
+### Measurements (2026-11-21, berry, image `a7825b5`)
+
+Tools: `deploy/berry/bench.py` (scans are `source=gallery`, which earns no meet, so nothing is written), `deploy/berry/mc_tps.py` (Paper's read-only `mspt`/`tps` through the local Wings API, every 10 s, with load and PSI). Raw JSON in `/srv/backups/tmp-test/snoutbook-ai/` on berry.
+
+| What | Result |
+|---|---|
+| Cold start, container start → app ready | 44.7 s and 36.2 s: models 31.4 s, index rebuild 3.7 s (30 photos) |
+| Startup Firestore reads | 78 docs (`fullReads` 3: the rebuild plus the two listeners' first snapshots) |
+| Peak memory (cgroup `memory.peak`) | 693 MB at startup, 834 MB after the latency run and the burst |
+
+**Latency, Pi vs Modal dev, interleaved, order alternating each round** (ms, successful scans only; 8 Wikimedia Commons Indian dog photos for the no-match path, 3 indexed dev dogs for the match path; one Commons photo is gate-rejected with 422 on both sides):
+
+| Path | Pi p50 | Pi p95 | Modal p50 | Modal p95 |
+|---|---|---|---|---|
+| No match (21 of 24 each) | 3007 | 3247 | 2693 | 3694 |
+| Match (12 of 12 each) | 2865 | 3404 | 2321 | 2626 |
+
+The match path is not slower than the no-match path. The Pi is 0.3–0.5 s slower at p50 and steadier at p95 on the no-match path.
+
+**Minecraft under a scan burst.** A fake player was set (`/run/idle-gate-fake-players`), so the idle gate stopped BlueMap and the other gated jobs as in a real session; a watchdog checked for real players every 10 s and would have stopped the test. Three clients scanned back to back for 180 s, so one scan was always running and the rest queued:
+
+| Phase | TPS (1 min) | mspt avg, worst 5 s | worst tick | load1 | cpu PSI max |
+|---|---|---|---|---|---|
+| Baseline, no scans | 20.0 | 3.3 ms | 25 ms | 0.8–2.7 | 12 |
+| Burst, shedding off (container used 1.76 cores) | 20.0 | 4.8 ms | 39 ms | 0.7–3.7 | 17 |
+| Burst, shedding on at the draft thresholds (2.5 / 3.5) | 20.0 | 5.2 ms | 24 ms | 1.7–3.2 | 26 |
+| Cooldown | 20.0 | 3.2 ms | 14 ms | 1.3–2.4 | 9 |
+
+No tick reached 50 ms. The draft thresholds shed nearly every scan (13 of the run's requests got through) without anything to protect: with nobody on, berry's own load is 0.7–3.5. So `SHED_LOAD_WITH_PLAYERS` is `4.5` (above the burst's 3.7) and `SHED_LOAD` is `6.0` (1.5× the cores); the queue cap stays at 1 + 1, and memory PSI stayed below 1 throughout, so `10` stays.
+
+**Caveat:** a fake player adds no chunk or entity load, so this measured the scan's cost against an idle world. A real evening session should be sampled with `mc_tps.py` the first time scans and players overlap; if mspt rises, the thresholds go down.
 
 ### (d) Exposure: the existing cloudflared tunnel, nothing new open
 
@@ -145,7 +177,7 @@ If TPS drops, the shed thresholds go down before anything else changes.
 - **Freshness goes from ≤ 120 s to about a second on every warm process,** Modal included. This also fixes the round 3 gap where `DELETE .../index` cleared only one container.
 - **The service gains a background thread and a long-lived Firestore stream per process.** Tests cover it with the fake store (add, remove, a dog status change, and a listener error falling back to TTL).
 - **There are now two deploy targets.** Every model or pipeline change ships to both from one commit, the shared env file is the single source of `ACTIVE_*`, and `berry doctor` catches a mismatch.
-- **berry carries a ~1.3–1.8 GB resident service** (to be measured). With agents running it is close to what is available, so the container is not started until the measured peak fits.
+- **berry carries a ~0.7–0.85 GB resident service** (measured, capped at 1100m). With agents running it is close to what is available, so the container is not started until the measured peak fits.
 - **A scan on a busy evening goes to Modal.** That is by design: Minecraft wins.
 
 ## Alternatives considered

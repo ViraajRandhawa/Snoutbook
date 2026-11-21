@@ -25,6 +25,11 @@ services:
       INDEX_LISTEN: "true"
       INDEX_LISTEN_TTL_SECONDS: "21600"
       SHED_ENABLED: ${SNOUTBOOK_AI_SHED:-true} # false only for the ADR-0032 burst test
+      # Measured 2026-11-21 (ADR-0032 § Measurements): a back-to-back scan burst
+      # left MC at 20 TPS, worst tick 39 ms, at load1 up to 3.7. The queue cap is
+      # the real guard; load only sheds a box that is already overloaded.
+      SHED_LOAD_WITH_PLAYERS: "4.5"
+      SHED_LOAD: "6.0"
       AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
@@ -40,8 +45,8 @@ services:
       - /tmp:size=64m
     cpus: 2.0
     cpu_shares: 256
-    mem_limit: 1800m # set to measured peak RSS + 25 % (ADR-0032 § Measurements)
-    memswap_limit: 1800m
+    mem_limit: 1100m # measured peak 834 MB (startup + burst) + 25 %, ADR-0032 § Measurements
+    memswap_limit: 1100m
     oom_score_adj: 500
     pids_limit: 256
     logging:

@@ -100,8 +100,8 @@ def burst(a: argparse.Namespace) -> dict:
             with lock:
                 rows.append(r)
             i += a.concurrency
-            if r["status"] == 503:
-                time.sleep(1)  # the app would back off; don't spin on a shedding Pi
+            if r["status"] in (429, 503):
+                time.sleep(1)  # the app backs off; don't spin on a shedding or rate-limited Pi
 
     ts = [threading.Thread(target=worker, args=(k,)) for k in range(a.concurrency)]
     for t in ts:

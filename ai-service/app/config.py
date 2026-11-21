@@ -139,8 +139,8 @@ class Settings(BaseSettings):
     shed_enabled: bool = False
     shed_max_inflight: int = 1
     shed_max_queued: int = 1
-    shed_load_with_players: float = 2.5
-    shed_load: float = 3.5
+    shed_load_with_players: float = 4.5
+    shed_load: float = 6.0
     shed_mem_psi: float = 10.0
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
