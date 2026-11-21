@@ -19,8 +19,18 @@ awk -v l="$load" 'BEGIN{exit !(l < 8)}' || { echo "load $load >= 8, not now" >&2
 if [ "$BUILD" = 1 ]; then
   sha=$(git -C "$REPO" rev-parse --short HEAD)
   [ -z "$(git -C "$REPO" status --porcelain ai-service)" ] || { echo "ai-service has uncommitted changes" >&2; exit 1; }
+  proxy=()
+  if [ "${BUILD_DIRECT:-0}" != 1 ]; then
+    # PyPI's CDN is unreliable on berry's direct path (connect_proxy.py says why);
+    # pip goes through WARP for this build only. BUILD_DIRECT=1 skips it.
+    python3 "$REPO/deploy/berry/connect_proxy.py" 3128 &
+    bridge=$!
+    trap 'kill $bridge 2>/dev/null' EXIT
+    sleep 1
+    proxy=(--network host --build-arg HTTPS_PROXY=http://127.0.0.1:3128 --build-arg HTTP_PROXY=http://127.0.0.1:3128)
+  fi
   flock /run/lock/berry-heavy.lock \
-    docker build --pull=false -t "snoutbook-ai:$sha" -t snoutbook-ai:current "$REPO/ai-service"
+    docker build --pull=false "${proxy[@]}" -t "snoutbook-ai:$sha" -t snoutbook-ai:current "$REPO/ai-service"
 fi
 
 mkdir -p "$DEST"
