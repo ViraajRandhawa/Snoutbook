@@ -30,7 +30,7 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 | 429 | `RATE_LIMITED` | Per-user limit exceeded → backoff message |
 | 500 | `INTERNAL` | Unexpected → generic error, retry affordance |
 | 503 | `WARMING_UP` | Cold start, model loading → patient message ("Waking up the dog finder…"), app retries with backoff ≤ 30 s |
-| 503 | `SERVER_BUSY` | Berry only ([ADR-0032](decisions/ADR-0032-ai-service-on-berry.md)): the Pi is giving its CPU to its own work. Carries `Retry-After`; `detail.reason` ∈ `queue_full`, `load`, `load_with_players`, `memory`. The app sends the request to the fallback once |
+| 503 | `SERVER_BUSY` | Berry only ([ADR-0032](decisions/ADR-0032-ai-service-on-berry.md)): the Pi is giving its CPU to its own work. Carries `Retry-After`; `detail.reason` ∈ `queue_full`, `load`, `load_with_viewers` ([ADR-0034](decisions/ADR-0034-scans-first-on-berry.md); `load_with_players` before it), `memory`. The app sends the request to the fallback once |
 | 503 | `DRAINING` | Berry only (`AI_DRAIN`): every route, healthz included, while the Pi is maintained. Same handling as `SERVER_BUSY` |
 
 ## POST /v1/analyze
