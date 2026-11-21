@@ -98,6 +98,12 @@ class _FakeDogRepository implements DogRepository {
       required KeyFrame frame}) async {
     keyPhotos.add((dogId, photoId, frame));
   }
+  @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {
+    photoFrames.add((dogId, photoId, frame));
+  }
+  final photoFrames = <(String, String, KeyFrame)>[];
   final archived = <String>[];
 
   @override
@@ -272,18 +278,35 @@ void main() {
       ]);
       await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
 
-      expect(find.text('Frame key photo'), findsOneWidget);
-      await tester.drag(find.byType(PageView), const Offset(-600, 0));
+      // The key photo: framed again, and its hero with it.
+      expect(find.text('Make key'), findsNothing);
+      await tester.tap(find.text('Frame'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Make key photo'));
-      await tester.pumpAndSettle();
-      expect(find.text('Frame the key photo'), findsOneWidget);
+      expect(find.text('Frame the photo'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
+      expect(repo.keyPhotos.single.$2, 'p1');
 
-      final (dogId, photoId, frame) = repo.keyPhotos.single;
+      // Another photo: framed on its own, the key photo unchanged.
+      await tester.drag(find.byType(PageView), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Frame'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final (_, framedId, framed) = repo.photoFrames.single;
+      expect(framedId, 'p2');
+      // A portrait photo gets a 3:4 frame: here the whole photo.
+      expect(framed.w, closeTo(1, 1e-6));
+      expect(framed.h, closeTo(1, 1e-6));
+      expect(repo.keyPhotos, hasLength(1));
+
+      // Making it the key photo is a separate step, no framer.
+      await tester.tap(find.text('Make key'));
+      await tester.pumpAndSettle();
+      expect(find.text('Frame the photo'), findsNothing);
+      final (dogId, photoId, frame) = repo.keyPhotos.last;
       expect((dogId, photoId), ('d1', 'p2'));
-      // A portrait photo gets a 3:4 frame: full width, centred.
       expect(frame.w, closeTo(1, 1e-6));
       expect(frame.h, closeTo(1, 1e-6));
     });

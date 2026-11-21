@@ -443,6 +443,39 @@ async function main() {
       type: 'face',
     })
   );
+  await expectAllowed('a new photo may carry its frame', () =>
+    setDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p6'), {
+      ...validPhoto('alice'),
+      crop: { x: 0, y: 0.125, w: 1, h: 0.75 },
+    })
+  );
+  await expectDenied('a photo frame outside 0..1 rejected', () =>
+    setDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p7'), {
+      ...validPhoto('alice'),
+      crop: { x: 0, y: 0, w: 1.5, h: 0.75 },
+    })
+  );
+  await expectAllowed('registrant re-frames a photo (crop only)', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p1'), {
+      crop: { x: 0.1, y: 0, w: 0.75, h: 1 },
+    })
+  );
+  await expectDenied('re-framing cannot change anything else', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p1'), {
+      crop: { x: 0, y: 0, w: 0.75, h: 1 },
+      uploadedBy: 'bob',
+    })
+  );
+  await expectDenied("stranger cannot re-frame someone else's photo", () =>
+    updateDoc(doc(bob, 'dogs', 'dog-alice', 'photos', 'p1'), {
+      crop: { x: 0, y: 0, w: 0.75, h: 1 },
+    })
+  );
+  await expectDenied('a frame missing a side rejected', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p1'), {
+      crop: { x: 0, y: 0, w: 0.75 },
+    })
+  );
   await expectDenied("stranger cannot delete a dog's photo", () =>
     deleteDoc(doc(bob, 'dogs', 'dog-alice', 'photos', 'p1'))
   );

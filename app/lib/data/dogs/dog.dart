@@ -252,10 +252,14 @@ class DogPhotoDoc {
     this.inlineData,
     this.storagePath,
     this.createdAt,
+    this.frame,
   });
 
   final String id;
   final String type; // body | face | nose
+
+  /// How this photo is framed (`crop`, round 5); null until someone frames it.
+  final KeyFrame? frame;
   final String uploadedBy;
   final String? inlineData; // base64 JPEG (normalized by F-004's pipeline)
   final String? storagePath;
@@ -270,6 +274,7 @@ class DogPhotoDoc {
       inlineData: data['inlineData'] as String?,
       storagePath: data['storagePath'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      frame: KeyFrame.fromCrop(data['crop']),
     );
   }
 }

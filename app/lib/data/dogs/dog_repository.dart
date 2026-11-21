@@ -71,6 +71,7 @@ class DogDraft {
     this.homeSource,
     this.dogId,
     this.keyFrame,
+    this.photoFrames = const [],
   });
 
   final DogDetails details;
@@ -85,6 +86,15 @@ class DogDraft {
   /// hero thumbnail and is stored as `keyPhotoCrop`/`keyPhotoFocus`.
   final KeyFrame? keyFrame;
   final List<Uint8List> bodyPhotos;
+
+  /// Each photo's frame, in [bodyPhotos] order (round 5: every photo can be
+  /// framed). Stored on its photo doc as `crop`; a shorter list or a null
+  /// leaves that photo unframed.
+  final List<KeyFrame?> photoFrames;
+
+  KeyFrame? frameOf(int i) => i < photoFrames.length
+      ? photoFrames[i]
+      : (i == 0 ? keyFrame : null);
 
   /// Where this dog was registered, as a precision-5 geohash (~4.9 km cell), or
   /// null when the device wouldn't give a location. Stored on the dog as its
@@ -171,11 +181,17 @@ abstract class DogRepository {
 
   /// Registrant edit: makes [photoId] the key photo, framed by [frame].
   /// [photo] is that photo's bytes; the hero (and the map pin's thumbnail)
-  /// is cut again from the frame, in the same batch.
+  /// is cut again from the frame, and the photo's own `crop` set, in the
+  /// same batch. Also how the key photo is re-framed.
   Future<void> setKeyPhoto(String dogId,
       {required String photoId,
       required Uint8List photo,
       required KeyFrame frame});
+
+  /// Registrant edit: re-frames [photoId], which is not the key photo (that
+  /// goes through [setKeyPhoto], which also cuts the hero).
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame});
 
   /// The owner's "Archive" (ADR-0030). At once the dog is hidden from
   /// everyone else (the rules let only its registrant read it), from scan
@@ -248,11 +264,13 @@ class FirestoreDogRepository implements DogRepository {
     required String inlineData,
     required String type,
     required String uploadedBy,
+    KeyFrame? frame,
   }) =>
       {
         'type': type,
         'uploadedBy': uploadedBy,
         'inlineData': inlineData,
+        'crop': ?frame?.toCrop(),
         'createdAt': FieldValue.serverTimestamp(),
       };
 
@@ -339,7 +357,10 @@ class FirestoreDogRepository implements DogRepository {
     });
 
     Map<String, Object?> photo(int i) => _photoFields(
-        inlineData: bodyInline[i], type: 'body', uploadedBy: registeredBy);
+        inlineData: bodyInline[i],
+        type: 'body',
+        uploadedBy: registeredBy,
+        frame: draft.frameOf(i));
     // The first photo rides with the dog, so a registered dog always has one.
     if (bodyRefs.isNotEmpty) batch.set(bodyRefs.first, photo(0));
 
@@ -596,8 +617,19 @@ class FirestoreDogRepository implements DogRepository {
     // The map shows the same picture as the profile.
     final thumb = heroB64 == null ? null : mapThumbFromHero(heroB64);
     if (pin.exists && thumb != null) batch.update(pinRef, {'thumb': thumb});
+    batch.update(_dogs.doc(dogId).collection('photos').doc(photoId),
+        {'crop': frame.toCrop()});
     await batch.commit();
   }
+
+  @override
+  Future<void> setPhotoFrame(String dogId,
+          {required String photoId, required KeyFrame frame}) =>
+      _dogs
+          .doc(dogId)
+          .collection('photos')
+          .doc(photoId)
+          .update({'crop': frame.toCrop()});
 }
 
 Uint8List? _heroFor(({Uint8List photo, KeyFrame frame}) job) =>

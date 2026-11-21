@@ -48,7 +48,7 @@ class WizardState {
     this.draftId = '',
     this.photoChecks = const [],
     this.keyIndex = 0,
-    this.keyFrame,
+    this.frames = const [],
   });
 
   final WizardStep step;
@@ -65,22 +65,32 @@ class WizardState {
   /// Which of [bodyPhotos] is the key photo, the one people see first.
   final int keyIndex;
 
-  /// The frame the registrant set on the key photo; null until they do.
-  final KeyFrame? keyFrame;
+  /// The frame the registrant set on each photo, in [bodyPhotos] order; null
+  /// where they haven't framed it. Framing and choosing the key photo are
+  /// separate: changing the key photo keeps every frame.
+  final List<KeyFrame?> frames;
 
   DogCheck? checkOf(int i) => i < photoChecks.length ? photoChecks[i] : null;
 
-  /// The key photo's frame: the registrant's, or else the largest frame
-  /// centred on the dog's face (or the middle when the phone found none).
-  KeyFrame? get effectiveKeyFrame {
-    if (keyFrame != null) return keyFrame;
-    if (keyIndex >= bodyPhotos.length) return null;
-    final size = jpegSize(bodyPhotos[keyIndex]);
+  /// The frame the registrant set on photo [i]; null until they do.
+  KeyFrame? setFrameOf(int i) => i < frames.length ? frames[i] : null;
+
+  /// Photo [i]'s frame: the registrant's, or else [defaultFrameOf].
+  KeyFrame? frameOf(int i) => setFrameOf(i) ?? defaultFrameOf(i);
+
+  /// The largest frame of photo [i]'s orientation centred on the dog's face
+  /// (or the middle when the phone found none). What "Reset" goes back to.
+  KeyFrame? defaultFrameOf(int i) {
+    if (i < 0 || i >= bodyPhotos.length) return null;
+    final size = jpegSize(bodyPhotos[i]);
     if (size == null) return null;
-    final face = checkOf(keyIndex)?.face;
+    final face = checkOf(i)?.face;
     return KeyFrame.around(size.width, size.height,
         focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
   }
+
+  /// The key photo's frame.
+  KeyFrame? get effectiveKeyFrame => frameOf(keyIndex);
 
   final String name;
   final String sex;
@@ -175,6 +185,11 @@ class WizardState {
             if (i != keyIndex) bodyPhotos[i],
         ],
         keyFrame: effectiveKeyFrame,
+        photoFrames: [
+          if (keyIndex < bodyPhotos.length) frameOf(keyIndex),
+          for (var i = 0; i < bodyPhotos.length; i++)
+            if (i != keyIndex) frameOf(i),
+        ],
         // A kind change re-reports the place at the new precision; until it
         // does, a longer cell is cut down and a shorter one is no pin.
         pinCell: onMap && homeCell != null && homeCell!.length >= kind!.pinPrecision
@@ -210,8 +225,7 @@ class WizardState {
     bool resetShowOnMap = false,
     List<DogCheck?>? photoChecks,
     int? keyIndex,
-    KeyFrame? keyFrame,
-    bool resetKeyFrame = false,
+    List<KeyFrame?>? frames,
   }) =>
       WizardState(
         step: step ?? this.step,
@@ -238,7 +252,7 @@ class WizardState {
         draftId: draftId,
         photoChecks: photoChecks ?? this.photoChecks,
         keyIndex: keyIndex ?? this.keyIndex,
-        keyFrame: resetKeyFrame ? null : (keyFrame ?? this.keyFrame),
+        frames: frames ?? this.frames,
       );
 }
 
@@ -312,6 +326,11 @@ class RegisterWizardController extends Notifier<WizardState> {
             state.bodyPhotos.length, state.checkOf),
         null,
       ],
+      frames: [
+        ...List<KeyFrame?>.generate(
+            state.bodyPhotos.length, state.setFrameOf),
+        null,
+      ],
     );
     unawaited(_check(bytes));
     if (kDuplicateGuardEnabled && state.bodyPhotos.length == 1) {
@@ -338,22 +357,32 @@ class RegisterWizardController extends Notifier<WizardState> {
     final checks =
         List<DogCheck?>.generate(state.bodyPhotos.length, state.checkOf)
           ..removeAt(index);
+    final frames =
+        List<KeyFrame?>.generate(state.bodyPhotos.length, state.setFrameOf)
+          ..removeAt(index);
     final key = state.keyIndex;
     state = state.copyWith(
       bodyPhotos: photos,
       photoChecks: checks,
+      frames: frames,
       keyIndex: index < key ? key - 1 : (index == key ? 0 : key),
-      resetKeyFrame: index == key,
     );
   }
 
-  /// Makes photo [index] the key photo, framed afresh.
+  /// Makes photo [index] the key photo. Its frame, and every other, stays.
   void setKeyPhoto(int index) {
     if (index == state.keyIndex || index >= state.bodyPhotos.length) return;
-    state = state.copyWith(keyIndex: index, resetKeyFrame: true);
+    state = state.copyWith(keyIndex: index);
   }
 
-  void setKeyFrame(KeyFrame frame) => state = state.copyWith(keyFrame: frame);
+  /// Frames photo [index].
+  void setFrame(int index, KeyFrame frame) {
+    if (index < 0 || index >= state.bodyPhotos.length) return;
+    final frames =
+        List<KeyFrame?>.generate(state.bodyPhotos.length, state.setFrameOf);
+    frames[index] = frame;
+    state = state.copyWith(frames: frames);
+  }
 
   void setName(String v) => state = state.copyWith(name: v);
   void setSex(String v) => state = state.copyWith(sex: v);
@@ -396,3 +425,7 @@ class RegisterWizardController extends Notifier<WizardState> {
 final registerWizardProvider =
     NotifierProvider.autoDispose<RegisterWizardController, WizardState>(
         RegisterWizardController.new);
+
+/// Add dog's tab reset (round 5): back to the first step, empty, with a new
+/// draft id. The same reset [RegisterController] does after a register.
+void resetAddDog(WidgetRef ref) => ref.invalidate(registerWizardProvider);
