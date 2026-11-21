@@ -1,0 +1,156 @@
+# ADR-0032: The AI service runs on berry first, with Modal as the fallback; both are caches of Firestore kept in step by a listener
+
+> **Purpose:** Records how the scan service runs on berry (the Raspberry Pi that also hosts the Minecraft server) as the primary backend with Modal behind it, how the two never disagree about which dogs exist, how the app picks one, how the Minecraft server is protected, and how the Pi is exposed and given credentials.
+> **Class:** Permanent · **Status:** Proposed
+> **Up:** [ADR Index](README.md) · **Related:** [ADR-0024](ADR-0024-ai-on-modal-photos-inline.md) (AI on Modal) · [ADR-0007](ADR-0007-faiss-firestore-canonical.md) (Firestore canonical, FAISS derived) · [ADR-0029](ADR-0029-scan-area-breed-first.md) (archived dogs never match) · [ADR-0031](ADR-0031-pack-board.md) (pack board) · [API spec](../api-spec.md) · [TD-004](../../07-tracking/tech-debt.md)
+
+## Context
+
+Round 4 (2026-11-21). Vortex: "Make a docker container for Snoutbook on the pi and try putting the backend AI stuff on there ... the raspberry pi be the primary scanning source but if this source fails we go to modal, that way modal prices remain low too." He also said "keep it on Modal right now" for every other backend decision, so Modal keeps all scheduled jobs (`spend_guard`, `purge_deleted`, `recount_scores`) and stays a complete service on its own.
+
+What is true today (build/round3 at 9f26133):
+
+- **Firestore is the only store.** A photo's vector lives on its document (`dogs/{dogId}/photos/{photoId}.embedding`, tagged `embeddingModelId`), and a dog's status, area cell and breed live on `dogs/{dogId}`. The board (meets, adds, scores) is written straight to Firestore by the service (ADR-0031). No backend holds state that is not a copy of Firestore.
+- **Each container keeps its own FAISS index and dog meta in memory.** It reads everything at boot (`rebuild_index`) and again whenever the copy is older than `INDEX_TTL_SECONDS` = 120 when a scan arrives (`_reconcile_index`, BUG-010). `POST .../index` writes the vector to Firestore and adds it to the serving container only; `DELETE /v1/dogs/{dogId}/index` likewise only clears the serving container.
+- So two Modal containers can already disagree for up to 120 s. A second, always-on backend makes this worse in two ways: a dog registered through Modal would be missing on the Pi for up to 2 minutes (the README asks for seconds), and an always-on Pi re-reading every 120 s would spend the free Firestore quota. With ~30 photos and their dogs, a rebuild reads ~60 documents, so 720 rebuilds a day cost ~43,000 of the 50,000 free daily reads, and that grows with every dog.
+- **Modal runs** `cpu=2.0, memory=3072`, `scaledown_window=120`. A cold start measured 15.5 s (ADR-0024). It uses the dev project `pawid-app-dev2` and the `snoutbook-firebase` secret (Firestore + Storage service account).
+- **The app** has one base URL (`EnvConfig.aiBaseUrl`, `app/lib/core/env/app_env.dart`, set at build time). `AiClient.warmUp()` pings `GET /v1/healthz` at most every 90 s while the camera is open, and a `503 WARMING_UP` is retried after 3, 5 and 8 s.
+- **berry:** 4 cores, 7.8 GB RAM, about 2 GB available while agents run. It hosts the live Minecraft (Paper) server, which crashed on 2026-10-26 when ungated work starved the SD card. Load is published by the idle gate (`/run/idle-gate/status.json`: `players`, `viewers`, `state`). `cloudflared` already runs as a host service (`--protocol http2`, token in `/etc/cloudflared/token`) and serves the `*.starberry.site` hostnames.
+
+## Decision
+
+### (a) The index: both backends are caches of Firestore, kept in step by a realtime listener
+
+- **Firestore stays the only truth** (ADR-0007). Neither backend owns any data, so there is no state that could split. The only thing that can differ is how fresh each cache is.
+- **Each warm process holds two Firestore listeners** (`on_snapshot`): one on the `photos` collection group filtered by `embeddingModelId == ACTIVE_EMBEDDER`, and one on `dogs`. The first snapshot is the boot read, which already happens today. After it, Firestore pushes only the changes:
+  - a photo added or changed goes into FAISS;
+  - a photo removed comes out;
+  - a dog's `status`, area or breed changes update `_dog_meta`, so archiving or deleting takes a dog out of matching on both backends.
+
+  The listeners apply changes under the index lock.
+- **Freshness:** a dog indexed through either backend can be matched through the other once Firestore delivers the change, which is about a second. A cold Modal container still reads everything at boot, so it is never staler than that.
+- **Cost:** Firestore bills one read per changed document plus the first snapshot. The Pi's steady state is a few reads per registration, not 43,000 a day.
+- **The TTL rebuild stays as a safety net**, controlled by a new setting:
+  - `INDEX_LISTEN=true`: the full rebuild runs only when the listener has reported an error or has been silent past `INDEX_TTL_SECONDS`. That is 21,600 s (6 h) on the Pi. Modal keeps its 120 s, because its containers live for minutes and reconnecting a listener after a gap is the only extra cost.
+  - When a listener errors, the process falls back to the 120 s TTL rebuild until the listener reconnects. The pre-ADR behaviour is therefore the floor, never worse.
+- **`/v1/healthz` gains `indexSyncedAt`** (time of the last applied snapshot) and `indexMode` (`listen` | `ttl`), so a stale cache is visible.
+- **The in-memory parts of today's routes stay:** `POST .../index` adds to the serving process at once, and `DELETE .../index` clears it at once. The listener brings the other backend in step.
+- **Both backends must run the same models.** Vectors are filtered by `embeddingModelId`, so a Pi with a different embedder would silently see an empty gallery.
+  - The Pi image is built from the same commit as the Modal deploy, with the same `ACTIVE_*` and `PIPELINE_VERSION` values. Those values move out of `deploy/modal/snoutbook_ai.py` into one shared env file that both read.
+  - `berry doctor` gains a check that the Pi's `/v1/healthz` `modelIds` match that file.
+- **Repeat requests do no harm**, because the app may resend a request to Modal after the Pi timed out:
+  - `index` writes a document keyed by `photoId`;
+  - the DELETEs are idempotent;
+  - a meet repeated for the same person and dog earns nothing (ADR-0031).
+
+  So a request processed by both backends changes nothing.
+- **Known, accepted:** the per-uid rate limiter is per process, so a person could get up to twice the limit across the two backends. It is a stub today (`RATE_LIMIT_PER_UID`) and stays one.
+
+### (b) The app: Pi first with a short timeout, Modal on any failure, choice cached
+
+The app's AI config moves from one URL to two, both set at build time:
+
+- `AI_BASE_URL` is the primary: `https://ai.snoutbook.in`.
+- `AI_FALLBACK_URL` is Modal, today's URL.
+
+A build without `AI_FALLBACK_URL` behaves exactly as today. Old builds keep talking to Modal only.
+
+A small `AiBackendChooser` (in `app/lib/core/env/`, used by `AiClient` for every route) decides:
+
+1. **Health, cached.** `warmUp()` pings the Pi's `/v1/healthz` with a 1.5 s timeout:
+   - a 200 caches "Pi up" for 60 s;
+   - anything else (timeout, network error, 5xx, the Pi's own 503) caches "Pi down" for 60 s, or for `Retry-After` when present, and warms Modal instead.
+
+   While the Pi is up, Modal is never pinged, so it stays asleep. That is the saving.
+2. **Each request goes to the cached choice.** Requests sent to the Pi use a 2 s connect timeout and a total timeout set from the measured Pi p95 plus a margin (no higher than 10 s; the build step measures it).
+3. **Fallback.** On a connect error, timeout, any 5xx, or a 503 from the Pi, the client marks the Pi down and sends the same request to Modal once, with today's warming backoffs. A 4xx is a real answer and is not retried elsewhere: 422 means no dog or a quality rejection; 401 refreshes the token as today, against the same backend; 403 and 404 are final.
+4. **Worst case:** the first scan after the Pi fails costs the Pi timeout plus a Modal cold start (≤ 10 s + ~15 s). Scans after that go straight to Modal until the cached "down" expires.
+5. **No remote switch is needed:**
+   - stopping the container makes every app fall back within one request;
+   - `AI_DRAIN=true` on the Pi makes it answer 503 to everything, `/v1/healthz` included, for planned work;
+   - if the tunnel or berry's network is down, that is just another connection error.
+
+`app/lib/core/env/*` is owned by Snoutbook 7 (the round 4 seam). Snoutbook 4's privacy and support links go through me.
+
+### (c) Protecting the Minecraft server
+
+The Pi serves scans only when it can spare the cycles. Otherwise it says so with a 503, and the app goes to Modal. The limits come in three layers.
+
+**Container limits (compose):**
+
+| Setting | Value | Why |
+|---|---|---|
+| `cpus` | `2.0` | The same as Modal, and at most half the Pi. Paper's main thread needs one whole core. |
+| `cpu_shares` | `256` | A quarter of the default weight. When cores are contended, Minecraft and Jellyfin win. |
+| `OMP_NUM_THREADS`, `torch.set_num_threads` | `2` | Matches the cap. No thread storm. |
+| process priority | the entrypoint runs `nice -n 10` | Belt and braces. |
+| `mem_limit` | measured peak RSS + 25 %, never above `1800m`; `memswap_limit` the same, so no swap on the SD card | |
+| `oom_score_adj` | `500` | If the host runs out of memory, this container dies before Minecraft. earlyoom already guards the host. |
+| `pids_limit` | `256` | |
+
+**Load shedding, done in the service:** a middleware answers `503 SERVER_BUSY` with `Retry-After: 60` when any of these hold.
+
+- A scan is already running and one more is waiting. Concurrency is 1 with a queue of 1: on four cores a second CPU-bound scan only slows both down.
+- `/run/idle-gate/status.json` (bind-mounted read-only) says `players > 0` and the host's 1-minute load average (`/proc/loadavg` is host-wide inside the container) is above `AI_SHED_LOAD_WITH_PLAYERS`, default `2.5`.
+- The load average is above `AI_SHED_LOAD`, default `3.5`, whoever is on.
+- Memory pressure (`/proc/pressure/memory`, `some avg10`) is above `AI_SHED_MEM_PSI`, default `10`.
+
+If `status.json` is missing or older than 60 s, the service counts players as unknown and only the load and memory rules apply. `/v1/healthz` applies the same rules, which is how the app's cached choice learns early.
+
+**SD-card discipline:**
+
+- the model weights are baked into the image;
+- `HF_HUB_OFFLINE=1`, so nothing downloads at runtime;
+- the root filesystem is read-only, with a `tmpfs` at `/tmp`;
+- logging uses the `local` driver at `max-size 10m`, `max-file 2`, and the service logs only at INFO;
+- no volume is written.
+
+Building the image (~2–3 GB, arm64 CPU torch wheels) is heavy disk work:
+
+- it runs under `flock /run/lock/berry-heavy.lock` while the load is below 8;
+- it waits for the idle gate to say `idle`, so nobody is on Minecraft or watching Jellyfin;
+- it only starts when `agent-team status` shows ≥ 1.8 GB available.
+
+Test output goes under `/srv/backups/tmp-test`.
+
+**What gets measured before any app change** (in the build step, numbers reported to General):
+
+- cold start;
+- p50/p95 scan latency, Pi against Modal, interleaved, at least 20 of each;
+- the container's peak RSS, which sets `mem_limit`;
+- Minecraft TPS during a burst of scans with a fake player load (`/run/idle-gate-fake-players`).
+
+If TPS drops, the shed thresholds go down before anything else changes.
+
+### (d) Exposure: the existing cloudflared tunnel, nothing new open
+
+- **Stack:** `/srv/docker/snoutbook/compose.yaml`, driven by `berry` like `media` and `pterodactyl`. It is added to `berry`'s stack list after `media`, with a backup of `berry` taken first.
+- **Port:** the container publishes only `127.0.0.1:8095`, which is free today. No LAN port, no change to `berry-firewall`.
+- **Hostname:** General adds `ai.snoutbook.in → http://127.0.0.1:8095` to the existing remotely-managed tunnel. Agents never touch Cloudflare or GoDaddy. Until the domain resolves, `snoutbook-ai.starberry.site` on the same tunnel is acceptable for dev builds only and is removed afterwards. No release build ever ships with it.
+- **Limits:** Cloudflare's free proxy limits (100 MB body, 100 s timeout) are far above a scan (a ≤ 1280 px JPEG, seconds). The tunnel already runs over `http2` because of berry's nightly UDP blackouts, and when it drops, the app's fallback covers it.
+- **Auth is unchanged:** `AUTH_ENABLED=true`, Firebase ID tokens verified on every route but `/v1/healthz`, exactly as on Modal.
+- **Dashboard:** the container appears in berry's dashboard as a normal container. It is not routed through anything else.
+
+### (e) Secrets: a separate key for the dev service account, kept out of git
+
+- **What the Pi needs** is the same Firestore + Storage access as Modal's `snoutbook-firebase` secret, on `pawid-app-dev2` only. Today every backend uses the dev project. Prod (`pawid-app-prod2`) gets its own key and its own decision when prod goes live.
+- **Its own key:** General creates a new JSON key for that service account, or a separate account with the same roles, so the Pi's key can be revoked without breaking Modal. The file lives at `/srv/appdata/snoutbook-ai/firebase-sa.json`, `chmod 600`, owned by the container user. It is mounted read-only (a compose `secret`) and pointed to by `GOOGLE_APPLICATION_CREDENTIALS`.
+- **Where it never goes:** it is never in the image, in git or in `/srv/docker`, which holds definitions only. The weekly encrypted backup (`berry-crypt:`) carries it, like the other `appdata` secrets.
+- **Nothing else needed:** no other secret. Token verification uses Google's public keys, the tunnel token is already on the host, and Modal's secrets stay where they are.
+
+## Consequences
+
+- **Modal's bill falls to the fallback share:** scans the Pi sheds or misses, plus the scheduled jobs. Modal stays a full, deployable service, so losing berry costs latency, not function.
+- **Freshness goes from ≤ 120 s to about a second on every warm process,** Modal included. This also fixes the round 3 gap where `DELETE .../index` cleared only one container.
+- **The service gains a background thread and a long-lived Firestore stream per process.** Tests cover it with the fake store (add, remove, a dog status change, and a listener error falling back to TTL).
+- **There are now two deploy targets.** Every model or pipeline change ships to both from one commit, the shared env file is the single source of `ACTIVE_*`, and `berry doctor` catches a mismatch.
+- **berry carries a ~1.3–1.8 GB resident service** (to be measured). With agents running it is close to what is available, so the container is not started until the measured peak fits.
+- **A scan on a busy evening goes to Modal.** That is by design: Minecraft wins.
+
+## Alternatives considered
+
+- **Pi as the only writer, with Modal reading from it.** Rejected: Modal is the fallback for exactly the moments berry is unreachable.
+- **A TTL of a few seconds instead of a listener.** Rejected: a full read every few seconds from an always-on process costs hundreds of thousands of reads a day, far past the free tier.
+- **A shared vector store** (a hosted vector database, or Firestore vector search). Rejected for now: it adds a paid or new service, and with tens of photos an in-memory index plus a listener is simpler. Revisit with TD-004 if the gallery reaches tens of thousands.
+- **Remote Config to switch backends.** Not needed: a health check plus `AI_DRAIN` already gives an instant, per-request switch, with no new dependency.
+- **Pinning the container to cores (`cpuset`).** Rejected: it would starve the container while those cores sit idle, and it cannot keep Minecraft off them. A CPU-time cap plus a low weight is the better fit.

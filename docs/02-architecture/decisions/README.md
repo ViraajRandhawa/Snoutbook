@@ -39,5 +39,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0029](ADR-0029-scan-area-breed-first.md) | A scan searches dogs in its area and of a compatible breed first (ordering only, never a `high`), archived dogs never match, a gallery photo sends its own EXIF cell or none | Proposed |
 | [ADR-0030](ADR-0030-delete-for-good-and-archive.md) | Archive hides a dog from everyone but its owner (rules) and is kept until restored; Delete for good goes through `DELETE /v1/dogs/{dogId}` at once (index first, then Admin SDK); open reports still hold evidence; supersedes [ADR-0027](ADR-0027-archived-dog-purge.md), amends [ADR-0012](ADR-0012-public-read-dog-profiles.md) | Accepted |
 | [ADR-0031](ADR-0031-pack-board.md) | The pack board: meets (confident camera scans of someone else's dog, under 0.97) and adds written only by the AI service; weekly numbers on each score; nightly recount drops archived and deleted dogs; names hidden by default | Accepted |
+| [ADR-0032](ADR-0032-ai-service-on-berry.md) | The AI service runs on berry first, Modal as the fallback (Pi first with a short timeout, cached health check); both are Firestore caches kept in step by a realtime listener; the Pi sheds load with a 503 when Minecraft needs the CPU; exposed only through the existing tunnel at `ai.snoutbook.in`; its own dev service-account key | Proposed |
 
-Next available number: **ADR-0032**.
+Next available number: **ADR-0033**.
