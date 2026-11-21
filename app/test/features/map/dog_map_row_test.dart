@@ -136,7 +136,7 @@ void main() {
       'counts as checked', (tester) async {
     final pin = MapPin(
       dogId: 'moti',
-      cell: 'tdr1wxy',
+      cell: 'tdr1wxyz',
       kind: DogKind.street,
       name: 'Moti',
       seenAt: DateTime.now(),
@@ -147,8 +147,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('map-home-save')));
     await tester.pumpAndSettle();
-    expect(pins.placed.single.place.cell, 'tdr1wxy');
+    expect(pins.placed.single.place.cell, 'tdr1wxyz');
     expect(pins.placed.single.place.source, HomeSource.checked);
+  });
+
+  testWidgets('“Move the pin” on an older build’s pin starts at its centre '
+      'and saves it as geohash-8', (tester) async {
+    final pin = MapPin(
+      dogId: 'moti',
+      cell: 'tdr1wxy',
+      kind: DogKind.street,
+      name: 'Moti',
+      seenAt: DateTime.now(),
+    );
+    await pump(tester, _moti(), pin: pin);
+    await tester.tap(find.byKey(const Key('map-move-pin')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map-home-save')));
+    await tester.pumpAndSettle();
+    final cell = pins.placed.single.place.cell;
+    expect(cell, hasLength(8));
+    expect(cell, startsWith('tdr1wxy'));
   });
 
   testWidgets('switching off takes the pin off at once', (tester) async {

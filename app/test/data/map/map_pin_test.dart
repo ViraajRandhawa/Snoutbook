@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
@@ -76,22 +78,79 @@ void main() {
     expect(pet.isFadedAt(later), isFalse);
   });
 
-  test('a pin is drawn inside its cell, the same place every time', () {
-    final cell = decodeGeohash('tdr1v9q');
-    for (final id in ['a', 'b', 'dog-123', 'zzzzzzzzzzzzzzzzzzzz']) {
-      final at = street(id: id).drawnAt;
-      expect(at.lat, inInclusiveRange(cell.south, cell.north));
-      expect(at.lon, inInclusiveRange(cell.west, cell.east));
-      expect(street(id: id).drawnAt, at);
+  // Metres between two points, flat-earth: fine over a few hundred metres.
+  double metres(double lat1, double lon1, double lat2, double lon2) {
+    const m = 111195.0;
+    final dy = (lat2 - lat1) * m;
+    final dx = (lon2 - lon1) * m * math.cos(lat1 * math.pi / 180);
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  test('a pin is drawn at its cell centre (within 3 m), the same every time',
+      () {
+    for (final cellId in ['tdr1v9qp', 'tdr1v9q', 'tdr1v9']) {
+      final c = decodeGeohash(cellId);
+      for (final id in ['a', 'b', 'dog-123', 'zzzzzzzzzzzzzzzzzzzz']) {
+        final pin = MapPin(
+          dogId: id,
+          cell: cellId,
+          kind: DogKind.street,
+          name: 'Moti',
+          seenAt: DateTime.utc(2026, 11, 1),
+        );
+        final at = pin.drawnAt;
+        expect(metres(at.lat, at.lon, c.centreLatitude, c.centreLongitude),
+            lessThanOrEqualTo(3));
+        expect(pin.drawnAt, at);
+      }
     }
-    expect(street(id: 'a').drawnAt, isNot(street(id: 'b').drawnAt));
+  });
+
+  test('the circle is 200 m round the pin, closed, 64 points', () {
+    const lat = 12.9719, lon = 77.6412;
+    final ring = circleRing(lat, lon);
+    expect(kPinAreaMetres, 200);
+    expect(ring, hasLength(65));
+    expect(ring.first, ring.last);
+    for (final p in ring) {
+      expect(metres(lat, lon, p[1], p[0]), closeTo(200, 1));
+    }
+  });
+
+  test('older pins are read; today\'s are geohash-8 for both kinds', () {
+    for (final k in DogKind.values) {
+      expect(k.pinPrecision, 8);
+      expect(k.isPinCell('tdr1v9qp'), isTrue);
+      expect(k.isPinCell('tdr1v'), isFalse);
+      expect(k.isPinCell('tdr1v9qpx'), isFalse);
+    }
+    expect(DogKind.street.isPinCell('tdr1v9q'), isTrue);
+    expect(DogKind.street.isPinCell('tdr1v9'), isFalse);
+    expect(DogKind.pet.isPinCell('tdr1v9'), isTrue);
+    expect(DogKind.pet.isPinCell('tdr1v9q'), isFalse);
+  });
+
+  test('pinCellAt: an older pin or an area becomes the geohash-8 cell at its '
+      'centre', () {
+    expect(pinCellAt('tdr1v9qp'), 'tdr1v9qp');
+    expect(pinCellAt('tdr1v9qpxy'), 'tdr1v9qp');
+    for (final old in ['tdr1v9q', 'tdr1v9', 'tdr1v']) {
+      final cell = pinCellAt(old);
+      expect(cell, hasLength(8));
+      expect(cell, startsWith(old));
+      final a = decodeGeohash(old), b = decodeGeohash(cell);
+      expect(
+          metres(a.centreLatitude, a.centreLongitude, b.centreLatitude,
+              b.centreLongitude),
+          lessThan(21));
+    }
   });
 
   group('newPinFields', () {
     test('a street pin carries a server seenAt and no expiry', () {
       final f = newPinFields(
-          cell: 'tdr1v9q', kind: DogKind.street, name: 'Laddu');
-      expect(f['cell'], 'tdr1v9q');
+          cell: 'tdr1v9qp', kind: DogKind.street, name: 'Laddu');
+      expect(f['cell'], 'tdr1v9qp');
       expect(f['kind'], 'street');
       expect(f['name'], 'Laddu');
       expect(f['seenAt'], isA<FieldValue>());
@@ -101,20 +160,19 @@ void main() {
 
     test('a pet pin never expires', () {
       final f = newPinFields(
-          cell: 'tdr1v9', kind: DogKind.pet, name: 'Bruno', thumb: 'x');
+          cell: 'tdr1v9qp', kind: DogKind.pet, name: 'Bruno', thumb: 'x');
       expect(f.containsKey('expireAt'), isFalse);
       expect(f['thumb'], 'x');
     });
 
-    test('a cell of the wrong precision for the kind is refused', () {
-      expect(
-          () => newPinFields(
-              cell: 'tdr1v9', kind: DogKind.street, name: 'L'),
-          throwsArgumentError);
-      expect(
-          () => newPinFields(
-              cell: 'tdr1v9q', kind: DogKind.pet, name: 'B'),
-          throwsArgumentError);
+    test('only a geohash-8 cell is written, for either kind', () {
+      for (final k in DogKind.values) {
+        for (final bad in ['tdr1v9', 'tdr1v9q', 'tdr1v9qpx']) {
+          expect(() => newPinFields(cell: bad, kind: k, name: 'L'),
+              throwsArgumentError,
+              reason: '$k $bad');
+        }
+      }
     });
 
     test('defaults: a street dog starts on the map, a pet does not', () {

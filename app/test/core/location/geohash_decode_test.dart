@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
 
@@ -36,9 +38,20 @@ void main() {
       expect(() => decodeGeohash(''), throwsFormatException);
     });
 
-    test('pin precisions are the ones ADR-0023 fixes', () {
-      expect(kStreetPinPrecision, 7);
-      expect(kPetPinPrecision, 6);
+    test('pin precisions: 8 now (ADR-0033), 7 and 6 from older builds', () {
+      expect(kPinPrecision, 8);
+      expect(kLegacyStreetPinPrecision, 7);
+      expect(kLegacyPetPinPrecision, 6);
+    });
+
+    test('a geohash-8 cell is about 38 x 19 m in Bengaluru', () {
+      final c = decodeGeohash('tdr1wxyz');
+      const m = 111195.0;
+      final h = (c.north - c.south) * m;
+      final w = (c.east - c.west) * m *
+          math.cos(c.centreLatitude * math.pi / 180);
+      expect(h, closeTo(19, 1));
+      expect(w, closeTo(37, 2));
     });
   });
 
