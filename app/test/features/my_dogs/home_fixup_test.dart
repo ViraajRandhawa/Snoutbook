@@ -84,7 +84,8 @@ void main() {
     expect(repo.fixed.keys, ['a', 'b']);
     expect(repo.fixed['a']!.cell,
         encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 8));
-    expect(repo.fixed['b']!.cell.length, 6, reason: 'a pet at pet precision');
+    expect(repo.fixed['b']!.cell.length, 8,
+        reason: 'a pet at the same precision (ADR-0033)');
     expect(repo.fixed['a']!.source, HomeSource.area);
     expect(container.read(homeFixupProvider), {'c', 'd'});
     expect(HomeFixup.toCheck(dogs, container.read(homeFixupProvider))
