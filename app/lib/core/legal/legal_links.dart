@@ -4,21 +4,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// The published privacy policy. Apple guideline 5.1.1(i) wants it linked
 /// inside the app, not only in the store listing. Source of the page:
-/// docs/06-operations/store-submission/site/privacy.html.
-final kPrivacyPolicyUrl =
-    Uri.parse('https://viraajrandhawa.github.io/pawid-site/privacy.html');
+/// site/privacy.html (snoutbook.in, Vercel).
+final kPrivacyPolicyUrl = Uri.parse('https://snoutbook.in/privacy');
 
 /// The terms of use and community rules (site/terms.html).
-final kTermsUrl =
-    Uri.parse('https://viraajrandhawa.github.io/pawid-site/terms.html');
+final kTermsUrl = Uri.parse('https://snoutbook.in/terms');
 
-/// The Grievance Officer's inbox (IT Rules 2021, rule 3(2)(a)).
-///
-/// PLACEHOLDER: the owner is creating a dedicated inbox (ruling of
-/// 2026-11-16, launch-compliance row 17). The same token is in the privacy
-/// policy, the terms and the site pages. When the address exists, replace
-/// every copy in one commit: `git grep -l grievance.tbd@snoutbook.invalid`.
-const kGrievanceEmail = 'grievance.tbd@snoutbook.invalid';
+/// The Grievance Officer's inbox (IT Rules 2021, rule 3(2)(a)). The same
+/// address is in the privacy policy, the terms and the support page.
+const kGrievanceEmail = 'grievance@snoutbook.in';
 
 /// A mail to the Grievance Officer with the subject the policy asks for.
 final kGrievanceMailUri = Uri(
