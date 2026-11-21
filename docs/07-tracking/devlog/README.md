@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-21 | 005 | [The pin sits where it was put](2026-11-21-005-centred-pin-area.md) | Map pins are the chosen spot (geohash-8) with a 200 m circle centred on them; ADR-0033; rules need a deploy before the build. |
 | 2026-11-21 | 004 | [The AI service on berry](2026-11-21-004-pi-ai.md) | The scan service in a capped container on berry, measured against Modal and Minecraft; ADR-0032 accepted with the numbers. |
 | 2026-11-21 | 003 | [The Snoutbook website](2026-11-21-003-website.md) | snoutbook.in as static HTML/CSS in `site/`: the app's notebook look, round-3 privacy, terms, support and delete-account pages |
 | 2026-11-21 | 002 | [The pack board](2026-11-21-002-pack-board.md) | Points for adding and meeting dogs, written only by the AI service and recounted nightly; the board on You (ADR-0031) |

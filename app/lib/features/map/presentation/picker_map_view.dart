@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/theme/snout_tokens.dart';
-import '../../../data/map/map_pin.dart' show circleRing, kPinAreaMetres;
+import '../../../data/map/map_pin.dart' show circleRing;
 import 'map_style.dart';
 
 typedef LatLon = ({double lat, double lon});
@@ -30,7 +30,7 @@ class PickerMapProps {
   final double startZoom;
   final PickerGoTo? goTo;
 
-  /// The picked spot, where the pin is: a [kPinAreaMetres] circle is drawn
+  /// The picked spot, where the pin is: a 200 m circle is drawn
   /// around it, as others will see it ([ADR-0033]); null when there is no pin
   /// yet.
   final LatLon? centre;
