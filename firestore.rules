@@ -353,11 +353,13 @@ service cloud.firestore {
     }
 
     // --- Map pins (mapPins/{dogId}, ADR-0023) ---------------------------
-    // What the dog map shows and nothing else. The cell IS the position: a
-    // street dog is a geohash-7 cell (~150 m), a pet a geohash-6 cell (~1 km)
-    // and only by its owner's opt-in. The length check is where that promise
-    // is enforced: a longer cell is a finer position and is rejected. The
-    // phone reduces the fix to the cell; exact coordinates never arrive here.
+    // What the dog map shows and nothing else. The cell IS the position: the
+    // spot the person chose, as a geohash-8 cell (~38 x 19 m) for both kinds
+    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 200 m
+    // circle around it. Older builds wrote geohash-7 (street) and geohash-6
+    // (pet), still accepted so they keep working. The length check is where
+    // the precision is enforced: a longer cell is a finer position and is
+    // rejected. Exact coordinates never arrive here.
     match /mapPins/{dogId} {
       function dogPath() {
         return /databases/$(database)/documents/dogs/$(dogId);
@@ -377,7 +379,8 @@ service cloud.firestore {
                && p.name == dog.name
                && p.cell is string
                && p.cell.matches('[0-9b-hjkmnp-z]+')
-               && p.cell.size() == (p.kind == 'street' ? 7 : 6)
+               && (p.cell.size() == 8
+                   || p.cell.size() == (p.kind == 'street' ? 7 : 6))
                && optStr(p, 'thumb', 12000)
                && p.seenAt is timestamp
                // Round 3: a pin is where the dog lives (from its profile's

@@ -11,10 +11,11 @@ String kindLabel(DogKind kind) =>
 
 /// The line under a "Show on the map" switch.
 String mapShareHint(DogKind kind) => switch (kind) {
-      DogKind.street =>
-        'The pin goes on the street where the dog lives, to about 150 m.',
-      DogKind.pet => 'Off unless you choose. A pet shows as the area it '
-          'lives in, about 1 km across.',
+      DogKind.street => 'The pin marks the spot you choose. Others see a '
+          '200 m circle around it.',
+      DogKind.pet => 'Off unless you choose. The pin marks the spot you '
+          'choose, with a 200 m circle around it. You can pin a park they '
+          'go to instead of home.',
     };
 
 /// The warning before a pet goes on the map (ADR-0023 § 5). True only if the
@@ -46,9 +47,10 @@ Future<bool> confirmPetOnMap(BuildContext context) async {
               ),
               const SizedBox(height: AppSpace.m),
               Text(
-                'A pet’s location is usually its home. The map won’t show '
-                'your address, but it will show the area your pet lives in, '
-                'about 1 km across, to anyone signed in to Snoutbook.',
+                'The pin marks the spot you choose, with a 200 m circle '
+                'around it, for anyone signed in to Snoutbook to see. If you '
+                'pin your home, people can find it. You can pin a park or '
+                'street you walk your pet in instead.',
                 style: body,
               ),
               const SizedBox(height: AppSpace.s),

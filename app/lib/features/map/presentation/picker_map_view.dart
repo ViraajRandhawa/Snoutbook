@@ -5,8 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../data/map/map_pin.dart' show circleRing, kPinAreaMetres;
 import 'map_style.dart';
 
 typedef LatLon = ({double lat, double lon});

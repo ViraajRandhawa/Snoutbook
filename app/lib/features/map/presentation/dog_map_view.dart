@@ -61,9 +61,9 @@ class DogMapProps {
 /// Every dog is a round photo pin (its map thumbnail, centred on the face by
 /// Snoutbook 2's key-photo frame), at every zoom level. Pins close together
 /// gather into one: the most recently seen dog's photo with a count, and a tap
-/// zooms in on it. Pets have a thick highlighter ring (their place is a ~1 km
-/// square), street dogs a thin ink one, faded after a week. Names show from
-/// street level in.
+/// zooms in on it. Pets have a thick highlighter ring, street dogs a thin ink
+/// one, faded after a week. Names show from street level in, and from zoom 14
+/// each pin has its 200 m circle (ADR-0033).
 class DogMapView extends StatefulWidget {
   const DogMapView(this.props, {super.key});
 
@@ -78,6 +78,10 @@ class _DogMapViewState extends State<DogMapView> {
   static const _pinLayer = 'pins';
   static const _clusterLayers = ['clusters', 'cluster-count'];
   static const _walkSource = 'dog-walk';
+
+  /// The 200 m circle around each pin ([ADR-0033]): its own source, not
+  /// clustered, drawn under the trail and the pins from zoom 14.
+  static const _areaSource = 'dog-areas';
 
   /// Cluster scores: a dog with a photo beats one without, then the most
   /// recently seen, then the image number (unique, so a cluster's best score
@@ -209,6 +213,26 @@ class _DogMapViewState extends State<DogMapView> {
     }
     if (!mounted || sync != _sync) return;
     await c.setGeoJsonSource(_source, _features());
+    await c.setGeoJsonSource(_areaSource, _areaFeatures());
+  }
+
+  Map<String, Object?> _areaFeatures() {
+    final now = widget.props.now;
+    return {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final pin in widget.props.pins)
+          if (pin.isShownAt(now))
+            {
+              'type': 'Feature',
+              'properties': {'selected': pin.dogId == widget.props.selected},
+              'geometry': {
+                'type': 'Polygon',
+                'coordinates': [circleRing(pin.drawnAt.lat, pin.drawnAt.lon)],
+              },
+            },
+      ],
+    };
   }
 
   Map<String, Object?> _features() {
@@ -286,6 +310,33 @@ class _DogMapViewState extends State<DogMapView> {
       ),
     );
     if (!mounted) return;
+    // Under everything: "around here", 200 m round each pin. Faint, so a
+    // street full of dogs stays readable; stronger for the open one.
+    await c.addSource(
+      _areaSource,
+      GeojsonSourceProperties(data: _areaFeatures()),
+    );
+    await c.addFillLayer(
+      _areaSource,
+      'pin-area-fill',
+      FillLayerProperties(
+        fillColor: css(t.highlighter),
+        fillOpacity: ['case', ['get', 'selected'], 0.24, 0.08],
+      ),
+      minzoom: 14,
+      enableInteraction: false,
+    );
+    await c.addLineLayer(
+      _areaSource,
+      'pin-area-line',
+      LineLayerProperties(
+        lineColor: css(t.ink),
+        lineWidth: ['case', ['get', 'selected'], 1.4, 0.8],
+        lineOpacity: ['case', ['get', 'selected'], 0.7, 0.25],
+      ),
+      minzoom: 14,
+      enableInteraction: false,
+    );
     await c.addSource(
       _walkSource,
       GeojsonSourceProperties(data: _walkFeatures()),
