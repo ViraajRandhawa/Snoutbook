@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-21 | 011 | [A Labrador is never a beagle](2026-11-21-011-match-quality.md) | Why Simba was offered a beagle (measured), then the breed gate, the 0.55 show floor, one row per dog and bare `archivedAt` archiving (ADR-0035). |
 | 2026-11-21 | 010 | [Frame any photo](2026-11-21-010-photo-framing.md) | Portrait frames show as portrait, the framer shows the real crop, every photo can be framed, key choice is separate; Add Dog restyled; tab reset; rules need a deploy. |
 | 2026-11-21 | 009 | [Formal Terms of Service and Privacy Policy](2026-11-21-009-legal-formal.md) | Both legal pages rewritten formally and checked against the app; in-app legal text to match; the comment sheet's personal address replaced. |
 | 2026-11-21 | 008 | [Faster Pi scans, and zoom on the scan camera](2026-11-21-008-pi-speed.md) | The safety-net rebuild leaves the scan path; flip views in one batch; four cores and breed beside embed unless someone streams on Jellyfin (ADR-0034); pinch and 1×/2× zoom. |

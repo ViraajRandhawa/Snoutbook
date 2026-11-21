@@ -34,6 +34,9 @@ services:
       SHED_LOAD_WITH_VIEWERS: "4.5"
       SHED_LOAD: "6.0"
       AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
+      # The breed gate (ADR-0035). SNOUTBOOK_AI_BREED_GATE=off in /srv/docker/.env
+      # and a recreate turn it off; no rebuild.
+      BREED_GATE: ${SNOUTBOOK_AI_BREED_GATE:-on}
       # Torch threads per scan: all four cores when nobody streams, two while
       # someone does (status.json "viewers", read at most every 15 s).
       SCAN_THREADS: "4"

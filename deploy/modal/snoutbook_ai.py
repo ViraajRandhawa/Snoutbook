@@ -99,6 +99,9 @@ image = (
             "FIREBASE_STORAGE_BUCKET": "pawid-app-dev2.firebasestorage.app",
             "STUB_PIPELINE": "false",
             "AUTH_ENABLED": "true",
+            # The breed gate (ADR-0035): `BREED_GATE=off modal deploy ...` turns it
+            # off (an env layer only, the weights layer is reused).
+            "BREED_GATE": os.environ.get("BREED_GATE", "on"),
             # ACTIVE_DETECTOR, ACTIVE_EMBEDDER, ACTIVE_BREED, PIPELINE_VERSION.
             **MODELS,
         }

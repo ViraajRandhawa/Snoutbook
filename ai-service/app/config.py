@@ -188,6 +188,26 @@ class Settings(BaseSettings):
     # now: a gallery this small is exactly today's reality.
     band_min_impostors: int = 3
 
+    # The breed gate (ADR-0035). A candidate leaves the result when the scan and
+    # the dog are both confident pure breeds whose top-3 lists barely overlap
+    # (sum of min(p_scan, p_dog) over shared labels). Measured on dev2
+    # 2026-11-21: the same dog overlaps 0.56-0.95, a Labrador scan against the
+    # beagles 0.006-0.18. Cosine cannot do this alone: the beagles reached 0.64
+    # against Simba's photos while Simba's weakest own photo scored 0.56.
+    # BREED_GATE=off turns it off with a recreate, no rebuild.
+    breed_gate: bool = True
+    breed_gate_min_confidence: float = 0.60  # top-1 on both sides, or no gate
+    breed_gate_max_overlap: float = 0.25  # below this, the breeds disagree
+    # Above the measured impostor max (0.80, docs/03-ai/model-registry.md): a
+    # near-identical photo beats a breed-model disagreement.
+    breed_gate_cosine_override: float = 0.80
+    # Rows under this cosine are not shown on any band (ADR-0035, superseding
+    # ADR-0020's "low shows its closest dog"). Nothing left means "No match".
+    show_floor: float = 0.55
+    # Two dogs with photos at least this close are one dog registered twice:
+    # one row, the better one. Different photos of one dog measured <= 0.87.
+    duplicate_photo_cosine: float = 0.97
+
     # Soft re-rank weights. Bounded w_breed + w_geo <= 0.10 (normative). w_geo is
     # non-zero as of 2026-07-26 (decision-log): coarse location is the signal that
     # splits visually similar dogs across neighbourhoods, and at 0.06 it can move
