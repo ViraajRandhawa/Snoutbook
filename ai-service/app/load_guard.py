@@ -10,14 +10,15 @@ With ``shed_enabled`` (berry only) a request is refused with 503 SERVER_BUSY +
 ``Retry-After`` instead of waiting when:
 
 - a scan is running and ``shed_max_queued`` more are already waiting;
-- someone is on the Minecraft server and the 1-minute load is over
-  ``shed_load_with_players``;
+- someone is streaming on Jellyfin and the 1-minute load is over
+  ``shed_load_with_viewers`` (ADR-0034: scans come before Minecraft, not
+  before a stream);
 - the 1-minute load is over ``shed_load`` regardless;
 - memory pressure (PSI ``some avg10``) is over ``shed_mem_psi``.
 
 The app treats that 503 like any other Pi failure and goes to Modal once.
-Players come from the idle gate's ``status.json``; a missing or unreadable
-file counts as players present, the cautious reading. Its age means nothing:
+Viewers come from the idle gate's ``status.json`` (``app.cpu_policy``); a
+missing or unreadable file means nobody is streaming. Its age means nothing:
 the gate rewrites it only when something changes, so a quiet hour leaves it
 an hour old (measured on berry 2026-11-21). A dead gate is berry doctor's job.
 """
@@ -25,7 +26,6 @@ an hour old (measured on berry 2026-11-21). A dead gate is berry doctor's job.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 from collections.abc import Callable
@@ -34,6 +34,7 @@ from typing import TypeVar
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
+from app.cpu_policy import _read_viewers
 from app.errors import PipelineError
 
 logger = logging.getLogger(__name__)
@@ -69,16 +70,6 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
-def _read_players(path: str) -> int | None:
-    """Players on the MC server per the idle gate, None when unknown."""
-    try:
-        with open(path) as f:
-            players = json.load(f).get("players")
-        return int(players) if players is not None else None
-    except (OSError, ValueError, TypeError):
-        return None
-
-
 class LoadGuard:
     def __init__(
         self,
@@ -86,13 +77,13 @@ class LoadGuard:
         *,
         load: Callable[[], float] = _read_load,
         mem_psi: Callable[[], float] = _read_mem_psi,
-        players: Callable[[], int | None] | None = None,
+        viewers: Callable[[], int] | None = None,
     ) -> None:
         self._settings = settings
         self._sem = asyncio.Semaphore(max(1, settings.shed_max_inflight))
         self._load = load
         self._mem_psi = mem_psi
-        self._players = players or (lambda: _read_players(settings.idle_gate_status_path))
+        self._viewers = viewers or (lambda: _read_viewers(settings.idle_gate_status_path))
         self.inflight = 0
         self.queued = 0
         self.shed: dict[str, int] = {}
@@ -107,10 +98,8 @@ class LoadGuard:
         load = self._load()
         if load > s.shed_load:
             return "load"
-        if load > s.shed_load_with_players:
-            players = self._players()
-            if players is None or players > 0:
-                return "load_with_players"
+        if load > s.shed_load_with_viewers and self._viewers() > 0:
+            return "load_with_viewers"
         if self._mem_psi() > s.shed_mem_psi:
             return "memory"
         return None
