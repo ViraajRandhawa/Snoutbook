@@ -219,12 +219,16 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
         _window.top - f.y * shown.height));
   }
 
-  /// Keeps the photo over the whole window.
+  /// Keeps the photo over the whole window. When the photo exactly fills
+  /// the window one way, rounding can put the low bound a hair above the
+  /// high one; the photo then sits flush with the window that way.
   Offset _clamp(Offset o) {
     final shown = _shown;
+    double fit(double v, double lo, double hi) =>
+        lo >= hi ? hi : v.clamp(lo, hi).toDouble();
     return Offset(
-      o.dx.clamp(_window.right - shown.width, _window.left).toDouble(),
-      o.dy.clamp(_window.bottom - shown.height, _window.top).toDouble(),
+      fit(o.dx, _window.right - shown.width, _window.left),
+      fit(o.dy, _window.bottom - shown.height, _window.top),
     );
   }
 
