@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-21 | 003 | [The Snoutbook website](2026-11-21-003-website.md) | snoutbook.in as static HTML/CSS in `site/`: the app's notebook look, round-3 privacy, terms, support and delete-account pages |
 | 2026-11-21 | 002 | [The pack board](2026-11-21-002-pack-board.md) | Points for adding and meeting dogs, written only by the AI service and recounted nightly; the board on You (ADR-0031) |
 | 2026-11-21 | 001 | [Delete for good, and Archive](2026-11-21-001-delete-and-archive.md) | Archive kept until restored, Delete for good at once through the AI service, no ghost matches (ADR-0030) |
 | 2026-11-20 | 002 | [A smarter scan](2026-11-20-002-smarter-scan.md) | Area + breed first, archived dogs never match, gallery photos send their own cell (ADR-0029); read-only eval on Modal |
