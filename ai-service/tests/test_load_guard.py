@@ -15,34 +15,34 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.load_guard import LoadGuard, ServerBusy, _read_mem_psi, _read_players
+from app.cpu_policy import _read_viewers
+from app.load_guard import LoadGuard, ServerBusy, _read_mem_psi
 from app.main import create_app
 
 
-def _guard(load: float = 0.5, psi: float = 0.0, players: int | None = 0, **kw: Any) -> LoadGuard:
+def _guard(load: float = 0.5, psi: float = 0.0, viewers: int = 0, **kw: Any) -> LoadGuard:
     settings = Settings(shed_enabled=True, **kw)
-    return LoadGuard(settings, load=lambda: load, mem_psi=lambda: psi, players=lambda: players)
+    return LoadGuard(settings, load=lambda: load, mem_psi=lambda: psi, viewers=lambda: viewers)
 
 
 @pytest.mark.parametrize(
-    ("load", "psi", "players", "reason"),
+    ("load", "psi", "viewers", "reason"),
     [
         (0.5, 0.0, 0, None),
-        (3.7, 0.0, 2, None),  # the measured burst: MC kept 20 TPS (ADR-0032)
-        (5.0, 0.0, 0, None),  # busy but nobody on MC
-        (5.0, 0.0, 2, "load_with_players"),
-        (5.0, 0.0, None, "load_with_players"),  # unknown counts as present
+        (3.7, 0.0, 2, None),
+        (5.0, 0.0, 0, None),  # busy but nobody streaming: scans come first (ADR-0034)
+        (5.0, 0.0, 2, "load_with_viewers"),
         (6.1, 0.0, 0, "load"),
         (0.5, 12.0, 0, "memory"),
     ],
 )
-def test_busy_reasons(load: float, psi: float, players: int | None, reason: str | None) -> None:
-    assert _guard(load, psi, players).busy_reason() == reason
+def test_busy_reasons(load: float, psi: float, viewers: int, reason: str | None) -> None:
+    assert _guard(load, psi, viewers).busy_reason() == reason
 
 
 def test_disabled_never_sheds() -> None:
     g = LoadGuard(
-        Settings(shed_enabled=False), load=lambda: 99.0, mem_psi=lambda: 99.0, players=lambda: 9
+        Settings(shed_enabled=False), load=lambda: 99.0, mem_psi=lambda: 99.0, viewers=lambda: 9
     )
     assert g.busy_reason() is None
 
@@ -74,16 +74,16 @@ def test_queue_full_sheds_the_third() -> None:
     assert (g.inflight, g.queued) == (0, 0)
 
 
-def test_players_file(tmp_path: Path) -> None:
+def test_viewers_file(tmp_path: Path) -> None:
     f = tmp_path / "status.json"
-    assert _read_players(str(f)) is None  # missing: unknown, counts as present
-    f.write_text(json.dumps({"players": 3}))
-    assert _read_players(str(f)) == 3
+    assert _read_viewers(str(f)) == 0  # missing: nobody streaming (ADR-0034)
+    f.write_text(json.dumps({"viewers": 3, "players": 5}))
+    assert _read_viewers(str(f)) == 3
     old = time.time() - 7200
     os.utime(f, (old, old))
-    assert _read_players(str(f)) == 3  # the gate writes on change only; age is not staleness
+    assert _read_viewers(str(f)) == 3  # the gate writes on change only; age is not staleness
     f.write_text("{not json")
-    assert _read_players(str(f)) is None
+    assert _read_viewers(str(f)) == 0
 
 
 def test_mem_psi(tmp_path: Path) -> None:
@@ -121,16 +121,16 @@ def test_healthz_reports_queue(client: TestClient) -> None:
 
 def test_busy_healthz_tells_the_app_early() -> None:
     app = create_app()
-    app.state.load_guard = _guard(load=5.0, players=1)
+    app.state.load_guard = _guard(load=5.0, viewers=1)
     r = TestClient(app).get("/v1/healthz")
     assert r.status_code == 503
-    assert r.json()["error"]["detail"] == {"reason": "load_with_players"}
+    assert r.json()["error"]["detail"] == {"reason": "load_with_viewers"}
 
 
 def test_shedding_logs_at_info_not_error(caplog: pytest.LogCaptureFixture) -> None:
     """A shedding Pi answers the healthcheck every minute; that is not an incident."""
     app = create_app()
-    app.state.load_guard = _guard(load=9.0, players=0)
+    app.state.load_guard = _guard(load=9.0, viewers=0)
     log = logging.getLogger("pawid")  # does not propagate to the root caplog sees
     log.addHandler(caplog.handler)
     try:

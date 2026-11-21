@@ -139,11 +139,18 @@ class Settings(BaseSettings):
     shed_enabled: bool = False
     shed_max_inflight: int = 1
     shed_max_queued: int = 1
-    shed_load_with_players: float = 4.5
+    shed_load_with_viewers: float = 4.5  # someone streaming on Jellyfin (ADR-0034)
     shed_load: float = 6.0
     shed_mem_psi: float = 10.0
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
+    # Scan CPU (ADR-0034, berry only): threads per stage while nobody streams on
+    # Jellyfin, and while someone does; breed and embed side by side when
+    # nobody streams. 0 leaves torch's own count (Modal, Cloud Run).
+    scan_threads: int = 0
+    scan_threads_streaming: int = 2
+    scan_parallel: bool = False
+    viewers_cache_seconds: float = 15.0
 
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
     # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the
