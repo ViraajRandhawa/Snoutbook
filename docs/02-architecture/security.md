@@ -38,6 +38,7 @@ Rules live in the repo (`firebase/` config deployed via CLI — [Deployment](../
 | `dogs/{dogId}/comments/{commentId}` | signed-in | signed-in, `authorId == uid`, body 1–500 chars and not blank, `createdAt == request.time`, dog exists | **update:** author's tombstone only (body cleared, `deletedAt` stamped), or the account-deletion clear. **delete:** never |
 | `{path=**}/comments/{commentId}` (collection group) | signed-in | — | — |
 | `reports/{reportId}` | never from clients (write-only drop box; maintainer reads via Admin) | signed-in, `reporterId == uid`, `targetType` comment\|dog, dog exists, valid reason enum, snapshot ≤ 1000 chars, `expireAt` 351–365 days ahead (TTL deletes it) | never |
+| `reportAlerts/{reportId}` | never from clients (closed by the catch-all) | never | never |
 | `users/{uid}/blocks/{blockedUid}` | owner | owner | owner |
 | `users/{uid}/private/consent` | owner | owner, once, `adultConfirmedAt == request.time` | owner (delete only) |
 | Storage `dogs/**` | public | registrant, content-type image/jpeg, ≤ 4 MB | registrant |
@@ -64,7 +65,7 @@ Added by [ADR-0018](decisions/ADR-0018-paw-pack-chats-in-v1.md) for chat; since 
 
 | Control | V1 implementation |
 |---|---|
-| **Report** a comment or a dog profile | Writes `reports/{reportId}` with a reason and a snapshot of the text; write-only from clients. Maintainer triages by hand via Admin, daily while in review and live (Apple expects action within 24 h) |
+| **Report** a comment or a dog profile | Writes `reports/{reportId}` with a reason and a snapshot of the text; write-only from clients. Maintainer triages by hand via Admin, daily while in review and live (Apple expects action within 24 h). The Modal job `report_alerts` emails reports@ within 30 min of each new report: reason, kind and ids only, never the snapshot or who is involved (`deploy/modal/report_alerts.py`) |
 | **Block** a person | `users/{uid}/blocks/{blockedUid}`; a **client-side mute**: blocked people's comments are hidden from the reader. It is not a relationship and the blocked person is not told |
 | **Delete own** comment | Author only; writes a `deletedAt` tombstone (body cleared, row kept so report trails survive) |
 | **Word filter** | On the device, before sending: slurs and obvious abuse in English and Hindi/Hinglish, Latin and Devanagari script (`comment_filter.dart`). Whole words, plus a short list of strings no innocent word contains |

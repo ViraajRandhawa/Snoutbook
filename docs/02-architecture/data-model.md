@@ -140,6 +140,17 @@ A write-only drop box for reports. Document ID: auto.
 
 **Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid**. A reporter must not be able to list reports, and a reported person must never learn who reported them. The maintainer reads them via the Admin SDK.
 
+## reportAlerts/{reportId}
+
+Admin-only bookkeeping for the `report_alerts` Modal job (`deploy/modal/report_alerts.py`): one marker per report that reports@ has already been emailed about, so each report is in exactly one email. Document ID: the report's ID.
+
+| Field | Type | Notes |
+|---|---|---|
+| `sentAt` | timestamp | When the email went out |
+| `expireAt` | timestamp | `sentAt` + 30 days. The job only looks back 3 days, so an older marker does nothing; a **TTL policy** on `reportAlerts.expireAt` deletes it |
+
+**Reads/writes:** clients never (the catch-all rule closes it). The job writes markers with the Firestore-only service account.
+
 ## users/{userId}/blocks/{blockedUserId}
 
 A client-side mute list. Document ID = the blocked userId.

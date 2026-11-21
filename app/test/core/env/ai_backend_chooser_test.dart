@@ -120,6 +120,49 @@ void main() {
     expect(again.bodyBytes.length, greaterThan(photo.length));
   });
 
+  group('POST /v1/meets is never sent twice', () {
+    Future<http.Response> meet() => client.post(Uri.parse('$_pi/v1/meets'), body: '{"offerId":"o1"}');
+
+    test('a timeout reaches the caller: the Pi may have committed it', () async {
+      piAnswer = (_) => Completer<http.Response>().future;
+      await expectLater(meet(), throwsA(isA<TimeoutException>()));
+      expect(modalSeen, isEmpty);
+      expect(chooser.current, AiBackend.fallback, reason: 'the next scan skips the Pi');
+    });
+
+    test('a 500 is the answer: no resend', () async {
+      piAnswer = (_) async => http.Response('{}', 500);
+      expect((await meet()).statusCode, 500);
+      expect(modalSeen, isEmpty);
+      expect(chooser.current, AiBackend.fallback);
+    });
+
+    test('the Pi\'s 503 (it did nothing) goes to Modal', () async {
+      piAnswer = (_) async => http.Response('{"error":{"code":"SERVER_BUSY"}}', 503);
+      expect((await meet()).body, '{"from":"modal"}');
+      expect(modalSeen.single.body, '{"offerId":"o1"}');
+    });
+
+    test('a connection error goes to Modal', () async {
+      piAnswer = (_) async => throw http.ClientException('refused');
+      expect((await meet()).body, '{"from":"modal"}');
+    });
+
+    test('a known-down Pi is skipped as usual', () async {
+      chooser.markDown();
+      expect((await meet()).body, '{"from":"modal"}');
+      expect(piSeen, isEmpty);
+    });
+
+    test('other writes still fall back on a timeout', () async {
+      piAnswer = (_) => Completer<http.Response>().future;
+      final r = await client.put(Uri.parse('$_pi/v1/board/me'), body: '{"showName":true}');
+      expect(r.body, '{"from":"modal"}');
+      final get = await client.get(Uri.parse('$_pi/v1/meets'));
+      expect(get.body, '{"from":"modal"}');
+    });
+  });
+
   group('a down Pi is remembered, so scans do not pay its timeout', () {
     test('for 60 s without Retry-After, then the Pi is tried again', () async {
       piAnswer = (_) async => throw http.ClientException('refused');

@@ -16,6 +16,9 @@ service can stop"):
 - `recount_scores` runs daily just after it: it recounts the pack board from
   its records so archived and deleted dogs stop counting (ADR-0031). It stays a
   dry run until RECOUNT_LIVE is True.
+- `report_alerts` runs every 30 minutes on an eighth of a core: one email to
+  reports@ listing new reports (F-016), through Resend. It stays a dry run
+  until REPORT_ALERTS_LIVE is True, which needs the domain verified in Resend.
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ STOP_AT_USD = 20.0  # metered this month; the free credit is $30
 PURGE_LIVE = False
 # Off until the first dry run's summary has been read in the Modal logs (ADR-0031).
 RECOUNT_LIVE = False
+# Off until snoutbook.in is verified in Resend; a dry run logs the subject it would send.
+REPORT_ALERTS_LIVE = False
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
@@ -112,6 +117,7 @@ purge_image = (
     .add_local_file(str(SERVICE / "app" / "admin" / "dog_purge.py"), "/root/dog_purge.py")
     .add_local_file(str(HERE / "recount_scores.py"), "/root/recount_scores.py")
     .add_local_file(str(SERVICE / "app" / "admin" / "scoreboard.py"), "/root/scoreboard.py")
+    .add_local_file(str(HERE / "report_alerts.py"), "/root/report_alerts.py")
 )
 
 app = modal.App(APP_NAME)
@@ -222,3 +228,32 @@ def recount_scores():
     if not firebase_admin._apps:
         firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
     run(firestore.client(), dry_run=not RECOUNT_LIVE)
+
+
+@app.function(
+    image=purge_image,
+    # snoutbook-resend: RESEND_API_KEY (send-only, domain snoutbook.in), MAIL_FROM, REPORTS_TO.
+    secrets=[modal.Secret.from_name("snoutbook-firebase"), modal.Secret.from_name("snoutbook-resend")],
+    # Apple expects action on a report within 24 h; half an hour late at most.
+    schedule=modal.Period(minutes=30),
+    cpu=0.125,
+    memory=256,
+    timeout=120,
+    retries=0,
+)
+def report_alerts():
+    """Email reports@ about new reports (F-016)."""
+    _use_firebase_secret()
+    import firebase_admin
+    from firebase_admin import firestore
+    from report_alerts import resend_sender, send_alerts
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+    send = resend_sender(
+        os.environ.get("RESEND_API_KEY", ""),
+        os.environ.get("MAIL_FROM", ""),
+        os.environ.get("REPORTS_TO", ""),
+    )
+    send_alerts(firestore.client(), send, project_id=FIREBASE_PROJECT_ID,
+                dry_run=not REPORT_ALERTS_LIVE)

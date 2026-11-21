@@ -36,6 +36,24 @@ Secrets (already created; `--force` to replace):
   (TD-BETA-PHOTO), so no Storage role is needed.
 - `snoutbook-guard`: `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`, so the guard can read billing
   and stop the app.
+- `snoutbook-resend`: `RESEND_API_KEY` (send-only, domain snoutbook.in), `MAIL_FROM`
+  (noreply@snoutbook.in), `REPORTS_TO` (reports@snoutbook.in), for `report_alerts`.
+
+## Report alerts
+
+`report_alerts` runs every 30 minutes. It finds `reports/` from the last 3 days that have
+no `reportAlerts/{id}` marker, sends one email listing them, then writes their markers.
+It is a dry run (it logs the subject it would send) until `REPORT_ALERTS_LIVE = True`.
+Flip that in a reviewed commit once snoutbook.in is verified in Resend. Markers need a
+TTL policy, set once:
+
+```bash
+gcloud firestore fields ttls update expireAt --collection-group=reportAlerts \
+  --enable-ttl --project=pawid-app-dev2
+```
+
+Test a send by hand: `modal run deploy/modal/snoutbook_ai.py::report_alerts` (a dry run
+needs no Resend domain).
 
 Check it: `curl https://viraajrandhawa--snoutbook-ai.us-east.modal.run/v1/healthz`, and
 `modal app logs snoutbook-ai`. The first request after the app has been idle waits for a
