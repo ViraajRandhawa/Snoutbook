@@ -1,4 +1,4 @@
-# 2026-11-21 · Session 009: Frame any photo
+# 2026-11-21 · Session 010: Frame any photo
 
 > **Objective:** Round 5, Snoutbook 2 ("photos and Add Dog"). Portrait frames, a framer that shows the real crop, framing any photo with the key photo as a separate choice, a better-looking Add Dog, and the Add Dog tab reset.
 

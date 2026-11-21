@@ -65,7 +65,7 @@ The interaction advice in Snoutbook is general guidance, not veterinary or medic
 **Category:** Lifestyle *(alternative: Social — Lifestyle fits the "know your neighbourhood" framing better)*
 **Tags:** pets, community, animals
 **Contact email:** `[CONTACT EMAIL]`
-**Privacy policy URL:** `[PUBLISHED PRIVACY POLICY URL]` — see [privacy-policy.md](privacy-policy.md)
+**Privacy policy URL:** `https://snoutbook.in/privacy` — see [privacy-policy.md](privacy-policy.md)
 
 ---
 

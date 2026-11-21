@@ -196,16 +196,16 @@ void main() {
         _app(FakeAuthRepository(initialUser: me), age: age),
       );
 
-      expect(find.text('One thing first'), findsOneWidget);
+      expect(find.text('Confirm your age'), findsOneWidget);
       expect(find.text('ADD DOG'), findsNothing);
 
       // Continue does nothing until the box is ticked.
       await tester.tap(find.text('Continue'));
       await settle(tester);
       expect(age.confirmed, isEmpty);
-      expect(find.text('One thing first'), findsOneWidget);
+      expect(find.text('Confirm your age'), findsOneWidget);
 
-      await tester.tap(find.text('I’m 18 or older'));
+      await tester.tap(find.text('I am 18 or older'));
       await tester.pump();
       await tester.tap(find.text('Continue'));
       await settle(tester);
@@ -230,8 +230,8 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Terms of use'));
-      await tester.tap(find.text('Privacy policy'));
+      await tester.tap(find.text('Terms of Service'));
+      await tester.tap(find.text('Privacy Policy'));
       await settle(tester);
       expect(opened, [kTermsUrl, kPrivacyPolicyUrl]);
     });
@@ -285,8 +285,8 @@ void main() {
       await openSettings(tester);
 
       expect(find.text(kGrievanceEmail), findsOneWidget);
-      await tester.tap(find.text('Privacy policy'));
-      await tester.tap(find.text('Terms of use'));
+      await tester.tap(find.text('Privacy Policy'));
+      await tester.tap(find.text('Terms of Service'));
       await tester.tap(find.text('Grievance contact'));
       await settle(tester);
 

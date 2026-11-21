@@ -63,12 +63,12 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                       size: 56, color: context.snout.ink),
                 ),
                 const SizedBox(height: 18),
-                Text('One thing first',
+                Text('Confirm your age',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineMedium),
                 const SizedBox(height: AppSpace.s),
                 Text(
-                  'Snoutbook is for people aged 18 and over.',
+                  'Snoutbook may be used only by persons aged 18 or over.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyLarge
                       ?.copyWith(color: context.snout.inkMuted),
@@ -81,10 +81,12 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                       : (v) => setState(() => _ticked = v ?? false),
                   controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('I’m 18 or older'),
+                  title: const Text('I am 18 or older'),
                 ),
                 const SizedBox(height: AppSpace.s),
-                Text('By continuing you agree to our terms and privacy policy.',
+                Text(
+                    'By continuing, you agree to the Terms of Service and the '
+                    'Privacy Policy.',
                     style: muted),
                 Wrap(
                   spacing: AppSpace.s,
@@ -92,12 +94,12 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                     TextButton(
                       onPressed: () => openLink(context, ref, kTermsUrl,
                           fallback: kTermsUrl.toString()),
-                      child: const Text('Terms of use'),
+                      child: const Text('Terms of Service'),
                     ),
                     TextButton(
                       onPressed: () => openLink(context, ref, kPrivacyPolicyUrl,
                           fallback: kPrivacyPolicyUrl.toString()),
-                      child: const Text('Privacy policy'),
+                      child: const Text('Privacy Policy'),
                     ),
                   ],
                 ),
@@ -109,7 +111,7 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                   child: const Text('Continue'),
                 ),
                 const SizedBox(height: AppSpace.l),
-                Text('Under 18? Please don’t use Snoutbook.',
+                Text('Persons under 18 must not use Snoutbook.',
                     textAlign: TextAlign.center, style: muted),
                 TextButton(
                   onPressed: _busy
