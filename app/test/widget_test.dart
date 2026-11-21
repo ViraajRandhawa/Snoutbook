@@ -292,6 +292,37 @@ void main() {
       expect(kGrievanceMailUri.path, kGrievanceEmail);
     });
 
+    testWidgets('the last row mails support', (tester) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      await tester.dragUntilVisible(
+        find.text('Contact support'),
+        find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+        const Offset(0, -200),
+      );
+      await tester.pump();
+
+      expect(find.text(kSupportEmail), findsOneWidget);
+      await tester.tap(find.text('Contact support'));
+      await settle(tester);
+      expect(opened, [kSupportMailUri]);
+      expect(kSupportMailUri.toString(), 'mailto:support@snoutbook.in');
+    });
+
     testWidgets('when no mail app opens, the address is shown instead', (
       tester,
     ) async {

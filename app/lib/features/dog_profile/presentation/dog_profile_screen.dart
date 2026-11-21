@@ -181,7 +181,7 @@ class _Profile extends ConsumerWidget {
               IconButton(
                 tooltip: 'Edit details',
                 icon: Icon(PhosphorIcons.pencilSimple(), color: t.ink),
-                onPressed: () => _EditSheet.show(context, ref, dog),
+                onPressed: () => showEditDogSheet(context, ref, dog),
               ),
           ],
         ),
@@ -595,6 +595,12 @@ class _HomePicker extends ConsumerWidget {
     );
   }
 }
+
+/// Opens the owner's Edit sheet for [dog]. The profile's pencil and the
+/// Edit item in My Dogs' ⋯ menu both come through here, so they open the
+/// same sheet.
+Future<void> showEditDogSheet(BuildContext context, WidgetRef ref, Dog dog) =>
+    _EditSheet.show(context, ref, dog);
 
 /// Registrant edit sheet (F006-T4): the wizard's field widgets over the
 /// existing values; Save persists via the repository and the profile
