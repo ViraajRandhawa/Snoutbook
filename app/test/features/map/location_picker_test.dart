@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/dogs/dog.dart' show HomeSource;
 import 'package:pawid/data/map/map_pin.dart';
@@ -119,8 +122,26 @@ Future<void> _moveMap(WidgetTester tester, _Harness h, LatLon at,
   await tester.pump();
 }
 
+/// Metres between two points (haversine).
+double _metres(LatLon a, LatLon b) {
+  const r = 6371008.8;
+  double rad(double d) => d * math.pi / 180;
+  final dLat = rad(b.lat - a.lat);
+  final dLon = rad(b.lon - a.lon);
+  final h = math.pow(math.sin(dLat / 2), 2) +
+      math.cos(rad(a.lat)) *
+          math.cos(rad(b.lat)) *
+          math.pow(math.sin(dLon / 2), 2);
+  return 2 * r * math.asin(math.sqrt(h));
+}
+
+LatLon _centreOf(String cell) {
+  final c = decodeGeohash(cell);
+  return (lat: c.centreLatitude, lon: c.centreLongitude);
+}
+
 void main() {
-  testWidgets('a found area and city put a street pin at geohash-7, its area '
+  testWidgets('a found area and city put a street pin at geohash-8, its area '
       'at 5', (tester) async {
     final geocoder = _FakeGeocoder({'indiranagar': _indiranagar});
     final h = await _pump(tester, geocoder: geocoder);
@@ -129,14 +150,14 @@ void main() {
 
     expect(geocoder.asked.last, 'Indiranagar, Bengaluru');
     expect(h.last.status, PickStatus.found);
-    expect(h.last.cell, hasLength(7));
+    expect(h.last.cell, hasLength(8));
     expect(h.last.areaGeohash, h.last.cell!.substring(0, 5));
     expect(h.last.areaLabel, 'Indiranagar');
     expect(h.last.city, 'Bengaluru');
     expect(h.last.source, HomeSource.area);
     expect(h.last.ready, isTrue);
     expect(h.last.placedByHand, isFalse);
-    expect(h.map!.cell, isNotNull);
+    expect(h.map!.centre, isNotNull);
     expect(find.text('Found it. Move the map if the pin is off.'),
         findsOneWidget);
   });
@@ -151,14 +172,16 @@ void main() {
     expect(find.text('Add the city too.'), findsOneWidget);
   });
 
-  testWidgets('a pet is stored at geohash-6', (tester) async {
+  testWidgets('a pet is stored at geohash-8 too, and the owner is told they '
+      'can pin a park', (tester) async {
     final h = await _pump(tester, kind: DogKind.pet);
     await _type(tester, 'Indiranagar');
-    expect(h.last.cell, hasLength(6));
-    expect(find.textContaining('~1 km square'), findsOneWidget);
+    expect(h.last.cell, hasLength(8));
+    expect(find.textContaining('200 m circle'), findsOneWidget);
+    expect(find.textContaining('pin a park'), findsOneWidget);
   });
 
-  testWidgets('changing the kind reports the pin again at the new precision',
+  testWidgets('changing the kind keeps the pin where it is (one precision)',
       (tester) async {
     final h = await _pump(tester);
     await _type(tester, 'Indiranagar');
@@ -166,7 +189,29 @@ void main() {
 
     h.setKind(DogKind.pet);
     await tester.pump();
-    expect(h.last.cell, street.substring(0, 6));
+    expect(h.last.cell, street);
+  });
+
+  testWidgets('the stored cell is centred on the picked spot, within 21 m',
+      (tester) async {
+    // 21 m, not 20: a geohash-8 cell is ~36 x 19 m at Indian latitudes, so a
+    // spot in a corner is up to ~20.5 m from the centre (~21.2 m at the
+    // equator). The map draws the pin and its circle at that centre.
+    final h = await _pump(tester);
+    await _dropPin(tester);
+    for (final spot in <LatLon>[
+      _indiranagar,
+      (lat: 12.97194, lon: 77.59369),
+      (lat: 28.61394, lon: 77.20902),
+      (lat: 8.52414, lon: 76.93664),
+      (lat: 19.07609, lon: 72.87766),
+    ]) {
+      await _moveMap(tester, h, spot, 16);
+      expect(h.last.cell, hasLength(8));
+      expect(_metres(spot, _centreOf(h.last.cell!)), lessThan(21),
+          reason: 'picked $spot, stored ${h.last.cell}');
+      expect(h.map!.centre, spot, reason: 'the circle is around the pin');
+    }
   });
 
   testWidgets('an area that can’t be found makes the pin required',
@@ -185,7 +230,7 @@ void main() {
     expect(h.last.pinRequired, isFalse);
     expect(h.last.placedByHand, isTrue);
     expect(h.last.source, HomeSource.pin);
-    expect(h.last.cell, hasLength(7));
+    expect(h.last.cell, hasLength(8));
     expect(h.last.areaLabel, 'Nowhereabad');
   });
 
@@ -234,11 +279,11 @@ void main() {
   testWidgets('“I’m with the dog now” stores exactly the phone’s cell',
       (tester) async {
     final h = await _pump(tester,
-        location: _FakeLocation(fix: const PinFix.cell('tdr1wxy')));
+        location: _FakeLocation(fix: const PinFix.cell('tdr1wxyz')));
     await tester.tap(find.text('I’m with the dog now'));
     await tester.pump();
     expect(h.last.status, PickStatus.placed);
-    expect(h.last.cell, 'tdr1wxy');
+    expect(h.last.cell, 'tdr1wxyz');
     expect(h.last.source, HomeSource.here);
     expect(h.last.ready, isTrue);
   });
@@ -268,16 +313,14 @@ void main() {
   });
 
   testWidgets('a saved cell starts as the pin (Edit dog)', (tester) async {
-    final h = await _pump(tester, initialCell: 'tdr1wxy');
-    expect(h.map!.cell, isNotNull);
+    final h = await _pump(tester, initialCell: 'tdr1wxyz');
+    final centre = _centreOf('tdr1wxyz');
+    expect(h.map!.centre, centre);
     expect(find.byKey(const Key('picker-pin')), findsOneWidget);
-    // Moving the map a little within the same square keeps the same cell,
+    // Moving the map a few metres within the same cell keeps the same cell,
     // and the place still counts as the saved one.
-    await _moveMap(tester, h, (
-      lat: h.map!.cell!.centreLatitude + 0.0002,
-      lon: h.map!.cell!.centreLongitude,
-    ), 16);
-    expect(h.reports.where((r) => r.cell != 'tdr1wxy'), isEmpty);
+    await _moveMap(tester, h, (lat: centre.lat, lon: centre.lon + 0.00015), 16);
+    expect(h.reports.where((r) => r.cell != 'tdr1wxyz'), isEmpty);
   });
 
   testWidgets('a saved area without a pin is looked up on opening, with the '

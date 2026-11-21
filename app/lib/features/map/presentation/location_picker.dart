@@ -53,8 +53,8 @@ class PickedLocation {
 
   final PickStatus status;
 
-  /// The pin's cell at the dog kind's precision (geohash-7 for a street dog,
-  /// geohash-6 for a pet: `DogKind.pinPrecision`, as the rules enforce), or
+  /// The pin's cell: geohash-8 (~38 × 19 m) for both kinds
+  /// (`DogKind.pinPrecision`, ADR-0033; the rules refuse anything finer), or
   /// null while there is no pin.
   final String? cell;
 
@@ -346,7 +346,7 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
     if (zoom < minPinZoom) return;
     final before = _cell;
     _point = centre;
-    // Nudging the map inside the same square changes nothing that is saved.
+    // Nudging the map inside the same ~20 m cell changes nothing that is saved.
     if (_saved && _cell == before) return;
     _set(() {
       _status = PickStatus.placed;
@@ -438,7 +438,6 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       _start = p ?? _india;
       _startZoom = _zoom = _point != null ? _pinZoom : (p != null ? 12 : 4);
     }
-    final cell = _cell;
     final warn = _status == PickStatus.notFound || _problem != null;
     final muted =
         theme.textTheme.bodySmall?.copyWith(color: t.inkMuted, height: 1.4);
@@ -531,7 +530,7 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
                             start: _start,
                             startZoom: _startZoom,
                             goTo: _goTo,
-                            cell: cell == null ? null : decodeGeohash(cell),
+                            centre: _point,
                             onIdle: _onIdle,
                           );
                           return (widget.mapBuilder ??
@@ -581,8 +580,11 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
         const SizedBox(height: 4),
         Text(
           widget.kind == DogKind.street
-              ? 'Only the ~150 m square is saved, never the exact spot.'
-              : 'Only the ~1 km square is saved, never the exact spot.',
+              ? 'The pin marks the spot you choose. Others see a 200 m '
+                  'circle around it.'
+              : 'The pin marks the spot you choose. Others see a 200 m '
+                  'circle around it. You can pin a park they go to instead '
+                  'of home.',
           style: muted,
         ),
       ],

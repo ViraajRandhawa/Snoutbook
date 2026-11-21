@@ -500,7 +500,8 @@ class FirestoreDogRepository implements DogRepository {
         if (city != null) 'city': city.isEmpty ? FieldValue.delete() : city,
       });
     // An older pin sits where the phone was when it was placed. Move it to
-    // the place found, at the pin's own precision.
+    // the place found, at today's precision (an older, coarser pin becomes
+    // a finer one).
     final kind = DogKind.parse(pin?['kind']);
     if (pin != null && kind != null && place.cell.length >= kind.pinPrecision) {
       final cell = place.cell.substring(0, kind.pinPrecision);

@@ -7,8 +7,10 @@
 /// each with a decision behind it:
 ///
 /// - **5** (~4.9 km): a dog's matching area, `approxLocation` ([ADR-0008]).
-/// - **6** (~1.2 × 0.6 km): an opted-in pet's map pin ([ADR-0023]).
-/// - **7** (~150 m): a street dog's map pin ([ADR-0023]).
+/// - **8** (~38 × 19 m): a dog's map pin, street dog or pet: the spot its
+///   person chose, shown to others as a 200 m circle around it ([ADR-0033]).
+///   Older builds stored 7 (street, ~150 m) and 6 (pet, ~1 km) ([ADR-0023]);
+///   those pins are still read and shown.
 ///
 /// `firestore.rules` enforces the map-pin lengths; see
 /// [security.md](../../../../docs/02-architecture/security.md) § privacy
@@ -22,11 +24,16 @@ const String _base32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 /// behind them, not defaults.
 const int kGeohashPrecision = 5;
 
-/// A street dog's map pin: about 150 m, one or two blocks ([ADR-0023]).
-const int kStreetPinPrecision = 7;
+/// A dog's map pin, street dog or pet: about 38 × 19 m, so the pin sits where
+/// its person put it and the 200 m circle drawn around it is centred on that
+/// spot ([ADR-0033]).
+const int kPinPrecision = 8;
 
-/// An opted-in pet's map pin: about 1.2 × 0.6 km ([ADR-0023]).
-const int kPetPinPrecision = 6;
+/// What older builds stored for a street dog's pin (~150 m, [ADR-0023]).
+const int kLegacyStreetPinPrecision = 7;
+
+/// What older builds stored for a pet's pin (~1.2 × 0.6 km, [ADR-0023]).
+const int kLegacyPetPinPrecision = 6;
 
 /// Encodes [latitude]/[longitude] as a geohash of [precision] characters.
 ///

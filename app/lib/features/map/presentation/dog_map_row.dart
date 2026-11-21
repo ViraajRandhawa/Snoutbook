@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
-import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart' show HomePlace;
@@ -141,14 +140,14 @@ Future<PickedLocation?> pickMapHome(BuildContext context, Dog dog,
     {String? pinCell}) {
   final kind = dog.kind!;
   String? start;
-  if (pinCell != null && pinCell.length == kind.pinPrecision) {
-    start = pinCell;
+  if (pinCell != null && kind.isPinCell(pinCell)) {
+    // An older, coarser pin starts at its centre and is saved at today's
+    // precision.
+    start = pinCellAt(pinCell);
   } else if (dog.homeSource != null && dog.approxGeohash != null) {
     // A place the person named (not an older phone fix): start the pin at
     // the middle of its area, for them to move.
-    final c = decodeGeohash(dog.approxGeohash!);
-    start = encodeGeohash(c.centreLatitude, c.centreLongitude,
-        precision: kind.pinPrecision);
+    start = pinCellAt(dog.approxGeohash!);
   }
   return showModalBottomSheet<PickedLocation>(
     context: context,

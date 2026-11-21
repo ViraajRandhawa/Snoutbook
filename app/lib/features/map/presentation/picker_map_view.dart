@@ -5,8 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-import '../../../core/location/geohash.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../data/map/map_pin.dart' show circleRing;
 import 'map_style.dart';
 
 typedef LatLon = ({double lat, double lon});
@@ -22,7 +22,7 @@ class PickerMapProps {
     required this.start,
     required this.startZoom,
     required this.goTo,
-    required this.cell,
+    required this.centre,
     required this.onIdle,
   });
 
@@ -30,9 +30,10 @@ class PickerMapProps {
   final double startZoom;
   final PickerGoTo? goTo;
 
-  /// The square that would be stored, drawn so the person sees how coarse it
-  /// is; null when there is no pin yet.
-  final GeohashCell? cell;
+  /// The picked spot, where the pin is: a 200 m circle is drawn
+  /// around it, as others will see it ([ADR-0033]); null when there is no pin
+  /// yet.
+  final LatLon? centre;
 
   /// The camera stopped: the centre (where the pin is drawn) and the zoom.
   final void Function(LatLon centre, double zoom) onIdle;
@@ -51,7 +52,7 @@ class PickerMapView extends StatefulWidget {
 }
 
 class _PickerMapViewState extends State<PickerMapView> {
-  static const _source = 'picked-cell';
+  static const _source = 'picked-area';
 
   MapLibreMapController? _controller;
   bool _styleReady = false;
@@ -64,13 +65,13 @@ class _PickerMapViewState extends State<PickerMapView> {
       _controller?.animateCamera(CameraUpdate.newLatLngZoom(
           LatLng(goTo.at.lat, goTo.at.lon), goTo.zoom));
     }
-    if (_styleReady && widget.props.cell != old.props.cell) {
-      _controller?.setGeoJsonSource(_source, _cellFeature());
+    if (_styleReady && widget.props.centre != old.props.centre) {
+      _controller?.setGeoJsonSource(_source, _areaFeature());
     }
   }
 
-  Map<String, Object?> _cellFeature() {
-    final c = widget.props.cell;
+  Map<String, Object?> _areaFeature() {
+    final c = widget.props.centre;
     return {
       'type': 'FeatureCollection',
       'features': [
@@ -80,15 +81,7 @@ class _PickerMapViewState extends State<PickerMapView> {
             'properties': <String, Object?>{},
             'geometry': {
               'type': 'Polygon',
-              'coordinates': [
-                [
-                  [c.west, c.south],
-                  [c.east, c.south],
-                  [c.east, c.north],
-                  [c.west, c.north],
-                  [c.west, c.south],
-                ],
-              ],
+              'coordinates': [circleRing(c.lat, c.lon)],
             },
           },
       ],
@@ -100,16 +93,16 @@ class _PickerMapViewState extends State<PickerMapView> {
     if (c == null || !mounted) return;
     final t = context.snout;
     _styleReady = false;
-    await c.addGeoJsonSource(_source, _cellFeature());
+    await c.addGeoJsonSource(_source, _areaFeature());
     await c.addFillLayer(
       _source,
-      'picked-cell-fill',
-      FillLayerProperties(fillColor: css(t.highlighter), fillOpacity: 0.35),
+      'picked-area-fill',
+      FillLayerProperties(fillColor: css(t.highlighter), fillOpacity: 0.3),
       enableInteraction: false,
     );
     await c.addLineLayer(
       _source,
-      'picked-cell-line',
+      'picked-area-line',
       LineLayerProperties(lineColor: css(t.ink), lineWidth: 1.2),
       enableInteraction: false,
     );

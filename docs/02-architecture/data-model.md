@@ -92,7 +92,7 @@ Document ID = the dog's ID. **What the dog map shows, and nothing else** ([ADR-0
 
 | Field | Type | Notes |
 |---|---|---|
-| `cell` | string | Geohash of where the registrant's phone was when the pin was placed. **Exactly 7 characters (≈ 150 × 150 m) for a street dog, exactly 6 (≈ 1.2 × 0.6 km) for a pet**; the rules reject any other length. The map draws the pin at the cell's centre. Exact coordinates never leave the phone |
+| `cell` | string | Geohash of the spot the registrant chose for the pin ([ADR-0033](decisions/ADR-0033-centred-pin-area.md)). **8 characters (≈ 38 × 19 m) for both kinds**; pins from older builds are 7 (street, ≈ 150 m) or 6 (pet, ≈ 1.2 × 0.6 km), and the rules still accept those, but nothing else. The map draws the pin at the cell's centre with a 200 m circle around it. Exact coordinates never leave the phone |
 | `kind` | string | `street` \| `pet`; must equal the dog's `kind` |
 | `name` | string | 1–40 chars; must equal the dog's `name` |
 | `thumb` | string? | ≤ 96 px JPEG, base64, ≤ 12,000 chars, EXIF stripped; made on the phone from the dog's hero |

@@ -409,7 +409,7 @@ void main() {
       expect(walk.stops.map((s) => s.dogId), ['near', 'far']);
       expect(find.byKey(const Key('walk-summary')), findsOneWidget);
       expect(find.textContaining('on foot'), findsOneWidget);
-      expect(find.textContaining('around where the dog lives'), findsOneWidget);
+      expect(find.textContaining('200 m circle around it'), findsOneWidget);
 
       await tester.tap(find.text('Open in Apple Maps'));
       await tester.pump();

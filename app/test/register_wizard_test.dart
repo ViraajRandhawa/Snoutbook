@@ -51,13 +51,13 @@ class _PinHere implements MapLocation {
   @override
   Future<PinFix> pinCell(DogKind kind) async {
     asked.add(kind);
-    return PinFix.cell(kind == DogKind.street ? 'tdr1v9q' : 'tdr1v9');
+    return PinFix.cell(kind == DogKind.street ? 'tdr1v9qp' : 'tdr1v9pb');
   }
 }
 
 const _indiranagar = (lat: 12.9719, lon: 77.6412);
 final _streetCell =
-    encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 7);
+    encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 8);
 
 /// The phone's geocoder: knows Indiranagar, nothing else.
 class _Geocoder implements AreaGeocoder {
@@ -245,7 +245,7 @@ void main() {
       wizard.setPlace(
           areaLabel: 'Indiranagar',
           city: 'Bengaluru',
-          cell: 'tdr1v9q',
+          cell: 'tdr1v9qp',
           source: HomeSource.area,
           ready: true);
       expect(state().canProceed, isTrue);
@@ -264,7 +264,7 @@ void main() {
       wizard.setPlace(
           areaLabel: 'Indiranagar',
           city: 'Bengaluru',
-          cell: 'tdr1v9q',
+          cell: 'tdr1v9qp',
           source: HomeSource.area,
           ready: true);
       wizard.next();
@@ -293,7 +293,7 @@ void main() {
         ..setPlace(
             areaLabel: 'Koramangala',
             city: ' Bengaluru ',
-            cell: 'tdr1v9q',
+            cell: 'tdr1v9qp',
             source: HomeSource.area,
             ready: true);
 
@@ -318,10 +318,10 @@ void main() {
       wizard.setKind(DogKind.street);
       expect(state().onMap, isTrue);
       expect(state().canProceed, isFalse, reason: 'no place yet');
-      place('tdr1v9q');
+      place('tdr1v9qp');
       var draft = state().toDraft();
       expect(draft.details.kind, DogKind.street);
-      expect(draft.pinCell, 'tdr1v9q');
+      expect(draft.pinCell, 'tdr1v9qp');
       expect(draft.geohash, 'tdr1v', reason: 'the ~5 km area from the same fix');
 
       wizard.setShowOnMap(false);
@@ -332,15 +332,15 @@ void main() {
       // Changing kind starts again from that kind's default.
       wizard.setKind(DogKind.pet);
       expect(state().onMap, isFalse);
-      place('tdr1v9');
+      place('tdr1v9pb');
       expect(state().toDraft().pinCell, isNull);
       wizard.setShowOnMap(true);
-      expect(state().toDraft().pinCell, 'tdr1v9');
+      expect(state().toDraft().pinCell, 'tdr1v9pb');
       // A place without a source keeps the one it had (picker re-opened).
       wizard.setPlace(
           areaLabel: 'Indiranagar',
           city: 'Bengaluru',
-          cell: 'tdr1v9',
+          cell: 'tdr1v9pb',
           source: null,
           ready: true);
       expect(state().toDraft().homeSource, HomeSource.area);
@@ -391,7 +391,7 @@ void main() {
         ..setPlace(
             areaLabel: 'Indiranagar',
             city: 'Bengaluru',
-            cell: 'tdr1v9q',
+            cell: 'tdr1v9qp',
             source: HomeSource.area,
             ready: true)
         ..next();
@@ -595,8 +595,8 @@ void main() {
       await tester.pumpAndSettle();
       final draft = repo.registered.single;
       expect(draft.details.kind, DogKind.pet);
-      expect(draft.pinCell, _streetCell.substring(0, 6),
-          reason: 'a pet pin is the ~1 km cell');
+      expect(draft.pinCell, _streetCell,
+          reason: 'a pet pin is the spot picked too (ADR-0033)');
     });
 
     testWidgets('a pet left off the map never asks for a location',

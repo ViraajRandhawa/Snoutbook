@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../core/location/geohash.dart';
@@ -14,14 +16,55 @@ enum DogKind {
         _ => null,
       };
 
-  /// The geohash length of this kind's pin: a street (~150 m) or an area
-  /// (~1.2 x 0.6 km). `firestore.rules` refuses any other length.
   /// Whether a new dog of this kind starts on the map (ADR-0023 § 5): a
   /// street dog yes, a pet only by its owner's choice.
   bool get onMapByDefault => this == DogKind.street;
 
-  int get pinPrecision =>
-      this == DogKind.street ? kStreetPinPrecision : kPetPinPrecision;
+  /// The geohash length of a pin written now: [kPinPrecision] for both kinds
+  /// ([ADR-0033]). `firestore.rules` refuses anything finer.
+  int get pinPrecision => kPinPrecision;
+
+  /// What older builds stored for this kind: 7 for a street dog, 6 for a pet.
+  int get legacyPinPrecision => this == DogKind.street
+      ? kLegacyStreetPinPrecision
+      : kLegacyPetPinPrecision;
+
+  /// Whether [cell] is a pin this kind can have: today's length or the older
+  /// one.
+  bool isPinCell(String cell) =>
+      cell.length == pinPrecision || cell.length == legacyPinPrecision;
+}
+
+/// [cell] as a pin cell of today's precision: itself if it already is one
+/// (or cut down if finer), else the [kPinPrecision] cell at its centre. An
+/// older pin, or a ~5 km area, becomes a start point the person can move.
+String pinCellAt(String cell) {
+  if (cell.length >= kPinPrecision) return cell.substring(0, kPinPrecision);
+  final c = decodeGeohash(cell);
+  return encodeGeohash(c.centreLatitude, c.centreLongitude,
+      precision: kPinPrecision);
+}
+
+/// The radius of the circle drawn around a pin, on the map and in the picker
+/// ([ADR-0033]). The pin is the spot; the circle says "around here".
+const double kPinAreaMetres = 200;
+
+/// A circle of [metres] around [lat]/[lon] as a closed GeoJSON ring of
+/// [points] + 1 `[lon, lat]` pairs, in metres on the ground, so it keeps its
+/// size as the map zooms.
+List<List<double>> circleRing(double lat, double lon,
+    {double metres = kPinAreaMetres, int points = 64}) {
+  const earth = 6371008.8;
+  final latR = lat * math.pi / 180;
+  final dLat = metres / earth * 180 / math.pi;
+  final dLon = dLat / math.cos(latR);
+  return [
+    for (var i = 0; i <= points; i++)
+      [
+        lon + dLon * math.cos(2 * math.pi * (i % points) / points),
+        lat + dLat * math.sin(2 * math.pi * (i % points) / points),
+      ],
+  ];
 }
 
 /// The fields of a pin placed now, for a batch write. `seenAt` is the server's
@@ -51,8 +94,9 @@ Map<String, Object?> newPinFields({
 
 /// One dog on the map: `mapPins/{dogId}` ([data model § mapPins]).
 ///
-/// The cell is the whole position. Nothing finer exists anywhere, so the map
-/// draws the pin inside the cell, never "at" the dog.
+/// The cell is the whole position: the spot the dog's person chose, to about
+/// 20 m ([kPinPrecision]); older pins are coarser (6 or 7). The map draws the
+/// pin at the cell's centre with a [kPinAreaMetres] circle around it.
 class MapPin {
   const MapPin({
     required this.dogId,
@@ -117,19 +161,19 @@ class MapPin {
       kind == DogKind.street &&
       now.difference(seenAt) > fadeAfter;
 
-  /// Where the map draws the pin: inside the cell, nudged off the centre by an
-  /// amount fixed by the dog's id, so dogs sharing a cell don't sit on one
-  /// point. It never leaves the cell, so it says nothing the cell doesn't.
+  /// Where the map draws the pin: the centre of its cell, so the pin and its
+  /// circle sit where the person put them ([ADR-0033]). Dogs sharing a cell
+  /// are moved apart by at most ~3 m, by an amount fixed by the dog's id, so
+  /// each can still be tapped when zoomed right in.
   ({double lat, double lon}) get drawnAt {
     final c = decodeGeohash(cell);
     final h = _stableHash(dogId);
-    // Up to 30 % of the cell from its centre, either way.
-    final dx = ((h & 0xff) / 255 - 0.5) * 0.6;
-    final dy = (((h >> 8) & 0xff) / 255 - 0.5) * 0.6;
-    return (
-      lat: c.centreLatitude + dy * (c.north - c.south),
-      lon: c.centreLongitude + dx * (c.east - c.west),
-    );
+    // ±1.5 m each way: 1.5 m is 1.35e-5 degrees of latitude.
+    const nudge = 1.35e-5;
+    final dy = ((h & 0xff) / 255 - 0.5) * 2 * nudge;
+    final dx = (((h >> 8) & 0xff) / 255 - 0.5) * 2 * nudge /
+        math.cos(c.centreLatitude * math.pi / 180);
+    return (lat: c.centreLatitude + dy, lon: c.centreLongitude + dx);
   }
 
   /// FNV-1a: the same on every run and platform, unlike [String.hashCode].

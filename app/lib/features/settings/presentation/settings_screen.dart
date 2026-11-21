@@ -89,9 +89,10 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 Text(
                   'We never keep your exact location. A dog gets a rough '
-                  'area (about 5 km). On the map, a street dog shows by its '
-                  'street (about 150 m), and a pet only if you choose, by '
-                  'its area (about 1 km). Location data is removed from '
+                  'area (about 5 km). On the map, a dog shows at the spot '
+                  'its person pins, with a 200 m circle around it; a pet '
+                  'only if you choose, and you can pin a park instead of '
+                  'home. Location data is removed from '
                   'photos on your phone before upload.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),

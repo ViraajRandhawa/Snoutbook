@@ -27,7 +27,6 @@ import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../comments/presentation/report_sheet.dart';
-import '../../../core/location/geohash.dart';
 import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
 import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/location_picker.dart';
@@ -579,12 +578,11 @@ class _HomePicker extends ConsumerWidget {
     if (pin.isLoading) return const SizedBox(height: 56);
     final cell = pin.value?.cell;
     String? start;
-    if (cell != null && cell.length == kind.pinPrecision) {
-      start = cell;
+    if (cell != null && kind.isPinCell(cell)) {
+      // An older, coarser pin starts at its centre and is saved finer.
+      start = pinCellAt(cell);
     } else if (dog.homeSource != null && dog.approxGeohash != null) {
-      final c = decodeGeohash(dog.approxGeohash!);
-      start = encodeGeohash(c.centreLatitude, c.centreLongitude,
-          precision: kind.pinPrecision);
+      start = pinCellAt(dog.approxGeohash!);
     }
     return LocationPicker(
       key: ValueKey(kind),

@@ -922,15 +922,16 @@ async function main() {
     );
   });
 
+  // Pins written now are geohash-8 for both kinds (ADR-0033).
   const streetPin = (over = {}) => ({
-    cell: 'tdr1v9q',
+    cell: 'tdr1v9qp',
     kind: 'street',
     name: 'Moti',
     seenAt: serverTimestamp(),
     ...over,
   });
   const petPin = (over = {}) => ({
-    cell: 'tdr1v9',
+    cell: 'tdr1v9pb',
     kind: 'pet',
     name: 'Coco',
     seenAt: serverTimestamp(),
@@ -955,18 +956,25 @@ async function main() {
     setDoc(pinA('dog-archived'), streetPin({ name: 'Gone' }))
   );
 
-  // The cell length is the privacy promise.
-  await expectDenied('street pin finer than geohash-7 rejected', () =>
-    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9qx' }))
+  // The cell length is the privacy promise: geohash-8 for both kinds, or the
+  // length older builds wrote (7 street, 6 pet), never finer.
+  await expectDenied('street pin finer than geohash-8 rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9qpx' }))
   );
-  await expectDenied('street pin at geohash-6 rejected (kind decides length)', () =>
+  await expectDenied('pet pin finer than geohash-8 rejected', () =>
+    setDoc(pinA('dog-pet'), petPin({ cell: 'tdr1v9pbx' }))
+  );
+  await expectDenied('street pin at geohash-6 rejected (legacy length is per kind)', () =>
     setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9' }))
   );
-  await expectDenied('cell that is not a geohash rejected', () =>
-    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1va9' }))
-  );
-  await expectDenied('pet pin at geohash-7 rejected', () =>
+  await expectDenied('pet pin at geohash-7 rejected (legacy length is per kind)', () =>
     setDoc(pinA('dog-pet'), petPin({ cell: 'tdr1v9q' }))
+  );
+  await expectDenied('pin at geohash-5 rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v' }))
+  );
+  await expectDenied('cell that is not a geohash rejected', () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1va9q' }))
   );
 
   // Shape and copies.
@@ -1009,10 +1017,16 @@ async function main() {
   await expectDenied('pet pin with an expiry rejected (pets do not expire)', () =>
     setDoc(pinA('dog-pet'), petPin({ expireAt: in28d() }))
   );
-  await expectAllowed('registrant places a street pin at geohash-7', () =>
+  await expectAllowed("an older build's street pin at geohash-7 still allowed", () =>
+    setDoc(pinA('dog-street'), streetPin({ cell: 'tdr1v9q' }))
+  );
+  await expectAllowed("an older build's pet pin at geohash-6 still allowed", () =>
+    setDoc(pinA('dog-pet'), petPin({ cell: 'tdr1v9' }))
+  );
+  await expectAllowed('registrant places a street pin at geohash-8', () =>
     setDoc(pinA('dog-street'), streetPin({ thumb: 'aGVsbG8=' }))
   );
-  await expectAllowed('owner shows their pet at geohash-6', () =>
+  await expectAllowed('owner shows their pet at geohash-8', () =>
     setDoc(pinA('dog-pet'), petPin())
   );
 
@@ -1046,7 +1060,7 @@ async function main() {
   );
   await expectAllowed('the owner moves the pin to where the dog lives, stamped now', () =>
     updateDoc(pinA('dog-street'), {
-      cell: 'tdr1v9r',
+      cell: 'tdr1v9rb',
       seenAt: serverTimestamp(),
     })
   );
