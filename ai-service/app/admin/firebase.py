@@ -13,13 +13,17 @@ in-memory store is the offline equivalent used by the smoke test and unit tests.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import logging
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from app.api.schemas import Quality
 from app.config import Settings
 from app.errors import NotFound
 from app.pipeline.ranking import BreedGuess, DogMeta
+from app.search.sync import DogChange, PhotoChange, SyncStats
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from app.admin.store import AdminStore
@@ -195,6 +199,36 @@ class FirebaseAdminStore:
         for snap in query.stream():
             yield snap.id, dog_meta_from_doc(snap.to_dict() or {})
 
+    def watch_index(
+        self,
+        embedding_model_id: str,
+        *,
+        on_photos: Callable[[list[PhotoChange]], None],
+        on_dogs: Callable[[list[DogChange]], None],
+        stats: SyncStats | None = None,
+    ) -> _FirestoreWatch:
+        """Listen to the active model's photo embeddings and to the dog documents
+        (ADR-0032), calling back with plain change records.
+
+        The first snapshot of each listener delivers every matching document, a
+        full read; so does every reconnect. ``stats`` counts both.
+        A listen cannot take a field mask, so the dog listener downloads whole
+        dog documents (small) and the photo one whole photo documents.
+        """
+        from google.cloud.firestore_v1 import FieldFilter
+
+        photos_query = self._db.collection_group("photos").where(
+            filter=FieldFilter("embeddingModelId", "==", embedding_model_id)
+        )
+        return _FirestoreWatch(
+            photos=photos_query.on_snapshot(
+                _snapshot_callback("photos", _photo_change, on_photos, stats)
+            ),
+            dogs=self._db.collection("dogs").on_snapshot(
+                _snapshot_callback("dogs", _dog_change, on_dogs, stats)
+            ),
+        )
+
 
 _META_FIELDS = ("status", "approxLocation", "breedLabel", "breedEstimate")
 
@@ -242,3 +276,68 @@ def _breed_signal(dog: dict[str, Any]) -> list[BreedGuess]:
 # Structural check: FirebaseAdminStore must satisfy the AdminStore protocol.
 if TYPE_CHECKING:
     _: type[AdminStore] = FirebaseAdminStore
+
+
+class _FirestoreWatch:
+    """The two Firestore listeners as one handle. The client closes a listener
+    for good on an error it cannot recover from and has no error callback, so
+    ``alive`` reads its ``_closed`` flag (google-cloud-firestore ``watch.py``)."""
+
+    def __init__(self, photos: Any, dogs: Any) -> None:  # noqa: ANN401 — SDK Watch objects
+        self._watches = (photos, dogs)
+
+    def alive(self) -> bool:
+        return not any(getattr(w, "_closed", False) for w in self._watches)
+
+    def close(self) -> None:
+        for w in self._watches:
+            try:
+                w.unsubscribe()
+            except Exception:  # already closed
+                logger.debug("listener already closed", exc_info=True)
+
+
+def _photo_change(change: Any) -> PhotoChange:  # noqa: ANN401 — SDK DocumentChange
+    doc = change.document
+    dog_id = doc.reference.parent.parent.id
+    if change.type.name == "REMOVED":
+        return PhotoChange(doc.id, dog_id, None)
+    embedding = (doc.to_dict() or {}).get("embedding")
+    return PhotoChange(doc.id, dog_id, list(embedding) if embedding else None)
+
+
+def _dog_change(change: Any) -> DogChange:  # noqa: ANN401 — SDK DocumentChange
+    doc = change.document
+    if change.type.name == "REMOVED":
+        return DogChange(doc.id, None)
+    return DogChange(doc.id, dog_meta_from_doc(doc.to_dict() or {}))
+
+
+def _snapshot_callback(
+    name: str,
+    convert: Callable[[Any], Any],
+    apply: Callable[[list[Any]], None],
+    stats: SyncStats | None,
+) -> Callable[[Any, Any, Any], None]:
+    first = True
+
+    def callback(docs: Any, changes: Any, read_time: Any) -> None:  # noqa: ANN401 — SDK types
+        nonlocal first
+        # Runs on the client's own thread: an exception here would end the
+        # listener silently, so log it and keep listening.
+        try:
+            if stats is not None:
+                if first:
+                    stats.record_initial_snapshot()
+                stats.record_snapshot(len(changes))
+            if first:
+                logger.info(
+                    "index listener first snapshot", extra={"listener": name, "docs": len(docs)}
+                )
+                first = False
+            if changes:
+                apply([convert(c) for c in changes])
+        except Exception:
+            logger.exception("index listener callback failed", extra={"listener": name})
+
+    return callback

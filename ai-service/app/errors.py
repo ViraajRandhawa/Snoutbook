@@ -87,7 +87,11 @@ def register_error_handlers(app: FastAPI) -> None:
         # 5xx carry a traceback (below via the catch-all, but a raised 500 too).
         level = logging.ERROR if exc.status >= 500 else logging.INFO
         logger.log(level, "%s: %s", exc.code, exc.message, extra=_log_context(request))
-        return JSONResponse(status_code=exc.status, content=exc.envelope())
+        return JSONResponse(
+            status_code=exc.status,
+            content=exc.envelope(),
+            headers=getattr(exc, "headers", None),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

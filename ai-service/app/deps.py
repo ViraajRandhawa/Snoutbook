@@ -17,6 +17,7 @@ from fastapi import Depends, Request
 
 from app.config import Settings, get_settings
 from app.errors import RateLimited, Unauthenticated
+from app.load_guard import LoadGuard
 from app.pipeline.base import Pipeline
 
 # Only sweep once the dict is big enough for the scan to be worth it — the sweep
@@ -93,6 +94,13 @@ def authorized_uid(request: Request, settings: Annotated[Settings, Depends(get_s
 
 AuthedUid = Annotated[str, Depends(authorized_uid)]
 PipelineDep = Annotated[Pipeline, Depends(get_pipeline)]
+
+
+def get_load_guard(request: Request) -> LoadGuard:
+    return request.app.state.load_guard  # type: ignore[no-any-return]
+
+
+GuardDep = Annotated[LoadGuard, Depends(get_load_guard)]
 # Routes that enforce a configured limit read settings through the dependency
 # rather than calling get_settings() directly, so tests can override it.
 SettingsDep = Annotated[Settings, Depends(get_settings)]

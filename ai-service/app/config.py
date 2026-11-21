@@ -120,6 +120,31 @@ class Settings(BaseSettings):
     # collection-group read of every active embedding, which is the same read
     # boot already does and TD-004 already accounts for.
     index_ttl_seconds: int = 120
+    # ADR-0032: keep the copy in step with Firestore listeners instead of a full
+    # read every TTL. On (berry), the full rebuild becomes a safety net every
+    # ``index_listen_ttl_seconds``; a listener the client closed for good is
+    # reopened at most every ``index_listen_retry_seconds``, with the short TTL
+    # rebuild in charge meanwhile. Off (Modal: scales to zero, so a listener
+    # would only add a full read per cold start), nothing changes.
+    index_listen: bool = False
+    index_listen_ttl_seconds: int = 21600
+    index_listen_retry_seconds: int = 60
+
+    # --- Sharing berry (ADR-0032) ---
+    # AI_DRAIN: answer 503 to everything, healthz included, so the app goes to
+    # the fallback while berry is being worked on.
+    ai_drain: bool = False
+    # Shedding: 503 SERVER_BUSY + Retry-After when berry's own work comes first.
+    # Off by default (Modal never sheds). Values measured 2026-11 (ADR-0032).
+    shed_enabled: bool = False
+    shed_max_inflight: int = 1
+    shed_max_queued: int = 1
+    shed_load_with_players: float = 2.5
+    shed_load: float = 3.5
+    shed_mem_psi: float = 10.0
+    shed_retry_after_seconds: int = 60
+    idle_gate_status_path: str = "/run/idle-gate/status.json"
+    idle_gate_stale_seconds: int = 60
 
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
     # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the

@@ -30,6 +30,8 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 | 429 | `RATE_LIMITED` | Per-user limit exceeded → backoff message |
 | 500 | `INTERNAL` | Unexpected → generic error, retry affordance |
 | 503 | `WARMING_UP` | Cold start, model loading → patient message ("Waking up the dog finder…"), app retries with backoff ≤ 30 s |
+| 503 | `SERVER_BUSY` | Berry only ([ADR-0032](decisions/ADR-0032-ai-service-on-berry.md)): the Pi is giving its CPU to its own work. Carries `Retry-After`; `detail.reason` ∈ `queue_full`, `load`, `load_with_players`, `memory`. The app sends the request to the fallback once |
+| 503 | `DRAINING` | Berry only (`AI_DRAIN`): every route, healthz included, while the Pi is maintained. Same handling as `SERVER_BUSY` |
 
 ## POST /v1/analyze
 
@@ -131,6 +133,8 @@ The show-name switch. **Request:** `{ "showName": true }`. Writes `scores/{uid}.
 ## GET /v1/healthz
 
 No auth. `{ "status": "ok", "indexSize": 1234, "pipelineVersion": "2026-07-a", "modelIds": { "detector": "...", "embedder": "...", "breed": "..." } }` — used by Cloud Run health checks and the deploy checklist ([Deployment](../06-operations/deployment.md)).
+
+Optional fields ([ADR-0032](decisions/ADR-0032-ai-service-on-berry.md)), absent when they don't apply: `indexMode` (`"listen"` while Firestore listeners keep the gallery copy fresh, `"ttl"` when the timed rebuild does), `indexSyncedAt` (ISO time the copy last took Firestore's state), `reads` (`listenStarts`, `fullReads`, `docsRead`, `changesApplied`, `since`: Firestore reads this process has spent since it started, approximate), `load` (`inflight`, `queued`, `shed`: counts of `SERVER_BUSY` by reason).
 
 ## Non-goals of this API (V1)
 

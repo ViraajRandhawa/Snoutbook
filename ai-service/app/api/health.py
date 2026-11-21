@@ -35,9 +35,16 @@ class HealthResponse(BaseModel):
     index_size: int = Field(alias="indexSize")
     pipeline_version: str = Field(alias="pipelineVersion")
     model_ids: ModelIds = Field(alias="modelIds")
+    # ADR-0032, all optional (absent from older deploys): how this process keeps
+    # its gallery copy fresh ("listen" | "ttl"), when it last applied Firestore's
+    # state, what that cost in reads since boot, and the scan queue.
+    index_mode: str | None = Field(default=None, alias="indexMode")
+    index_synced_at: str | None = Field(default=None, alias="indexSyncedAt")
+    reads: dict[str, int | str | None] | None = None
+    load: dict[str, object] | None = None
 
 
-@router.get("/healthz", response_model=HealthResponse)
+@router.get("/healthz", response_model=HealthResponse, response_model_exclude_none=True)
 def healthz(
     request: Request, settings: Annotated[Settings, Depends(get_settings)]
 ) -> HealthResponse:
@@ -50,11 +57,17 @@ def healthz(
     pipeline = getattr(request.app.state, "pipeline", None)
     if pipeline is not None:
         ids = pipeline.model_ids
+        sync = getattr(pipeline, "sync", None)
+        guard = getattr(request.app.state, "load_guard", None)
         return HealthResponse(
             status="ok",
             index_size=pipeline.index_size,
             pipeline_version=settings.pipeline_version,
             model_ids=ModelIds(detector=ids.detector, embedder=ids.embedder, breed=ids.breed),
+            index_mode=None if sync is None else ("listen" if pipeline.listening else "ttl"),
+            index_synced_at=None if sync is None else sync.synced_at,
+            reads=None if sync is None else sync.as_dict(),
+            load=None if guard is None else guard.as_dict(),
         )
     return HealthResponse(
         status="ok",
