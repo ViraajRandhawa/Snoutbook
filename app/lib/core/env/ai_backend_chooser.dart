@@ -1,0 +1,164 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+
+import 'pi_http_client.dart';
+
+/// Which AI service a request goes to (ADR-0032 § (b)).
+enum AiBackend { primary, fallback }
+
+/// Remembers whether the primary AI service (the Pi on berry) is answering, so
+/// that each scan doesn't pay the Pi's timeout once it is known to be down.
+///
+/// Only the *down* state is remembered; while the Pi answers, every request
+/// tries it first, and the first failure flips the choice to the fallback
+/// (Modal) for [downFor], or for the Pi's own `Retry-After` when it sheds or
+/// drains with a 503. After that the Pi is tried again.
+class AiBackendChooser {
+  AiBackendChooser({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+
+  /// How long a failed Pi stays skipped when it gave no `Retry-After`.
+  static const downFor = Duration(seconds: 60);
+
+  /// Bounds on a `Retry-After` from the Pi: a sub-second value would make every
+  /// scan pay a probe again, and a huge one would strand an app on Modal.
+  static const minDown = Duration(seconds: 10);
+  static const maxDown = Duration(minutes: 5);
+
+  DateTime? _downUntil;
+
+  /// The backend the next request should try first.
+  AiBackend get current {
+    final until = _downUntil;
+    if (until != null && _clock().isBefore(until)) return AiBackend.fallback;
+    return AiBackend.primary;
+  }
+
+  void markUp() => _downUntil = null;
+
+  void markDown({Duration? retryAfter}) {
+    var d = retryAfter ?? downFor;
+    if (d < minDown) d = minDown;
+    if (d > maxDown) d = maxDown;
+    _downUntil = _clock().add(d);
+  }
+
+  /// A Pi answer that sends the request to the fallback: any 5xx, which
+  /// includes its deliberate `503 SERVER_BUSY` / `DRAINING`. Every 4xx is a
+  /// real answer (422 no dog, 401 refresh against the same backend, 403/404
+  /// final), so it is never retried elsewhere.
+  static bool fallsBack(int statusCode) => statusCode >= 500;
+
+  /// Parses `Retry-After` in seconds (the only form the service sends).
+  static Duration? retryAfterOf(Map<String, String> headers) {
+    final v = int.tryParse((headers['retry-after'] ?? '').trim());
+    return v == null || v < 0 ? null : Duration(seconds: v);
+  }
+}
+
+/// An [http.Client] that sends requests addressed to [primaryBase] to the Pi
+/// first and to [fallbackBase] (Modal) when the Pi fails: a connection error, a
+/// timeout, or a 5xx (ADR-0032 § (b)). Requests to any other URL pass through
+/// untouched, and so does everything when no fallback is configured.
+///
+/// The Pi gets a 2 s connect timeout ([newPiHttpClient]) and a total timeout
+/// from [timeoutFor], set from the measured Pi latency (p95 3.4 s per scan, one
+/// more scan queued ahead at most). The fallback keeps the plain client and the
+/// warming backoffs `AiClient` already applies to Modal's cold starts.
+class AiFailoverClient extends http.BaseClient {
+  AiFailoverClient({
+    required this.primaryBase,
+    required this.fallbackBase,
+    required this._chooser,
+    http.Client? primaryClient,
+    http.Client? fallbackClient,
+    this._timeoutFor = AiFailoverClient.timeoutFor,
+  })  : _primary = primaryClient ?? newPiHttpClient(piConnectTimeout),
+        _fallback = fallbackClient ?? http.Client();
+
+  final String primaryBase;
+  final String fallbackBase;
+  final AiBackendChooser _chooser;
+  final http.Client _primary;
+  final http.Client _fallback;
+  final Duration Function(Uri url) _timeoutFor;
+
+  static const piConnectTimeout = Duration(seconds: 2);
+
+  /// `warmUp()`'s health ping: short, since it only decides where to send the
+  /// scan that follows.
+  static const healthTimeout = Duration(milliseconds: 1500);
+
+  /// One scan on the Pi: p95 3.4 s measured, and the service lets at most one
+  /// more wait ahead, so 2 × p95 plus a margin.
+  static const scanTimeout = Duration(seconds: 8);
+
+  /// Breed estimates send several photos and index calls are writes the Pi
+  /// queues behind a scan; ADR-0032 caps every Pi timeout at 10 s.
+  static const otherTimeout = Duration(seconds: 10);
+
+  static Duration timeoutFor(Uri url) {
+    final path = url.path;
+    if (path.endsWith('/v1/healthz')) return healthTimeout;
+    if (path.endsWith('/v1/analyze')) return scanTimeout;
+    return otherTimeout;
+  }
+
+  AiBackend? _lastChoice;
+
+  /// The backend that answered the most recent request (null when it went
+  /// to some other URL or no fallback is configured).
+  AiBackend? get lastChoice => _lastChoice;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final url = request.url.toString();
+    if (fallbackBase.isEmpty || primaryBase.isEmpty || !url.startsWith(primaryBase)) {
+      _lastChoice = null;
+      return _fallback.send(request);
+    }
+    // A request body is a one-shot stream; keep the bytes so the same request
+    // can go to the fallback.
+    final body = await request.finalize().toBytes();
+    final rest = url.substring(primaryBase.length);
+
+    if (_chooser.current == AiBackend.primary) {
+      try {
+        final response = await _primary
+            .send(_copy(request, Uri.parse(url), body))
+            .timeout(_timeoutFor(request.url));
+        if (!AiBackendChooser.fallsBack(response.statusCode)) {
+          _chooser.markUp();
+          _lastChoice = AiBackend.primary;
+          return response;
+        }
+        _chooser.markDown(retryAfter: AiBackendChooser.retryAfterOf(response.headers));
+        unawaited(response.stream.drain<void>().catchError((Object _) {}));
+      } on Exception {
+        // Connection refused or reset, DNS, TLS, the 2 s connect timeout or
+        // the total one. An Error is a bug, not the Pi being away: it escapes.
+        _chooser.markDown();
+      }
+    }
+    _lastChoice = AiBackend.fallback;
+    return _fallback.send(_copy(request, Uri.parse('$fallbackBase$rest'), body));
+  }
+
+  static http.Request _copy(http.BaseRequest from, Uri url, List<int> body) {
+    final to = http.Request(from.method, url)
+      ..headers.addAll(from.headers)
+      ..followRedirects = from.followRedirects
+      ..maxRedirects = from.maxRedirects
+      ..persistentConnection = from.persistentConnection;
+    if (body.isNotEmpty) to.bodyBytes = body;
+    return to;
+  }
+
+  @override
+  void close() {
+    _primary.close();
+    _fallback.close();
+  }
+}

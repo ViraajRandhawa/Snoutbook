@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/env/ai_backend_chooser.dart';
 import '../../core/env/app_env.dart';
 import '../auth/auth_repository.dart';
 import '../dogs/dog.dart';
@@ -548,10 +549,19 @@ class _AiError {
 /// beyond its own dependencies already being overridden (`authRepositoryProvider`
 /// in `main()`), but tests should override this directly with a fake to avoid
 /// exercising `http` at all.
+///
+/// With a fallback configured (ADR-0032: the Pi first, Modal when it fails),
+/// every request goes through [AiFailoverClient], including `warmUp()`'s
+/// health ping, which is what lets a known-down Pi warm Modal instead.
 final aiClientProvider = Provider<AiClient>((ref) {
-  return AiClient(
-    http.Client(),
-    ref.watch(envConfigProvider),
-    ref.watch(authRepositoryProvider),
-  );
+  final env = ref.watch(envConfigProvider);
+  final http.Client client = env.aiFallbackUrl.isEmpty
+      ? http.Client()
+      : AiFailoverClient(
+          primaryBase: env.aiBaseUrl,
+          fallbackBase: env.aiFallbackUrl,
+          chooser: AiBackendChooser(),
+        );
+  ref.onDispose(client.close);
+  return AiClient(client, env, ref.watch(authRepositoryProvider));
 });
