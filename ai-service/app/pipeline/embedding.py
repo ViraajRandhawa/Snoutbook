@@ -169,8 +169,11 @@ class _TimmEmbedder:
         views = [square, ImageOps.mirror(square)] if self.flip_tta else [square]
 
         with self._torch.inference_mode():
-            descriptors = [self._descriptor(self._to_tensor(view)) for view in views]
-            pooled = self._torch.stack(descriptors).mean(dim=0)
+            # Both views in one forward pass: the same vector as two passes (cosine
+            # 1.0 measured on berry, ADR-0034) for less time on a Pi's four cores.
+            batch = self._torch.cat([self._to_tensor(view) for view in views])
+            descriptors = self._descriptor(batch)  # one normalized row per view
+            pooled = descriptors.mean(dim=0, keepdim=True)
             pooled = self._torch.nn.functional.normalize(pooled, dim=1)
         return pooled[0].cpu().numpy().astype("float32")
 

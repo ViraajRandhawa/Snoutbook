@@ -120,7 +120,10 @@ def test_listening_safety_net_rebuild_runs_off_the_scan_path() -> None:
     p.rebuild_index()
     assert p.start_listening()
     store.write_photo_embedding(
-        "d1", "p1", embedding=_vec(0), embedding_model_id=FakeEmbedder.model_id,
+        "d1",
+        "p1",
+        embedding=_vec(0),
+        embedding_model_id=FakeEmbedder.model_id,
         quality=None,  # type: ignore[arg-type]
     )
     p._index_built_at -= 1000  # past the safety-net TTL

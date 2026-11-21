@@ -13,9 +13,11 @@ from __future__ import annotations
 import logging
 import threading
 from collections import defaultdict
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from app.admin.store import AdminStore
 from app.api.schemas import (
@@ -28,6 +30,7 @@ from app.api.schemas import (
     Quality,
 )
 from app.config import Settings
+from app.cpu_policy import ScanCpu, ScanPlan
 from app.errors import InvalidImage, LowQuality, NoDogDetected, NotFound, PipelineError
 from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import ModelIds, canonical_storage_path, decode_image
@@ -48,7 +51,10 @@ from app.search.index import VectorIndex
 from app.search.sync import DogChange, PhotoChange, SyncStats, WatchHandle
 
 if TYPE_CHECKING:
+    import numpy as np
     from PIL.Image import Image
+
+T = TypeVar("T")
 
 logger = logging.getLogger("pawid")
 
@@ -74,8 +80,13 @@ class RealPipeline:
         breed: BreedClassifier,
         index: VectorIndex,
         store: AdminStore,
+        cpu: ScanCpu | None = None,
     ) -> None:
         self._settings = settings
+        # How many cores a scan may use, and whether breed and embed run side by
+        # side (ADR-0034). None, or scan_threads 0, is the plain sequential path.
+        self._cpu = cpu or ScanCpu(settings)
+        self._side: ThreadPoolExecutor | None = None
         self._detector = detector
         self._embedder = embedder
         self._breed = breed
@@ -295,7 +306,17 @@ class RealPipeline:
         client_detection: ClientDetection | None = None,
     ) -> AnalyzeResponse:
         timer = StageTimer()
+        plan = self._plan()
         image = decode_image(image_bytes)
+
+        # Side by side (ADR-0034): the phone's crop is embedded while the breed
+        # pass checks it; a rejected box throws that vector away.
+        early: Future[np.ndarray] | None = None
+
+        def embed_early(crop: Image) -> None:
+            nonlocal early
+            if plan.parallel:
+                early = self._on_side(plan, lambda: self._embed_timed(crop, timer))
 
         # The phone's box first (ADR-0025): accepted, it saves the detector run
         # and the breed pass that checked it doubles as the breed stage. Any doubt
@@ -304,22 +325,31 @@ class RealPipeline:
         accepted: _ClientGate | None = None
         if client_detection is not None:
             if self._settings.trust_client_detection:
-                accepted, client_box = self._client_gate(image, client_detection, timer)
+                accepted, client_box = self._client_gate(
+                    image, client_detection, timer, on_crop=embed_early
+                )
             else:
                 client_box = "disabled"
 
         if accepted is not None:
             crop, quality, primary = accepted.crop, accepted.quality, accepted.primary
         else:
+            if early is not None:
+                early.exception()  # still running on the box we turned down: let it end
+                early = None
             with timer("detect"):
                 detections = self._detector.detect(image)
             crop, quality, primary = gate(image, detections, self._settings)  # may raise typed 422
 
-        with timer("embed"):
-            vector = self._embedder.embed(crop)
         if accepted is not None:
+            vector = early.result() if early is not None else self._embed_timed(crop, timer)
             breed_block = self._breed_from_raw(accepted.raw_probs)
+        elif plan.parallel:
+            side = self._on_side(plan, lambda: self._safe_breed(crop, timer))
+            vector = self._embed_timed(crop, timer)
+            breed_block = side.result()
         else:
+            vector = self._embed_timed(crop, timer)
             breed_block = self._safe_breed(crop, timer)
 
         scan_breed = _scan_breed(breed_block)
@@ -423,6 +453,7 @@ class RealPipeline:
         survives does the gate's own typed rejection propagate, so the app can
         show the same targeted retake tip a scan would.
         """
+        self._plan()  # threads only: this route runs one model
         timer = StageTimer()
         totals: dict[int, float] = defaultdict(float)
         used = 0
@@ -507,6 +538,7 @@ class RealPipeline:
         detections = self._detector.detect(image)
         crop, quality, _primary = gate(image, detections, self._settings)  # may raise typed 422
 
+        self._plan()
         vector = self._embedder.embed(crop)
         # Firestore write is canonical (ADR-0007): persist before touching the index.
         self._store.write_photo_embedding(
@@ -556,13 +588,20 @@ class RealPipeline:
     # -- helpers --------------------------------------------------------------
 
     def _client_gate(
-        self, image: Image, client: ClientDetection, timer: StageTimer
+        self,
+        image: Image,
+        client: ClientDetection,
+        timer: StageTimer,
+        on_crop: Callable[[Image], None] | None = None,
     ) -> tuple[_ClientGate | None, str]:
-        """Gate the phone's box; (None, why) whenever the server should look itself."""
+        """Gate the phone's box; (None, why) whenever the server should look itself.
+        ``on_crop`` sees the crop once it passes the geometry gate, before breed."""
         try:
             crop, quality, primary = gate_client_box(image, client, self._settings)
         except LowQuality as rejection:
             return None, f"gate:{rejection.reason}"
+        if on_crop is not None:
+            on_crop(crop)
         try:
             with timer("breed"):
                 raw, dog_mass = probs_with_dog_mass(self._breed, crop)
@@ -574,6 +613,28 @@ class RealPipeline:
         if dog_mass < self._settings.client_box_min_dog_mass:
             return None, "low_dog_mass"
         return _ClientGate(crop, quality, primary, raw), "accepted"
+
+    # -- CPU (ADR-0034) ----------------------------------------------------------
+
+    def _plan(self) -> ScanPlan:
+        """This request's CPU settings, applied to the calling thread."""
+        plan = self._cpu.plan()
+        self._cpu.threads_here(plan.threads)
+        return plan
+
+    def _on_side(self, plan: ScanPlan, fn: Callable[[], T]) -> Future[T]:
+        if self._side is None:
+            self._side = ThreadPoolExecutor(1, thread_name_prefix="scan-side")
+
+        def run() -> T:
+            self._cpu.threads_here(plan.threads)
+            return fn()
+
+        return self._side.submit(run)
+
+    def _embed_timed(self, crop: Image, timer: StageTimer) -> np.ndarray:
+        with timer("embed"):
+            return self._embedder.embed(crop)
 
     def _breed_from_raw(self, raw: dict[int, float]) -> Breed | None:
         try:
