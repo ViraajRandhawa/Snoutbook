@@ -71,6 +71,9 @@ class _FakeDogRepository implements DogRepository {
       required Uint8List photo,
       required KeyFrame frame}) async {}
   @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {}
+  @override
   Future<void> archiveDog(String dogId) async {}
   @override
   Future<void> restoreDog(String dogId) async {}

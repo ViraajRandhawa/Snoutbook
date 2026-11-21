@@ -25,7 +25,7 @@ void main() {
 
     // A 2:1 photo in a 4:3 frame: full height, two thirds of the width.
     expect(initial.w, closeTo(2 / 3, 1e-9));
-    await tester.drag(find.byType(InteractiveViewer), const Offset(-100, 0));
+    await tester.drag(find.byType(KeyPhotoFramer), const Offset(-100, 0));
     await tester.pumpAndSettle();
 
     expect(last, isNotNull);
@@ -33,5 +33,64 @@ void main() {
     expect(last!.y, 0);
     expect(last!.w, closeTo(initial.w, 1e-6));
     expect(last!.x + last!.w, lessThanOrEqualTo(1 + 1e-9));
+  })
+  testWidgets('a portrait photo gets a portrait window, the rest dimmed',
+      (tester) async {
+    final bytes = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 300, height: 600)));
+    final initial = KeyFrame.around(300, 600);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: Scaffold(
+        body: Center(
+          child: KeyPhotoFramer(
+              bytes: bytes, initial: initial, onChanged: (_) {}),
+        ),
+      ),
+    ));
+
+    // A 1:2 photo in a 3:4 frame: full width, two thirds of the height.
+    expect(initial.w, closeTo(1, 1e-9));
+    expect(initial.h, closeTo(2 / 3, 1e-9));
+    // The photo is drawn past the window: taller than the window itself.
+    final photo = tester.getSize(find.byType(Image));
+    final stage = tester.getSize(find.byType(KeyPhotoFramer));
+    expect(photo.height, greaterThan(stage.height - 2 * KeyPhotoFramer.endMargin));
+  });
+
+  testWidgets('pinching in zooms the frame, and it never leaves the photo',
+      (tester) async {
+    final bytes = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 400, height: 300)));
+    KeyFrame? last;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: Scaffold(
+        body: Center(
+          child: KeyPhotoFramer(
+              bytes: bytes,
+              initial: KeyFrame.around(400, 300),
+              onChanged: (f) => last = f),
+        ),
+      ),
+    ));
+    final centre = tester.getCenter(find.byType(KeyPhotoFramer));
+    final a = await tester.startGesture(centre - const Offset(20, 0));
+    final b = await tester.startGesture(centre + const Offset(20, 0),
+        pointer: 2);
+    await tester.pump();
+    await a.moveBy(const Offset(-60, 0));
+    await b.moveBy(const Offset(60, 0));
+    await tester.pump();
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+
+    expect(last, isNotNull);
+    expect(last!.w, lessThan(0.6));
+    // Still 4:3 in pixels, which on a 4:3 photo is the same fraction each way.
+    expect(last!.h / last!.w, closeTo(1, 1e-6));
+    expect(last!.x + last!.w, lessThanOrEqualTo(1 + 1e-9));
+    expect(last!.y + last!.h, lessThanOrEqualTo(1 + 1e-9));
   });
 }

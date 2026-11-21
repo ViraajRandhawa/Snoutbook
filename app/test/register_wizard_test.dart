@@ -156,6 +156,9 @@ class _FakeDogRepository implements DogRepository {
       required Uint8List photo,
       required KeyFrame frame}) async {}
   @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {}
+  @override
   Future<void> archiveDog(String dogId) async {}
   @override
   Future<void> restoreDog(String dogId) async {}
@@ -737,13 +740,13 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('tapping a photo makes it the key photo, saved first',
+    testWidgets('"Make key" makes a photo the key photo, saved first',
         (tester) async {
       final repo = _FakeDogRepository();
       await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
       await toConfirm(tester, 'Fofo', onPhotos: () async {
         expect(find.text('KEY'), findsOneWidget);
-        await tester.tap(find.bySemanticsLabel(RegExp(r'^Photo 3')));
+        await tester.tap(find.bySemanticsLabel('Make photo 3 the key photo'));
         await tester.pumpAndSettle();
         expect(find.bySemanticsLabel(RegExp(r'^Photo 3, key photo')),
             findsOneWidget);
@@ -757,6 +760,29 @@ void main() {
       // An 8 px square photo: the widest 4:3 frame, centred.
       expect(draft.keyFrame,
           const KeyFrame(x: 0, y: 0.125, w: 1, h: 0.75));
+    });
+
+    testWidgets('tapping any photo frames it, and the key photo stays',
+        (tester) async {
+      final repo = _FakeDogRepository();
+      await pump(tester, app(repo, where: _PinHere(), gallery: pickTwo));
+      await toConfirm(tester, 'Fofo', onPhotos: () async {
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^Photo 2')));
+        await tester.pumpAndSettle();
+        expect(find.text('Frame the photo'), findsOneWidget);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp(r'^Photo 1, key photo')),
+            findsOneWidget);
+      });
+      await tester.tap(find.text('Register'));
+      await tester.pumpAndSettle();
+
+      // Every photo is saved with its frame, key photo first.
+      final draft = repo.registered.single;
+      expect(draft.photoFrames, hasLength(3));
+      expect(draft.photoFrames, everyElement(isNotNull));
+      expect(draft.photoFrames.first, draft.keyFrame);
     });
 
     testWidgets('a photo the phone thinks shows no dog is flagged, and kept',
@@ -846,27 +872,42 @@ void main() {
       }
       wizard().setKeyPhoto(2);
       const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
-      wizard().setKeyFrame(framed);
+      wizard().setFrame(2, framed);
       wizard().removeBodyPhoto(0);
       expect(state().keyIndex, 1);
-      expect(state().keyFrame, framed);
+      expect(state().setFrameOf(1), framed);
       expect(state().toDraft().bodyPhotos.first, _fakePhoto(2));
       expect(state().toDraft().keyFrame, framed);
 
       // Removing the key photo itself falls back to the first, unframed.
       wizard().removeBodyPhoto(1);
       expect(state().keyIndex, 0);
-      expect(state().keyFrame, isNull);
+      expect(state().setFrameOf(0), isNull);
+      expect(state().frames, hasLength(1));
       expect(state().photoChecks, hasLength(1));
     });
 
-    test('choosing another key photo drops the old frame', () {
+    test('choosing another key photo keeps every frame', () {
       wizard().addBodyPhoto(_fakePhoto(1));
       wizard().addBodyPhoto(_fakePhoto(2));
-      wizard().setKeyFrame(const KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375));
+      const framed = KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375);
+      wizard().setFrame(0, framed);
       wizard().setKeyPhoto(1);
-      expect(state().keyFrame, isNull);
-      expect(state().toDraft().bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
+      expect(state().setFrameOf(0), framed);
+      final draft = state().toDraft();
+      expect(draft.bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
+      // Frames follow their photos into the key-first order.
+      expect(draft.photoFrames[1], framed);
+      expect(draft.keyFrame, draft.photoFrames[0]);
+    });
+
+    test('the Add dog tab reset empties the wizard', () {
+      wizard().addBodyPhoto(_fakePhoto(1));
+      wizard().setName('Laddu');
+      container.invalidate(registerWizardProvider);
+      expect(state().bodyPhotos, isEmpty);
+      expect(state().name, isEmpty);
+      expect(state().step, WizardStep.photos);
     });
   });
 }

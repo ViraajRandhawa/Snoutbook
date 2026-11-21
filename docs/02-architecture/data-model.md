@@ -64,11 +64,12 @@ One document per body/face **or** nose photo.
 | `storagePath` | string | e.g. `dogs/{dogId}/photos/{photoId}.jpg` (nose: `dogs/{dogId}/nose/…`). **TD-BETA-PHOTO:** until Cloud Storage is provisioned (billing-gated), docs instead carry `inlineData` (base64 JPEG ≤ 900 KB, F-004-normalized) — rules require exactly one of the two |
 | `uploadedBy` | string | userId |
 | `createdAt` | timestamp | server-set |
+| `crop` | map? | `{x, y, w, h}`, numbers 0..1, same shape as the dog's `keyPhotoCrop`: how this photo is framed (4:3 landscape, 3:4 portrait). The profile shows each photo at this frame. Set at registration for every photo; the registrant may re-frame any photo later (round 5). On the key photo it equals `keyPhotoCrop`. Absent = centred |
 | `embedding` | array\<number\>? | L2-normalized vector; **only** on `body`/`face` after indexing; dimension per `embeddingModelId` |
 | `embeddingModelId` | string? | e.g. `megadesc-t-v1` — ties every vector to a [Model Registry](../03-ai/model-registry.md) row; mixed-model vectors must never be compared |
 | `quality` | map? | `{ dogConfidence: number, bboxArea: number, sharpness: number }` from the [quality gate](../03-ai/identification-pipeline.md#stage-1--detection--quality-gate) |
 
-**Writes:** create by the dog's registrant; `embedding*`/`quality` by AI service only. **Reads:** public (nose photos too — they're dog biometrics, not user data).
+**Writes:** create by the dog's registrant; the registrant may later update `crop` and nothing else; `embedding*`/`quality` by AI service only. **Reads:** public (nose photos too — they're dog biometrics, not user data).
 
 ## scans/{scanId}
 

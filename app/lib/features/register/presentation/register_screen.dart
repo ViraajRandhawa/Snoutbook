@@ -9,8 +9,10 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
+import '../../../core/images/key_frame.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
+import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/key_photo_framer.dart';
@@ -35,16 +37,9 @@ class RegisterScreen extends ConsumerWidget {
     final controller = ref.read(registerWizardProvider.notifier);
     final submitting = ref.watch(registerControllerProvider).isLoading;
 
-    final stepIndex = WizardStep.values.indexOf(wizard.step);
-    final stepTitle = switch (wizard.step) {
-      WizardStep.photos => 'Photos',
-      WizardStep.details => 'Details',
-      WizardStep.confirm => 'Confirm',
-    };
-
     return Scaffold(
       appBar: AppBar(
-        title: Text('Register · $stepTitle'),
+        title: const Text('Add a dog'),
         leading: BackButton(
           onPressed: () {
             if (wizard.step == WizardStep.photos) {
@@ -65,12 +60,8 @@ class RegisterScreen extends ConsumerWidget {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: LinearProgressIndicator(
-                value: (stepIndex + 1) / WizardStep.values.length,
-                borderRadius: BorderRadius.circular(4),
-                backgroundColor: context.snout.grid,
-              ),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: _StepTrack(step: wizard.step),
             ),
             Expanded(
               child: switch (wizard.step) {
@@ -94,6 +85,148 @@ class RegisterScreen extends ConsumerWidget {
                   ),
                   child: const Text('Next'),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The wizard's three steps as a notebook's section tabs: done ones ticked in
+/// ink, the current one highlighted, the rest still to come. Then the step's
+/// own heading.
+class _StepTrack extends StatelessWidget {
+  const _StepTrack({required this.step});
+
+  final WizardStep step;
+
+  static const _labels = ['Photos', 'Details', 'Check'];
+  static const _headings = [
+    'Show us the dog',
+    'Tell us about them',
+    'One last look',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = context.snout;
+    final at = WizardStep.values.indexOf(step);
+    final label = theme.textTheme.labelSmall;
+    return Semantics(
+      container: true,
+      label: 'Step ${at + 1} of 3, ${_labels[at]}',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                for (var i = 0; i < _labels.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          height: 3,
+                          color: i <= at ? t.ink : t.rule,
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (i < at) ...[
+                              Icon(PhosphorIcons.check(),
+                                  size: 14, color: t.ink),
+                              const SizedBox(width: 4),
+                            ],
+                            Flexible(
+                              child: i == at
+                                  ? HighlighterMark(
+                                      child: Text(
+                                          '${i + 1} ${_labels[i]}'.toUpperCase(),
+                                          style: label?.copyWith(color: t.ink)),
+                                    )
+                                  : Text('${i + 1} ${_labels[i]}'.toUpperCase(),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: label?.copyWith(
+                                          color: i < at ? t.ink : t.inkMuted)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: AppSpace.m),
+            Text(_headings[at], style: theme.textTheme.headlineSmall),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A section of the details page, the way a notebook entry is laid out: a
+/// small capitals label over an ink rule, then its fields.
+class _Section extends StatelessWidget {
+  const _Section({required this.label, required this.children});
+
+  final String label;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(label.toUpperCase(),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: t.ink)),
+          ),
+          const SizedBox(height: 4),
+          Container(height: 1, color: t.ink),
+          const SizedBox(height: AppSpace.m),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// [photo] at its frame's shape, as the profile will show it, taped into the
+/// notebook. At most [maxHeight] tall.
+class _FramedKey extends StatelessWidget {
+  const _FramedKey({required this.photo, required this.frame, this.maxHeight = 260});
+
+  final Uint8List photo;
+  final KeyFrame? frame;
+  final double maxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = jpegSize(photo);
+    final f = frame;
+    final aspect = size == null || f == null
+        ? 4 / 3
+        : f.w * size.width / (f.h * size.height);
+    return Center(
+      child: TapedPhoto(
+        photo: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: AspectRatio(
+            aspectRatio: aspect,
+            child: FramedPhoto(bytes: photo, frame: f),
+          ),
         ),
       ),
     );
@@ -183,17 +316,17 @@ class _PhotosStep extends ConsumerWidget {
     }
   }
 
-  Future<void> _frameKey(BuildContext context, WidgetRef ref) async {
+  /// Frames photo [i]. Any photo can be framed; which one is the key photo
+  /// is a separate choice.
+  Future<void> _frame(BuildContext context, WidgetRef ref, int i) async {
     final wizard = ref.read(registerWizardProvider);
-    final current = wizard.effectiveKeyFrame;
-    if (current == null) return;
-    final fallback = wizard.copyWith(resetKeyFrame: true).effectiveKeyFrame!;
+    final current = wizard.frameOf(i);
+    final fallback = wizard.defaultFrameOf(i);
+    if (current == null || fallback == null) return;
     final frame = await showKeyPhotoFramer(context,
-        bytes: wizard.bodyPhotos[wizard.keyIndex],
-        initial: current,
-        fallback: fallback);
+        bytes: wizard.bodyPhotos[i], initial: current, fallback: fallback);
     if (frame != null && context.mounted) {
-      ref.read(registerWizardProvider.notifier).setKeyFrame(frame);
+      ref.read(registerWizardProvider.notifier).setFrame(i, frame);
     }
   }
 
@@ -210,31 +343,67 @@ class _PhotosStep extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final t = context.snout;
     final wizard = ref.watch(registerWizardProvider);
+    final photos = wizard.bodyPhotos;
+    final flagged = [
+      for (var i = 0; i < photos.length; i++)
+        if (wizard.checkOf(i)?.isRejection ?? false) i + 1,
+    ];
+    final muted =
+        theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted, height: 1.4);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       children: [
-        Text(
-          'Add 2–5 clear photos of them: whole body, face and any markings.',
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: context.snout.inkMuted, height: 1.4),
-        ),
-        const SizedBox(height: AppSpace.l),
-        _PhotoGrid(
-          wizard: wizard,
-          onRemove: (i) =>
-              ref.read(registerWizardProvider.notifier).removeBodyPhoto(i),
-          onTap: (i) => i == wizard.keyIndex
-              ? _frameKey(context, ref)
-              : ref.read(registerWizardProvider.notifier).setKeyPhoto(i),
-        ),
-        if (wizard.bodyPhotos.isNotEmpty) ...[
+        Text('2 to 5 photos: the whole dog, the face, any markings.',
+            style: muted),
+        const SizedBox(height: AppSpace.m),
+        if (photos.isEmpty)
+          const _EmptyAlbum()
+        else ...[
+          Semantics(
+            button: true,
+            label: 'Key photo, as the profile shows it',
+            hint: 'Frame it',
+            child: GestureDetector(
+              onTap: () => _frame(context, ref, wizard.keyIndex),
+              child: _FramedKey(
+                  photo: photos[wizard.keyIndex],
+                  frame: wizard.effectiveKeyFrame),
+            ),
+          ),
           const SizedBox(height: AppSpace.s),
-          _KeyPhotoNote(wizard: wizard, onFrame: () => _frameKey(context, ref)),
+          _PhotoGrid(
+            wizard: wizard,
+            onRemove: (i) =>
+                ref.read(registerWizardProvider.notifier).removeBodyPhoto(i),
+            onFrame: (i) => _frame(context, ref, i),
+            onMakeKey: (i) =>
+                ref.read(registerWizardProvider.notifier).setKeyPhoto(i),
+          ),
+          const SizedBox(height: AppSpace.s),
+          Text(
+            photos.length > 1
+                ? 'Tap a photo to frame it. The key photo is the one people '
+                    'see first.'
+                : 'Tap the photo to frame it.',
+            style: muted,
+          ),
+          if (flagged.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.s),
+            Text(
+              flagged.length == 1
+                  ? 'Photo ${flagged.single} may not show the dog clearly. '
+                      'Keep it or swap it.'
+                  : 'Photos ${flagged.join(', ')} may not show the dog '
+                      'clearly. Keep them or swap them.',
+              style: muted?.copyWith(color: t.redPencil),
+            ),
+          ],
         ],
         const SizedBox(height: AppSpace.m),
-        if (wizard.bodyPhotos.length < WizardState.maxBodyPhotos)
+        if (photos.length < WizardState.maxBodyPhotos)
           Row(
             children: [
               Expanded(
@@ -261,61 +430,62 @@ class _PhotosStep extends ConsumerWidget {
   }
 }
 
-/// Says which photo is the key photo and how to change it, and flags any
-/// photo the phone thinks shows no dog (ADR-0025). Flagged photos can stay:
-/// the phone can be wrong, and the server judges again.
-class _KeyPhotoNote extends StatelessWidget {
-  const _KeyPhotoNote({required this.wizard, required this.onFrame});
-
-  final WizardState wizard;
-  final VoidCallback onFrame;
+/// The empty page before any photo: an album's four photo corners waiting
+/// for one.
+class _EmptyAlbum extends StatelessWidget {
+  const _EmptyAlbum();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final t = context.snout;
-    final flagged = [
-      for (var i = 0; i < wizard.bodyPhotos.length; i++)
-        if (wizard.checkOf(i)?.isRejection ?? false) i + 1,
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                wizard.bodyPhotos.length > 1
-                    ? 'The key photo is the one people see first. Tap another '
-                        'photo to use it instead.'
-                    : 'This is the photo people see first.',
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: t.inkMuted, height: 1.4),
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton.icon(
-              onPressed: onFrame,
-              icon: Icon(PhosphorIcons.crosshair()),
-              label: const Text('Frame it'),
-            ),
-          ],
-        ),
-        if (flagged.isNotEmpty) ...[
-          const SizedBox(height: AppSpace.s),
-          Text(
-            flagged.length == 1
-                ? 'Photo ${flagged.single} may not show the dog clearly. You '
-                    'can keep it or swap it for another.'
-                : 'Photos ${flagged.join(', ')} may not show the dog clearly. '
-                    'You can keep them or swap them for others.',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: t.redPencil, height: 1.4),
+    return AspectRatio(
+      aspectRatio: 4 / 3,
+      child: CustomPaint(
+        painter: _PhotoCornersPainter(color: t.ink, fill: t.raised),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(PhosphorIcons.dog(), size: 44, color: t.inkMuted),
+              const SizedBox(height: 8),
+              Text('Add a photo',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: t.inkMuted)),
+            ],
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
+}
+
+class _PhotoCornersPainter extends CustomPainter {
+  _PhotoCornersPainter({required this.color, required this.fill});
+
+  final Color color;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
+    final corner = Paint()..color = color;
+    const c = 22.0;
+    final w = size.width, h = size.height;
+    for (final pts in [
+      [Offset.zero, const Offset(c, 0), const Offset(0, c)],
+      [Offset(w, 0), Offset(w - c, 0), Offset(w, c)],
+      [Offset(0, h), Offset(c, h), Offset(0, h - c)],
+      [Offset(w, h), Offset(w - c, h), Offset(w, h - c)],
+    ]) {
+      canvas.drawPath(Path()..addPolygon(pts, true), corner);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PhotoCornersPainter old) =>
+      old.color != color || old.fill != fill;
 }
 
 String? _verdictLabel(DogCheck? check) => switch (check?.verdict) {
@@ -325,113 +495,128 @@ String? _verdictLabel(DogCheck? check) => switch (check?.verdict) {
       _ => null,
     };
 
+/// Every photo, each as it's framed. Tapping a photo frames it; the strip
+/// under it picks the key photo, a separate choice.
 class _PhotoGrid extends StatelessWidget {
-  const _PhotoGrid(
-      {required this.wizard, required this.onRemove, required this.onTap});
+  const _PhotoGrid({
+    required this.wizard,
+    required this.onRemove,
+    required this.onFrame,
+    required this.onMakeKey,
+  });
 
   final WizardState wizard;
   final void Function(int) onRemove;
-  final void Function(int) onTap;
+  final void Function(int) onFrame;
+  final void Function(int) onMakeKey;
+
+  static const _strip = 40.0;
 
   @override
   Widget build(BuildContext context) {
     final photos = wizard.bodyPhotos;
     final t = context.snout;
     final label = Theme.of(context).textTheme.labelSmall;
-    if (photos.isEmpty) {
-      final theme = Theme.of(context);
-      return AspectRatio(
-        aspectRatio: 4 / 3,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.snout.raised,
-            border: Border.all(color: context.snout.rule),
-            borderRadius: BorderRadius.circular(2),
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIcons.dog(), size: 44, color: context.snout.inkMuted),
-                const SizedBox(height: 8),
-                Text('Add a photo',
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: context.snout.inkMuted)),
-              ],
-            ),
-          ),
+    return LayoutBuilder(builder: (context, box) {
+      final tile = (box.maxWidth - 16) / 3;
+      return GridView(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          mainAxisExtent: tile + _strip,
         ),
-      );
-    }
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      children: [
-        for (var i = 0; i < photos.length; i++)
-          Semantics(
-            button: true,
-            label: [
-              'Photo ${i + 1}',
-              if (i == wizard.keyIndex) 'key photo',
-              if (_verdictLabel(wizard.checkOf(i)) case final v?)
-                v.toLowerCase().replaceAll('?', ''),
-            ].join(', '),
-            hint: i == wizard.keyIndex ? 'Frame it' : 'Make it the key photo',
-            child: GestureDetector(
-              onTap: () => onTap(i),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: i == wizard.keyIndex
-                        ? FramedPhoto(
-                            bytes: photos[i],
-                            frame: wizard.effectiveKeyFrame)
-                        : Image.memory(photos[i], fit: BoxFit.cover),
-                  ),
-                  if (i == wizard.keyIndex ||
-                      _verdictLabel(wizard.checkOf(i)) != null)
-                    IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: i == wizard.keyIndex ? t.ink : t.redPencil,
-                            width: i == wizard.keyIndex ? 2.5 : 1.5,
-                          ),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    left: 4,
-                    bottom: 4,
-                    child: ExcludeSemantics(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          for (var i = 0; i < photos.length; i++)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    label: [
+                      'Photo ${i + 1}',
+                      if (i == wizard.keyIndex) 'key photo',
+                      if (_verdictLabel(wizard.checkOf(i)) case final v?)
+                        v.toLowerCase().replaceAll('?', ''),
+                    ].join(', '),
+                    hint: 'Frame it',
+                    child: GestureDetector(
+                      onTap: () => onFrame(i),
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: FramedPhoto(
+                                bytes: photos[i], frame: wizard.frameOf(i)),
+                          ),
+                          if (i == wizard.keyIndex ||
+                              _verdictLabel(wizard.checkOf(i)) != null)
+                            IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: i == wizard.keyIndex
+                                        ? t.ink
+                                        : t.redPencil,
+                                    width: i == wizard.keyIndex ? 2.5 : 1.5,
+                                  ),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
                           if (_verdictLabel(wizard.checkOf(i)) case final v?)
-                            _TileTag(text: v, color: t.redPencil, label: label),
-                          if (i == wizard.keyIndex)
-                            _TileTag(text: 'KEY', color: t.ink, label: label),
+                            Positioned(
+                              left: 4,
+                              bottom: 4,
+                              child: ExcludeSemantics(
+                                child: _TileTag(
+                                    text: v, color: t.redPencil, label: label),
+                              ),
+                            ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: _RemoveBadge(onTap: () => onRemove(i)),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: _RemoveBadge(onTap: () => onRemove(i)),
-                  ),
-                ],
-              ),
+                ),
+                SizedBox(
+                  height: _strip,
+                  child: i == wizard.keyIndex
+                      ? Center(
+                          child: ExcludeSemantics(
+                            child: _TileTag(
+                                text: 'KEY', color: t.ink, label: label),
+                          ),
+                        )
+                      : Semantics(
+                          container: true,
+                          button: true,
+                          label: 'Make photo ${i + 1} the key photo',
+                          excludeSemantics: true,
+                          child: TextButton(
+                            onPressed: () => onMakeKey(i),
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(0, _strip),
+                            ),
+                            child: const Text('Make key'),
+                          ),
+                        ),
+                ),
+              ],
             ),
-          ),
-      ],
-    );
+        ],
+      );
+    });
   }
 }
 
@@ -506,7 +691,6 @@ class _DetailsStep extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final wizard = ref.watch(registerWizardProvider);
     final controller = ref.read(registerWizardProvider.notifier);
 
@@ -517,6 +701,7 @@ class _DetailsStep extends ConsumerWidget {
       child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _Section(label: 'The basics', children: [
         TextFormField(
           initialValue: wizard.name,
           textCapitalization: TextCapitalization.words,
@@ -535,14 +720,12 @@ class _DetailsStep extends ConsumerWidget {
           options: const {'street': 'Street dog', 'pet': 'Pet'},
           onChanged: (v) => controller.setKind(DogKind.parse(v)!),
         ),
-        const SizedBox(height: AppSpace.m),
-        if (wizard.kind != null) ...[
-          Text(
-            'WHERE ${wizard.name.trim().isEmpty ? 'THE DOG' : wizard.name.trim().toUpperCase()} LIVES *',
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: context.snout.inkMuted),
-          ),
-          const SizedBox(height: 8),
+        ]),
+        if (wizard.kind != null)
+          _Section(
+            label:
+                'Where ${wizard.name.trim().isEmpty ? 'the dog' : wizard.name.trim()} lives *',
+            children: [
           LocationPicker(
             kind: wizard.kind!,
             dogName: wizard.name,
@@ -557,8 +740,8 @@ class _DetailsStep extends ConsumerWidget {
               ready: p.ready,
             ),
           ),
-          const SizedBox(height: AppSpace.m),
-        ],
+        ]),
+        _Section(label: 'What they’re like', children: [
         ChoiceField(
           label: 'Sex',
           value: wizard.sex,
@@ -612,11 +795,8 @@ class _DetailsStep extends ConsumerWidget {
           photosUsed: wizard.breedSuggestion?.photosUsed,
           onChanged: controller.setBreedLabel,
         ),
-        const SizedBox(height: AppSpace.m),
-        Text('TEMPERAMENT',
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: context.snout.inkMuted)),
-        const SizedBox(height: 8),
+        ]),
+        _Section(label: 'Temperament', children: [
         Wrap(
           spacing: 8,
           runSpacing: 4,
@@ -629,7 +809,8 @@ class _DetailsStep extends ConsumerWidget {
               ),
           ],
         ),
-        const SizedBox(height: AppSpace.m),
+        ]),
+        _Section(label: 'Notes', children: [
         TextFormField(
           initialValue: wizard.notes,
           maxLength: 280,
@@ -641,6 +822,7 @@ class _DetailsStep extends ConsumerWidget {
           ),
           onChanged: controller.setNotes,
         ),
+        ]),
       ],
       ),
     );
@@ -686,9 +868,24 @@ class _ConfirmStep extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpace.m),
         ],
+        _FramedKey(
+            photo: wizard.bodyPhotos[wizard.keyIndex],
+            frame: wizard.effectiveKeyFrame,
+            maxHeight: 220),
+        const SizedBox(height: AppSpace.s),
+        EntryLine(parts: [
+          'New entry',
+          if (wizard.kind != null) kindLabel(wizard.kind!),
+        ]),
+        const SizedBox(height: 4),
         Text(wizard.name.trim(), style: theme.textTheme.displaySmall),
         const SizedBox(height: AppSpace.m),
-        _FilingStrip(photos: wizard.bodyPhotos, progress: progress),
+        // Key photo first: the order they're saved in.
+        _FilingStrip(photos: [
+          wizard.bodyPhotos[wizard.keyIndex],
+          for (var i = 0; i < wizard.bodyPhotos.length; i++)
+            if (i != wizard.keyIndex) wizard.bodyPhotos[i],
+        ], progress: progress),
         const SizedBox(height: AppSpace.m),
         Ledger(rows: [
           if (wizard.kind != null)

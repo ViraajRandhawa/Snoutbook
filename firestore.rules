@@ -235,6 +235,19 @@ service cloud.firestore {
       match /photos/{photoId} {
         allow read: if dogVisible(dogId);
 
+        // How this photo is framed (round 5: every photo can be framed, the
+        // key photo's frame is also copied to the dog's keyPhotoCrop). Same
+        // shape as keyPhotoCrop: fractions of the photo, top-left origin.
+        function validPhotoCrop(d) {
+          return !('crop' in d)
+                 || (d.crop is map
+                     && d.crop.keys().hasOnly(['x', 'y', 'w', 'h'])
+                     && d.crop.keys().hasAll(['x', 'y', 'w', 'h'])
+                     && frac(d.crop.x) && frac(d.crop.y)
+                     && frac(d.crop.w) && frac(d.crop.h)
+                     && d.crop.w > 0 && d.crop.h > 0);
+        }
+
         // Only the dog's registrant adds photos. getAfter(), not get(): the
         // registration wizard commits the dog doc and its photo docs in ONE
         // batch (atomic completion, F003-T5), so the dog doc may not exist
@@ -247,7 +260,8 @@ service cloud.firestore {
                            .data.registeredBy == request.auth.uid
                       && request.resource.data.keys().hasOnly(
                            ['type', 'uploadedBy', 'createdAt', 'inlineData',
-                            'storagePath'])
+                            'storagePath', 'crop'])
+                      && validPhotoCrop(request.resource.data)
                       && request.resource.data.type in ['body', 'face', 'nose']
                       && request.resource.data.uploadedBy == request.auth.uid
                       && request.resource.data.createdAt == request.time
@@ -258,8 +272,15 @@ service cloud.firestore {
                       && optStr(request.resource.data, 'inlineData', 900000)
                       && optStr(request.resource.data, 'storagePath', 256);
 
-        // Photos are immutable to clients: embeddings/quality land via Admin.
-        allow update: if false;
+        // Photos are immutable to clients except for their frame: the
+        // registrant may re-frame a photo. Embeddings/quality land via Admin.
+        allow update: if signedIn()
+                      && get(/databases/$(database)/documents/dogs/$(dogId))
+                           .data.registeredBy == request.auth.uid
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['crop'])
+                      && 'crop' in request.resource.data
+                      && validPhotoCrop(request.resource.data);
 
         // Registrant may remove a photo (retake from the profile's edit mode).
         allow delete: if signedIn()

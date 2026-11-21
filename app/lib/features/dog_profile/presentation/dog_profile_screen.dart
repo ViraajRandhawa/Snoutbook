@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -305,30 +306,63 @@ class _GalleryState extends ConsumerState<_Gallery> {
         .addBodyPhotos(widget.dog.id, [bytes], uploadedBy: me.uid);
   }
 
-  /// Frames [doc] and makes it the key photo. The frame starts where it was
-  /// (the key photo) or on the dog's face (another photo, ADR-0025).
+  /// The frame [doc] has now: its own, else (the key photo of a dog from
+  /// before every photo had one) the dog's key frame.
+  KeyFrame? _frameOf(DogPhotoDoc doc, {required bool isKey}) =>
+      doc.frame ?? (isKey ? widget.dog.keyFrame : null);
+
+  /// The largest frame of [bytes]' orientation centred on the dog's face
+  /// (ADR-0025), or the middle when the phone finds none.
+  Future<KeyFrame?> _defaultFrame(Uint8List bytes) async {
+    final size = jpegSize(bytes);
+    if (size == null) return null;
+    final face = (await ref.read(dogVisionProvider).check(bytes)).face;
+    return KeyFrame.around(size.width, size.height,
+        focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
+  }
+
+  /// Frames [doc], any photo. The key photo's hero is cut again with it.
   Future<void> _frame(DogPhotoDoc doc, {required bool isKey}) async {
     final bytes = base64Decode(doc.inlineData!);
-    final size = jpegSize(bytes);
-    if (size == null) return;
-    final face = (await ref.read(dogVisionProvider).check(bytes)).face;
-    final fallback = KeyFrame.around(size.width, size.height,
-        focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
-    if (!mounted) return;
+    final fallback = await _defaultFrame(bytes);
+    if (fallback == null || !mounted) return;
     final frame = await showKeyPhotoFramer(context,
         bytes: bytes,
-        initial: isKey ? (widget.dog.keyFrame ?? fallback) : fallback,
+        initial: _frameOf(doc, isKey: isKey) ?? fallback,
         fallback: fallback);
     if (frame == null || !mounted) return;
+    final repo = ref.read(dogRepositoryProvider);
+    await _save(() => isKey
+        ? repo.setKeyPhoto(widget.dog.id,
+            photoId: doc.id, photo: bytes, frame: frame)
+        : repo.setPhotoFrame(widget.dog.id, photoId: doc.id, frame: frame));
+  }
+
+  /// Makes [doc] the key photo, with the frame it already has.
+  Future<void> _makeKey(DogPhotoDoc doc) async {
+    final bytes = base64Decode(doc.inlineData!);
+    final frame = doc.frame ?? await _defaultFrame(bytes);
+    if (frame == null || !mounted) return;
+    final saved = await _save(() => ref.read(dogRepositoryProvider).setKeyPhoto(
+        widget.dog.id,
+        photoId: doc.id,
+        photo: bytes,
+        frame: frame));
+    if (saved && _pages.hasClients) _pages.jumpToPage(0);
+  }
+
+  Future<bool> _save(Future<void> Function() write) async {
     try {
-      await ref.read(dogRepositoryProvider).setKeyPhoto(widget.dog.id,
-          photoId: doc.id, photo: bytes, frame: frame);
+      await write();
       ref.invalidate(dogByIdProvider(widget.dog.id));
-      if (_pages.hasClients) _pages.jumpToPage(0);
+      ref.invalidate(dogPhotosProvider(widget.dog.id));
+      return true;
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("The key photo didn't save. Try again.")));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text("That didn't save. Try again.")));
+      }
+      return false;
     }
   }
 
@@ -363,17 +397,20 @@ class _GalleryState extends ConsumerState<_Gallery> {
         ),
       );
     } else {
+      // Each photo at its own frame's shape (portrait or landscape), so the
+      // profile shows exactly what was framed.
       gallery = SizedBox(
-        height: 260,
+        height: 340,
         child: PageView(
           controller: _pages,
           onPageChanged: (i) => setState(() => _page = i),
           children: [
             for (var i = 0; i < bodyPhotos.length; i++)
-              TapedPhoto(
-                photo: SizedBox.expand(
-                  child: _GalleryPhoto(
-                      doc: bodyPhotos[i], frame: i == 0 ? dog.keyFrame : null),
+              Center(
+                child: TapedPhoto(
+                  photo: _GalleryPhoto(
+                      doc: bodyPhotos[i],
+                      frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
                 ),
               ),
           ],
@@ -389,14 +426,20 @@ class _GalleryState extends ConsumerState<_Gallery> {
         gallery,
         if (isRegistrant) ...[
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
             children: [
               if (canFrame)
                 TextButton.icon(
                   onPressed: () => _frame(current!, isKey: page == 0),
                   icon: Icon(PhosphorIcons.crosshair(), size: 18),
-                  label: Text(page == 0 ? 'Frame key photo' : 'Make key photo'),
+                  label: const Text('Frame'),
+                ),
+              if (canFrame && page > 0)
+                TextButton.icon(
+                  onPressed: () => _makeKey(current!),
+                  icon: Icon(PhosphorIcons.checkCircle(), size: 18),
+                  label: const Text('Make key'),
                 ),
               TextButton.icon(
                 onPressed: () => _addPhoto(ImageSource.gallery),
@@ -419,7 +462,8 @@ class _GalleryPhoto extends StatefulWidget {
 
   final DogPhotoDoc doc;
 
-  /// The key photo's frame; null shows the whole photo, cover-fit.
+  /// The photo's frame; null shows the middle of the photo, framed the way
+  /// the framer starts (4:3 landscape, 3:4 portrait).
   final KeyFrame? frame;
 
   @override
@@ -436,6 +480,19 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
 
   static const _broken = _BrokenPhoto();
 
+  /// The inline photo, decoded once per photo doc, not on every swipe.
+  late Uint8List? _bytes = _decode();
+
+  Uint8List? _decode() {
+    final inline = widget.doc.inlineData;
+    if (inline == null) return null;
+    try {
+      return base64Decode(inline);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String>? _resolve() {
     final path = widget.doc.storagePath;
     if (path == null) return null;
@@ -450,25 +507,33 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
     if (oldWidget.doc.storagePath != widget.doc.storagePath) {
       _url = _resolve();
     }
+    if (oldWidget.doc.inlineData != widget.doc.inlineData) _bytes = _decode();
   }
 
   @override
   Widget build(BuildContext context) {
-    final inline = widget.doc.inlineData;
-    if (inline != null && widget.frame != null) {
-      return FramedPhoto(bytes: base64Decode(inline), frame: widget.frame);
-    }
-    if (inline != null) {
-      return Image.memory(
-        base64Decode(inline),
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => _broken,
+    final bytes = _bytes;
+    if (bytes != null) {
+      final size = jpegSize(bytes);
+      if (size == null) {
+        return AspectRatio(
+          aspectRatio: 4 / 3,
+          child: Image.memory(bytes,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _broken),
+        );
+      }
+      final frame =
+          widget.frame ?? KeyFrame.around(size.width, size.height);
+      return AspectRatio(
+        aspectRatio: frame.w * size.width / (frame.h * size.height),
+        child: FramedPhoto(bytes: bytes, frame: frame),
       );
     }
     final url = _url;
-    if (url == null) return _broken;
-    return FutureBuilder<String>(
+    if (url == null) return const AspectRatio(aspectRatio: 4 / 3, child: _broken);
+    return AspectRatio(aspectRatio: 4 / 3, child: FutureBuilder<String>(
       future: url,
       builder: (context, snapshot) {
         // A permanently-failed lookup (deleted object, rules denial, offline)
@@ -489,7 +554,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
           errorBuilder: (_, _, _) => _broken,
         );
       },
-    );
+    ));
   }
 }
 
