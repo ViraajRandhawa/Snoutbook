@@ -113,3 +113,11 @@ def test_healthz_reports_queue(client: TestClient) -> None:
     body = client.get("/v1/healthz").json()
     assert body["load"] == {"inflight": 0, "queued": 0, "shed": {}}
     assert "indexMode" not in body  # stub pipeline keeps no Firestore copy
+
+
+def test_busy_healthz_tells_the_app_early() -> None:
+    app = create_app()
+    app.state.load_guard = _guard(load=3.0, players=1)
+    r = TestClient(app).get("/v1/healthz")
+    assert r.status_code == 503
+    assert r.json()["error"]["detail"] == {"reason": "load_with_players"}

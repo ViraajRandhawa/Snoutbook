@@ -30,10 +30,11 @@ What is true today (build/round3 at 9f26133):
   The listeners apply changes under the index lock.
 - **Freshness:** a dog indexed through either backend can be matched through the other once Firestore delivers the change, which is about a second. A cold Modal container still reads everything at boot, so it is never staler than that.
 - **Cost:** Firestore bills one read per changed document plus the first snapshot. The Pi's steady state is a few reads per registration, not 43,000 a day.
-- **The TTL rebuild stays as a safety net**, controlled by a new setting:
-  - `INDEX_LISTEN=true`: the full rebuild runs only when the listener has reported an error or has been silent past `INDEX_TTL_SECONDS`. That is 21,600 s (6 h) on the Pi. Modal keeps its 120 s, because its containers live for minutes and reconnecting a listener after a gap is the only extra cost.
-  - When a listener errors, the process falls back to the 120 s TTL rebuild until the listener reconnects. The pre-ADR behaviour is therefore the floor, never worse.
+- **The TTL rebuild stays as a safety net**, controlled by new settings:
+  - `INDEX_LISTEN=true` (berry): while both listeners are alive, the full rebuild runs every `INDEX_LISTEN_TTL_SECONDS`, 21,600 s (6 h). Modal keeps `INDEX_LISTEN=false` and its 120 s TTL: its containers scale to zero, so a listener would only add a full read per cold start.
+  - The Firestore client resumes recoverable stream errors by itself and closes a listener for good on the rest, with no error callback. The service reads that closed state; while a listener is closed it rebuilds on the 120 s `INDEX_TTL_SECONDS` and reopens the listeners at most every `INDEX_LISTEN_RETRY_SECONDS` (60). The pre-ADR behaviour is therefore the floor, never worse.
 - **`/v1/healthz` gains `indexSyncedAt`** (time of the last applied snapshot) and `indexMode` (`listen` | `ttl`), so a stale cache is visible.
+- **Reads are counted** (General's note): a listener's first snapshot reads every matching document, and so does every reconnect. `/v1/healthz` `reads` gives `listenStarts`, `fullReads` (rebuilds plus first snapshots), `docsRead` (documents delivered to the callbacks plus documents a rebuild read) and `changesApplied` since the process started, and each listener start and first snapshot is logged. That is how daily use is checked against the free tier's 50,000 reads. The counts are approximate: a resume the client handles internally shows only as the documents it re-delivers.
 - **The in-memory parts of today's routes stay:** `POST .../index` adds to the serving process at once, and `DELETE .../index` clears it at once. The listener brings the other backend in step.
 - **Both backends must run the same models.** Vectors are filtered by `embeddingModelId`, so a Pi with a different embedder would silently see an empty gallery.
   - The Pi image is built from the same commit as the Modal deploy, with the same `ACTIVE_*` and `PIPELINE_VERSION` values. Those values move out of `deploy/modal/snoutbook_ai.py` into one shared env file that both read.
@@ -88,14 +89,14 @@ The Pi serves scans only when it can spare the cycles. Otherwise it says so with
 | `oom_score_adj` | `500` | If the host runs out of memory, this container dies before Minecraft. earlyoom already guards the host. |
 | `pids_limit` | `256` | |
 
-**Load shedding, done in the service:** a middleware answers `503 SERVER_BUSY` with `Retry-After: 60` when any of these hold.
+**Load shedding, done in the service** (`SHED_ENABLED=true` on berry only): the scan, breed and index routes run their pipeline call in a worker thread behind a semaphore of `SHED_MAX_INFLIGHT` (1). Until now they ran on the event loop, which blocked it, so waiting requests sat unseen in the socket backlog and nothing could count them. A request gets `503 SERVER_BUSY` with `Retry-After: 60` and `detail.reason` when any of these hold.
 
-- A scan is already running and one more is waiting. Concurrency is 1 with a queue of 1: on four cores a second CPU-bound scan only slows both down.
-- `/run/idle-gate/status.json` (bind-mounted read-only) says `players > 0` and the host's 1-minute load average (`/proc/loadavg` is host-wide inside the container) is above `AI_SHED_LOAD_WITH_PLAYERS`, default `2.5`.
-- The load average is above `AI_SHED_LOAD`, default `3.5`, whoever is on.
-- Memory pressure (`/proc/pressure/memory`, `some avg10`) is above `AI_SHED_MEM_PSI`, default `10`.
+- A scan is already running and `SHED_MAX_QUEUED` (1) more are waiting (`queue_full`). On four cores a second CPU-bound scan only slows both down.
+- `/run/idle-gate/status.json` (bind-mounted read-only) says `players > 0` and the host's 1-minute load average (`os.getloadavg()` is host-wide inside the container) is above `SHED_LOAD_WITH_PLAYERS` (`load_with_players`).
+- The load average is above `SHED_LOAD`, whoever is on (`load`).
+- Memory pressure (`/proc/pressure/memory`, `some avg10`) is above `SHED_MEM_PSI`, default `10` (`memory`).
 
-If `status.json` is missing or older than 60 s, the service counts players as unknown and only the load and memory rules apply. `/v1/healthz` applies the same rules, which is how the app's cached choice learns early.
+If `status.json` is missing or older than 60 s, players count as **present**: the cautious reading, since the idle gate being down says nothing about Minecraft. `/v1/healthz` applies the same rules and answers the same 503, which is how the app's cached choice learns early; `healthz.load` shows the queue and how many requests each rule refused. `AI_DRAIN=true` answers `503 DRAINING` to every route, healthz included. The load thresholds are set from the measured Minecraft TPS under a scan burst (§ Measurements).
 
 **SD-card discipline:**
 
@@ -133,8 +134,8 @@ If TPS drops, the shed thresholds go down before anything else changes.
 
 ### (e) Secrets: a separate key for the dev service account, kept out of git
 
-- **What the Pi needs** is the same Firestore + Storage access as Modal's `snoutbook-firebase` secret, on `pawid-app-dev2` only. Today every backend uses the dev project. Prod (`pawid-app-prod2`) gets its own key and its own decision when prod goes live.
-- **Its own key:** General creates a new JSON key for that service account, or a separate account with the same roles, so the Pi's key can be revoked without breaking Modal. The file lives at `/srv/appdata/snoutbook-ai/firebase-sa.json`, `chmod 600`, owned by the container user. It is mounted read-only (a compose `secret`) and pointed to by `GOOGLE_APPLICATION_CREDENTIALS`.
+- **What the Pi needs** is the same Firestore access as Modal's `snoutbook-firebase` secret, on `pawid-app-dev2` only (photos are read from their inline copy, so no Storage role). Today every backend uses the dev project. Prod (`pawid-app-prod2`) gets its own key and its own decision when prod goes live.
+- **Its own key:** a separate service account, `snoutbook-ai-pi@pawid-app-dev2.iam.gserviceaccount.com`, with `roles/datastore.user` only (the same role as Modal's), so the Pi's key can be revoked without breaking Modal. Key id `17d93490`. The file lives at `/srv/appdata/snoutbook-ai/firebase-sa.json`, owned `vortex:vortex` (uid 1000), mode `600`, in a `700` directory. **The container runs as uid 1000** so it can read the key; the file is never made wider. It is mounted read-only and pointed to by `GOOGLE_APPLICATION_CREDENTIALS`. If the service ever needs another role, that is General's call.
 - **Where it never goes:** it is never in the image, in git or in `/srv/docker`, which holds definitions only. The weekly encrypted backup (`berry-crypt:`) carries it, like the other `appdata` secrets.
 - **Nothing else needed:** no other secret. Token verification uses Google's public keys, the tunnel token is already on the host, and Modal's secrets stay where they are.
 

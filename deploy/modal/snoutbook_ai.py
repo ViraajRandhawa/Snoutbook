@@ -42,6 +42,21 @@ SERVICE = (
     else pathlib.Path("/srv")
 )
 
+
+def _models_env() -> dict[str, str]:
+    """ACTIVE_* and PIPELINE_VERSION from ai-service/models.env, the file berry
+    reads too (ADR-0032), so the two backends can't drift onto different models."""
+    values: dict[str, str] = {}
+    for line in (SERVICE / "models.env").read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return values
+
+
+MODELS = _models_env()
+
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("libgomp1")
@@ -62,14 +77,15 @@ image = (
     .pip_install_from_requirements(str(SERVICE / "requirements-ml.txt"))
     .add_local_dir(str(SERVICE / "app"), "/srv/app", copy=True)
     .add_local_dir(str(SERVICE / "scripts"), "/srv/scripts", copy=True)
+    .add_local_file(str(SERVICE / "models.env"), "/srv/models.env", copy=True)
     .workdir("/srv")
     # Bake the weights so a cold start reads them from the image (as the
     # Cloud Run Dockerfile did): the cascade needs both detectors.
     .run_commands(
         "cd /srv && python -c \"from app.pipeline.registry import build_detector, "
         "build_embedder, build_breed; build_detector('ssdlite-mnv3-v1'); "
-        "build_detector('fasterrcnn-mnv3-v1'); build_embedder('dinov2-s-v2'); "
-        "build_breed('breed-imagenet-dogclasses-v1')\""
+        f"build_detector('fasterrcnn-mnv3-v1'); build_embedder('{MODELS['ACTIVE_EMBEDDER']}'); "
+        f"build_breed('{MODELS['ACTIVE_BREED']}')\""
     )
     .env(
         {
@@ -78,10 +94,8 @@ image = (
             "FIREBASE_STORAGE_BUCKET": "pawid-app-dev2.firebasestorage.app",
             "STUB_PIPELINE": "false",
             "AUTH_ENABLED": "true",
-            "ACTIVE_DETECTOR": "cascade-ssdlite-frcnn-v1",
-            "ACTIVE_EMBEDDER": "dinov2-s-v2",
-            "ACTIVE_BREED": "breed-imagenet-dogclasses-v1",
-            "PIPELINE_VERSION": "2026-07-e",
+            # ACTIVE_DETECTOR, ACTIVE_EMBEDDER, ACTIVE_BREED, PIPELINE_VERSION.
+            **MODELS,
         }
     )
 )

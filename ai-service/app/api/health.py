@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings, get_settings
+from app.load_guard import ServerBusy
 
 router = APIRouter(tags=["health"])
 
@@ -54,11 +55,16 @@ def healthz(
     (or in stub mode with unset models) it falls back to the configured ids and a
     size of 0 — an honest skeleton reading, never a crash.
     """
+    guard = getattr(request.app.state, "load_guard", None)
+    # Same rules as the heavy routes (ADR-0032), so the app's cached health
+    # check moves scans to the fallback before one is refused.
+    reason = None if guard is None else guard.busy_reason()
+    if reason is not None:
+        raise ServerBusy(reason, settings.shed_retry_after_seconds)
     pipeline = getattr(request.app.state, "pipeline", None)
     if pipeline is not None:
         ids = pipeline.model_ids
         sync = getattr(pipeline, "sync", None)
-        guard = getattr(request.app.state, "load_guard", None)
         return HealthResponse(
             status="ok",
             index_size=pipeline.index_size,

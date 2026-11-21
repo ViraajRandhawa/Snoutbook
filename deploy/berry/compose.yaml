@@ -1,0 +1,62 @@
+# Snoutbook AI service on berry (ADR-0032). Source of truth is this file in the
+# repo; deploy/berry/install.sh copies it, with ai-service/models.env, into
+# /srv/docker/snoutbook/, where `berry up snoutbook` runs it.
+#
+# Everything here protects the Minecraft server first: half the CPU at most,
+# low CPU weight, nice 10, two torch threads, a hard memory cap with no swap,
+# and the first container the kernel kills if the host runs out of memory.
+name: snoutbook
+
+services:
+  snoutbook-ai:
+    image: snoutbook-ai:current
+    pull_policy: never # built locally by install.sh; `berry update` must not pull it
+    container_name: snoutbook-ai
+    restart: unless-stopped
+    user: "1000:1000" # owns the Firebase key (mode 600, never wider)
+    command: ["nice", "-n", "10", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    env_file:
+      - models.env # ACTIVE_* + PIPELINE_VERSION, the same file Modal reads
+    environment:
+      ENV: dev
+      FIREBASE_PROJECT_ID: pawid-app-dev2
+      FIREBASE_STORAGE_BUCKET: pawid-app-dev2.firebasestorage.app
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-sa.json
+      INDEX_LISTEN: "true"
+      INDEX_LISTEN_TTL_SECONDS: "21600"
+      SHED_ENABLED: "true"
+      AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      HF_HUB_OFFLINE: "1"
+    ports:
+      - "127.0.0.1:8095:8080" # cloudflared on the host is the only way in
+    volumes:
+      - /srv/appdata/snoutbook-ai/firebase-sa.json:/run/secrets/firebase-sa.json:ro
+      # The directory, not the file: the idle gate replaces status.json.
+      - /run/idle-gate:/run/idle-gate:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cpus: 2.0
+    cpu_shares: 256
+    mem_limit: 1800m # set to measured peak RSS + 25 % (ADR-0032 § Measurements)
+    memswap_limit: 1800m
+    oom_score_adj: 500
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "2"
+    healthcheck:
+      # 503 SERVER_BUSY is a healthy Pi deliberately shedding, not a dead one.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u,urllib.error as e,sys\ntry: u.urlopen('http://127.0.0.1:8080/v1/healthz',timeout=5)\nexcept e.HTTPError as x: sys.exit(0 if x.code==503 else 1)\nexcept Exception: sys.exit(1)"
+      interval: 60s
+      timeout: 10s
+      start_period: 180s
+      retries: 3
