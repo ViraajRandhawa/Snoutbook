@@ -36,6 +36,7 @@ class DogMapProps {
     required this.onReady,
     this.selected,
     this.walk,
+    this.recentre = 0,
   });
 
   final ({double lat, double lon}) start;
@@ -54,6 +55,10 @@ class DogMapProps {
   /// The planned dog walk, drawn as a dotted trail of paw stamps from where
   /// you are past each dog, with each stop's number on its pin.
   final DogWalk? walk;
+
+  /// Each time this goes up, the map flies back to where you are (or where
+  /// it opened) at the start zoom: the Map tab tapped again (round 5).
+  final int recentre;
 }
 
 /// The MapLibre map: notebook style, your dot, the dogs.
@@ -63,7 +68,8 @@ class DogMapProps {
 /// gather into one: the most recently seen dog's photo with a count, and a tap
 /// zooms in on it. Pets have a thick highlighter ring, street dogs a thin ink
 /// one, faded after a week. Names show from street level in, and from zoom 14
-/// each pin has its 200 m circle (ADR-0033).
+/// each pin has its 200 m circle (ADR-0033), from 13.5 since round 5.
+/// Zoom buttons and "back to where you are" sit bottom right.
 class DogMapView extends StatefulWidget {
   const DogMapView(this.props, {super.key});
 
@@ -80,7 +86,7 @@ class _DogMapViewState extends State<DogMapView> {
   static const _walkSource = 'dog-walk';
 
   /// The 200 m circle around each pin ([ADR-0033]): its own source, not
-  /// clustered, drawn under the trail and the pins from zoom 14.
+  /// clustered, drawn under the trail and the pins from zoom 13.5.
   static const _areaSource = 'dog-areas';
 
   /// Cluster scores: a dog with a photo beats one without, then the most
@@ -115,6 +121,19 @@ class _DogMapViewState extends State<DogMapView> {
     if (_styleReady && old.props.walk != widget.props.walk) {
       unawaited(_syncWalk());
     }
+    if (old.props.recentre != widget.props.recentre) unawaited(_recentre());
+  }
+
+  Future<void> _recentre() async {
+    final c = _controller;
+    if (c == null) return;
+    final start = widget.props.start;
+    await c.animateCamera(CameraUpdate.newLatLngZoom(
+        _me ?? LatLng(start.lat, start.lon), widget.props.startZoom));
+  }
+
+  Future<void> _zoomBy(double by) async {
+    await _controller?.animateCamera(CameraUpdate.zoomBy(by));
   }
 
   /// Hands the map the walk and brings all of it into view.
@@ -321,9 +340,9 @@ class _DogMapViewState extends State<DogMapView> {
       'pin-area-fill',
       FillLayerProperties(
         fillColor: css(t.highlighter),
-        fillOpacity: ['case', ['get', 'selected'], 0.24, 0.08],
+        fillOpacity: ['case', ['get', 'selected'], 0.24, 0.1],
       ),
-      minzoom: 14,
+      minzoom: 13.5,
       enableInteraction: false,
     );
     await c.addLineLayer(
@@ -331,10 +350,12 @@ class _DogMapViewState extends State<DogMapView> {
       'pin-area-line',
       LineLayerProperties(
         lineColor: css(t.ink),
-        lineWidth: ['case', ['get', 'selected'], 1.4, 0.8],
-        lineOpacity: ['case', ['get', 'selected'], 0.7, 0.25],
+        lineWidth: ['case', ['get', 'selected'], 1.6, 1.0],
+        lineOpacity: ['case', ['get', 'selected'], 0.8, 0.45],
+        // A pencilled dash: an area, not a fence.
+        lineDasharray: [3, 2],
       ),
-      minzoom: 14,
+      minzoom: 13.5,
       enableInteraction: false,
     );
     await c.addSource(
@@ -458,13 +479,13 @@ class _DogMapViewState extends State<DogMapView> {
       SymbolLayerProperties(
         textField: ['get', 'name'],
         textFont: ['Noto Sans Bold'],
-        textSize: 12,
+        textSize: 13,
         textAnchor: 'top',
         textOffset: [0, 0.2],
         textOptional: true,
         textColor: css(t.ink),
         textHaloColor: css(t.paper),
-        textHaloWidth: 1.5,
+        textHaloWidth: 2,
       ),
       filter: ['!', ['has', 'point_count']],
       minzoom: 15,
@@ -561,11 +582,33 @@ class _DogMapViewState extends State<DogMapView> {
         Positioned(
           right: 12,
           bottom: 44,
-          child: IconButton.outlined(
-            tooltip: 'Back to where you are',
-            onPressed: _backToMe,
-            style: IconButton.styleFrom(backgroundColor: t.raised),
-            icon: Icon(PhosphorIcons.crosshair(), color: t.ink),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // One-handed zoom: pinching with a thumb is hard.
+              IconButton.outlined(
+                key: const Key('map-zoom-in'),
+                tooltip: 'Zoom in',
+                onPressed: () => _zoomBy(1),
+                style: IconButton.styleFrom(backgroundColor: t.raised),
+                icon: Icon(Icons.add, color: t.ink),
+              ),
+              const SizedBox(height: 8),
+              IconButton.outlined(
+                key: const Key('map-zoom-out'),
+                tooltip: 'Zoom out',
+                onPressed: () => _zoomBy(-1),
+                style: IconButton.styleFrom(backgroundColor: t.raised),
+                icon: Icon(Icons.remove, color: t.ink),
+              ),
+              const SizedBox(height: 16),
+              IconButton.outlined(
+                tooltip: 'Back to where you are',
+                onPressed: _backToMe,
+                style: IconButton.styleFrom(backgroundColor: t.raised),
+                icon: Icon(PhosphorIcons.crosshair(), color: t.ink),
+              ),
+            ],
           ),
         ),
       ],

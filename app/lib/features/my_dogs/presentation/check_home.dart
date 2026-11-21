@@ -8,6 +8,7 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
 import '../application/home_fixup.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// "Check where X lives" (round 3): the owner's older dogs whose place the
 /// fix-up couldn't find from their area text. Each row opens the location
@@ -77,15 +78,9 @@ class CheckHomeSheet extends ConsumerStatefulWidget {
   final Dog dog;
 
   static Future<void> show(BuildContext context, Dog dog) =>
-      showModalBottomSheet<void>(
+      showSpringSheet<void>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (context) => Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom),
-          child: CheckHomeSheet(dog: dog),
-        ),
+        builder: (context, _) => CheckHomeSheet(dog: dog),
       );
 
   @override

@@ -12,6 +12,8 @@ import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/shell/application/tab_reset.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart';
 
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
@@ -283,6 +285,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dog-sheet')), findsNothing);
       expect(props.selected, isNull);
+    });
+
+    testWidgets('a fast swipe up never closes it or takes it off screen',
+        (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      await tester.fling(find.text('moti'), const Offset(0, -500), 5000);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsOneWidget);
+      expect(props.selected, 'moti');
+      final top = tester.getTopLeft(find.text('moti')).dy;
+      expect(top, greaterThan(0), reason: 'still on screen');
+    });
+
+    testWidgets('tapping Map again closes the sheet and flies home',
+        (tester) async {
+      await openWithMoti(tester);
+      props.onPinTap('moti');
+      await tester.pumpAndSettle();
+      final before = props.recentre;
+      ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+          .read(tabResetProvider.notifier)
+          .reset(ShellTab.map);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dog-sheet')), findsNothing);
+      expect(props.selected, isNull);
+      expect(props.recentre, before + 1);
+
+      // Another tab's reset leaves the map alone.
+      ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+          .read(tabResetProvider.notifier)
+          .reset(ShellTab.scan);
+      await tester.pumpAndSettle();
+      expect(props.recentre, before + 1);
     });
 
     testWidgets('the close button and Back close it, the map stays',
