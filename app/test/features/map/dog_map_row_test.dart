@@ -111,7 +111,7 @@ void main() {
     await tester.tap(find.byKey(const Key('map-home-save')));
     await tester.pumpAndSettle();
     final p = pins.placed.single;
-    expect(p.place.cell, hasLength(7));
+    expect(p.place.cell, hasLength(8));
     expect(p.place.geohash, p.place.cell.substring(0, 5));
     expect(p.place.source, HomeSource.area);
     expect(p.areaLabel, 'Indiranagar');

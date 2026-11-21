@@ -83,7 +83,7 @@ void main() {
         reason: 'a dog with a homeSource is never looked up again');
     expect(repo.fixed.keys, ['a', 'b']);
     expect(repo.fixed['a']!.cell,
-        encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 7));
+        encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 8));
     expect(repo.fixed['b']!.cell.length, 6, reason: 'a pet at pet precision');
     expect(repo.fixed['a']!.source, HomeSource.area);
     expect(container.read(homeFixupProvider), {'c', 'd'});
