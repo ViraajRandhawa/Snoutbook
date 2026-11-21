@@ -114,6 +114,48 @@ def test_listening_uses_the_long_safety_net_ttl() -> None:
     assert p.sync.listen_starts == 1
 
 
+def test_listening_safety_net_rebuild_runs_off_the_scan_path() -> None:
+    store = WatchingStore()
+    p = _pipeline(store, index_listen_ttl_seconds=60)
+    p.rebuild_index()
+    assert p.start_listening()
+    store.write_photo_embedding(
+        "d1", "p1", embedding=_vec(0), embedding_model_id=FakeEmbedder.model_id,
+        quality=None,  # type: ignore[arg-type]
+    )
+    p._index_built_at -= 1000  # past the safety-net TTL
+    reads = store.full_reads
+    p._reconcile_index()  # returns at once; the rebuild is on its own thread
+    assert p._refresh is not None
+    p._refresh.join(5)
+    assert store.full_reads == reads + 1
+    assert p.index_size == 1
+    p._reconcile_index()  # fresh again: nothing more
+    assert store.full_reads == reads + 1
+
+
+def test_failed_background_rebuild_retries_after_the_retry_interval() -> None:
+    store = WatchingStore()
+    p = _pipeline(store, index_listen_ttl_seconds=60, index_listen_retry_seconds=3600)
+    p.rebuild_index()
+    p.start_listening()
+
+    def boom() -> Any:
+        raise RuntimeError("firestore down")
+
+    store.iter_dog_meta = boom  # type: ignore[method-assign]
+    p._index_built_at -= 1000
+    p._reconcile_index()
+    assert p._refresh is not None
+    first = p._refresh
+    first.join(5)
+    p._reconcile_index()  # inside the retry interval: no second thread
+    assert p._refresh is first
+    p._refresh_tried_at -= 3600
+    p._reconcile_index()
+    assert p._refresh is not first
+
+
 def test_dead_listener_reopens_and_short_ttl_rebuilds() -> None:
     store = WatchingStore()
     p = _pipeline(store, index_ttl_seconds=120, index_listen_retry_seconds=0)

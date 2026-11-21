@@ -96,6 +96,9 @@ class RealPipeline:
         self._lock = threading.RLock()
         self._watch: WatchHandle | None = None
         self._watch_started_at: float | None = None
+        # The listener-mode safety-net rebuild, off the scan path.
+        self._refresh: threading.Thread | None = None
+        self._refresh_tried_at = float("-inf")
         self.sync = SyncStats()
 
     @property
@@ -225,11 +228,14 @@ class RealPipeline:
         design one rather than shipping the flakiness meanwhile.
         """
         ttl = self._settings.index_ttl_seconds
+        background = False
         if self._settings.index_listen:
             if self.listening:
                 # The listener keeps the copy fresh; the full read is only the
-                # safety net (ADR-0032).
+                # safety net (ADR-0032), so no scan waits for it: it runs on its
+                # own thread (it cost the first scan after each quiet 6 h ~1 s).
                 ttl = self._settings.index_listen_ttl_seconds
+                background = True
             elif (
                 self._watch_started_at is None
                 or monotonic() - self._watch_started_at >= self._settings.index_listen_retry_seconds
@@ -242,6 +248,9 @@ class RealPipeline:
         age = monotonic() - self._index_built_at
         if age < ttl:
             return
+        if background:
+            self._rebuild_in_background(age)
+            return
         before = self._index.size
         self.rebuild_index()
         if before != self._index.size:
@@ -249,6 +258,33 @@ class RealPipeline:
                 "index reconciled from Firestore",
                 extra={"ageSec": int(age), "sizeBefore": before, "sizeAfter": self._index.size},
             )
+
+    def _rebuild_in_background(self, age: float) -> None:
+        """Start the safety-net rebuild on a daemon thread, at most one at a time
+        and at most once per ``index_listen_retry_seconds`` if it keeps failing.
+        The scan that noticed goes on with the listener-fresh copy."""
+        with self._lock:
+            now = monotonic()
+            if self._refresh is not None and self._refresh.is_alive():
+                return
+            if now - self._refresh_tried_at < self._settings.index_listen_retry_seconds:
+                return
+            self._refresh_tried_at = now
+
+            def run() -> None:
+                before = self._index.size
+                try:
+                    self.rebuild_index()
+                except Exception:  # the listener copy keeps serving meanwhile
+                    logger.exception("background index rebuild failed; will retry")
+                    return
+                logger.info(
+                    "index safety-net rebuild",
+                    extra={"ageSec": int(age), "sizeBefore": before, "sizeAfter": self._index.size},
+                )
+
+            self._refresh = threading.Thread(target=run, name="index-refresh", daemon=True)
+            self._refresh.start()
 
     # -- entry points ---------------------------------------------------------
 
