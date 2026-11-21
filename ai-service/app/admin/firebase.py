@@ -230,19 +230,22 @@ class FirebaseAdminStore:
         )
 
 
-_META_FIELDS = ("status", "approxLocation", "breedLabel", "breedEstimate")
+_META_FIELDS = ("status", "archivedAt", "approxLocation", "breedLabel", "breedEstimate")
 
 
 def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
     """Ranking meta from a dog document. ``status`` other than ``active`` (today
-    ``archived``) means the dog is never a match; a missing one predates the field."""
+    ``archived``) means the dog is never a match; a missing one predates the field.
+    An ``archivedAt`` also means archived, whatever ``status`` says: the app
+    writes both and restore clears both, so a document with only the stamp was
+    archived by hand (2026-11-21, two dev2 dogs stayed in search that way)."""
     geohash = (data.get("approxLocation") or {}).get("geohash")
     status = data.get("status")
     estimate = data.get("breedEstimate") or {}
     return DogMeta(
         breed_top=_breed_signal(data),
         geohash=geohash if isinstance(geohash, str) and geohash else None,
-        active=status is None or status == "active",
+        active=(status is None or status == "active") and data.get("archivedAt") is None,
         indie_or_mix=not data.get("breedLabel") and bool(estimate.get("indieOrMix")),
     )
 

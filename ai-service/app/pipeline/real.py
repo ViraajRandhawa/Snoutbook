@@ -43,7 +43,9 @@ from app.pipeline.ranking import (
     BreedGuess,
     DogMeta,
     aggregate,
+    breed_gate,
     build_match,
+    collapse_duplicates,
     prior_dogs,
     separation,
 )
@@ -119,6 +121,14 @@ class RealPipeline:
     @property
     def model_ids(self) -> ModelIds:
         return ModelIds(self._detector.model_id, self._embedder.model_id, self._breed.model_id)
+
+    def _photos_of(self, dog_ids: set[str]) -> dict[str, list[list[float]]]:
+        """The held vectors of these dogs (call under ``self._lock``)."""
+        out: dict[str, list[list[float]]] = defaultdict(list)
+        for dog_id, vector in self._vectors.values():
+            if dog_id in dog_ids:
+                out[dog_id].append(vector)
+        return dict(out)
 
     def rebuild_index(self) -> None:
         """Rebuild the index from every active-model vector in Firestore.
@@ -385,7 +395,32 @@ class RealPipeline:
                 dog_meta=meta_view,
                 prior=prior,
             )
+            # ADR-0035: plainly another breed out, a dog registered twice once,
+            # then the band on what is left.
+            ranked, removed = breed_gate(
+                ranked,
+                self._settings,
+                scan_breed=scan_breed,
+                scan_indie_or_mix=breed_block is not None and breed_block.indie_or_mix,
+                dog_meta=meta_view,
+            )
+            with self._lock:
+                photos = self._photos_of({c.dog_id for c in ranked})
+            ranked, merged = collapse_duplicates(ranked, photos, self._settings)
             match = build_match(ranked, self._settings)
+        for removal in removed:
+            logger.info(
+                "breed gate removed",
+                extra={
+                    "dogId": removal.dog_id,
+                    "scanBreed": removal.scan_breed,
+                    "scanConfidence": removal.scan_confidence,
+                    "dogBreed": removal.dog_breed,
+                    "dogConfidence": removal.dog_confidence,
+                    "overlap": removal.overlap,
+                    "score": removal.score,
+                },
+            )
 
         detection = Detection(
             found=True,
@@ -414,6 +449,11 @@ class RealPipeline:
             # thresholds decided alone — worth seeing in the logs, not inferring.
             separation=None if sep is None else round(sep, 4),
             candidates=len(ranked),
+            # Who the scan put first, so a test can be read back from the log
+            # (dogIds only, ADR-0035), and what the gate and the collapse did.
+            top=[[c.dog_id, c.score] for c in ranked[:3]],
+            breedGate="off" if not self._settings.breed_gate else len(removed),
+            duplicates=len(merged),
             geo="sent" if geohash else "absent",
             # How many dogs the scan checked first (null: no area or breed), and
             # whether the top candidate came from them (ADR-0029).

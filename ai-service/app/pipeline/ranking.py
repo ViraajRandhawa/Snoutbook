@@ -19,9 +19,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from statistics import median
 
+import numpy as np
+
 from app.api.schemas import Candidate, Match
 from app.config import Settings
-from app.pipeline.breed_labels import INDIE_LABEL, MIXED_LABEL
+from app.pipeline.breed_labels import INDIE_LABEL, LABEL_SPACE, MIXED_LABEL
 from app.pipeline.geo import decode_center, distance_km
 from app.search.index import Neighbor
 
@@ -321,4 +323,135 @@ def build_match(candidates: list[Candidate], settings: Settings) -> Match:
     Candidates come back empty only when there genuinely are none (empty index / no
     neighbors) — the one case where there is no dog to show.
     """
-    return Match(band=band_for(candidates, settings), candidates=candidates[:3])
+    shown = [c for c in candidates[:3] if c.score >= settings.show_floor]
+    return Match(band=band_for(candidates, settings), candidates=shown)
+
+
+@dataclass(frozen=True)
+class GateRemoval:
+    """One candidate the breed gate took out, with what it was decided on (logged)."""
+
+    dog_id: str
+    scan_breed: str
+    scan_confidence: float
+    dog_breed: str
+    dog_confidence: float
+    overlap: float
+    score: float
+
+
+def _by_label(guesses: list[BreedGuess]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for g in guesses:
+        out[g.label] = max(out.get(g.label, 0.0), g.confidence)
+    return out
+
+
+def breed_overlap(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
+    """How much of the two breed lists agrees: sum of min(p_scan, p_dog) over
+    the labels they share. 0 when nothing is shared, at most 1."""
+    a, b = _by_label(scan), _by_label(stored)
+    return min(1.0, sum(min(p, b[label]) for label, p in a.items() if label in b))
+
+
+def _confident_pure_top(guesses: list[BreedGuess], settings: Settings) -> BreedGuess | None:
+    """The top guess when the list names one known pure breed confidently, else
+    None. Any open label (indie, mixed) or an unknown slug means no gate."""
+    if not guesses or any(g.label in _OPEN_LABELS for g in guesses):
+        return None
+    top = max(guesses, key=lambda g: g.confidence)
+    if top.label not in LABEL_SPACE or top.confidence < settings.breed_gate_min_confidence:
+        return None
+    return top
+
+
+def breed_gate(
+    candidates: list[Candidate],
+    settings: Settings,
+    *,
+    scan_breed: list[BreedGuess],
+    scan_indie_or_mix: bool,
+    dog_meta: dict[str, DogMeta],
+) -> tuple[list[Candidate], list[GateRemoval]]:
+    """Take out the dogs that are plainly another breed (ADR-0035).
+
+    The dog side is the dog's own breed (the registrant's ``breedLabel``, else
+    the estimate averaged over its registration photos), never the one photo
+    that matched, so one odd photo cannot exclude a dog. Indie, mixed or
+    unknown on either side keeps the dog, so community dogs stay findable, and
+    a cosine of at least ``breed_gate_cosine_override`` keeps it whatever the
+    breeds say. Removed dogs are gone from the band too: a beagle is no twin
+    of a Labrador, so it must not cost the Labrador its margin.
+    """
+    if not settings.breed_gate or scan_indie_or_mix:
+        return candidates, []
+    scan_top = _confident_pure_top(scan_breed, settings)
+    if scan_top is None:
+        return candidates, []
+    kept: list[Candidate] = []
+    removed: list[GateRemoval] = []
+    for candidate in candidates:
+        meta = dog_meta.get(candidate.dog_id)
+        dog_top = None
+        if meta is not None and not meta.indie_or_mix:
+            dog_top = _confident_pure_top(meta.breed_top, settings)
+        if (
+            meta is None
+            or dog_top is None
+            or candidate.score >= settings.breed_gate_cosine_override
+        ):
+            kept.append(candidate)
+            continue
+        overlap = breed_overlap(scan_breed, meta.breed_top)
+        if overlap >= settings.breed_gate_max_overlap:
+            kept.append(candidate)
+            continue
+        removed.append(
+            GateRemoval(
+                dog_id=candidate.dog_id,
+                scan_breed=scan_top.label,
+                scan_confidence=round(scan_top.confidence, 3),
+                dog_breed=dog_top.label,
+                dog_confidence=round(dog_top.confidence, 3),
+                overlap=round(overlap, 3),
+                score=candidate.score,
+            )
+        )
+    return kept, removed
+
+
+def collapse_duplicates(
+    candidates: list[Candidate],
+    dog_photos: dict[str, list[list[float]]],
+    settings: Settings,
+) -> tuple[list[Candidate], list[tuple[str, str]]]:
+    """One row per dog, even when the dog was registered twice (ADR-0035).
+
+    A candidate with a photo at least ``duplicate_photo_cosine`` from a photo of
+    a better-ranked candidate is the same dog again: it is dropped, and the band
+    is read without it, so a dog's own duplicate can't eat its margin. Returns
+    the kept candidates and (dropped, kept-as) pairs.
+    """
+    kept: list[Candidate] = []
+    kept_vecs: list[np.ndarray | None] = []
+    merged: list[tuple[str, str]] = []
+    for candidate in candidates:
+        raw = dog_photos.get(candidate.dog_id)
+        vecs = None
+        if raw:
+            vecs = np.asarray(raw, dtype="float32")
+            vecs /= np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-12)
+        twin = None
+        if vecs is not None:
+            for other, other_vecs in zip(kept, kept_vecs, strict=True):
+                if other_vecs is None:
+                    continue
+                if float((vecs @ other_vecs.T).max()) >= settings.duplicate_photo_cosine:
+                    twin = other.dog_id
+                    break
+        if twin is not None:
+            merged.append((candidate.dog_id, twin))
+            continue
+        kept.append(candidate)
+        kept_vecs.append(vecs)
+    return kept, merged

@@ -230,7 +230,9 @@ def test_remove_dog_takes_it_out_now_and_a_restore_brings_it_back() -> None:
 
     assert pipeline.remove_dog("red").removed is True
     ids = [c.dog_id for c in pipeline.analyze(dog_jpeg(RED, seed=9), None).match.candidates]
-    assert ids == ["green"]
+    # Green is the only dog left and looks nothing like red: under the show
+    # floor (ADR-0035), so no row at all rather than a stranger.
+    assert "red" not in ids
 
     # Restored in Firestore (status back to active): the next rebuild re-reads it.
     pipeline.rebuild_index()
