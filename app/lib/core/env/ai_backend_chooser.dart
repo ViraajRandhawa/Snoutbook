@@ -71,13 +71,11 @@ class AiFailoverClient extends http.BaseClient {
   AiFailoverClient({
     required this.primaryBase,
     required this.fallbackBase,
-    required AiBackendChooser chooser,
+    required this._chooser,
     http.Client? primaryClient,
     http.Client? fallbackClient,
-    Duration Function(Uri url) timeoutFor = AiFailoverClient.timeoutFor,
-  })  : _chooser = chooser,
-        _timeoutFor = timeoutFor,
-        _primary = primaryClient ?? newPiHttpClient(piConnectTimeout),
+    this._timeoutFor = AiFailoverClient.timeoutFor,
+  })  : _primary = primaryClient ?? newPiHttpClient(piConnectTimeout),
         _fallback = fallbackClient ?? http.Client();
 
   final String primaryBase;
