@@ -106,6 +106,15 @@ class AiFailoverClient extends http.BaseClient {
     return otherTimeout;
   }
 
+  /// A write the Pi may already have committed when its reply is lost:
+  /// `POST /v1/meets`. Sending it to Modal after a timeout would get
+  /// `meet: null` ("met before") and the user would lose the slip, so it falls
+  /// back only when the Pi certainly did nothing: a connection error, or the
+  /// Pi's 503, which it gives before it starts any work. Index writes are
+  /// idempotent and `PUT /v1/board/me` sets a flag, so both fall back as usual.
+  static bool isUnsafeToRepeat(http.BaseRequest request) =>
+      request.method == 'POST' && request.url.path.endsWith('/v1/meets');
+
   AiBackend? _lastChoice;
 
   /// The backend that answered the most recent request (null when it went
@@ -125,6 +134,7 @@ class AiFailoverClient extends http.BaseClient {
     final rest = url.substring(primaryBase.length);
 
     if (_chooser.current == AiBackend.primary) {
+      final once = isUnsafeToRepeat(request);
       try {
         final response = await _primary
             .send(_copy(request, Uri.parse(url), body))
@@ -135,7 +145,17 @@ class AiFailoverClient extends http.BaseClient {
           return response;
         }
         _chooser.markDown(retryAfter: AiBackendChooser.retryAfterOf(response.headers));
+        if (once && response.statusCode != 503) {
+          // A 500 may come after the commit; the caller gets the Pi's answer.
+          _lastChoice = AiBackend.primary;
+          return response;
+        }
         unawaited(response.stream.drain<void>().catchError((Object _) {}));
+      } on TimeoutException {
+        // Only the total timeout above: a connect timeout arrives as a
+        // ClientException. The Pi may still be working on it.
+        _chooser.markDown();
+        if (once) rethrow;
       } on Exception {
         // Connection refused or reset, DNS, TLS, the 2 s connect timeout or
         // the total one. An Error is a bug, not the Pi being away: it escapes.
