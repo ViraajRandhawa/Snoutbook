@@ -36,7 +36,7 @@ PURGE_LIVE = False
 # Off until the first dry run's summary has been read in the Modal logs (ADR-0031).
 RECOUNT_LIVE = False
 # Off until snoutbook.in is verified in Resend; a dry run logs the subject it would send.
-REPORT_ALERTS_LIVE = False
+REPORT_ALERTS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
