@@ -11,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../shell/presentation/main_shell.dart';
 import 'camera_gate.dart';
+import 'camera_zoom.dart';
 
 /// Live viewfinder with a framing guide. Fit the dog in the frame and tap the
 /// shutter — capture is **always manual**.
@@ -41,6 +42,8 @@ class ScanCameraView extends StatefulWidget {
 class _ScanCameraViewState extends State<ScanCameraView>
     with WidgetsBindingObserver {
   CameraController? _controller;
+  // Null until the lens reports its range, and when it can't zoom at all.
+  CameraZoom? _zoom;
 
   bool _capturing = false;
   String? _error;
@@ -142,8 +145,14 @@ class _ScanCameraViewState extends State<ScanCameraView>
         await controller.dispose();
         return;
       }
+      final zoom = await _zoomFor(controller);
+      if (!mounted || !_gate.wanted) {
+        await controller.dispose();
+        return;
+      }
       setState(() {
         _controller = controller;
+        _zoom = zoom;
         _error = null;
       });
     } on CameraException catch (e) {
@@ -160,10 +169,34 @@ class _ScanCameraViewState extends State<ScanCameraView>
     }
   }
 
+  /// The lens's zoom range, or null when it has none (or won't say).
+  static Future<CameraZoom?> _zoomFor(CameraController controller) async {
+    try {
+      final zoom = CameraZoom(
+        min: await controller.getMinZoomLevel(),
+        max: await controller.getMaxZoomLevel(),
+      );
+      return zoom.canZoom ? zoom : null;
+    } catch (_) {
+      return null; // zoom is a nicety: the camera works without it
+    }
+  }
+
+  void _applyZoom(bool changed) {
+    final zoom = _zoom;
+    final controller = _controller;
+    if (!changed || zoom == null || controller == null) return;
+    setState(() {});
+    controller.setZoomLevel(zoom.level).catchError((Object _) {});
+  }
+
   Future<void> _teardown() async {
     final controller = _controller;
     if (controller == null) return;
-    setState(() => _controller = null);
+    setState(() {
+      _controller = null;
+      _zoom = null;
+    });
     await controller.dispose();
   }
 
@@ -224,15 +257,25 @@ class _ScanCameraViewState extends State<ScanCameraView>
     final t = context.snout;
     // Full bleed: no card, no radius. The camera is the only thing on this
     // screen that is not paper (DESIGN-notebook.md, Scan screen).
+    final zoom = _zoom;
     return Stack(
       fit: StackFit.expand,
       children: [
-        FittedBox(
-          fit: BoxFit.cover,
-          child: SizedBox(
-            width: controller.value.previewSize?.height ?? 1080,
-            height: controller.value.previewSize?.width ?? 1920,
-            child: CameraPreview(controller),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onScaleStart: zoom == null ? null : (_) => zoom.startPinch(),
+          onScaleUpdate: zoom == null
+              ? null
+              : (d) {
+                  if (d.pointerCount >= 2) _applyZoom(zoom.pinch(d.scale));
+                },
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: controller.value.previewSize?.height ?? 1080,
+              height: controller.value.previewSize?.width ?? 1920,
+              child: CameraPreview(controller),
+            ),
           ),
         ),
         CustomPaint(painter: _FramePainter(color: t.camInk)),
@@ -255,6 +298,12 @@ class _ScanCameraViewState extends State<ScanCameraView>
             capturing: _capturing,
             onShutter: _capture,
             onPickGallery: widget.onPickGallery,
+            zoom: zoom == null || zoom.presets.length < 2
+                ? null
+                : _ZoomPills(
+                    zoom: zoom,
+                    onSelect: (p) => _applyZoom(zoom.select(p)),
+                  ),
           ),
         ),
       ],
@@ -295,11 +344,13 @@ class _CaptureHud extends StatelessWidget {
     required this.capturing,
     required this.onShutter,
     required this.onPickGallery,
+    this.zoom,
   });
 
   final bool capturing;
   final VoidCallback onShutter;
   final VoidCallback onPickGallery;
+  final Widget? zoom;
 
   @override
   Widget build(BuildContext context) {
@@ -307,6 +358,7 @@ class _CaptureHud extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (zoom != null) ...[zoom!, const SizedBox(height: 12)],
         Text(
           capturing ? 'CAPTURED' : 'POINT AT A DOG’S FACE',
           style: Theme.of(context)
@@ -340,6 +392,59 @@ class _CaptureHud extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         _GalleryButton(onTap: onPickGallery),
+      ],
+    );
+  }
+}
+
+/// 1× and 2×. The lit pill is the highest preset at or below the current zoom,
+/// and it shows the live level while a pinch sits between steps ("1.4×").
+class _ZoomPills extends StatelessWidget {
+  const _ZoomPills({required this.zoom, required this.onSelect});
+
+  final CameraZoom zoom;
+  final ValueChanged<double> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final presets = zoom.presets;
+    var lit = 0;
+    for (var i = 0; i < presets.length; i++) {
+      if (presets[i] <= zoom.level + 0.05) lit = i;
+    }
+    final style = Theme.of(context).textTheme.labelSmall;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < presets.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Semantics(
+              button: true,
+              label: 'Zoom ${i + 1}×',
+              child: GestureDetector(
+                onTap: () => onSelect(presets[i]),
+                child: Container(
+                  key: ValueKey('zoom-${i + 1}x'),
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i == lit ? t.camInk : null,
+                    border: Border.all(color: t.camInk, width: 1.5),
+                  ),
+                  child: Text(
+                    i == lit ? zoom.label : '${i + 1}×',
+                    style: style?.copyWith(
+                      color: i == lit ? Colors.black : t.camInk,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

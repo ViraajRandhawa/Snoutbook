@@ -2,9 +2,13 @@
 # repo; deploy/berry/install.sh copies it, with ai-service/models.env, into
 # /srv/docker/snoutbook/, where `berry up snoutbook` runs it.
 #
-# Everything here protects the Minecraft server first: half the CPU at most,
-# low CPU weight, nice 10, two torch threads, a hard memory cap with no swap,
-# and the first container the kernel kills if the host runs out of memory.
+# Scans come first on berry, Minecraft included, except while someone is
+# streaming on Jellyfin (ADR-0034, Vortex 2026-11-21). With nobody streaming a
+# scan may use all four cores at a high CPU weight, with breed and embed side
+# by side; while someone streams it drops to two torch threads, one stage at a
+# time, and sheds when the box is loaded. Memory protection stays as ADR-0032
+# set it: a hard cap with no swap, and the first container the kernel kills
+# if the host runs out of memory.
 name: snoutbook
 
 services:
@@ -14,7 +18,7 @@ services:
     container_name: snoutbook-ai
     restart: unless-stopped
     user: "1000:1000" # owns the Firebase key (mode 600, never wider)
-    command: ["nice", "-n", "10", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
     env_file:
       - models.env # ACTIVE_* + PIPELINE_VERSION, the same file Modal reads
     environment:
@@ -25,26 +29,33 @@ services:
       INDEX_LISTEN: "true"
       INDEX_LISTEN_TTL_SECONDS: "21600"
       SHED_ENABLED: ${SNOUTBOOK_AI_SHED:-true} # false only for the ADR-0032 burst test
-      # Measured 2026-11-21 (ADR-0032 § Measurements): a back-to-back scan burst
-      # left MC at 20 TPS, worst tick 39 ms, at load1 up to 3.7. The queue cap is
-      # the real guard; load only sheds a box that is already overloaded.
-      SHED_LOAD_WITH_PLAYERS: "4.5"
+      # The queue cap is the real guard; load sheds only while someone streams
+      # on Jellyfin, or when the box is already overloaded (ADR-0034).
+      SHED_LOAD_WITH_VIEWERS: "4.5"
       SHED_LOAD: "6.0"
       AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
-      OMP_NUM_THREADS: "2"
-      MKL_NUM_THREADS: "2"
+      # Torch threads per scan: all four cores when nobody streams, two while
+      # someone does (status.json "viewers", read at most every 15 s).
+      SCAN_THREADS: "4"
+      SCAN_THREADS_STREAMING: "2"
+      SCAN_PARALLEL: "true"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
       HF_HUB_OFFLINE: "1"
     ports:
       - "127.0.0.1:8095:8080" # cloudflared on the host is the only way in
     volumes:
       - /srv/appdata/snoutbook-ai/firebase-sa.json:/run/secrets/firebase-sa.json:ro
-      # The directory, not the file: the idle gate replaces status.json.
+      # The directory, not the file: the idle gate replaces status.json. Read
+      # for "viewers" (Jellyfin streaming); a missing file means nobody is.
       - /run/idle-gate:/run/idle-gate:ro
     read_only: true
     tmpfs:
       - /tmp:size=64m
-    cpus: 2.0
-    cpu_shares: 256
+    # No cpus cap: all four cores. Weight 4096 (default 1024) puts a scan ahead
+    # of Minecraft and the media stack; while someone streams the app itself
+    # drops to two threads, which leaves Jellyfin two cores.
+    cpu_shares: 4096
     mem_limit: 1100m # measured peak 834 MB (startup + burst) + 25 %, ADR-0032 § Measurements
     memswap_limit: 1100m
     oom_score_adj: 500
