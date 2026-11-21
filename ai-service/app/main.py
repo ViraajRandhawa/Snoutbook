@@ -72,6 +72,7 @@ def _install_request_id(app: FastAPI) -> None:
 
 class Draining(PipelineError):
     code, status = "DRAINING", 503
+    log_level = logging.INFO  # deliberate, not an incident
 
 
 def _install_drain(app: FastAPI, settings: Settings) -> None:

@@ -53,6 +53,9 @@ def sample() -> dict:
     s["avail_mb"] = next(
         int(x.split()[1]) // 1024 for x in open("/proc/meminfo") if x.startswith("MemAvailable")
     )
+    for kind in ("cpu", "memory"):
+        line = open(f"/proc/pressure/{kind}").readline()  # "some avg10=..."
+        s[f"{kind}_psi10"] = float(line.split("avg10=")[1].split()[0])
     for i in range(len(lines) - 1, -1, -1):
         if "TPS from last" in lines[i] and "tps" not in s:
             v = re.findall(NUM, lines[i].split(":", 1)[-1].split("from last")[-1].split(":")[-1])

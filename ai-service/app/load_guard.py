@@ -43,6 +43,7 @@ T = TypeVar("T")
 
 class ServerBusy(PipelineError):
     code, status = "SERVER_BUSY", 503
+    log_level = logging.INFO  # deliberate shedding, not an incident
 
     def __init__(self, reason: str, retry_after: int) -> None:
         super().__init__("The server is busy. Please try again.", detail={"reason": reason})

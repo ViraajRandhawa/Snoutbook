@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -121,3 +122,18 @@ def test_busy_healthz_tells_the_app_early() -> None:
     r = TestClient(app).get("/v1/healthz")
     assert r.status_code == 503
     assert r.json()["error"]["detail"] == {"reason": "load_with_players"}
+
+
+def test_shedding_logs_at_info_not_error(caplog: pytest.LogCaptureFixture) -> None:
+    """A shedding Pi answers the healthcheck every minute; that is not an incident."""
+    app = create_app()
+    app.state.load_guard = _guard(load=9.0, players=0)
+    log = logging.getLogger("pawid")  # does not propagate to the root caplog sees
+    log.addHandler(caplog.handler)
+    try:
+        with caplog.at_level("INFO", logger="pawid"):
+            assert TestClient(app).get("/v1/healthz").status_code == 503
+    finally:
+        log.removeHandler(caplog.handler)
+    busy = [r for r in caplog.records if "SERVER_BUSY" in r.getMessage()]
+    assert busy and all(r.levelname == "INFO" for r in busy)
