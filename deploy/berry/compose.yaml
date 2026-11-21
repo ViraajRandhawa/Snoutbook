@@ -24,7 +24,7 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-sa.json
       INDEX_LISTEN: "true"
       INDEX_LISTEN_TTL_SECONDS: "21600"
-      SHED_ENABLED: "true"
+      SHED_ENABLED: ${SNOUTBOOK_AI_SHED:-true} # false only for the ADR-0032 burst test
       AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
