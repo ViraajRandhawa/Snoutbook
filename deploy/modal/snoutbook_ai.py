@@ -105,7 +105,13 @@ image = (
     )
 )
 
-guard_image = modal.Image.debian_slim(python_version="3.11").pip_install("modal")
+# Every container re-imports this file, and the import reads models.env
+# (MODELS above), so every image must carry it, not just the ML one.
+guard_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("modal")
+    .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
+)
 
 # The purge needs only the Admin SDK and its own module, not the ML image.
 HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
@@ -118,6 +124,7 @@ purge_image = (
     .add_local_file(str(HERE / "recount_scores.py"), "/root/recount_scores.py")
     .add_local_file(str(SERVICE / "app" / "admin" / "scoreboard.py"), "/root/scoreboard.py")
     .add_local_file(str(HERE / "report_alerts.py"), "/root/report_alerts.py")
+    .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
 )
 
 app = modal.App(APP_NAME)
