@@ -252,4 +252,19 @@ void main() {
       expect(h.sent.single, matches(RegExp(r'name="source"\r\n\r\ncamera')));
     });
   });
+
+  test('an answer that lands after a reset (Scan tapped again) is dropped',
+      () async {
+    final h = _Harness(const DogCheck(verdict: DogVerdict.noDog));
+    addTearDown(h.container.dispose);
+    final sub = h.container.listen(scanControllerProvider, (_, _) {});
+    addTearDown(sub.close);
+    final notifier = h.container.read(scanControllerProvider.notifier);
+    final late = notifier.analyze(_photo, geohash: 'tdr1');
+    notifier.reset();
+    await late;
+    final state = h.container.read(scanControllerProvider);
+    expect(state.isLoading, isFalse);
+    expect(state.value, isNull, reason: 'the fresh scan stays empty');
+  });
 }

@@ -40,8 +40,9 @@ class ScanController extends AsyncNotifier<ScanResult?> {
     bool forceServer = false,
     ScanSource source = ScanSource.camera,
   }) async {
+    final run = ++_run;
     state = const AsyncLoading<ScanResult?>();
-    state = await AsyncValue.guard<ScanResult?>(() async {
+    final result = await AsyncValue.guard<ScanResult?>(() async {
       var upload = photo;
       String? clientDetection;
       if (!forceServer) {
@@ -79,6 +80,9 @@ class ScanController extends AsyncNotifier<ScanResult?> {
             source: source,
           );
     });
+    // A reset (tapping Scan again) or a newer scan came first: this answer
+    // belongs to a photo nobody is looking at any more.
+    if (run == _run) state = result;
   }
 
   /// A crop failure only means the whole photo goes, as before.
@@ -90,7 +94,13 @@ class ScanController extends AsyncNotifier<ScanResult?> {
     }
   }
 
-  void reset() => state = const AsyncData<ScanResult?>(null);
+  /// Counts scans and resets, so a late answer can't land on a fresh scan.
+  int _run = 0;
+
+  void reset() {
+    _run++;
+    state = const AsyncData<ScanResult?>(null);
+  }
 }
 
 final scanControllerProvider =

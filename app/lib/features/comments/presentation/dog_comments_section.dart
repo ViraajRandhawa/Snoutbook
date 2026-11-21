@@ -12,6 +12,7 @@ import '../application/comment_filter.dart';
 import '../application/comments_controller.dart';
 import 'comment_rules_sheet.dart';
 import 'report_sheet.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -182,9 +183,9 @@ class _CommentTile extends ConsumerWidget {
   }
 
   Future<void> _showActions(BuildContext context, WidgetRef ref) async {
-    final action = await showModalBottomSheet<_CommentAction>(
+    final action = await showSpringSheet<_CommentAction>(
       context: context,
-      builder: (sheetContext) => SafeArea(
+      builder: (sheetContext, _) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

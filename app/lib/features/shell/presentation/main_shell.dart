@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../my_dogs/application/home_fixup.dart';
+import '../application/tab_reset.dart';
 
 import 'shell_menu.dart';
 
@@ -71,9 +72,13 @@ class MainShell extends ConsumerWidget {
         body: navigationShell,
         bottomNavigationBar: ShellMenu(
           currentIndex: index,
-          // Tapping the tab you are on returns it to its first screen.
-          onSelect: (i) =>
-              navigationShell.goBranch(i, initialLocation: i == index),
+          onSelect: (i) {
+            final again = i == index;
+            // Tapping the tab you are on returns it to its first screen,
+            // then tells that screen to return to its default state.
+            navigationShell.goBranch(i, initialLocation: again);
+            if (again) ref.read(tabResetProvider.notifier).reset(i);
+          },
         ),
       ),
     );

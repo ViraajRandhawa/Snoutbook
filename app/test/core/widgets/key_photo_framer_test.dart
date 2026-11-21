@@ -93,4 +93,38 @@ void main() {
     expect(last!.x + last!.w, lessThanOrEqualTo(1 + 1e-9));
     expect(last!.y + last!.h, lessThanOrEqualTo(1 + 1e-9));
   });
+
+  testWidgets('in its sheet, a drag on the photo moves the photo, not the sheet',
+      (tester) async {
+    final bytes = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 300, height: 400)));
+    final initial = KeyFrame.around(300, 400);
+    KeyFrame? result;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await showKeyPhotoFramer(context,
+                bytes: bytes,
+                initial: KeyFrame(x: 0, y: 0, w: initial.w, h: initial.h),
+                fallback: initial),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // Pull the photo up: the frame slides down it and the sheet stays open.
+    await tester.drag(find.byType(KeyPhotoFramer), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(find.text('Frame the photo'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(result, isNotNull);
+    expect(result!.y, greaterThan(0));
+  });
 }

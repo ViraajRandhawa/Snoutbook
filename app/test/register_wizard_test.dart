@@ -28,6 +28,8 @@ import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
+import 'package:pawid/features/shell/application/tab_reset.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -783,6 +785,25 @@ void main() {
       expect(draft.photoFrames, hasLength(3));
       expect(draft.photoFrames, everyElement(isNotNull));
       expect(draft.photoFrames.first, draft.keyFrame);
+    });
+
+    testWidgets('tapping Add dog again starts over; other tabs leave it',
+        (tester) async {
+      await pump(tester, app(_FakeDogRepository()));
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp(r'^Photo 1')), findsOneWidget);
+
+      final resets = ProviderScope.containerOf(
+              tester.element(find.byType(RegisterScreen)))
+          .read(tabResetProvider.notifier);
+      resets.reset(ShellTab.scan);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp(r'^Photo 1')), findsOneWidget);
+
+      resets.reset(ShellTab.addDog);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp(r'^Photo 1')), findsNothing);
     });
 
     testWidgets('a photo the phone thinks shows no dog is flagged, and kept',

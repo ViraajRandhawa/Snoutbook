@@ -37,7 +37,11 @@
 - `register_wizard_test`: "Make key" picks the key photo; tapping any photo frames it without changing the key; frames are saved for every photo, key first; frames survive a key change and a removal; the tab reset empties the wizard.
 - `dog_profile_test`: Frame on the key photo re-cuts the hero; Frame on another photo saves only its crop (portrait 3:4); Make key needs no framer.
 
+## Later the same session
+
+- With #39 merged into `build/round5`: `RegisterScreen` calls `ref.onTabReset(ShellTab.addDog, () => resetAddDog(ref))`, so tapping Add dog again starts a fresh dog (widget test: another tab's reset leaves it).
+- The framer opens with `showSpringSheet`. Its photo uses an eager scale recognizer, so a drag on the photo moves the photo and never the sheet (widget test).
+
 ## Open
 
-- SB6's tab-reset hook (`ref.onTabReset(ShellTab.addDog, () => resetAddDog(ref))`) and spring sheet (`showSpringSheet`) are on `feat/nav-sheets`, not yet in `build/round5`. They get wired once that PR lands.
 - **Deploy `firestore.rules` before this build reaches anyone:** the old rules refuse a photo doc with `crop`, so registration would fail.

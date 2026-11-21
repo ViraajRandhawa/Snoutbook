@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../images/key_frame.dart';
 import '../theme/snout_tokens.dart';
+import 'spring_sheet.dart';
 
 /// A photo shown through its [KeyFrame]: the frame fills the box (cover), so
 /// a square tile shows the middle of the frame. With no frame, or bytes that
@@ -54,13 +56,11 @@ Future<KeyFrame?> showKeyPhotoFramer(
   required KeyFrame fallback,
   String title = 'Frame the photo',
 }) {
-  return showModalBottomSheet<KeyFrame>(
+  return showSpringSheet<KeyFrame>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    // A drag inside moves the photo, never the sheet.
-    enableDrag: false,
-    builder: (context) => _FramerSheet(
+    // The sheet drags from its handle and text; the photo keeps its own
+    // drags ([KeyPhotoFramer] claims them first).
+    builder: (context, scroll) => _FramerSheet(
         bytes: bytes, initial: initial, fallback: fallback, title: title),
   );
 }
@@ -267,10 +267,19 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
       label: 'Photo frame',
       hint: 'Drag to move the photo, pinch to zoom',
       image: true,
-      child: GestureDetector(
+      // Claims a touch at once, so a drag on the photo moves the photo and
+      // never the sheet it sits in.
+      child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onScaleStart: _onStart,
-        onScaleUpdate: _onUpdate,
+        gestures: {
+          _EagerScaleRecognizer:
+              GestureRecognizerFactoryWithHandlers<_EagerScaleRecognizer>(
+            _EagerScaleRecognizer.new,
+            (r) => r
+              ..onStart = _onStart
+              ..onUpdate = _onUpdate,
+          ),
+        },
         child: SizedBox.fromSize(
           size: _stage,
           child: ClipRect(
@@ -333,4 +342,14 @@ class _WindowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_WindowPainter old) =>
       old.window != window || old.dim != dim || old.edge != edge;
+}
+
+/// A scale recognizer that wins its touch as soon as it lands, before any
+/// drag around it (the sheet's) can take it.
+class _EagerScaleRecognizer extends ScaleGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
 }

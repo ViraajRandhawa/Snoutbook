@@ -22,6 +22,8 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 
@@ -36,6 +38,8 @@ class RegisterScreen extends ConsumerWidget {
     final wizard = ref.watch(registerWizardProvider);
     final controller = ref.read(registerWizardProvider.notifier);
     final submitting = ref.watch(registerControllerProvider).isLoading;
+    // Tapping Add dog again starts a fresh dog.
+    ref.onTabReset(ShellTab.addDog, () => resetAddDog(ref));
 
     return Scaffold(
       appBar: AppBar(

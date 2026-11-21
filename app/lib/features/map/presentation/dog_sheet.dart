@@ -82,7 +82,9 @@ class _DogSheetState extends State<DogSheet> {
     final v = d.primaryVelocity ?? 0;
     final size = _sheet.size;
     final double to;
-    if (v > 700 || size < DogSheet.peek * 0.6) {
+    // Round 5: closes only on a fling down or below half its peek height;
+    // a fling up opens it fully and never past [DogSheet.full].
+    if (v > 700 || size < DogSheet.peek * 0.5) {
       to = 0;
     } else if (v < -700) {
       to = DogSheet.full;
