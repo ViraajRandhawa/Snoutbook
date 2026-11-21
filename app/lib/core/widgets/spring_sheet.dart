@@ -137,12 +137,18 @@ class SpringSheetState extends State<SpringSheet>
     }
     // Back to open. An upward fling only speeds the return; the clamp keeps
     // it from passing the top.
-    _offset.animateWith(SpringSimulation(
-      SpringSheet.spring,
-      _offset.value,
-      0,
-      downSpeed,
-    ));
+    // A critically damped spring only nears 0, so it lands there exactly
+    // when done (a new drag cancels it, and then this never runs).
+    _offset
+        .animateWith(SpringSimulation(
+          SpringSheet.spring,
+          _offset.value,
+          0,
+          downSpeed,
+        ))
+        .then((_) {
+      if (mounted && !_closing) _offset.value = 0;
+    });
   }
 
   void _close() {
