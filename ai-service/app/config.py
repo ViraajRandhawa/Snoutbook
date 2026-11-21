@@ -144,7 +144,6 @@ class Settings(BaseSettings):
     shed_mem_psi: float = 10.0
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
-    idle_gate_stale_seconds: int = 60
 
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
     # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the

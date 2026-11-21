@@ -16,9 +16,10 @@ With ``shed_enabled`` (berry only) a request is refused with 503 SERVER_BUSY +
 - memory pressure (PSI ``some avg10``) is over ``shed_mem_psi``.
 
 The app treats that 503 like any other Pi failure and goes to Modal once.
-Players come from the idle gate's ``status.json``; a file older than
-``idle_gate_stale_seconds`` (or missing) counts as players present, the
-cautious reading.
+Players come from the idle gate's ``status.json``; a missing or unreadable
+file counts as players present, the cautious reading. Its age means nothing:
+the gate rewrites it only when something changes, so a quiet hour leaves it
+an hour old (measured on berry 2026-11-21). A dead gate is berry doctor's job.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ import asyncio
 import json
 import logging
 import os
-import time
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -69,11 +69,9 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
-def _read_players(path: str, stale_seconds: int) -> int | None:
+def _read_players(path: str) -> int | None:
     """Players on the MC server per the idle gate, None when unknown."""
     try:
-        if time.time() - os.stat(path).st_mtime > stale_seconds:
-            return None
         with open(path) as f:
             players = json.load(f).get("players")
         return int(players) if players is not None else None
@@ -94,9 +92,7 @@ class LoadGuard:
         self._sem = asyncio.Semaphore(max(1, settings.shed_max_inflight))
         self._load = load
         self._mem_psi = mem_psi
-        self._players = players or (
-            lambda: _read_players(settings.idle_gate_status_path, settings.idle_gate_stale_seconds)
-        )
+        self._players = players or (lambda: _read_players(settings.idle_gate_status_path))
         self.inflight = 0
         self.queued = 0
         self.shed: dict[str, int] = {}

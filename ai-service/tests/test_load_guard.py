@@ -76,12 +76,14 @@ def test_queue_full_sheds_the_third() -> None:
 
 def test_players_file(tmp_path: Path) -> None:
     f = tmp_path / "status.json"
-    assert _read_players(str(f), 60) is None
+    assert _read_players(str(f)) is None  # missing: unknown, counts as present
     f.write_text(json.dumps({"players": 3}))
-    assert _read_players(str(f), 60) == 3
-    old = time.time() - 120
+    assert _read_players(str(f)) == 3
+    old = time.time() - 7200
     os.utime(f, (old, old))
-    assert _read_players(str(f), 60) is None  # stale
+    assert _read_players(str(f)) == 3  # the gate writes on change only; age is not staleness
+    f.write_text("{not json")
+    assert _read_players(str(f)) is None
 
 
 def test_mem_psi(tmp_path: Path) -> None:
