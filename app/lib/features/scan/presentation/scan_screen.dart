@@ -7,6 +7,8 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart';
 import '../application/scan_controller.dart';
 import 'scan_camera_view.dart';
 import 'scan_result_view.dart';
@@ -137,6 +139,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(scanControllerProvider);
+    // Tapping Scan again starts a fresh scan, whatever is showing.
+    ref.onTabReset(ShellTab.scan, () {
+      if (_photo != null) _reset();
+    });
 
     return Scaffold(
       appBar: AppBar(title: const Text('Scan')),

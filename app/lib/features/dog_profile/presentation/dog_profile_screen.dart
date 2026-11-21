@@ -14,6 +14,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/skeleton.dart';
+import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/key_photo_framer.dart';
@@ -181,7 +182,7 @@ class _Profile extends ConsumerWidget {
               IconButton(
                 tooltip: 'Edit details',
                 icon: Icon(PhosphorIcons.pencilSimple(), color: t.ink),
-                onPressed: () => _EditSheet.show(context, ref, dog),
+                onPressed: () => showEditDogSheet(context, ref, dog),
               ),
           ],
         ),
@@ -596,24 +597,28 @@ class _HomePicker extends ConsumerWidget {
   }
 }
 
+/// Opens the owner's Edit sheet for [dog]. The profile's pencil and the
+/// Edit item in My Dogs' ⋯ menu both come through here, so they open the
+/// same sheet.
+Future<void> showEditDogSheet(BuildContext context, WidgetRef ref, Dog dog) =>
+    _EditSheet.show(context, ref, dog);
+
 /// Registrant edit sheet (F006-T4): the wizard's field widgets over the
 /// existing values; Save persists via the repository and the profile
 /// re-renders from what Firestore actually stored.
 class _EditSheet extends ConsumerStatefulWidget {
-  const _EditSheet({required this.dog});
+  const _EditSheet({required this.dog, required this.scroll});
 
   final Dog dog;
+  final ScrollController scroll;
 
+  /// A spring sheet (round 5): only a fling down or a drag past half its
+  /// height closes it, so a fast swipe up while editing never loses the edit.
   static Future<void> show(BuildContext context, WidgetRef ref, Dog dog) {
-    return showModalBottomSheet<void>(
+    return showSpringSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: _EditSheet(dog: dog),
-      ),
+      heightFactor: 0.85,
+      builder: (context, scroll) => _EditSheet(dog: dog, scroll: scroll),
     );
   }
 
@@ -690,12 +695,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.85,
-      builder: (context, scrollController) => ListView(
-        controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+    return ListView(
+        controller: widget.scroll,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
           Row(
             children: [
@@ -833,7 +835,6 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _notes = v),
           ),
         ],
-      ),
     );
   }
 }

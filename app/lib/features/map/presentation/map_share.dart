@@ -4,6 +4,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/map/map_pin.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// How a dog's kind reads on screen.
 String kindLabel(DogKind kind) =>
@@ -21,10 +22,9 @@ String mapShareHint(DogKind kind) => switch (kind) {
 /// The warning before a pet goes on the map (ADR-0023 § 5). True only if the
 /// owner chose to show it.
 Future<bool> confirmPetOnMap(BuildContext context) async {
-  final yes = await showModalBottomSheet<bool>(
+  final yes = await showSpringSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    builder: (sheetContext) {
+    builder: (sheetContext, _) {
       final theme = Theme.of(sheetContext);
       final t = sheetContext.snout;
       final body = theme.textTheme.bodyMedium?.copyWith(height: 1.45);

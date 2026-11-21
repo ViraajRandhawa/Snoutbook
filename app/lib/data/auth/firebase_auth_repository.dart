@@ -64,8 +64,10 @@ class FirebaseAuthRepository implements AuthRepository {
         // The Auth profile carries the name so future sessions restore it
         // without a Firestore read; users/{uid} mirrors it for attribution
         // (UserRepository, F002-T2).
-        await credential.user!.updateDisplayName(displayName.trim());
-        return AppUser(uid: credential.user!.uid, displayName: displayName.trim());
+        final name = displayName.trim();
+        if (name.isEmpty) return _map(credential.user)!;
+        await credential.user!.updateDisplayName(name);
+        return AppUser(uid: credential.user!.uid, displayName: name);
       });
 
   @override
@@ -83,12 +85,29 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<AppUser> signInWithApple() => _run(() async {
         // Native Apple sheet on iOS, through firebase_auth like Google. Apple
-        // sends the user's name only on the very first sign-in, and Firebase
-        // does not keep it, so a new Apple account starts with a pseudonym
-        // (changeable in Settings). Asking for a name again would go against
-        // guideline 4.8.
+        // sends the user's name only on the first authorization; the plugin
+        // hands it to Firebase with the credential, but the User that comes
+        // back may not carry it yet. So a new account reloads once, and keeps
+        // the Apple name on its Auth profile, which is where every later
+        // session (and users/{uid}, via ensureProfile) reads it from. With no
+        // name given (the person hid it), the pseudonym stays, changeable on
+        // the You page. Asking for a name again would go against guideline 4.8.
         final credential = await _auth.signInWithProvider(_appleProvider());
-        return _map(credential.user)!;
+        final user = credential.user!;
+        if (credential.additionalUserInfo?.isNewUser == true &&
+            (user.displayName ?? '').trim().isEmpty) {
+          await user.reload();
+          final fresh = _auth.currentUser ?? user;
+          final fromApple = _appleName(fresh);
+          if (fromApple != null) {
+            if ((fresh.displayName ?? '').trim().isEmpty) {
+              await fresh.updateDisplayName(fromApple);
+            }
+            return AppUser(uid: fresh.uid, displayName: fromApple);
+          }
+          return _map(fresh)!;
+        }
+        return _map(user)!;
       });
 
   @override
@@ -163,6 +182,21 @@ class FirebaseAuthRepository implements AuthRepository {
 
   static bool _hasProvider(User user, String providerId) =>
       user.providerData.any((p) => p.providerId == providerId);
+
+  /// The name Apple gave at sign-up: the account's own, else the apple.com
+  /// provider entry's. Null when the person shared no name.
+  static String? _appleName(User user) {
+    final names = [
+      user.displayName,
+      for (final p in user.providerData)
+        if (p.providerId == 'apple.com') p.displayName,
+    ];
+    for (final n in names) {
+      final t = n?.trim() ?? '';
+      if (t.isNotEmpty) return t;
+    }
+    return null;
+  }
 
   static AppleAuthProvider _appleProvider() => AppleAuthProvider()
     ..addScope('email')

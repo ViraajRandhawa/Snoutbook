@@ -5,6 +5,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
+import '../../../core/widgets/spring_sheet.dart';
 
 /// Contact for problems with comments. Also in the privacy policy and the App
 /// Store listing (App Store guideline 1.2 asks for published contact details).
@@ -20,10 +21,9 @@ Future<bool> ensureCommentRulesAgreed(BuildContext context, WidgetRef ref) async
   final now = ref.read(clockProvider)();
   if (commentRulesStillAgreed(await store.agreedAt(user.uid), now)) return true;
   if (!context.mounted) return false;
-  final agreed = await showModalBottomSheet<bool>(
+  final agreed = await showSpringSheet<bool>(
         context: context,
-        isScrollControlled: true,
-        builder: (_) => const CommentRulesSheet(),
+        builder: (_, _) => const CommentRulesSheet(),
       ) ??
       false;
   if (agreed) await store.recordAgreement(user.uid, now);

@@ -8,7 +8,9 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
-| 2026-11-21 | 006 | [Faster Pi scans, and zoom on the scan camera](2026-11-21-006-pi-speed.md) | The safety-net rebuild leaves the scan path; flip views in one batch; four cores and breed beside embed unless someone streams on Jellyfin (ADR-0034); pinch and 1×/2× zoom. |
+| 2026-11-21 | 008 | [Faster Pi scans, and zoom on the scan camera](2026-11-21-008-pi-speed.md) | The safety-net rebuild leaves the scan path; flip views in one batch; four cores and breed beside embed unless someone streams on Jellyfin (ADR-0034); pinch and 1×/2× zoom. |
+| 2026-11-21 | 007 | [My Dogs and You](2026-11-21-007-mydogs-you.md) | Edit in the My Dogs menu, a notebook-style My Dogs, the You page re-checked (support mail, no rubber-band), the sign-up name as profile name. |
+| 2026-11-21 | 006 | [Map first, tabs that reset, sheets that stay](2026-11-21-006-nav-sheets.md) | Map and My dogs swapped; tapping the current tab resets it; every sheet closes only on a fling down or a half drag; map zoom buttons and clearer circles. |
 | 2026-11-21 | 005 | [The pin sits where it was put](2026-11-21-005-centred-pin-area.md) | Map pins are the chosen spot (geohash-8) with a 200 m circle centred on them; ADR-0033; rules need a deploy before the build. |
 | 2026-11-21 | 004 | [The AI service on berry](2026-11-21-004-pi-ai.md) | The scan service in a capped container on berry, measured against Modal and Minecraft; ADR-0032 accepted with the numbers. |
 | 2026-11-21 | 003 | [The Snoutbook website](2026-11-21-003-website.md) | snoutbook.in as static HTML/CSS in `site/`: the app's notebook look, round-3 privacy, terms, support and delete-account pages |
