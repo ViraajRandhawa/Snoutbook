@@ -30,6 +30,9 @@ on:
     branches: [main]
     paths: ["app/**", ".github/workflows/android-release.yml"]
 
+permissions:
+  contents: read
+
 concurrency:
   group: android-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true

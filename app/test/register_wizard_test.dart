@@ -12,6 +12,7 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/core/images/key_frame.dart';
+import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/location/location_service.dart';
@@ -929,6 +930,52 @@ void main() {
       expect(state().bodyPhotos, isEmpty);
       expect(state().name, isEmpty);
       expect(state().step, WizardStep.photos);
+    });
+  });
+
+  // Android can stop the app while the camera is open (low-RAM phones);
+  // image_picker hands the photo back on the next start.
+  group('a camera photo Android took away', () {
+    ProviderContainer containerWith(Future<Uint8List?> Function() reader) {
+      final c = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        lostPhotoReaderProvider.overrideWithValue(reader),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('comes back before the wizard opens: the wizard starts with it',
+        () async {
+      final photo = _fakePhoto(3);
+      final c = containerWith(() async => photo);
+      c.listen(lostPhotoProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(lostPhotoProvider), same(photo));
+
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+      expect(c.read(lostPhotoProvider), isNull, reason: 'taken once');
+    });
+
+    test('comes back while the wizard is open: it is added', () async {
+      final photo = _fakePhoto(4);
+      final arrives = Completer<Uint8List?>();
+      final c = containerWith(() => arrives.future);
+      c.listen(registerWizardProvider, (_, _) {});
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      arrives.complete(photo);
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+    });
+
+    test('nothing to recover: the wizard starts empty', () async {
+      final c = containerWith(() async => null);
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
     });
   });
 }

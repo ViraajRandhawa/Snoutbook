@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/images/lost_photo.dart';
 import '../../my_dogs/application/home_fixup.dart';
 import '../application/tab_reset.dart';
 
@@ -63,6 +64,11 @@ class MainShell extends ConsumerWidget {
     // Starts the one-time fix-up of older dogs' places when the app opens
     // (round 3); My Dogs shows any it couldn't place.
     ref.watch(homeFixupProvider);
+    // A camera photo that came back after Android stopped the app goes to
+    // Register, where it was taken.
+    ref.listen(lostPhotoProvider, (_, photo) {
+      if (photo != null) GoRouter.of(context).go('/register');
+    });
     final index = navigationShell.currentIndex;
     return ShellTabScope(
       index: index,

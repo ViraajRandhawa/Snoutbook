@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/key_frame.dart';
+import '../../../core/images/lost_photo.dart';
 import '../../../core/location/geohash.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
@@ -266,7 +267,24 @@ class WizardState {
 /// therefore resets this provider itself after a successful register.
 class RegisterWizardController extends Notifier<WizardState> {
   @override
-  WizardState build() => WizardState(draftId: newDogId());
+  WizardState build() {
+    // A camera photo Android took away by stopping the app comes back here.
+    // Whether it arrives before or after the wizard opens.
+    void takeLost() {
+      final lost = ref.read(lostPhotoProvider.notifier).take();
+      if (lost != null) addBodyPhoto(lost);
+    }
+
+    ref.listen(lostPhotoProvider, (_, photo) {
+      if (photo != null) takeLost();
+    });
+    if (ref.read(lostPhotoProvider) != null) {
+      Future.microtask(() {
+        if (ref.mounted) takeLost();
+      });
+    }
+    return WizardState(draftId: newDogId());
+  }
 
   void next() {
     if (!state.canProceed) return;
