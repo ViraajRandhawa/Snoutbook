@@ -585,6 +585,149 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // --- Scan confirmations (ADR-0036) ---------------------------------
+    // "Is this Fofo? Yes / No" after a scan. Every confirmation is checked
+    // against the receipt the AI service wrote for that scan (Admin SDK, below):
+    // it may only name a dog the scan returned, with the numbers it returned,
+    // within 24 h, once per scan (the doc id IS the scanId). The owner's "yes"
+    // counts at once; anyone else's waits, pending, for the admin (ADR-0037:
+    // admin-only review), at most 20 a day. A "no" is calibration data: no
+    // crop, no review. Only the sender and the admin read a confirmation; the
+    // dog's owner never sees who confirmed it. Clients never write `learned`.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function confirmationDay() {
+      return math.floor(request.time.toMillis() / 86400000);
+    }
+
+    // The service's record of what a scan returned. Nobody else reads or writes it.
+    match /scanReceipts/{scanId} {
+      allow read, write: if false;
+    }
+
+    match /scanConfirmations/{confId} {
+      function receiptPath() {
+        return /databases/$(database)/documents/scanReceipts/$(confId);
+      }
+      function dogPath(dogId) {
+        return /databases/$(database)/documents/dogs/$(dogId);
+      }
+      function quotaPath() {
+        return /databases/$(database)/documents/confirmQuota/$(request.auth.uid);
+      }
+
+      // A pending create takes one of today's 20: the same batch writes
+      // confirmQuota/{uid} naming this confirmation (checked there too).
+      function quotaTaken() {
+        return existsAfter(quotaPath())
+               && getAfter(quotaPath()).data.last == confId
+               && getAfter(quotaPath()).data.day == confirmationDay()
+               && getAfter(quotaPath()).data.count <= 20;
+      }
+
+      function scanMatchesReceipt(d, r) {
+        let row = r.rows[d.dogId];
+        return d.scan is map
+               && d.scan.keys().hasOnly(['scanId', 'score', 'rank', 'breedAgreement',
+                                         'breedTop3', 'pipelineVersion'])
+               && d.scan.keys().hasAll(['scanId', 'score', 'rank', 'breedAgreement',
+                                        'breedTop3', 'pipelineVersion'])
+               && d.scan.scanId == confId
+               && d.scan.score == row.score
+               && d.scan.rank == row.rank
+               && d.scan.breedAgreement == row.breedAgreement
+               && d.scan.breedTop3 == r.breedTop3
+               && d.scan.pipelineVersion == r.pipelineVersion;
+      }
+
+      function validConfirmation(d, r, owner) {
+        return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
+                                 'crop', 'scan', 'createdAt'])
+               && d.confirmerUid == request.auth.uid
+               && r.uid == request.auth.uid
+               && request.time < r.expireAt
+               && d.dogId in r.rows
+               && owner is string && owner.size() > 0
+               && d.ownerUid == owner
+               && d.createdAt == request.time
+               && scanMatchesReceipt(d, r)
+               && (d.answer == 'no'
+                     ? d.status == 'approved' && !('crop' in d)
+                     : d.answer == 'yes'
+                       && d.crop is bytes
+                       && d.crop.size() <= 150000
+                       && (d.confirmerUid == d.ownerUid
+                             ? d.status == 'approved'
+                             : d.status == 'pending' && quotaTaken()));
+      }
+
+      // pending -> approved | rejected, nothing else. A rejection removes the
+      // crop in the same write; an approval keeps it as it was.
+      function validReview() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.status == 'pending'
+               && after.status in ['approved', 'rejected']
+               && isAdmin()
+               && after.reviewedBy == request.auth.uid
+               && after.reviewedAt == request.time
+               && after.diff(before).affectedKeys()
+                    .hasOnly(['status', 'reviewedBy', 'reviewedAt', 'crop'])
+               && (after.status == 'rejected'
+                     ? !('crop' in after)
+                     : after.get('crop', null) == before.get('crop', null));
+      }
+
+      allow read: if signedIn()
+                  && (resource.data.confirmerUid == request.auth.uid || isAdmin());
+      allow create: if signedIn()
+                    && request.resource.data.dogId is string
+                    && request.resource.data.dogId.size() <= 128
+                    && exists(receiptPath())
+                    && exists(dogPath(request.resource.data.dogId))
+                    && validConfirmation(
+                         request.resource.data,
+                         get(receiptPath()).data,
+                         get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
+      allow update: if signedIn() && validReview();
+      // The confirmer (an owner removes their own learned photos) or the admin.
+      allow delete: if signedIn()
+                    && (resource.data.confirmerUid == request.auth.uid || isAdmin());
+    }
+
+    // Today's count of pending confirmations a person has sent (ADR-0036).
+    // Written only in the batch that creates the pending confirmation it names
+    // (`last`): one more on the same day, 1 on a new day, never above 20.
+    // Its owner may delete it (account deletion, ADR-0036). That resets the
+    // count, which costs little: every confirmation still needs its own fresh
+    // receipt, i.e. a real scan through the rate-limited service.
+    match /confirmQuota/{uid} {
+      function confPath(id) {
+        return /databases/$(database)/documents/scanConfirmations/$(id);
+      }
+      function validQuota() {
+        let d = request.resource.data;
+        let next = resource == null || resource.data.day != confirmationDay()
+                     ? 1 : resource.data.count + 1;
+        return isUser(uid)
+               && d.keys().hasOnly(['day', 'count', 'last'])
+               && d.day == confirmationDay()
+               && d.count == next
+               && d.count <= 20
+               && d.last is string
+               && d.last.size() <= 128
+               && !exists(confPath(d.last))
+               && existsAfter(confPath(d.last))
+               && getAfter(confPath(d.last)).data.confirmerUid == uid
+               && getAfter(confPath(d.last)).data.status == 'pending';
+      }
+
+      allow read, delete: if isUser(uid);
+      allow create, update: if validQuota();
+    }
+
     // Everything else is closed until its schema + rules are designed.
     match /{document=**} {
       allow read, write: if false;

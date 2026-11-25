@@ -46,7 +46,8 @@ async def analyze(
     detection = parse_client_detection(client_detection)
 
     def scan() -> AnalyzeResponse:
-        result = pipeline.analyze(data, geohash, detection)
+        # uid: the scan receipt a confirmation is checked against (ADR-0036).
+        result = pipeline.analyze(data, geohash, detection, uid=uid)
         # The pack board (ADR-0031): camera | gallery, absent counts as camera.
         result.meet = meet_after_scan(pipeline, board, uid, result, source)
         return result

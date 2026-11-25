@@ -83,6 +83,10 @@ class Candidate(BaseModel):
     dog_id: str = Field(alias="dogId")
     score: float
     nearby: bool | None = None
+    # How much the scan's breed top-3 and the dog's agree (ADR-0036): sum of
+    # min(p_scan, p_dog) over shared labels, 0..1. Omitted when either side has
+    # no breed or is Indie/mixed. >= breed_gate_max_overlap reads "same breed".
+    breed_agreement: float | None = Field(default=None, alias="breedAgreement")
 
 
 class Match(BaseModel):
@@ -102,6 +106,17 @@ class MeetSlip(BaseModel):
     first: bool
 
 
+class Confirmation(BaseModel):
+    """What the app needs to file a confirmation for this scan (ADR-0036)."""
+
+    model_config = _CAMEL
+
+    scan_id: str = Field(alias="scanId")
+    # Base64 JPEG of the service's own crop, long side <= 512 px, <= 140 KB.
+    # Stored by the app exactly as received: its hash is on the receipt.
+    crop: str
+
+
 class AnalyzeResponse(BaseModel):
     """200 body of POST /v1/analyze. ``breed`` is omitted on breed-stage failure
     (response_model_exclude_none on the route), never faking a guess."""
@@ -114,6 +129,9 @@ class AnalyzeResponse(BaseModel):
     pipeline_version: str = Field(alias="pipelineVersion")
     # Present only when this scan earned a meet on the pack board (ADR-0031).
     meet: MeetSlip | None = None
+    # Present only when there are candidates and the scan's receipt was written
+    # (ADR-0036): the app may then ask "Is this <dog>?".
+    confirmation: Confirmation | None = None
 
 
 class IndexRequest(BaseModel):

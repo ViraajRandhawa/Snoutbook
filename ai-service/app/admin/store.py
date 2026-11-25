@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 from app.api.schemas import Quality
 from app.errors import NotFound
+from app.pipeline.confirmations import ConfirmationRecord
 from app.pipeline.ranking import BreedGuess, DogMeta
 
 
@@ -74,6 +75,44 @@ class InMemoryAdminStore:
     # dogId -> registeredBy uid. Empty means "no dogs exist", which is what an
     # authorization check should see in a fresh in-memory store.
     dog_registrant: dict[str, str] = field(default_factory=dict)
+    # Scan confirmations (ADR-0036): scanId -> receipt, confId -> document
+    # ({dogId, answer, status, crop, createdAt: float seconds, learned?}).
+    receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    confirmations: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def write_scan_receipt(
+        self, scan_id: str, receipt: dict[str, Any], *, timeout: float, ttl_hours: int
+    ) -> None:
+        self.receipts[scan_id] = dict(receipt)
+
+    def _approved_yes(self) -> Iterable[tuple[str, dict[str, Any]]]:
+        for conf_id, doc in self.confirmations.items():
+            if doc.get("status") == "approved" and doc.get("answer") == "yes":
+                yield conf_id, doc
+
+    def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
+        for conf_id, doc in self._approved_yes():
+            yield ConfirmationRecord(
+                conf_id, doc["dogId"], float(doc.get("createdAt", 0.0)), doc.get("learned")
+            )
+
+    def confirmation_crop(self, conf_id: str) -> bytes | None:
+        return self.confirmations.get(conf_id, {}).get("crop")
+
+    def receipt_crop_sha(self, conf_id: str) -> str | None:
+        return self.receipts.get(conf_id, {}).get("cropSha256")
+
+    def write_confirmation_learned(
+        self, conf_id: str, learned: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        doc = self.confirmations.get(conf_id)
+        if doc is None or doc.get("status") != "approved" or doc.get("answer") != "yes":
+            return None
+        current = doc.get("learned")
+        if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
+            return current
+        doc["learned"] = dict(learned)
+        return doc["learned"]
 
     def get_dog_registrant(self, dog_id: str) -> str | None:
         return self.dog_registrant.get(dog_id)
