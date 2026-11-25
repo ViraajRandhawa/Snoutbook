@@ -12,7 +12,7 @@ import '../../auth/application/auth_controller.dart';
 
 /// "Is this Fofo? Yes / No" under the top row of a scan (ADR-0036 §6). Asked
 /// once per scan. An owner's "yes" teaches the matcher at once; anyone else's
-/// waits for the reviewer. On an unsure camera scan, "yes" is also the meet
+/// is sent to Snoutbook for review. On an unsure camera scan, "yes" is also the meet
 /// (ADR-0031), so [onConfirmMeet] runs with it.
 class ConfirmPrompt extends ConsumerStatefulWidget {
   const ConfirmPrompt({
@@ -85,7 +85,7 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
           ? 'Thanks for telling us.'
           : dog.registeredBy == me.uid
               ? 'Thanks. ${dog.name} will be easier to recognise.'
-              : 'Thanks. We’ll check it before it’s used.';
+              : 'Thanks. Sent for review.';
       _answered[widget.ticket.scanId] = _Answer(text, meet);
     } on Object {
       if (mounted) setState(() => _failed = true);
@@ -195,7 +195,8 @@ class ConfirmNote extends StatelessWidget {
         const SizedBox(height: AppSpace.s),
         Text(
           'We keep this crop of the dog so Snoutbook recognises $name better. '
-          'If $name isn’t yours, it’s checked before it’s used. '
+          'If $name isn’t yours, Snoutbook reviews it first, and '
+          '$name’s owner never sees who sent it. '
           'It’s never sold or used for ads.',
           style: text.bodyMedium?.copyWith(color: t.inkMuted),
         ),

@@ -58,7 +58,7 @@ Widget _app(Widget home, FakeConfirmationRepository repo) => ProviderScope(
 
 void main() {
   group('who sees "Sightings to review"', () {
-    testWidgets('nobody but the admin by default', (tester) async {
+    testWidgets('not an owner, only the admin', (tester) async {
       await tester.pumpWidget(
           _app(const SightingsReviewRow(), FakeConfirmationRepository()));
       await tester.pumpAndSettle();
@@ -73,15 +73,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sightings to review'), findsOneWidget);
       expect(find.text('2 waiting'), findsOneWidget);
-    });
-
-    testWidgets('owners when the setting allows', (tester) async {
-      await tester.pumpWidget(_app(
-        const SightingsReviewRow(),
-        FakeConfirmationRepository(setting: ReviewerSetting.both),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.text('Nothing waiting'), findsOneWidget);
     });
   });
 

@@ -9,11 +9,12 @@ import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../scan/scan_result.dart';
 
 /// "Is this Fofo? Yes / No" after a scan, stored as `scanConfirmations/{scanId}`
-/// (ADR-0036 §3). An owner's "yes" counts at once; anyone else's waits for the
-/// reviewer. A "no" keeps no picture and is never reviewed.
+/// (ADR-0036 §3). An owner's "yes" counts at once; anyone else's waits for
+/// Snoutbook's review (the admin only, Vortex's ruling 2026-11-25). A "no"
+/// keeps no picture and is never reviewed.
 ///
-/// `confirmerUid` is readable by the owner (rules can't hide one field), so this
-/// type does not carry it: who confirmed must never reach the UI (ADR-0036 §6).
+/// This type does not carry `confirmerUid`: who confirmed never reaches the UI
+/// (ADR-0036 §6).
 class ScanConfirmation {
   const ScanConfirmation({
     required this.id,
@@ -64,21 +65,6 @@ enum ConfirmationStatus {
       };
 }
 
-/// `config/confirmations.reviewer` (ADR-0036 §3). Missing means [admin].
-enum ReviewerSetting {
-  admin,
-  owner,
-  both;
-
-  static ReviewerSetting parse(Object? raw) => switch (raw) {
-        'owner' => owner,
-        'both' => both,
-        _ => admin,
-      };
-
-  bool get ownerReviews => this != admin;
-}
-
 /// What the reviewer screen shows about breeds (ADR-0036 §2): at least 0.25
 /// is the breed gate's own "same breed" cut-off.
 enum BreedAgreement {
@@ -112,12 +98,8 @@ abstract class ConfirmationRepository {
     double? breedAgreement,
   });
 
-  /// Pending "yes" confirmations, newest first: every one for the admin,
-  /// otherwise those on [uid]'s dogs.
-  Stream<List<ScanConfirmation>> watchToReview({
-    required String uid,
-    required bool admin,
-  });
+  /// Every pending "yes" confirmation, newest first. Admin only.
+  Stream<List<ScanConfirmation>> watchToReview();
 
   /// Approved "yes" photos of [dogId], for its owner [uid].
   Stream<List<ScanConfirmation>> watchLearned({
@@ -134,8 +116,6 @@ abstract class ConfirmationRepository {
 
   /// Deletes a confirmation (Remove in Learned photos).
   Future<void> remove(String id);
-
-  Stream<ReviewerSetting> watchReviewerSetting();
 
   /// Whether the signed-in person has the `admin == true` claim.
   Future<bool> isAdmin();
@@ -194,21 +174,11 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
   }
 
   @override
-  Stream<List<ScanConfirmation>> watchToReview({
-    required String uid,
-    required bool admin,
-  }) {
-    Query<Map<String, dynamic>> q = _col.where('status', isEqualTo: 'pending');
-    if (!admin) {
-      q = q
-          .where('ownerUid', isEqualTo: uid)
-          .where('answer', isEqualTo: 'yes');
-    }
-    return q
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((s) => s.docs.map(ScanConfirmation.fromDoc).toList());
-  }
+  Stream<List<ScanConfirmation>> watchToReview() => _col
+      .where('status', isEqualTo: 'pending')
+      .orderBy('createdAt', descending: true)
+      .snapshots()
+      .map((s) => s.docs.map(ScanConfirmation.fromDoc).toList());
 
   @override
   Stream<List<ScanConfirmation>> watchLearned({
@@ -234,13 +204,6 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
 
   @override
   Future<void> remove(String id) => _col.doc(id).delete();
-
-  @override
-  Stream<ReviewerSetting> watchReviewerSetting() => _db
-      .collection('config')
-      .doc('confirmations')
-      .snapshots()
-      .map((s) => ReviewerSetting.parse(s.data()?['reviewer']));
 
   @override
   Future<bool> isAdmin() async {
@@ -321,8 +284,4 @@ final confirmationRepositoryProvider = Provider<ConfirmationRepository>(
     ref.watch(firestoreProvider),
     FirebaseAuth.instance,
   ),
-);
-
-final reviewerSettingProvider = StreamProvider<ReviewerSetting>(
-  (ref) => ref.watch(confirmationRepositoryProvider).watchReviewerSetting(),
 );

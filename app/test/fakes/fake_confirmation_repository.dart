@@ -9,7 +9,6 @@ import 'package:pawid/data/scan/scan_result.dart';
 class FakeConfirmationRepository implements ConfirmationRepository {
   FakeConfirmationRepository({
     this.admin = false,
-    this.setting = ReviewerSetting.admin,
     List<ScanConfirmation> toReview = const [],
     List<ScanConfirmation> learned = const [],
     this.fail = false,
@@ -17,7 +16,6 @@ class FakeConfirmationRepository implements ConfirmationRepository {
         _learned = [...learned];
 
   final bool admin;
-  final ReviewerSetting setting;
   bool fail;
   final List<ScanConfirmation> _toReview;
   final List<ScanConfirmation> _learned;
@@ -54,10 +52,7 @@ class FakeConfirmationRepository implements ConfirmationRepository {
   }
 
   @override
-  Stream<List<ScanConfirmation>> watchToReview({
-    required String uid,
-    required bool admin,
-  }) =>
+  Stream<List<ScanConfirmation>> watchToReview() =>
       _live(() => [..._toReview]);
 
   @override
@@ -90,8 +85,6 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     _changes.add(null);
   }
 
-  @override
-  Stream<ReviewerSetting> watchReviewerSetting() => Stream.value(setting);
 
   @override
   Future<bool> isAdmin() async => admin;

@@ -19,26 +19,20 @@ final isAdminProvider = FutureProvider<bool>((ref) {
   return ref.watch(confirmationRepositoryProvider).isAdmin();
 });
 
-/// The admin reviews always; owners too when `config/confirmations` says so
-/// (ADR-0036 §3, Vortex's ruling: the default is admin only).
+/// Only Snoutbook (the admin) reviews other people's confirmations; owners
+/// get no review UI (Vortex's ruling, 2026-11-25).
 final canReviewProvider = Provider<bool>((ref) {
   if (ref.watch(currentUserProvider) == null) return false;
-  if (ref.watch(isAdminProvider).value ?? false) return true;
-  return (ref.watch(reviewerSettingProvider).value ?? ReviewerSetting.admin)
-      .ownerReviews;
+  return ref.watch(isAdminProvider).value ?? false;
 });
 
-/// Pending "yes" confirmations this person may review, newest first.
+/// Pending "yes" confirmations, newest first. Empty unless admin.
 final toReviewProvider = StreamProvider<List<ScanConfirmation>>((ref) {
-  final me = ref.watch(currentUserProvider);
-  if (me == null || !ref.watch(canReviewProvider)) return Stream.value(const []);
-  return ref.watch(confirmationRepositoryProvider).watchToReview(
-        uid: me.uid,
-        admin: ref.watch(isAdminProvider).value ?? false,
-      );
+  if (!ref.watch(canReviewProvider)) return Stream.value(const []);
+  return ref.watch(confirmationRepositoryProvider).watchToReview();
 });
 
-/// "Sightings to review" on the You page, shown only to a reviewer.
+/// "Sightings to review" on the You page, shown only to the admin.
 class SightingsReviewRow extends ConsumerWidget {
   const SightingsReviewRow({super.key});
 
@@ -77,7 +71,7 @@ class SightingsReviewRow extends ConsumerWidget {
 }
 
 /// Someone said `yes, this is <dog>` about a dog that isn't theirs. The
-/// reviewer compares the crop with the dog and approves or rejects it. Who
+/// admin compares the crop with the dog and approves or rejects it. Who
 /// confirmed is never shown (ADR-0036 §6).
 class SightingsReviewScreen extends ConsumerWidget {
   const SightingsReviewScreen({super.key});

@@ -49,7 +49,7 @@ void main() {
       expect(c['ownerUid'], 'me');
     });
 
-    test('anyone else\'s yes waits for the reviewer', () {
+    test('anyone else\'s yes waits for Snoutbook\'s review', () {
       final c = _create('alice', yes: true);
       expect(c['status'], 'pending');
       expect(c['ownerUid'], 'alice');
@@ -115,12 +115,5 @@ void main() {
     expect(BreedAgreement.of(null).label, 'Breed unknown');
     expect(BreedAgreement.of(0.25).label, 'Same breed');
     expect(BreedAgreement.of(0.24).label, 'Breeds differ');
-  });
-
-  test('the reviewer setting defaults to admin', () {
-    expect(ReviewerSetting.parse(null), ReviewerSetting.admin);
-    expect(ReviewerSetting.parse('weird'), ReviewerSetting.admin);
-    expect(ReviewerSetting.parse('both').ownerReviews, isTrue);
-    expect(ReviewerSetting.parse('owner').ownerReviews, isTrue);
   });
 }

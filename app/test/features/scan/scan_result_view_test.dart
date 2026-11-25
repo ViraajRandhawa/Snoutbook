@@ -551,9 +551,8 @@ void main() {
       expect(repo.answers.single.yes, isTrue);
       expect(repo.answers.single.dogId, _fofo.id);
       expect(met, [_fofo.id]);
-      // Fofo is alice's: someone checks it first.
-      expect(find.text('Thanks. We’ll check it before it’s used.'),
-          findsOneWidget);
+      // Fofo is alice's: Snoutbook reviews it first.
+      expect(find.text('Thanks. Sent for review.'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('confirmNoteSeen'), isTrue);
     });
