@@ -9,8 +9,15 @@
    (the app de-attributes their dogs first) or the dog is a tombstone. The
    confirmer's own copies go with their account deletion in the app; a deleted
    dog's go at once with ``erase_dog``.
+3. A ``scanReceipts`` document more than an hour past its ``expireAt`` is
+   deleted. This is the fallback for the TTL policy on ``expireAt``, which
+   Firestore refuses while the project has billing disabled; once billing
+   exists, TTL deletes them first and this step finds nothing. A receipt holds
+   the scanner's uid and per-dog scores, so it must not outlive its 24 hours by
+   much.
 
 It never reads or logs crops, names or uids: only document ids and counts.
+All three steps share one ``MAX_DOCS`` cap per run.
 Standalone, no ``app`` imports, so the Modal purge image carries it as one file
 and the tests run it on the in-memory fake.
 """
@@ -34,12 +41,21 @@ except ImportError:  # tests: same attributes, nothing else needed
 
     DELETE_FIELD = object()  # type: ignore[assignment]
 
-__all__ = ["BATCH_SIZE", "MAX_DOCS", "PENDING_DAYS", "ExpireRun", "expire_confirmations"]
+__all__ = [
+    "BATCH_SIZE",
+    "MAX_DOCS",
+    "PENDING_DAYS",
+    "RECEIPT_GRACE",
+    "ExpireRun",
+    "expire_confirmations",
+]
 
 PENDING_DAYS = 30
 # Writes per run; a daily run catches up with any backlog over a few days.
 MAX_DOCS = 2000
 BATCH_SIZE = 400
+# A receipt goes this long after its expireAt: TTL would normally have taken it.
+RECEIPT_GRACE = dt.timedelta(hours=1)
 
 
 @dataclass
@@ -47,6 +63,7 @@ class ExpireRun:
     dry_run: bool
     rejected: int = 0
     orphans_deleted: int = 0
+    receipts_deleted: int = 0
     more_remain: bool = False
 
     def summary(self) -> str:
@@ -56,7 +73,8 @@ class ExpireRun:
         return (
             f"confirmations ({mode}): {verb} auto-reject {self.rejected} pending "
             f"older than {PENDING_DAYS} days, {verb} delete {self.orphans_deleted} "
-            f"whose dog has another owner or none{tail}"
+            f"whose dog has another owner or none, {verb} delete "
+            f"{self.receipts_deleted} expired scan receipts{tail}"
         )
 
 
@@ -131,6 +149,25 @@ def expire_confirmations(
     writes = list(planned.values())
     run.rejected = sum(1 for kind, _, _ in writes if kind == "update")
     run.orphans_deleted = len(writes) - run.rejected
+
+    # 3. Expired receipts (the TTL fallback). Single-field index on expireAt
+    # (automatic); projected so the uid and scores are never read.
+    room = max_docs - len(writes)
+    if room <= 0:
+        run.more_remain = True
+    else:
+        receipts = list(
+            db.collection("scanReceipts")
+            .where(filter=FieldFilter("expireAt", "<", now - RECEIPT_GRACE))
+            .select(["expireAt"])
+            .limit(room + 1)
+            .stream()
+        )
+        if len(receipts) > room:
+            run.more_remain = True
+        for snap in receipts[:room]:
+            writes.append(("delete", snap.reference, None))
+            run.receipts_deleted += 1
     if not dry_run:
         _commit(db, writes)
     log(run.summary())

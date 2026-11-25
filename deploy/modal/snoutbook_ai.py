@@ -21,8 +21,9 @@ service can stop"):
   until REPORT_ALERTS_LIVE is True, which needs the domain verified in Resend.
 - `expire_confirmations` runs daily on a quarter core: a pending "yes" nobody
   reviewed in 30 days is auto-rejected (crop removed), and a "yes" whose dog
-  lost its owner is deleted (ADR-0036). It stays a dry run until
-  EXPIRE_CONFIRMATIONS_LIVE is True.
+  lost its owner is deleted (ADR-0036). It also deletes scanReceipts an hour
+  past their expireAt: the TTL fallback while billing is disabled. It stays a
+  dry run until EXPIRE_CONFIRMATIONS_LIVE is True.
 """
 
 from __future__ import annotations
