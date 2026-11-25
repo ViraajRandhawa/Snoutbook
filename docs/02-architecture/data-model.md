@@ -200,7 +200,7 @@ A person's pack-board numbers ([ADR-0031](decisions/ADR-0031-pack-board.md)). Wr
 
 ## scanReceipts/{scanId}
 
-What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmations.md) § 1): `{ uid, rows: {dogId: {score, rank (0-based), breedAgreement | null}}, breedTop3, pipelineVersion, cropSha256, createdAt, expireAt }`. Written by the AI service only; no client access. TTL on `expireAt` (24 h).
+What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmations.md) § 1): `{ uid, rows: {dogId: {score, rank (0-based), breedAgreement | null}}, breedTop3, pipelineVersion, cropSha256, createdAt, expireAt }`. Written by the AI service only; no client access. TTL on `expireAt` (24 h). Firestore refuses TTL policies while billing is disabled, so until then the daily Modal job `expire_confirmations` deletes receipts an hour past `expireAt`; with billing, TTL gets there first and the job finds none.
 
 ## scanConfirmations/{scanId}
 

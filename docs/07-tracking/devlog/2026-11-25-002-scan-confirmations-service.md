@@ -36,6 +36,15 @@
 - Service: `ai-service/tests/test_confirmations.py`, run on berry with real FAISS and fake models. It covers the receipt and its rows, the crop limits, `breedAgreement`, a receipt failure, learning and each skip reason, the first-writer-wins case, a review ending mid-learn, delete, the cap, rebuild and the kill switch.
 - Jobs: `deploy/modal/test_expire_confirmations.py` and two `erase_dog` cases in `test_purge_deleted.py`, also in the `modal-jobs.yml` CI.
 
+## After the merge: receipts without TTL
+
+General deployed the rules and indexes to dev2 after #44 and #45 merged (build/round5 e370269). The TTL policy on `scanReceipts.expireAt` was refused: "Project pawid-app-dev2 has billing disabled". Without it, receipts would never go, and each holds a uid and per-dog scores long past the 24 hours the Privacy Policy implies.
+
+- `expire_confirmations` gained a step 3, on branch `fix/scan-receipt-expiry`: it deletes receipts more than an hour past `expireAt`. It uses a single-field range query (automatic index), projects to `expireAt` so the uid and scores are never read, shares the run's `MAX_DOCS` cap, counts the deletions in the summary and respects the dry run.
+- The TTL override stays in `firestore.indexes.json`. Once billing exists it deploys, and the job's step finds nothing.
+- The job is still a dry run until `EXPIRE_CONFIRMATIONS_LIVE`, so receipts pile up until that flag is flipped. Reading the first dry run soon matters more now.
+- Tests: four new cases in `test_expire_confirmations.py` (grace hour, dry run, shared cap, a full run leaving receipts for tomorrow), and the projection test also checks the receipt query.
+
 ## Open
 
 - Snoutbook 4's app has to follow ADR-0037: Learned photos query by `confirmerUid`, no owner review screen, no `config/confirmations` read. The Privacy wording about the owner seeing a confirming account can go.

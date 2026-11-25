@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from expire_confirmations import DELETE_FIELD, PENDING_DAYS, expire_confirmations
+from expire_confirmations import DELETE_FIELD, PENDING_DAYS, RECEIPT_GRACE, expire_confirmations
 from test_purge_deleted import NOW, FakeCollection, FakeDB
 
 DAY = dt.timedelta(days=1)
@@ -77,7 +77,7 @@ def test_the_orphan_scan_reads_two_fields_never_the_crops(monkeypatch):
     _conf(db, "keep", status="approved")
     _conf(db, "orphan", dog="gone-owner", status="approved")
     run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
-    assert selected == [["dogId", "ownerUid"]]
+    assert selected == [["dogId", "ownerUid"], ["expireAt"]]  # receipts: no uid, no scores
     assert run.orphans_deleted == 1
     assert "scanConfirmations/keep" in db.docs
 
@@ -116,3 +116,55 @@ def test_logs_carry_counts_never_uids():
     lines: list[str] = []
     expire_confirmations(db, now=NOW, dry_run=False, log=lines.append)
     assert not any("u-owner" in line or "u-c" in line for line in lines)
+
+
+def _receipt(db: FakeDB, scan_id: str, *, expires_in: dt.timedelta) -> None:
+    db.put(f"scanReceipts/{scan_id}", uid="u-scanner", rows={"d": {"score": 0.8}},
+           expireAt=NOW + expires_in)
+
+
+def _receipts(db: FakeDB) -> list[str]:
+    return sorted(p.split("/")[1] for p in db.docs if p.startswith("scanReceipts/"))
+
+
+def test_receipts_past_their_ttl_plus_an_hour_are_deleted():
+    db = _db()
+    _receipt(db, "old", expires_in=-2 * DAY)
+    _receipt(db, "just-over", expires_in=-(RECEIPT_GRACE + dt.timedelta(minutes=1)))
+    _receipt(db, "in-grace", expires_in=-dt.timedelta(minutes=30))
+    _receipt(db, "live", expires_in=dt.timedelta(hours=20))
+    run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
+    assert run.receipts_deleted == 2
+    assert _receipts(db) == ["in-grace", "live"]
+
+
+def test_dry_run_keeps_receipts_and_counts_them():
+    db = _db()
+    _receipt(db, "old", expires_in=-2 * DAY)
+    lines: list[str] = []
+    run = expire_confirmations(db, now=NOW, dry_run=True, log=lines.append)
+    assert run.receipts_deleted == 1
+    assert _receipts(db) == ["old"]
+    assert "would delete 1 expired scan receipts" in lines[-1]
+    assert "u-scanner" not in lines[-1]
+
+
+def test_receipts_share_the_runs_cap():
+    db = _db()
+    db.put("dogs/gone-owner", status="active")
+    _conf(db, "orphan", dog="gone-owner", status="approved")
+    for i in range(3):
+        _receipt(db, f"r{i}", expires_in=-2 * DAY)
+    run = expire_confirmations(db, now=NOW, dry_run=False, max_docs=2, log=_quiet)
+    assert (run.orphans_deleted, run.receipts_deleted, run.more_remain) == (1, 1, True)
+    assert len(_receipts(db)) == 2
+
+
+def test_a_full_run_leaves_receipts_for_tomorrow():
+    db = _db()
+    db.put("dogs/gone-owner", status="active")
+    _conf(db, "o1", dog="gone-owner", status="approved")
+    _receipt(db, "old", expires_in=-2 * DAY)
+    run = expire_confirmations(db, now=NOW, dry_run=False, max_docs=1, log=_quiet)
+    assert (run.orphans_deleted, run.receipts_deleted, run.more_remain) == (1, 0, True)
+    assert _receipts(db) == ["old"]
