@@ -240,8 +240,9 @@ class _Labelled extends StatelessWidget {
   }
 }
 
-/// Approved pictures of [dog] that the matcher learned from, shown to its
-/// owner with Remove (ADR-0036 §6; Privacy Policy 7.12). Hidden when empty.
+/// Approved pictures of [dog] that its owner confirmed, with Remove
+/// (ADR-0037; Privacy Policy 7.12). Others' approved pictures aren't readable
+/// by the owner. Hidden when empty.
 final learnedPhotosProvider =
     StreamProvider.family<List<ScanConfirmation>, String>((ref, dogId) {
   final me = ref.watch(currentUserProvider);
@@ -271,7 +272,7 @@ class LearnedPhotosSection extends ConsumerWidget {
               style: text.labelSmall?.copyWith(color: t.inkMuted)),
           const SizedBox(height: 6),
           Text(
-            'Confirmed scans that help Snoutbook recognise ${dog.name}.',
+            'Your confirmed scans that help Snoutbook recognise ${dog.name}.',
             style: text.bodySmall?.copyWith(color: t.inkMuted),
           ),
           const SizedBox(height: AppSpace.s),

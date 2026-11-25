@@ -101,7 +101,7 @@ abstract class ConfirmationRepository {
   /// Every pending "yes" confirmation, newest first. Admin only.
   Stream<List<ScanConfirmation>> watchToReview();
 
-  /// Approved "yes" photos of [dogId], for its owner [uid].
+  /// Approved "yes" photos of [dogId] that its owner [uid] confirmed.
   Stream<List<ScanConfirmation>> watchLearned({
     required String dogId,
     required String uid,
@@ -212,8 +212,9 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
   }
 }
 
-/// Learned photos of [dogId] as its owner [uid] may read them (ADR-0036 §3).
-/// Account deletion uses it too, so the index is the same one.
+/// Learned photos of [dogId] that [uid] confirmed themselves: the only ones an
+/// owner may read or delete (ADR-0037). Index: dogId, confirmerUid, answer,
+/// status.
 Query<Map<String, dynamic>> learnedQuery(
   FirebaseFirestore db, {
   required String dogId,
@@ -222,7 +223,7 @@ Query<Map<String, dynamic>> learnedQuery(
     db
         .collection('scanConfirmations')
         .where('dogId', isEqualTo: dogId)
-        .where('ownerUid', isEqualTo: uid)
+        .where('confirmerUid', isEqualTo: uid)
         .where('answer', isEqualTo: 'yes')
         .where('status', isEqualTo: 'approved');
 
