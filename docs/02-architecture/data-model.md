@@ -204,15 +204,11 @@ What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmatio
 
 ## scanConfirmations/{scanId}
 
-"Is this <dog>?" answers ([ADR-0036](decisions/ADR-0036-scan-confirmations.md); full field contract and rules there). One per scan, id = the receipt's `scanId`: `{ dogId, confirmerUid, ownerUid, answer: yes|no, status: pending|approved|rejected, crop (yes only, ≤ 150 000 bytes), scan {…equal to the receipt}, createdAt, reviewedBy?, reviewedAt?, learned? }`. The owner's own "yes" and every "no" are `approved` at once; anyone else's "yes" is `pending` until the reviewer (`config/confirmations.reviewer`: `admin` default, `owner`, `both`) decides. Reject removes the crop. `learned` is service-only: `{vector: f32 bytes, modelId, addedAt}` or `{skipped: duplicate|crop_mismatch|bad_image, modelId, at}`; the newest 20 learned vectors per dog join the search gallery as `c:<scanId>`.
+"Is this <dog>?" answers ([ADR-0036](decisions/ADR-0036-scan-confirmations.md); full field contract and rules there). One per scan, id = the receipt's `scanId`: `{ dogId, confirmerUid, ownerUid, answer: yes|no, status: pending|approved|rejected, crop (yes only, ≤ 150 000 bytes), scan {…equal to the receipt}, createdAt, reviewedBy?, reviewedAt?, learned? }`. The owner's own "yes" and every "no" are `approved` at once; anyone else's "yes" is `pending` until the admin decides ([ADR-0037](decisions/ADR-0037-confirmations-admin-review.md)). Reject removes the crop. Only the sender and the admin read or delete a confirmation; the dog's owner never sees other people's. `learned` is service-only: `{vector: f32 bytes, modelId, addedAt}` or `{skipped: duplicate|crop_mismatch|bad_image, modelId, at}`; the newest 20 learned vectors per dog join the search gallery as `c:<scanId>`.
 
 ## confirmQuota/{uid}
 
 `{ day, count ≤ 20, last }`: pending "yes" answers per person per UTC day, written in the same batch or transaction as each one. Readable and deletable by its `uid`.
-
-## config/confirmations
-
-`{ reviewer: admin|owner|both }`. Readable when signed in; written by hand in the console.
 
 ## Cloud Storage layout
 
@@ -226,7 +222,7 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). The pack board adds three `scores` composites: `weekKey` ASC with `weekPoints` / `weekMet` / `weekAdded` DESC; all time uses single-field indexes. Scan confirmations add four `scanConfirmations` composites (owner review, a dog's learned photos, admin review and the 30-day expiry, the service listener) and a TTL on `scanReceipts.expireAt`. Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). The pack board adds three `scores` composites: `weekKey` ASC with `weekPoints` / `weekMet` / `weekAdded` DESC; all time uses single-field indexes. Scan confirmations add three `scanConfirmations` composites (a person's learned photos of a dog, admin review and the 30-day expiry, the service listener) and a TTL on `scanReceipts.expireAt`. Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 

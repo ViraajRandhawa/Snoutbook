@@ -123,6 +123,7 @@ def test_a_signed_in_scan_writes_a_receipt_of_exactly_what_it_returned() -> None
 
 def test_breed_agreement_is_in_the_response_for_two_purebred_sides() -> None:
     pipeline, _store = pipeline_with(("red", RED))
+    pipeline.rebuild_index()  # the first photo's breed reaches the meta on a rebuild
     body = pipeline.analyze(dog_jpeg(RED, seed=99), None, uid=ME).model_dump(
         by_alias=True, exclude_none=True
     )

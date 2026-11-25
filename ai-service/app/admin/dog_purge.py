@@ -144,9 +144,9 @@ def erase_dog(
     if add.get().exists:
         board.append(add.get())
     # So do scan confirmations (ADR-0036): crops of the dog, not evidence.
-    board += db.collection("scanConfirmations").where(
-        filter=FieldFilter("dogId", "==", dog_id)
-    ).stream()
+    board += (
+        db.collection("scanConfirmations").where(filter=FieldFilter("dogId", "==", dog_id)).stream()
+    )
     for b in board:
         writes.append(("delete", b.reference, None))
         outcome.deleted[b.reference.parent.id] += 1

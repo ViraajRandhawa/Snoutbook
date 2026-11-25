@@ -45,18 +45,8 @@
       "collectionGroup": "scanConfirmations",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "ownerUid", "order": "ASCENDING" },
-        { "fieldPath": "answer", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "scanConfirmations",
-      "queryScope": "COLLECTION",
-      "fields": [
         { "fieldPath": "dogId", "order": "ASCENDING" },
-        { "fieldPath": "ownerUid", "order": "ASCENDING" },
+        { "fieldPath": "confirmerUid", "order": "ASCENDING" },
         { "fieldPath": "answer", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]

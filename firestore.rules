@@ -590,27 +590,16 @@ service cloud.firestore {
     // against the receipt the AI service wrote for that scan (Admin SDK, below):
     // it may only name a dog the scan returned, with the numbers it returned,
     // within 24 h, once per scan (the doc id IS the scanId). The owner's "yes"
-    // counts at once; anyone else's waits, pending, for the reviewer named in
-    // config/confirmations (admin by default), at most 20 a day. A "no" is
-    // calibration data: no crop, no review. Clients never write `learned`.
+    // counts at once; anyone else's waits, pending, for the admin (ADR-0037:
+    // admin-only review), at most 20 a day. A "no" is calibration data: no
+    // crop, no review. Only the sender and the admin read a confirmation; the
+    // dog's owner never sees who confirmed it. Clients never write `learned`.
     function isAdmin() {
       return signedIn() && request.auth.token.get('admin', false) == true;
     }
 
-    // Who reviews pending confirmations: "admin" (also the default when the doc
-    // or field is missing, or holds anything else), "owner" or "both".
-    function reviewerSetting() {
-      let p = /databases/$(database)/documents/config/confirmations;
-      return exists(p) ? get(p).data.get('reviewer', 'admin') : 'admin';
-    }
-
     function confirmationDay() {
       return math.floor(request.time.toMillis() / 86400000);
-    }
-
-    match /config/{docId} {
-      allow read: if signedIn() && docId == 'confirmations';
-      allow write: if false;
     }
 
     // The service's record of what a scan returned. Nobody else reads or writes it.
@@ -674,12 +663,6 @@ service cloud.firestore {
                              : d.status == 'pending' && quotaTaken()));
       }
 
-      function isReviewer(c) {
-        let r = reviewerSetting();
-        return (r != 'owner' && isAdmin())
-               || (r in ['owner', 'both'] && isUser(c.ownerUid));
-      }
-
       // pending -> approved | rejected, nothing else. A rejection removes the
       // crop in the same write; an approval keeps it as it was.
       function validReview() {
@@ -687,7 +670,7 @@ service cloud.firestore {
         let after = request.resource.data;
         return before.status == 'pending'
                && after.status in ['approved', 'rejected']
-               && isReviewer(before)
+               && isAdmin()
                && after.reviewedBy == request.auth.uid
                && after.reviewedAt == request.time
                && after.diff(before).affectedKeys()
@@ -698,13 +681,7 @@ service cloud.firestore {
       }
 
       allow read: if signedIn()
-                  && (resource.data.confirmerUid == request.auth.uid
-                      || isAdmin()
-                      || (resource.data.ownerUid == request.auth.uid
-                          && resource.data.answer == 'yes'
-                          && (resource.data.status == 'approved'
-                              || (resource.data.status == 'pending'
-                                  && reviewerSetting() in ['owner', 'both']))));
+                  && (resource.data.confirmerUid == request.auth.uid || isAdmin());
       allow create: if signedIn()
                     && request.resource.data.dogId is string
                     && request.resource.data.dogId.size() <= 128
@@ -715,11 +692,9 @@ service cloud.firestore {
                          get(receiptPath()).data,
                          get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
       allow update: if signedIn() && validReview();
-      // The confirmer, the dog's owner (Learned photos: Remove), or the admin.
+      // The confirmer (an owner removes their own learned photos) or the admin.
       allow delete: if signedIn()
-                    && (resource.data.confirmerUid == request.auth.uid
-                        || resource.data.ownerUid == request.auth.uid
-                        || isAdmin());
+                    && (resource.data.confirmerUid == request.auth.uid || isAdmin());
     }
 
     // Today's count of pending confirmations a person has sent (ADR-0036).

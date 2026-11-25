@@ -1,6 +1,6 @@
 # 2026-11-25 · Session 002: Scan confirmations, rules and service
 
-> **Objective:** Round 5c, Snoutbook 7. Build the server side of [ADR-0036](../../02-architecture/decisions/ADR-0036-scan-confirmations.md): the Firestore rules and indexes for `scanConfirmations`, the receipt and response fields in `/v1/analyze`, approved "yes" crops learned as reference photos, and the purge coverage. The app side is Snoutbook 4's ([devlog 2026-11-25-001](2026-11-25-001-scan-confirm-app.md), PR #45).
+> **Objective:** Round 5c, Snoutbook 7. Build the server side of [ADR-0036](../../02-architecture/decisions/ADR-0036-scan-confirmations.md): the Firestore rules and indexes for `scanConfirmations`, the receipt and response fields in `/v1/analyze`, approved "yes" crops learned as reference photos, and the purge coverage. Mid-session, Vortex ruled on the review question; that is [ADR-0037](../../02-architecture/decisions/ADR-0037-confirmations-admin-review.md). The app side is Snoutbook 4's ([devlog 2026-11-25-001](2026-11-25-001-scan-confirm-app.md), PR #45).
 
 **Outcome:** Branch `feat/scan-confirmations`, PR #44 into `build/round5`. Nothing was deployed, and nothing was written to dev2 or prod2. General deploys the rules, the indexes, the `scanReceipts.expireAt` TTL and the admin claim, then the Modal deploy and the berry recreate (steps in the PR).
 
@@ -12,10 +12,10 @@
   - A confirmation must match its service-written receipt field by field: same scan, a dog the scan returned, and the dog's real owner as `ownerUid`.
   - An owner's "yes" and every "no" are `approved` at once.
   - Anyone else's "yes" is `pending` and must come with the `confirmQuota/{uid}` counter (20 a day) in the same write.
-  - Review follows `config/confirmations.reviewer` (`admin` by default, `owner`, or `both`); a reject drops the crop.
-  - The confirmer, the owner or an admin may delete a confirmation; the person themself may delete their quota doc.
+  - Only the admin reviews (ADR-0037). The first build read a reviewer setting from `config/confirmations` (`admin`, `owner` or `both`); Vortex's ruling removed it and closed `config` again. A reject drops the crop.
+  - Only the sender and the admin read or delete a confirmation, so the dog's owner never sees who confirmed. The person themself may delete their quota doc.
   - `scanReceipts` is closed to clients.
-- **Indexes:** four `scanConfirmations` composites, matching Snoutbook 4's queries (a dog's learned photos without orderBy, owner review, admin review), plus the service listener. A TTL on `scanReceipts.expireAt`.
+- **Indexes:** three `scanConfirmations` composites: a person's own learned photos of a dog (`dogId, confirmerUid, answer, status`, no orderBy), admin review (which also serves the 30-day expiry), and the service listener. The owner-review index went with ADR-0037. A TTL on `scanReceipts.expireAt`.
 - **`/v1/analyze`:**
   - Each candidate carries `breedAgreement`, omitted when either side is open (no breed, or Indie/mixed).
   - A signed-in scan with candidates writes a receipt in one bounded try. The receipt holds the rows with a **0-based** rank (as the app sends it), the breed top-3, `pipelineVersion` and the crop's SHA-256.
@@ -32,11 +32,11 @@
 
 ## Tests
 
-- Rules: `tools/rules_suite.js`, with a new section covering create, read and queries, review under each reviewer setting, delete, quota, receipts and config. CI passed 300/300 (run 45566382743).
+- Rules: `tools/rules_suite.js`, with a new section covering create, read and queries, admin-only review (including a leftover `config` document that must change nothing), delete, quota, receipts and closed config. The first build passed CI 300/300 (run 45566382743); the ADR-0037 version is on PR #44's CI.
 - Service: `ai-service/tests/test_confirmations.py`, run on berry with real FAISS and fake models. It covers the receipt and its rows, the crop limits, `breedAgreement`, a receipt failure, learning and each skip reason, the first-writer-wins case, a review ending mid-learn, delete, the cap, rebuild and the kill switch.
 - Jobs: `deploy/modal/test_expire_confirmations.py` and two `erase_dog` cases in `test_purge_deleted.py`, also in the `modal-jobs.yml` CI.
 
 ## Open
 
-- Vortex still has to rule on the reviewer choice and on whether the owner may see `confirmerUid`. General is putting both to him. Snoutbook 4's Privacy wording covers the owner seeing that an account confirmed a sighting.
+- Snoutbook 4's app has to follow ADR-0037: Learned photos query by `confirmerUid`, no owner review screen, no `config/confirmations` read. The Privacy wording about the owner seeing a confirming account can go.
 - `EXPIRE_CONFIRMATIONS_LIVE` stays off until the first dry run's summary has been read.

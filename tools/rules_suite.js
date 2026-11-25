@@ -1592,11 +1592,11 @@ async function main() {
         conf('r-none', 'bob', { answer: 'no', status: 'approved' }))
     );
 
-    // --- read (reviewer: admin, the default) ---
+    // --- read: the sender and the admin only (ADR-0037) ---
     await expectAllowed('the sender reads their own pending confirmation', () =>
       getDoc(doc(bob, 'scanConfirmations', 'r-b1'))
     );
-    await expectDenied("the owner cannot read pending when the admin reviews", () =>
+    await expectDenied("the owner cannot read someone else's pending yes", () =>
       getDoc(doc(alice, 'scanConfirmations', 'r-b1'))
     );
     await expectDenied("the owner cannot read someone's no", () =>
@@ -1608,27 +1608,28 @@ async function main() {
     await expectAllowed('the admin reads any confirmation', () =>
       getDoc(doc(admin, 'scanConfirmations', 'r-b2'))
     );
-    await expectAllowed("the owner lists the approved yeses on their dogs (Learned photos)", () =>
+    await expectAllowed("the owner lists their own approved yeses on a dog (Learned photos)", () =>
+      getDocs(query(collection(alice, 'scanConfirmations'),
+        where('dogId', '==', 'dog-alice'), where('confirmerUid', '==', 'alice'),
+        where('answer', '==', 'yes'), where('status', '==', 'approved')))
+    );
+    await expectDenied("the owner cannot list others' yeses on their dogs", () =>
       getDocs(query(collection(alice, 'scanConfirmations'),
         where('ownerUid', '==', 'alice'), where('answer', '==', 'yes'),
         where('status', '==', 'approved')))
-    );
-    await expectDenied('the owner cannot list every status when the admin reviews', () =>
-      getDocs(query(collection(alice, 'scanConfirmations'),
-        where('ownerUid', '==', 'alice'), where('answer', '==', 'yes')))
     );
     await expectAllowed('the admin lists pending confirmations', () =>
       getDocs(query(collection(admin, 'scanConfirmations'), where('status', '==', 'pending')))
     );
 
-    // --- review ---
+    // --- review: the admin only, whatever config says ---
     const review = (status, uid) => ({
       status, reviewedBy: uid, reviewedAt: serverTimestamp(),
     });
     await expectDenied('the sender cannot review their own confirmation', () =>
       updateDoc(doc(bob, 'scanConfirmations', 'p-1'), review('approved', 'bob'))
     );
-    await expectDenied('the owner cannot review when the admin reviews', () =>
+    await expectDenied('the owner cannot review', () =>
       updateDoc(doc(alice, 'scanConfirmations', 'p-1'), review('approved', 'alice'))
     );
     await expectDenied('a rejection must remove the crop', () =>
@@ -1662,36 +1663,27 @@ async function main() {
     await expectDenied('a client cannot write learned', () =>
       updateDoc(doc(admin, 'scanConfirmations', 'r-a1'), { learned: { modelId: 'm' } })
     );
-    await expectAllowed('the owner reads an approved yes on their dog', () =>
+    await expectDenied("the owner cannot read someone else's approved yes either", () =>
       getDoc(doc(alice, 'scanConfirmations', 'p-2'))
     );
 
+    // A leftover reviewer setting changes nothing: the rules no longer read it.
     await setReviewer('owner');
-    await expectDenied('the admin cannot review when the owner reviews', () =>
-      updateDoc(doc(admin, 'scanConfirmations', 'p-3'), review('approved', 'root'))
-    );
-    await expectDenied('a non-owner cannot review when the owner reviews', () =>
-      updateDoc(doc(carol, 'scanConfirmations', 'p-3'), review('approved', 'carol'))
-    );
-    await expectAllowed('the owner reads pending when the owner reviews', () =>
-      getDoc(doc(alice, 'scanConfirmations', 'p-3'))
-    );
-    await expectAllowed('the owner reviews when the setting says owner', () =>
+    await expectDenied('the owner cannot review even if config says owner', () =>
       updateDoc(doc(alice, 'scanConfirmations', 'p-3'), review('approved', 'alice'))
     );
-
-    await setReviewer('both');
-    await expectAllowed('the admin reviews when the setting says both', () =>
-      updateDoc(doc(admin, 'scanConfirmations', 'p-4'),
-        { ...review('rejected', 'root'), crop: deleteField() })
+    await expectDenied('the owner cannot read pending even if config says owner', () =>
+      getDoc(doc(alice, 'scanConfirmations', 'p-3'))
     );
-    await setReviewer('admin');
+    await expectAllowed('the admin still reviews if config says owner', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-3'), review('approved', 'root'))
+    );
 
     // --- delete ---
     await expectDenied('a stranger cannot delete a confirmation', () =>
       deleteDoc(doc(carol, 'scanConfirmations', 'p-2'))
     );
-    await expectAllowed('the owner removes a learned photo', () =>
+    await expectDenied("the owner cannot delete someone else's confirmation", () =>
       deleteDoc(doc(alice, 'scanConfirmations', 'p-2'))
     );
     await expectAllowed('the sender deletes their own confirmation', () =>
@@ -1717,16 +1709,10 @@ async function main() {
     await expectDenied('receipts are closed to clients (write)', () =>
       setDoc(doc(bob, 'scanReceipts', 'r-new'), receipt('bob', { 'dog-alice': rowAlice }))
     );
-    await expectAllowed('a signed-in person reads the confirmations setting', () =>
+    await expectDenied('config is closed to clients (read)', () =>
       getDoc(doc(bob, 'config', 'confirmations'))
     );
-    await expectDenied('a signed-out visitor cannot read the setting', () =>
-      getDoc(doc(anon, 'config', 'confirmations'))
-    );
-    await expectDenied('other config docs are closed', () =>
-      getDoc(doc(bob, 'config', 'other'))
-    );
-    await expectDenied('no client writes the setting, admin included', () =>
+    await expectDenied('no client writes config, admin included', () =>
       setDoc(doc(admin, 'config', 'confirmations'), { reviewer: 'owner' })
     );
   }
