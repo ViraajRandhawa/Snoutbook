@@ -139,12 +139,10 @@ void main() {
     });
 
     test('a claim set after sign-in is seen on the first check', () async {
-      // The cached token predates the claim; only the refreshed one has it.
-      final f = fake(() => {'admin': true});
-      final cachedOnly = AdminCheck(({required bool refresh}) async =>
+      // The cached token predates the claim; only a refreshed one has it.
+      final check = AdminCheck(({required bool refresh}) async =>
           refresh ? {'admin': true} : <String, dynamic>{});
-      expect(await cachedOnly(), isTrue);
-      expect(await f.check(), isTrue);
+      expect(await check(), isTrue);
     });
 
     test('signed out: false, and the refresh waits for a sign-in', () async {
