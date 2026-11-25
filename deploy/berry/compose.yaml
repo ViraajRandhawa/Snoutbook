@@ -37,6 +37,10 @@ services:
       # The breed gate (ADR-0035). SNOUTBOOK_AI_BREED_GATE=off in /srv/docker/.env
       # and a recreate turn it off; no rebuild.
       BREED_GATE: ${SNOUTBOOK_AI_BREED_GATE:-on}
+      # Learned photos from approved "yes" scan confirmations (ADR-0036).
+      # SNOUTBOOK_AI_LEARN_CONFIRMATIONS=off in /srv/docker/.env and a recreate
+      # turn it off (the kill switch); no rebuild.
+      LEARN_CONFIRMATIONS: ${SNOUTBOOK_AI_LEARN_CONFIRMATIONS:-on}
       # Torch threads per scan: all four cores when nobody streams, two while
       # someone does (status.json "viewers", read at most every 15 s).
       SCAN_THREADS: "4"
