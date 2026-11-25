@@ -122,10 +122,11 @@ abstract class ConfirmationRepository {
 }
 
 class FirestoreConfirmationRepository implements ConfirmationRepository {
-  FirestoreConfirmationRepository(this._db, this._auth);
+  FirestoreConfirmationRepository(this._db, ClaimsReader claims)
+      : _admin = AdminCheck(claims);
 
   final FirebaseFirestore _db;
-  final FirebaseAuth _auth;
+  final AdminCheck _admin;
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('scanConfirmations');
@@ -206,9 +207,44 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
   Future<void> remove(String id) => _col.doc(id).delete();
 
   @override
-  Future<bool> isAdmin() async {
-    final token = await _auth.currentUser?.getIdTokenResult();
-    return token?.claims?['admin'] == true;
+  Future<bool> isAdmin() => _admin();
+}
+
+/// Reads the signed-in person's ID token claims, null when signed out.
+/// [refresh] fetches a new token instead of the cached one.
+typedef ClaimsReader = Future<Map<String, dynamic>?> Function({
+  required bool refresh,
+});
+
+Future<Map<String, dynamic>?> firebaseClaims({required bool refresh}) async =>
+    (await FirebaseAuth.instance.currentUser?.getIdTokenResult(refresh))
+        ?.claims;
+
+/// Whether the person has the `admin == true` claim. The claim can be set
+/// after they signed in, and a cached token keeps the old claims for up to an
+/// hour, so the first check of each app session refreshes the token. Later
+/// checks use the cache. A failed refresh (offline) falls back to the cache
+/// and is tried again next time.
+class AdminCheck {
+  AdminCheck(this._claims);
+
+  final ClaimsReader _claims;
+  bool _refreshed = false;
+
+  Future<bool> call() async {
+    Map<String, dynamic>? claims;
+    if (_refreshed) {
+      claims = await _claims(refresh: false);
+    } else {
+      try {
+        claims = await _claims(refresh: true);
+        // Signed out: nothing was refreshed, so try again after sign-in.
+        if (claims != null) _refreshed = true;
+      } on Object {
+        claims = await _claims(refresh: false);
+      }
+    }
+    return claims?['admin'] == true;
   }
 }
 
@@ -283,6 +319,6 @@ class QuotaUsedUp implements Exception {
 final confirmationRepositoryProvider = Provider<ConfirmationRepository>(
   (ref) => FirestoreConfirmationRepository(
     ref.watch(firestoreProvider),
-    FirebaseAuth.instance,
+    firebaseClaims,
   ),
 );

@@ -111,6 +111,65 @@ void main() {
     });
   });
 
+  group('the admin check', () {
+    // A fake auth: hands out [claims], records each refresh flag, and can
+    // fail a refresh as an offline phone does.
+    ({List<bool> asks, AdminCheck check}) fake(
+      Map<String, dynamic>? Function() claims, {
+      bool refreshFails = false,
+    }) {
+      final asks = <bool>[];
+      return (
+        asks: asks,
+        check: AdminCheck(({required bool refresh}) async {
+          asks.add(refresh);
+          if (refresh && refreshFails) throw Exception('offline');
+          return claims();
+        }),
+      );
+    }
+
+    test('refreshes the token once per app session, then uses the cache',
+        () async {
+      final f = fake(() => {'admin': true});
+      expect(await f.check(), isTrue);
+      expect(await f.check(), isTrue);
+      expect(await f.check(), isTrue);
+      expect(f.asks, [true, false, false]);
+    });
+
+    test('a claim set after sign-in is seen on the first check', () async {
+      // The cached token predates the claim; only the refreshed one has it.
+      final f = fake(() => {'admin': true});
+      final cachedOnly = AdminCheck(({required bool refresh}) async =>
+          refresh ? {'admin': true} : <String, dynamic>{});
+      expect(await cachedOnly(), isTrue);
+      expect(await f.check(), isTrue);
+    });
+
+    test('signed out: false, and the refresh waits for a sign-in', () async {
+      Map<String, dynamic>? claims;
+      final f = fake(() => claims);
+      expect(await f.check(), isFalse);
+      claims = {'admin': true};
+      expect(await f.check(), isTrue);
+      expect(f.asks, [true, true]);
+    });
+
+    test('a failed refresh falls back to the cache and retries next time',
+        () async {
+      final f = fake(() => {'admin': false}, refreshFails: true);
+      expect(await f.check(), isFalse);
+      expect(await f.check(), isFalse);
+      expect(f.asks, [true, false, true, false]);
+    });
+
+    test('no admin claim is not an admin', () async {
+      expect(await fake(() => {'admin': 'yes'}).check(), isFalse);
+      expect(await fake(() => {}).check(), isFalse);
+    });
+  });
+
   test('breed agreement wording', () {
     expect(BreedAgreement.of(null).label, 'Breed unknown');
     expect(BreedAgreement.of(0.25).label, 'Same breed');
