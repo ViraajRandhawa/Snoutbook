@@ -339,3 +339,27 @@ def test_logs_carry_ids_and_counts_never_names_or_notes():
     assert "d" in text
     for secret in ("Moti", "tea stall", "good boy", "aGVybw==", "u-owner"):
         assert secret not in text
+
+
+# --- scan confirmations (ADR-0036) -------------------------------------------
+
+
+def test_erase_deletes_the_dogs_scan_confirmations_and_no_others():
+    db = FakeDB()
+    _dog(db, "d")
+    _dog(db, "neighbour")
+    db.put("scanConfirmations/s1", dogId="d", answer="yes", status="approved", crop=b"x")
+    db.put("scanConfirmations/s2", dogId="d", answer="no", status="approved")
+    db.put("scanConfirmations/s3", dogId="neighbour", answer="yes", status="pending")
+    outcome = erase_dog(db, "d", now=NOW)
+    assert outcome.deleted["scanConfirmations"] == 2
+    assert [p for p in db.docs if p.startswith("scanConfirmations/")] == ["scanConfirmations/s3"]
+
+
+def test_a_dog_held_by_a_report_still_loses_its_scan_confirmations():
+    db = FakeDB()
+    _dog(db, "d")
+    db.put("reports/r1", targetType="dog", dogId="d")
+    db.put("scanConfirmations/s1", dogId="d", answer="yes", status="approved", crop=b"x")
+    erase_dog(db, "d", now=NOW)
+    assert "scanConfirmations/s1" not in db.docs
