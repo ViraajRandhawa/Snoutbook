@@ -53,6 +53,7 @@ Future<ScanResult> _analyze(
 
 void main() {
   _packBoardTests();
+  _confirmationTests();
 
   test('high band asserts a match', () async {
     final result = await _analyze(
@@ -335,4 +336,52 @@ class _StubAuthRepository implements AuthRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not used here');
+}
+
+void _confirmationTests() {
+  String withTicket(Map<String, Object?> extra) {
+    final body = jsonDecode(_body('mid', [('gone', 0.7), ('b', 0.64)]))
+        as Map<String, dynamic>;
+    (body['match']['candidates'] as List)[1]['breedAgreement'] = 0.4;
+    body['breed'] = {
+      'top': [
+        {'label': 'indie', 'confidence': 0.8},
+      ],
+    };
+    body.addAll(extra);
+    return jsonEncode(body);
+  }
+
+  group('the confirmation block (ADR-0036)', () {
+    test('rides on the result with the shown row\'s rank and breed', () async {
+      final r = await _analyze(
+        withTicket({
+          'confirmation': {'scanId': 's1', 'crop': base64Encode([1, 2, 3])},
+        }),
+        known: [_dog('b')],
+      );
+      expect(r.matchedDog?.id, 'b');
+      expect(r.rank, 1);
+      expect(r.breedAgreement, 0.4);
+      expect(r.confirmation?.scanId, 's1');
+      expect(r.confirmation?.crop, [1, 2, 3]);
+      expect(r.confirmation?.pipelineVersion, 'test');
+      expect(r.confirmation?.breedTop3, [
+        {'label': 'indie', 'confidence': 0.8},
+      ]);
+    });
+
+    test('no block, or a broken one, means the app asks nothing', () async {
+      for (final extra in <Map<String, Object?>>[
+        {},
+        {'confirmation': null},
+        {'confirmation': {'scanId': 's1'}},
+        {'confirmation': {'scanId': 's1', 'crop': '%%%'}},
+        {'confirmation': {'scanId': '', 'crop': base64Encode([1])}},
+      ]) {
+        final r = await _analyze(withTicket(extra), known: [_dog('b')]);
+        expect(r.confirmation, isNull, reason: '$extra');
+      }
+    });
+  });
 }

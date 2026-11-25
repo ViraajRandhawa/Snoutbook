@@ -5,16 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/scan_wait.dart';
 
 import '../../fakes/fake_comments_repository.dart';
+import '../../fakes/fake_confirmation_repository.dart';
 
 // A 1x1 PNG, so the photo decodes like a real one.
 final _photo = Uint8List.fromList(base64Decode(
@@ -41,6 +44,7 @@ Widget _app(
   Widget home, {
   bool reduceMotion = false,
   double textScale = 1.0,
+  FakeConfirmationRepository? confirmations,
 }) {
   final router = GoRouter(routes: [
     GoRoute(path: '/', builder: (_, _) => Scaffold(body: home)),
@@ -62,6 +66,8 @@ Widget _app(
         ),
       ),
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      confirmationRepositoryProvider.overrideWithValue(
+          confirmations ?? FakeConfirmationRepository()),
     ],
     child: MaterialApp.router(
       theme: buildDarkTheme(),
@@ -97,6 +103,7 @@ ScanResult _result(
   double? score,
   bool? nearby,
   List<ScanCandidate> others = const [],
+  String? scanId,
 }) =>
     ScanResult(
       outcome: outcome,
@@ -104,6 +111,15 @@ ScanResult _result(
       score: score,
       nearby: nearby,
       others: others,
+      rank: 0,
+      confirmation: scanId == null
+          ? null
+          : ConfirmationTicket(
+              scanId: scanId,
+              crop: _photo,
+              breedTop3: const [],
+              pipelineVersion: 'test',
+            ),
     );
 
 /// A phone-width window, tall enough that the whole result is laid out (the
@@ -469,6 +485,130 @@ void main() {
           _view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.6))));
       await tester.pumpAndSettle();
       expect(find.textContaining('Yes, it’s'), findsNothing);
+    });
+  });
+
+  group('"Is this Fofo?" (ADR-0036)', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('no receipt, no question', (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(
+          _result(ScanOutcome.match, dog: _fofo, score: 0.91))));
+      await tester.pumpAndSettle();
+      expect(find.text('Is this Fofo?'), findsNothing);
+    });
+
+    testWidgets('No is saved without the note and thanks', (tester) async {
+      _phone(tester);
+      final repo = FakeConfirmationRepository();
+      await tester.pumpWidget(_app(
+        _view(_result(ScanOutcome.match,
+            dog: _fofo, score: 0.91, scanId: 'no-1')),
+        confirmations: repo,
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('No'));
+      await tester.tap(find.text('No'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Before you say yes'), findsNothing);
+      expect(repo.answers.single.yes, isFalse);
+      expect(repo.answers.single.scanId, 'no-1');
+      expect(find.text('Thanks for telling us.'), findsOneWidget);
+      expect(find.text('Is this Fofo?'), findsNothing);
+    });
+
+    testWidgets('the first Yes explains, then is the meet on an unsure scan',
+        (tester) async {
+      _phone(tester);
+      final repo = FakeConfirmationRepository();
+      final met = <String>[];
+      await tester.pumpWidget(_app(
+        _view(
+          _result(ScanOutcome.uncertain,
+              dog: _fofo, score: 0.7, scanId: 'yes-1'),
+          onConfirmMeet: (id) async {
+            met.add(id);
+            return null;
+          },
+        ),
+        confirmations: repo,
+      ));
+      await tester.pumpAndSettle();
+      // One question, not the old meet button beside it.
+      expect(find.text('Is this Fofo?'), findsOneWidget);
+      expect(find.text('Yes, it’s Fofo'), findsNothing);
+
+      await tester.ensureVisible(find.text('Yes'));
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Before you say yes'), findsOneWidget);
+      expect(repo.answers, isEmpty);
+
+      await tester.tap(find.text('Yes, it’s Fofo'));
+      await tester.pumpAndSettle();
+      expect(repo.answers.single.yes, isTrue);
+      expect(repo.answers.single.dogId, _fofo.id);
+      expect(met, [_fofo.id]);
+      // Fofo is alice's: Snoutbook reviews it first.
+      expect(find.text('Thanks. Sent for review.'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('confirmNoteSeen'), isTrue);
+    });
+
+    testWidgets('Cancel on the note saves nothing', (tester) async {
+      _phone(tester);
+      final repo = FakeConfirmationRepository();
+      await tester.pumpWidget(_app(
+        _view(_result(ScanOutcome.match,
+            dog: _fofo, score: 0.91, scanId: 'cancel-1')),
+        confirmations: repo,
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Yes'));
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repo.answers, isEmpty);
+      expect(find.text('Is this Fofo?'), findsOneWidget);
+    });
+
+    testWidgets('a refused write says so and can be tried again',
+        (tester) async {
+      _phone(tester);
+      SharedPreferences.setMockInitialValues({'confirmNoteSeen': true});
+      final repo = FakeConfirmationRepository(fail: true);
+      await tester.pumpWidget(_app(
+        _view(_result(ScanOutcome.match,
+            dog: _fofo, score: 0.91, scanId: 'fail-1')),
+        confirmations: repo,
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Yes'));
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Before you say yes'), findsNothing);
+      expect(find.text('Couldn’t save that.'), findsOneWidget);
+      expect(find.text('Is this Fofo?'), findsOneWidget);
+    });
+
+    testWidgets('several candidates ask about the top one', (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(_result(
+        ScanOutcome.uncertain,
+        dog: _fofo,
+        score: 0.7,
+        scanId: 'several-1',
+        others: [
+          ScanCandidate(dog: _bruno, score: 0.66),
+          ScanCandidate(dog: _kaalu, score: 0.6),
+        ],
+      ))));
+      await tester.pumpAndSettle();
+      expect(find.text('Is this Fofo?'), findsOneWidget);
+      expect(find.text('Is this Bruno?'), findsNothing);
     });
   });
 }

@@ -10,6 +10,7 @@ import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -21,6 +22,7 @@ import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
+import 'fakes/fake_confirmation_repository.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -161,6 +163,8 @@ Widget _app(
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      confirmationRepositoryProvider
+          .overrideWithValue(FakeConfirmationRepository()),
     ],
     child: MaterialApp(
       theme: buildLightTheme(),

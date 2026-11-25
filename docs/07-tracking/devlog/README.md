@@ -9,6 +9,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
 | 2026-11-25 | 002 | [Scan confirmations: rules and service](2026-11-25-002-scan-confirmations-service.md) | The rules, indexes and rules tests for `scanConfirmations`; scan receipts, `breedAgreement` and the crop in `/v1/analyze`; approved "yes" crops become learned photos; erase and the daily expiry job (ADR-0036). |
+| 2026-11-25 | 001 | ["Is this Fofo?" in the app](2026-11-25-001-scan-confirmations-app.md) | Round 5c app side of ADR-0036: the Yes/No prompt, Sightings to review, Learned photos, account-deletion cleanup, Privacy Policy wording. |
 | 2026-11-21 | 011 | [A Labrador is never a beagle](2026-11-21-011-match-quality.md) | Why Simba was offered a beagle (measured), then the breed gate, the 0.55 show floor, one row per dog and bare `archivedAt` archiving (ADR-0035). |
 | 2026-11-21 | 010 | [Frame any photo](2026-11-21-010-photo-framing.md) | Portrait frames show as portrait, the framer shows the real crop, every photo can be framed, key choice is separate; Add Dog restyled; tab reset; rules need a deploy. |
 | 2026-11-21 | 009 | [Formal Terms of Service and Privacy Policy](2026-11-21-009-legal-formal.md) | Both legal pages rewritten formally and checked against the app; in-app legal text to match; the comment sheet's personal address replaced. |

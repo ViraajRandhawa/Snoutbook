@@ -37,7 +37,7 @@
   <h1>Privacy Policy</h1>
   <dl class="ledger meta">
     <div><dt>Effective date</dt><dd>21 November 2026</dd></div>
-    <div><dt>Last updated</dt><dd>21 November 2026</dd></div>
+    <div><dt>Last updated</dt><dd>25 November 2026</dd></div>
     <div><dt>Data Fiduciary</dt><dd>Viraaj Randhawa, India</dd></div>
     <div><dt>Privacy</dt><dd><a href="mailto:privacy@snoutbook.in">privacy@snoutbook.in</a></dd></div>
     <div><dt>Grievances</dt><dd><a href="mailto:grievance@snoutbook.in">grievance@snoutbook.in</a> (<a href="#grievance-officer">section 18</a>)</dd></div>
@@ -72,6 +72,7 @@
     <div><dt>Dog's area</dt><dd>A geographic cell approximately 5 km across, used to distinguish similar-looking dogs in different places. <span class="muted">Visible to: anyone. Kept: while the Dog Record exists.</span></dd></div>
     <div><dt>Map Pins</dt><dd>The place where a dog may be found (section 6). <span class="muted">Visible to: signed-in Users. Kept: until the pin is removed, the dog is archived or deleted, or the account is deleted.</span></dd></div>
     <div><dt>Pack Board</dt><dd>The User's points and level, and a record of which dogs the User met or registered and when (section 8). <span class="muted">Visible to: points, signed-in Users; the record, the User and Snoutbook. Kept: until the account is deleted.</span></dd></div>
+    <div><dt>Scan confirmations</dt><dd>When a User answers whether a scanned dog is the dog shown (clause 7.8): the answer, the Dog Record concerned, the similarity score and breed estimate of the scan, the User's account identifier and, for the answer “Yes” only, the part of the scan picture that contains the dog. <span class="muted">Visible to: the User who made the confirmation and Snoutbook. The User who registered the dog is not shown confirmations made by others (clause 7.10). Kept: as stated in clause 7.11.</span></dd></div>
     <div><dt>Comments</dt><dd>Comments a User posts on Dog Records. <span class="muted">Visible to: signed-in Users. Kept: until deleted by the User, removed under the Terms of Service, or the account is deleted.</span></dd></div>
     <div><dt>Block list</dt><dd>The Users whose comments a User has chosen to hide. <span class="muted">Visible to: the User. Kept: until the User unblocks them or deletes the account.</span></dd></div>
     <div><dt>Reports</dt><dd>A copy of a reported comment or Dog Record, the reason given, and the account identifier of the User who made the report (section 9). <span class="muted">Visible to: Snoutbook. Kept: no longer than one year from the date of the report.</span></dd></div>
@@ -84,7 +85,7 @@
   <p>4.1 Snoutbook processes personal data only for the following purposes:</p>
   <ol class="alpha">
     <li>to provide the Service, including accounts, Dog Records, dog recognition, the map, the Pack Board and comments;</li>
-    <li>to improve the accuracy of dog recognition, using photographs of dogs submitted to the Service;</li>
+    <li>to improve the accuracy of dog recognition, using photographs of dogs submitted to the Service and scan confirmations (clauses 7.8 to 7.12);</li>
     <li>to moderate Content, keep Users safe and enforce the Terms of Service;</li>
     <li>to operate and secure the Service; and</li>
     <li>to comply with the law and with lawful orders.</li>
@@ -114,13 +115,18 @@
   <p>6.8 <strong>Map images.</strong> Map images are supplied by OpenFreeMap (Hyperknot Software Kft., Hungary). To draw the map, the device requests images of the area on screen from OpenFreeMap, which therefore receives the device's IP address. OpenFreeMap states that it keeps no IP addresses in its ordinary logs, keeps error logs containing IP addresses for 7 days (up to 30 days during an attack), and may deliver images through Cloudflare. Snoutbook sends no other data to OpenFreeMap. Map data © OpenStreetMap contributors.</p>
 
   <h2 id="photos">7. Photographs and recognition</h2>
-  <p>7.1 <strong>Scans.</strong> When a User scans, the device first checks that a dog is present in the picture and then sends only the part of the picture that contains the dog to Snoutbook's recognition service. The picture is compared with the dogs in the Service and is not stored.</p>
+  <p>7.1 <strong>Scans.</strong> When a User scans, the device first checks that a dog is present in the picture and then sends only the part of the picture that contains the dog to Snoutbook's recognition service. The picture is compared with the dogs in the Service and is not stored, unless the User confirms the match (clause 7.8).</p>
   <p>7.2 <strong>Where scans are processed.</strong> Scans are processed primarily on a server operated by Snoutbook in India. That server is reached through the network of Cloudflare, Inc. (United States), which relays the encrypted connection. If the server in India is unavailable or busy, the same request is sent to a server rented from Modal Labs, Inc. in the United States. Neither server keeps the picture or the area cell after the scan has been answered.</p>
   <p>7.3 <strong>Photographs added to a Dog Record</strong> are stored in Snoutbook's database and processed by the same recognition service, which derives a numerical representation of the dog's appearance. That representation is stored with the photograph and used to recognise the dog again.</p>
   <p>7.4 The recognition service uses open-source models running on servers operated or rented by Snoutbook. Snoutbook does not send photographs or other personal data to any third-party artificial-intelligence provider.</p>
   <p>7.5 Dog Records and their photographs are public, including to persons without an account, so that anyone who meets a dog can recognise it.</p>
   <p>7.6 Users should photograph dogs, not people. A photograph that shows a person is public in the same way. A User who has uploaded a photograph in error may ask for its removal at <a href="mailto:support@snoutbook.in">support@snoutbook.in</a>.</p>
   <p>7.7 Snoutbook may use photographs submitted to the Service to improve the accuracy of recognition. It does not use them for any other purpose and does not sell them.</p>
+  <p>7.8 <strong>Confirming a match.</strong> After a scan, the App may ask the User whether the scanned dog is the dog shown. If the User answers “Yes”, the part of the scan picture that contains the dog, no more than 512 pixels on its longest side and with its location data removed, is stored in Snoutbook's database together with the information listed under “Scan confirmations” in section 3. If the User answers “No”, that information is stored without any picture.</p>
+  <p>7.9 <strong>Use of confirmations.</strong> A confirmed picture is added to the Dog Record's references, so that the recognition service recognises that dog from more angles. Confirmations, including answers of “No”, are also used to measure and improve the accuracy of Snoutbook's recognition, and may be used to train Snoutbook's recognition model. They are never sold and never used for advertising.</p>
+  <p>7.10 <strong>Review.</strong> A confirmation made by the User who registered the dog is used to improve recognition immediately. A confirmation made by any other User is sent to Snoutbook (the developer of the App) for review, and is used only after Snoutbook has approved it. The User who registered the dog does not review it and is not shown who made it. Snoutbook sees the picture, the similarity score and the breed estimate when reviewing.</p>
+  <p>7.11 <strong>Retention of confirmations.</strong> When a confirmation is rejected, its picture is deleted at that time. A confirmation that has not been reviewed within 30 days is rejected automatically. An approved picture is kept, as training data, until it is removed under clause 7.12, until the Dog Record is deleted, or until the account of the User who made the confirmation is deleted. While a dog is archived, its pictures are not used for recognition. Other confirmation records are kept until the Dog Record or that account is deleted.</p>
+  <p>7.12 <strong>Removal.</strong> The User who registered a dog may see and remove the pictures of it that they confirmed themselves, under <strong>Learned photos</strong> on the Dog Record. Pictures confirmed by other Users are not shown to them. A removed picture is deleted and no longer used. Any User may ask for the removal of a picture they confirmed by writing to <a href="mailto:support@snoutbook.in">support@snoutbook.in</a>.</p>
 
   <h2 id="board">8. The Pack Board</h2>
   <p>8.1 Users earn points for registering dogs and for meeting dogs. A meeting is a confident camera scan of a dog registered by another User. Scans of photographs from the device's library earn no points.</p>
@@ -138,8 +144,8 @@
   <h2 id="processors">10. Service providers and other recipients</h2>
   <p>10.1 Snoutbook uses the following providers. Each processes personal data only to provide its service to Snoutbook, on Snoutbook's instructions and under its own terms.</p>
   <dl class="ledger">
-    <div><dt>Google Firebase</dt><dd>Authentication, the database (Dog Records, photographs, Map Pins, comments and the Pack Board) and technical logs. The database is located in Mumbai, India. Authentication records are held on Google's global infrastructure. Photographs added before 16 November 2026 may also be held in Google Cloud Storage in the United States.</dd></div>
-    <div><dt>Recognition server</dt><dd>A server operated by Snoutbook in India, which processes scans and photographs as described in section 7.</dd></div>
+    <div><dt>Google Firebase</dt><dd>Authentication, the database (Dog Records, photographs, scan confirmations, Map Pins, comments and the Pack Board) and technical logs. The database is located in Mumbai, India. Authentication records are held on Google's global infrastructure. Photographs added before 16 November 2026 may also be held in Google Cloud Storage in the United States.</dd></div>
+    <div><dt>Recognition server</dt><dd>A server operated by Snoutbook in India, which processes scans, photographs and confirmed pictures as described in section 7.</dd></div>
     <div><dt>Cloudflare</dt><dd>Cloudflare, Inc. (United States): relays connections to the recognition server in India, and forwards email sent to snoutbook.in addresses to Snoutbook's mailbox.</dd></div>
     <div><dt>Modal</dt><dd>Modal Labs, Inc. (United States): the fallback recognition service (section 7.2), and scheduled tasks that recalculate Pack Board points, complete deletions and send report notices.</dd></div>
     <div><dt>Resend</dt><dd>Resend, Inc. (United States): sends report notices to Snoutbook's moderation inbox (clause 9.3).</dd></div>
@@ -159,7 +165,7 @@
   <ol class="alpha">
     <li>account data is kept until the account is deleted;</li>
     <li>Dog Records are kept while they exist (section 13);</li>
-    <li>pictures and area cells sent with a scan are not kept after the scan has been answered;</li>
+    <li>pictures and area cells sent with a scan are not kept after the scan has been answered, except a picture the User confirms, which is kept as stated in clause 7.11;</li>
     <li>reports are kept for no longer than one year;</li>
     <li>technical logs are kept for approximately 30 days; and</li>
     <li>providers' backups may retain copies for up to approximately 30 days before they are overwritten.</li>
@@ -168,9 +174,9 @@
 
   <h2 id="deleting">13. Deletion</h2>
   <p>13.1 A User may delete the account in the App (<strong>You → Your data → Delete my account</strong>) or by writing to <a href="mailto:support@snoutbook.in">support@snoutbook.in</a> from the address used to sign up. Deletion in the App takes effect immediately. A request by email is completed within 30 days. Step-by-step instructions are at <a href="/delete-account">Delete your account</a>.</p>
-  <p>13.2 When an account is deleted, Snoutbook deletes the User's Map Pins, the User's comments (the Dog Record then shows “Comment deleted.”), the User's Pack Board points and records, profile, block list and age confirmation, and the sign-in record. Where the User signed in with Apple, Snoutbook also revokes the App's access to the User's Apple account.</p>
+  <p>13.2 When an account is deleted, Snoutbook deletes the User's Map Pins, the User's comments (the Dog Record then shows “Comment deleted.”), the User's Pack Board points and records, the User's scan confirmations and the pictures kept with them, profile, block list and age confirmation, and the sign-in record. Where the User signed in with Apple, Snoutbook also revokes the App's access to the User's Apple account.</p>
   <p>13.3 Dog Records the User registered are not deleted with the account. They remain in the Service with their photographs and show “Registered by a neighbor”, and nothing in them links them to the User. The App informs the User of this before deletion is confirmed. A User who does not wish a Dog Record to remain should archive or delete it first.</p>
-  <p>13.4 For an individual dog, “Archive dog” hides the Dog Record from everyone except the User and removes its Map Pin; the User may restore it at any time. “Delete for good” erases the Dog Record, its photographs, comments and Map Pin immediately. If the Dog Record or one of its comments is the subject of an open report, the material concerned is retained until the report is resolved, and the deletion is completed within one day after that.</p>
+  <p>13.4 For an individual dog, “Archive dog” hides the Dog Record from everyone except the User and removes its Map Pin; the User may restore it at any time. “Delete for good” erases the Dog Record, its photographs, learned photos and other scan confirmations, comments and Map Pin immediately. If the Dog Record or one of its comments is the subject of an open report, the material concerned is retained until the report is resolved, and the deletion is completed within one day after that.</p>
   <p>13.5 Copies in providers' backups and logs may persist for up to approximately 30 days before they are overwritten.</p>
 
   <h2 id="rights">14. Rights of Users</h2>

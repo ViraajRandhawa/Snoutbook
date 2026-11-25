@@ -28,6 +28,8 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
+import '../../confirmations/presentation/sightings_review.dart'
+    show LearnedPhotosSection;
 import '../../comments/presentation/report_sheet.dart';
 import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
 import '../../map/presentation/dog_map_row.dart';
@@ -251,6 +253,7 @@ class _Profile extends ConsumerWidget {
           Text(dog.notes!,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
         ],
+        if (isRegistrant) LearnedPhotosSection(dog: dog),
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
         DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),

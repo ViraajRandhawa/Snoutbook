@@ -11,6 +11,7 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/pack_board_section.dart';
+import '../../confirmations/presentation/sightings_review.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
@@ -90,6 +91,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icon(PhosphorIcons.pencilSimple(), size: 18),
                   label: const Text('Change name'),
                 ),
+                const SightingsReviewRow(),
               ],
             ),
           ),
@@ -121,7 +123,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Text(
                   'We never keep your exact location or where you’ve been. '
                   'A scan sends only a rough 5 km area, used once to rank '
-                  'matches, and the scan photo isn’t kept. On the map, a dog '
+                  'matches. The scan photo isn’t kept unless you confirm the '
+                  'match: then the crop of the dog helps us know them (Privacy '
+                  'Policy, section 7). On the map, a dog '
                   'shows at the spot its person picks, with a 200 m circle '
                   'around it (a pet only if you choose; you can pin a park '
                   'instead). Photos lose their location data on your phone '

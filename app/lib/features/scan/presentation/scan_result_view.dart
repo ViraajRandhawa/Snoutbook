@@ -15,6 +15,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import 'confirm_prompt.dart';
 
 /// A scan's answer, in design C ("the big reveal", Vortex's pick 2026-11-16):
 /// your photo across the top, the dog we think it is popping up over its
@@ -105,14 +106,22 @@ class ScanResultView extends StatelessWidget {
       dog: dog,
       score: result.score,
       nearby: result.nearby,
+      rank: result.rank,
+      breedAgreement: result.breedAgreement,
     );
+    final ticket = result.confirmation;
     return switch (result.outcome) {
-      ScanOutcome.weak =>
-        _UnknownDogView(photo: photo, closest: top, onReset: onReset),
+      ScanOutcome.weak => _UnknownDogView(
+          photo: photo,
+          closest: top,
+          onReset: onReset,
+          ticket: ticket,
+        ),
       ScanOutcome.uncertain when result.others.isNotEmpty => _SeveralDogsView(
           photo: photo,
           candidates: [top, ...result.others.take(2)],
           onReset: onReset,
+          ticket: ticket,
         ),
       _ => _DogRevealView(
           photo: photo,
@@ -121,6 +130,7 @@ class ScanResultView extends StatelessWidget {
           onReset: onReset,
           meet: result.meet,
           onConfirmMeet: onConfirmMeet,
+          ticket: ticket,
         ),
     };
   }
@@ -207,6 +217,7 @@ class _DogRevealView extends StatelessWidget {
     required this.onReset,
     this.meet,
     this.onConfirmMeet,
+    this.ticket,
   });
 
   final Uint8List photo;
@@ -215,6 +226,7 @@ class _DogRevealView extends StatelessWidget {
   final VoidCallback onReset;
   final MeetSlip? meet;
   final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final ConfirmationTicket? ticket;
 
   @override
   Widget build(BuildContext context) {
@@ -293,7 +305,17 @@ class _DogRevealView extends StatelessWidget {
                 const SizedBox(height: AppSpace.m),
                 MeetSlipCard(meet: meet!, dogName: dog.name),
               ],
-              if (!confident && onConfirmMeet != null) ...[
+              // "Is this Fofo?" (ADR-0036). On an unsure camera scan its
+              // "yes" is also the meet; without a receipt, the meet alone.
+              if (ticket != null) ...[
+                const SizedBox(height: AppSpace.m),
+                ConfirmPrompt(
+                  candidate: candidate,
+                  ticket: ticket!,
+                  onConfirmMeet: confident ? null : onConfirmMeet,
+                  meetSlip: (m) => MeetSlipCard(meet: m, dogName: dog.name),
+                ),
+              ] else if (!confident && onConfirmMeet != null) ...[
                 const SizedBox(height: AppSpace.m),
                 _ConfirmMeet(dog: dog, onConfirm: onConfirmMeet!),
               ],
@@ -343,11 +365,13 @@ class _SeveralDogsView extends StatelessWidget {
     required this.photo,
     required this.candidates,
     required this.onReset,
+    this.ticket,
   });
 
   final Uint8List photo;
   final List<ScanCandidate> candidates;
   final VoidCallback onReset;
+  final ConfirmationTicket? ticket;
 
   static const _badge = 76.0;
   static const _overlap = 22.0;
@@ -412,6 +436,10 @@ class _SeveralDogsView extends StatelessWidget {
                   ],
                 ),
               ),
+              if (ticket != null) ...[
+                const SizedBox(height: AppSpace.m),
+                ConfirmPrompt(candidate: candidates.first, ticket: ticket!),
+              ],
               const SizedBox(height: AppSpace.m),
               Text(
                 'None of them? Register this dog so they’re recognised next '
@@ -437,11 +465,13 @@ class _UnknownDogView extends StatelessWidget {
     required this.photo,
     required this.closest,
     required this.onReset,
+    this.ticket,
   });
 
   final Uint8List photo;
   final ScanCandidate? closest;
   final VoidCallback onReset;
+  final ConfirmationTicket? ticket;
 
   @override
   Widget build(BuildContext context) {
@@ -508,6 +538,10 @@ class _UnknownDogView extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (ticket != null) ...[
+                  const SizedBox(height: AppSpace.s),
+                  ConfirmPrompt(candidate: c, ticket: ticket!),
+                ],
               ],
               const SizedBox(height: AppSpace.l),
               _registerButton(context),
