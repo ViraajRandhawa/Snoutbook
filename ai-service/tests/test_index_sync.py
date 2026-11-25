@@ -36,7 +36,15 @@ class WatchingStore(InMemoryAdminStore):
         self.watches: list[FakeWatch] = []
         self.full_reads = 0
 
-    def watch_index(self, model_id: str, *, on_photos: Any, on_dogs: Any, stats: Any) -> FakeWatch:
+    def watch_index(
+        self,
+        model_id: str,
+        *,
+        on_photos: Any,
+        on_dogs: Any,
+        stats: Any,
+        on_confirmations: Any = None,
+    ) -> FakeWatch:
         watch = FakeWatch()
         self.watches.append(watch)
         return watch

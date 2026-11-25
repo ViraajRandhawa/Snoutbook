@@ -249,6 +249,22 @@ class Settings(BaseSettings):
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
     rate_limit_per_uid: int = 30  # requests per window; 0 disables
 
+    # --- Scan confirmations (ADR-0036) ----------------------------------------
+    # A scan with candidates writes a receipt (scanReceipts/{scanId}) and returns
+    # the service's own crop, so the app can ask "Is this <dog>?". A receipt
+    # write slower than this is abandoned and the scan answers without asking.
+    receipt_timeout_seconds: float = 1.5
+    receipt_ttl_hours: int = 24
+    confirmation_crop_long_side: int = 512
+    confirmation_crop_max_bytes: int = 140_000
+    # LEARN_CONFIRMATIONS=off: no learned photo is loaded or embedded; matching
+    # runs on registrations alone. Receipts and the question stay on.
+    learn_confirmations: bool = True
+    # Newest N approved "yes" crops per dog go into the gallery.
+    learned_per_dog: int = 20
+    # A crop this close to one of the dog's photos adds nothing: skipped.
+    learned_duplicate_cosine: float = 0.97
+
     @property
     def soft_weight_sum(self) -> float:
         """Sum of soft-signal weights — must stay <= 0.10 (normative bound)."""

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from app.api.schemas import Quality
 from app.config import Settings
 from app.errors import NotFound
+from app.pipeline.confirmations import ConfirmationRecord
 from app.pipeline.ranking import BreedGuess, DogMeta
 from app.search.sync import DogChange, PhotoChange, SyncStats
 
@@ -199,6 +200,81 @@ class FirebaseAdminStore:
         for snap in query.stream():
             yield snap.id, dog_meta_from_doc(snap.to_dict() or {})
 
+    # -- scan confirmations (ADR-0036) ----------------------------------------
+
+    def write_scan_receipt(
+        self, scan_id: str, receipt: dict[str, Any], *, timeout: float, ttl_hours: int
+    ) -> None:
+        """What a scan returned, for the rules to check a confirmation against.
+        One attempt, bounded by ``timeout``: the caller drops the question on
+        any error rather than hold the scan."""
+        from datetime import UTC, datetime, timedelta
+
+        self._db.collection("scanReceipts").document(scan_id).set(
+            {
+                **receipt,
+                "createdAt": self._firestore.SERVER_TIMESTAMP,
+                "expireAt": datetime.now(UTC) + timedelta(hours=ttl_hours),
+            },
+            retry=None,
+            timeout=timeout,
+        )
+
+    def _approved_yes(self) -> Any:  # noqa: ANN401 — SDK Query
+        from google.cloud.firestore_v1 import FieldFilter
+
+        return (
+            self._db.collection("scanConfirmations")
+            .where(filter=FieldFilter("status", "==", "approved"))
+            .where(filter=FieldFilter("answer", "==", "yes"))
+        )
+
+    def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
+        """Every approved "yes", without its crop (a rebuild fetches the few
+        it needs)."""
+        for snap in self._approved_yes().select(["dogId", "createdAt", "learned"]).stream():
+            record = _confirmation_record(snap.id, snap.to_dict() or {}, with_crop=False)
+            if record is not None:
+                yield record
+
+    def confirmation_crop(self, conf_id: str) -> bytes | None:
+        snap = self._db.collection("scanConfirmations").document(conf_id).get(field_paths=["crop"])
+        crop = (snap.to_dict() or {}).get("crop") if snap.exists else None
+        return bytes(crop) if isinstance(crop, bytes | bytearray) else None
+
+    def receipt_crop_sha(self, conf_id: str) -> str | None:
+        """The receipt's crop hash; None once the receipt is gone (24 h TTL)."""
+        snap = self._db.collection("scanReceipts").document(conf_id).get(field_paths=["cropSha256"])
+        sha = (snap.to_dict() or {}).get("cropSha256") if snap.exists else None
+        return sha if isinstance(sha, str) else None
+
+    def write_confirmation_learned(
+        self, conf_id: str, learned: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Write ``learned`` unless this model already has one: first writer
+        wins, a later one gets the stored value. None when the document is gone
+        or no longer an approved yes."""
+        from google.cloud import firestore as gcf
+
+        ref = self._db.collection("scanConfirmations").document(conf_id)
+        stamp = "addedAt" if "vector" in learned else "at"
+
+        @gcf.transactional
+        def run(transaction: Any) -> dict[str, Any] | None:  # noqa: ANN401
+            snap = ref.get(field_paths=["status", "answer", "learned"], transaction=transaction)
+            data = snap.to_dict() or {} if snap.exists else None
+            if data is None or data.get("status") != "approved" or data.get("answer") != "yes":
+                return None
+            current = data.get("learned")
+            if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
+                return current
+            transaction.update(
+                ref, {"learned": {**learned, stamp: self._firestore.SERVER_TIMESTAMP}}
+            )
+            return learned
+
+        return run(self._db.transaction())
+
     def watch_index(
         self,
         embedding_model_id: str,
@@ -206,6 +282,7 @@ class FirebaseAdminStore:
         on_photos: Callable[[list[PhotoChange]], None],
         on_dogs: Callable[[list[DogChange]], None],
         stats: SyncStats | None = None,
+        on_confirmations: Callable[[list[ConfirmationRecord]], None] | None = None,
     ) -> _FirestoreWatch:
         """Listen to the active model's photo embeddings and to the dog documents
         (ADR-0032), calling back with plain change records.
@@ -220,14 +297,23 @@ class FirebaseAdminStore:
         photos_query = self._db.collection_group("photos").where(
             filter=FieldFilter("embeddingModelId", "==", embedding_model_id)
         )
-        return _FirestoreWatch(
-            photos=photos_query.on_snapshot(
-                _snapshot_callback("photos", _photo_change, on_photos, stats)
-            ),
-            dogs=self._db.collection("dogs").on_snapshot(
+        watches = [
+            photos_query.on_snapshot(_snapshot_callback("photos", _photo_change, on_photos, stats)),
+            self._db.collection("dogs").on_snapshot(
                 _snapshot_callback("dogs", _dog_change, on_dogs, stats)
             ),
-        )
+        ]
+        # Approved "yes" confirmations (ADR-0036). Whole documents, crops
+        # included: a listen takes no field mask, and a new one needs its crop.
+        if on_confirmations is not None:
+            watches.append(
+                self._approved_yes().on_snapshot(
+                    _snapshot_callback(
+                        "confirmations", _confirmation_change, on_confirmations, stats
+                    )
+                )
+            )
+        return _FirestoreWatch(*watches)
 
 
 _META_FIELDS = ("status", "archivedAt", "approxLocation", "breedLabel", "breedEstimate")
@@ -286,8 +372,8 @@ class _FirestoreWatch:
     for good on an error it cannot recover from and has no error callback, so
     ``alive`` reads its ``_closed`` flag (google-cloud-firestore ``watch.py``)."""
 
-    def __init__(self, photos: Any, dogs: Any) -> None:  # noqa: ANN401 — SDK Watch objects
-        self._watches = (photos, dogs)
+    def __init__(self, *watches: Any) -> None:  # noqa: ANN401 — SDK Watch objects
+        self._watches = watches
 
     def alive(self) -> bool:
         return not any(getattr(w, "_closed", False) for w in self._watches)
@@ -314,6 +400,33 @@ def _dog_change(change: Any) -> DogChange:  # noqa: ANN401 — SDK DocumentChang
     if change.type.name == "REMOVED":
         return DogChange(doc.id, None)
     return DogChange(doc.id, dog_meta_from_doc(doc.to_dict() or {}))
+
+
+def _confirmation_record(
+    conf_id: str, data: dict[str, Any], *, with_crop: bool
+) -> ConfirmationRecord | None:
+    dog_id = data.get("dogId")
+    if not isinstance(dog_id, str) or not dog_id:
+        return None
+    created = data.get("createdAt")
+    learned = data.get("learned")
+    crop = data.get("crop") if with_crop else None
+    return ConfirmationRecord(
+        conf_id=conf_id,
+        dog_id=dog_id,
+        created_at=created.timestamp() if hasattr(created, "timestamp") else 0.0,
+        learned=learned if isinstance(learned, dict) else None,
+        crop=bytes(crop) if isinstance(crop, bytes | bytearray) else None,
+    )
+
+
+def _confirmation_change(change: Any) -> ConfirmationRecord:  # noqa: ANN401 — SDK DocumentChange
+    doc = change.document
+    data = doc.to_dict() or {}
+    if change.type.name == "REMOVED":
+        return ConfirmationRecord(doc.id, str(data.get("dogId", "")), 0.0, removed=True)
+    record = _confirmation_record(doc.id, data, with_crop=True)
+    return record or ConfirmationRecord(doc.id, "", 0.0, removed=True)
 
 
 def _snapshot_callback(

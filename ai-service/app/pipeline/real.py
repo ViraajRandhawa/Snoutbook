@@ -10,11 +10,12 @@ or skips the breedEstimate write (index) and logs ERROR — it never fails ident
 
 from __future__ import annotations
 
+import base64
 import logging
 import threading
 from collections import defaultdict
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, TypeVar
@@ -24,6 +25,7 @@ from app.api.schemas import (
     AnalyzeResponse,
     Breed,
     BreedResponse,
+    Confirmation,
     DeleteResponse,
     Detection,
     IndexResponse,
@@ -36,6 +38,19 @@ from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import ModelIds, canonical_storage_path, decode_image
 from app.pipeline.breed import BreedClassifier, estimate_breed, probs_with_dog_mass
 from app.pipeline.client_detection import ClientDetection
+from app.pipeline.confirmations import (
+    ConfirmationRecord,
+    encode_crop,
+    learned_key,
+    learned_vector,
+    needs_embedding,
+    new_scan_id,
+    pack_vector,
+    receipt_rows,
+    scan_breed_agreement,
+    sha256_hex,
+    unpack_vector,
+)
 from app.pipeline.detection import Detector, RawDetection
 from app.pipeline.embedding import Embedder
 from app.pipeline.gate import gate, gate_client_box
@@ -55,6 +70,8 @@ from app.search.sync import DogChange, PhotoChange, SyncStats, WatchHandle
 if TYPE_CHECKING:
     import numpy as np
     from PIL.Image import Image
+
+    from app.api.schemas import Match
 
 T = TypeVar("T")
 
@@ -104,6 +121,14 @@ class RealPipeline:
         # coming back from the archive (or whose document arrives after its photo)
         # goes into FAISS without another read (ADR-0032).
         self._vectors: dict[str, tuple[str, list[float]]] = {}
+        # Learned photos (ADR-0036): confId -> (dogId, createdAt, vector), every
+        # approved "yes" with a vector for the active model. The newest
+        # ``learned_per_dog`` of each dog are in ``_vectors`` under ``c:<confId>``.
+        self._learned: dict[str, tuple[str, float, list[float]]] = {}
+        # Confirmations queued for or being embedded, and the one worker thread.
+        self._learning: set[str] = set()
+        self._learn_pool: ThreadPoolExecutor | None = None
+        self._learn_futures: list[Future[None]] = []
         # Guards the index, the meta and the vectors: the listener applies
         # changes from its own thread while scans search (ADR-0032).
         self._lock = threading.RLock()
@@ -145,8 +170,11 @@ class RealPipeline:
                 self._embedder.model_id
             )
         }
+        learned, to_embed = self._read_learned()
         with self._lock:
             self._dog_meta = meta
+            self._learned = learned
+            vectors.update(self._capped_learned(learned))
             self._vectors = vectors
             self._index.rebuild(
                 (photo_id, dog_id, vector)
@@ -155,6 +183,173 @@ class RealPipeline:
             )
             self._index_built_at = monotonic()
         self.sync.record_full_read(len(meta) + len(vectors))
+        for record in to_embed:
+            self._queue_learning(record)
+
+    # -- learned photos (ADR-0036) --------------------------------------------
+
+    def _read_learned(
+        self,
+    ) -> tuple[dict[str, tuple[str, float, list[float]]], list[ConfirmationRecord]]:
+        """Every approved "yes" with a vector for the active model, and the ones
+        this model has not looked at yet. A failed read keeps what is held: the
+        registrations still rebuild, and learning retries on the next one."""
+        iterate = getattr(self._store, "iter_learned_confirmations", None)
+        if not self._settings.learn_confirmations or iterate is None:
+            return {}, []
+        model = self._embedder.model_id
+        learned: dict[str, tuple[str, float, list[float]]] = {}
+        to_embed: list[ConfirmationRecord] = []
+        try:
+            for record in iterate():
+                vector = learned_vector(record.learned, model)
+                if vector is not None:
+                    learned[record.conf_id] = (record.dog_id, record.created_at, vector)
+                elif needs_embedding(record.learned, model):
+                    to_embed.append(record)
+        except Exception:  # never let learned photos stop a rebuild
+            logger.exception("reading learned photos failed; keeping the ones held")
+            with self._lock:
+                return dict(self._learned), []
+        return learned, to_embed
+
+    def _capped_learned(
+        self, learned: dict[str, tuple[str, float, list[float]]], dog_ids: set[str] | None = None
+    ) -> dict[str, tuple[str, list[float]]]:
+        """The newest ``learned_per_dog`` learned vectors of each dog (or of
+        ``dog_ids``), as gallery entries keyed ``c:<confId>``."""
+        by_dog: dict[str, list[tuple[float, str, list[float]]]] = defaultdict(list)
+        for conf_id, (dog_id, created_at, vector) in learned.items():
+            if dog_ids is None or dog_id in dog_ids:
+                by_dog[dog_id].append((created_at, conf_id, vector))
+        out: dict[str, tuple[str, list[float]]] = {}
+        for dog_id, rows in by_dog.items():
+            rows.sort(key=lambda row: (row[0], row[1]), reverse=True)
+            for _created, conf_id, vector in rows[: self._settings.learned_per_dog]:
+                out[learned_key(conf_id)] = (dog_id, vector)
+        return out
+
+    def _recap(self, dog_ids: set[str]) -> None:
+        """Re-apply the cap to these dogs' learned photos (call under the lock):
+        the newest N in the gallery and, for an active dog, in FAISS."""
+        keep = self._capped_learned(self._learned, dog_ids)
+        for key, (dog_id, _vector) in list(self._vectors.items()):
+            if dog_id in dog_ids and key.startswith("c:") and key not in keep:
+                del self._vectors[key]
+                self._index.remove(key)
+        for key, (dog_id, vector) in keep.items():
+            if key in self._vectors:
+                continue
+            self._vectors[key] = (dog_id, vector)
+            meta = self._dog_meta.get(dog_id)
+            if meta is not None and meta.active:
+                self._index.add(key, dog_id, vector)
+
+    def apply_confirmation_changes(self, records: list[ConfirmationRecord]) -> None:
+        """Apply approved-"yes" documents the listener saw: a vector for the
+        active model comes in (within the cap), a deleted one or one without a
+        vector goes, and one this model has not seen is queued for embedding."""
+        if not self._settings.learn_confirmations:
+            return
+        model = self._embedder.model_id
+        to_embed: list[ConfirmationRecord] = []
+        with self._lock:
+            touched: set[str] = set()
+            for record in records:
+                vector = None if record.removed else learned_vector(record.learned, model)
+                old = self._learned.pop(record.conf_id, None)
+                if old is not None:
+                    touched.add(old[0])
+                    key = learned_key(record.conf_id)
+                    self._vectors.pop(key, None)
+                    self._index.remove(key)
+                if vector is not None:
+                    self._learned[record.conf_id] = (record.dog_id, record.created_at, vector)
+                    touched.add(record.dog_id)
+                elif not record.removed and needs_embedding(record.learned, model):
+                    to_embed.append(record)
+            self._recap(touched)
+        for record in to_embed:
+            self._queue_learning(record)
+        self.sync.record_changes(len(records))
+
+    def _queue_learning(self, record: ConfirmationRecord) -> None:
+        """Embed this confirmation on the learn thread, once at a time per id.
+        A failure is logged and retried by the next rebuild."""
+        with self._lock:
+            if record.conf_id in self._learning:
+                return
+            self._learning.add(record.conf_id)
+            if self._learn_pool is None:
+                self._learn_pool = ThreadPoolExecutor(1, thread_name_prefix="learn")
+            self._learn_futures = [f for f in self._learn_futures if not f.done()]
+            self._learn_futures.append(self._learn_pool.submit(self._learn_one, record))
+
+    def wait_learning(self, timeout: float | None = None) -> None:
+        """Block until every queued embedding is done (tests, and shutdown)."""
+        with self._lock:
+            futures = list(self._learn_futures)
+        wait(futures, timeout=timeout)
+
+    def _learn_one(self, record: ConfirmationRecord) -> None:
+        try:
+            self._learn(record)
+        except Exception:  # retried by the next rebuild
+            logger.exception(
+                "confirmation learning failed",
+                extra={"dogId": record.dog_id, "confirmationId": record.conf_id},
+            )
+        finally:
+            with self._lock:
+                self._learning.discard(record.conf_id)
+
+    def _learn(self, record: ConfirmationRecord) -> None:
+        """Hash check, embed, dedupe, then write ``learned`` in a transaction
+        (first writer wins) and hold what was stored (ADR-0036 § 4)."""
+        store = self._store
+        model = self._embedder.model_id
+        crop = record.crop if record.crop is not None else store.confirmation_crop(record.conf_id)
+        expected = store.receipt_crop_sha(record.conf_id)
+        reason: str | None = None
+        vector: list[float] | None = None
+        if not crop:
+            reason = "bad_image"
+        elif expected is not None and sha256_hex(crop) != expected:
+            reason = "crop_mismatch"
+        else:
+            try:
+                image = decode_image(crop)
+            except InvalidImage:
+                reason = "bad_image"
+            else:
+                self._plan()
+                # Through float32, exactly as it will be stored and read back.
+                vector = unpack_vector(pack_vector(self._embedder.embed(image)))
+                with self._lock:
+                    others = self._photos_of({record.dog_id}).get(record.dog_id, [])
+                if others:
+                    import numpy as np
+
+                    best = float(np.max(np.asarray(others, dtype="float32") @ np.asarray(vector)))
+                    if best >= self._settings.learned_duplicate_cosine:
+                        reason, vector = "duplicate", None
+        learned: dict[str, object] = (
+            {"vector": pack_vector(vector), "modelId": model}
+            if vector is not None
+            else {"skipped": reason, "modelId": model}
+        )
+        stored = store.write_confirmation_learned(record.conf_id, learned)
+        if stored is None:  # deleted, or no longer an approved yes
+            return
+        held = learned_vector(stored, model)
+        log = {"dogId": record.dog_id, "confirmationId": record.conf_id}
+        if held is None:
+            logger.info("confirmation skipped", extra={**log, "reason": stored.get("skipped")})
+            return
+        with self._lock:
+            self._learned[record.conf_id] = (record.dog_id, record.created_at, held)
+            self._recap({record.dog_id})
+        logger.info("confirmation learned", extra=log)
 
     # -- keeping in step with Firestore (ADR-0032) ----------------------------
 
@@ -174,11 +369,17 @@ class RealPipeline:
             self._watch = None
         self._watch_started_at = monotonic()
         try:
+            extra: dict[str, object] = {}
+            if self._settings.learn_confirmations and hasattr(
+                self._store, "iter_learned_confirmations"
+            ):
+                extra["on_confirmations"] = self.apply_confirmation_changes
             self._watch = watch_index(
                 self._embedder.model_id,
                 on_photos=self.apply_photo_changes,
                 on_dogs=self.apply_dog_changes,
                 stats=self.sync,
+                **extra,
             )
         except Exception:  # never let a listener stop the service from serving
             logger.exception("index listener failed to start; TTL rebuild stays in charge")
@@ -314,6 +515,7 @@ class RealPipeline:
         image_bytes: bytes,
         geohash: str | None,
         client_detection: ClientDetection | None = None,
+        uid: str | None = None,
     ) -> AnalyzeResponse:
         timer = StageTimer()
         plan = self._plan()
@@ -408,6 +610,12 @@ class RealPipeline:
                 photos = self._photos_of({c.dog_id for c in ranked})
             ranked, merged = collapse_duplicates(ranked, photos, self._settings)
             match = build_match(ranked, self._settings)
+            scan_open = breed_block is not None and breed_block.indie_or_mix
+            for candidate in match.candidates:
+                candidate.breed_agreement = scan_breed_agreement(
+                    scan_breed, scan_open, meta_view.get(candidate.dog_id)
+                )
+        confirmation = self._write_receipt(uid, match, breed_block, crop) if uid else None
         for removal in removed:
             logger.info(
                 "breed gate removed",
@@ -464,6 +672,8 @@ class RealPipeline:
             # used ("gate:too_blurry", "low_dog_mass", ...): how often the two
             # detectors disagree is the number that tunes client_box_min_dog_mass.
             clientBox=client_box,
+            # Whether the app may ask "Is this <dog>?" (ADR-0036).
+            receipt=confirmation is not None,
             pipelineVersion=self._settings.pipeline_version,
         )
         return AnalyzeResponse(
@@ -471,7 +681,44 @@ class RealPipeline:
             breed=breed_block,
             match=match,
             pipelineVersion=self._settings.pipeline_version,
+            confirmation=confirmation,
         )
+
+    def _write_receipt(
+        self, uid: str, match: Match, breed_block: Breed | None, crop: Image
+    ) -> Confirmation | None:
+        """Record what this scan returned (scanReceipts, ADR-0036 § 1) and hand
+        the app the crop it may confirm. Nothing to confirm, a store without
+        receipts, or a failed or slow write: no confirmation, and the scan
+        answers as before."""
+        write = getattr(self._store, "write_scan_receipt", None)
+        if not match.candidates or write is None:
+            return None
+        settings = self._settings
+        try:
+            jpeg = encode_crop(
+                crop, settings.confirmation_crop_long_side, settings.confirmation_crop_max_bytes
+            )
+            scan_id = new_scan_id()
+            write(
+                scan_id,
+                {
+                    "uid": uid,
+                    "rows": receipt_rows(match.candidates),
+                    "breedTop3": [
+                        {"label": g.label, "confidence": g.confidence}
+                        for g in (breed_block.top if breed_block is not None else [])
+                    ],
+                    "pipelineVersion": settings.pipeline_version,
+                    "cropSha256": sha256_hex(jpeg),
+                },
+                timeout=settings.receipt_timeout_seconds,
+                ttl_hours=settings.receipt_ttl_hours,
+            )
+        except Exception:  # the scan never fails because of a receipt
+            logger.warning("scan receipt not written; not asking", exc_info=True)
+            return None
+        return Confirmation(scanId=scan_id, crop=base64.b64encode(jpeg).decode("ascii"))
 
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse:
         """Estimate one breed from N photos of the same dog (F-009 registration path).

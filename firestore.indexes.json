@@ -58,8 +58,7 @@
         { "fieldPath": "dogId", "order": "ASCENDING" },
         { "fieldPath": "ownerUid", "order": "ASCENDING" },
         { "fieldPath": "answer", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        { "fieldPath": "status", "order": "ASCENDING" }
       ]
     },
     {
