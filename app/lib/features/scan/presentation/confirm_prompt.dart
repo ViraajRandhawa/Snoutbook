@@ -119,6 +119,8 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
 
   @override
   Widget build(BuildContext context) {
+    // Kept alive here: a bare read in _answer would find auth still loading.
+    ref.watch(currentUserProvider);
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     final done = _answered[widget.ticket.scanId];

@@ -148,6 +148,8 @@ class _SightingCardState extends ConsumerState<SightingCard> {
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
+    // Kept alive here: a bare read in _review would find auth still loading.
+    ref.watch(currentUserProvider);
     final item = widget.item;
     final Dog? dog = ref.watch(dogByIdProvider(item.dogId)).value;
     final score = item.score == null ? null : (item.score! * 100).round();
