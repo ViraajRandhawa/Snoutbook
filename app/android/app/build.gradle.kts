@@ -26,7 +26,9 @@ plugins {
 
 android {
     namespace = "com.pawid.pawid"
-    compileSdk = flutter.compileSdkVersion
+    // Google Play requires targetSdk 36 (Android 16) for new apps and updates
+    // since 2026-08-31; android-release.yml fails the build below it.
+    compileSdk = maxOf(36, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -40,7 +42,7 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firebase Android SDK (auth/firestore) requires API 23+.
         minSdk = maxOf(23, flutter.minSdkVersion)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(36, flutter.targetSdkVersion)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

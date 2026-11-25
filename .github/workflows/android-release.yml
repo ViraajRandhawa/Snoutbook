@@ -1,0 +1,192 @@
+# Android → release AAB + APK, built and checked on a Linux runner.
+#
+# Mirrors ios-testflight.yml: every PR that touches the app builds both
+# artifacts and runs the Play checks below (cheap, Linux minutes); the signed
+# artifacts are kept only when the workflow is started by hand
+# (Actions → "Android release" → Run workflow).
+#
+# Signing: the upload key comes from repository secrets (ANDROID_UPLOAD_*,
+# procedure in docs/06-operations/store-submission/release-signing.md). On a
+# PR, or if the secrets are absent, build.gradle.kts falls back to the debug
+# key; such a build is fine to look at and never fine to upload, so the
+# artifact name and the run summary say "debug-signed".
+#
+# `analyze + test` is not repeated here: ios-testflight.yml runs it on the same
+# PRs.
+
+name: Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Environment baked into the build (ENV dart-define). The public test builds run on dev (dev2)."
+        type: choice
+        options: [dev, prod]
+        default: dev
+  pull_request:
+    paths: ["app/**", ".github/workflows/android-release.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/android-release.yml"]
+
+concurrency:
+  group: android-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build + Play checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    env:
+      APP_ENV: ${{ inputs.env || 'dev' }}
+      PACKAGE: com.pawid.pawid
+      # Google Play, measured 2026-11-25: new apps and updates must target
+      # API 36 (Android 16) since 2026-08-31, and native code must be 16 KB
+      # page aligned on 64-bit (hard block for updates from 2027-02-01).
+      MIN_TARGET_SDK: "36"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"  # maplibre_gl compiles with source release 21
+          cache: gradle
+          cache-dependency-path: |
+            app/android/*.gradle*
+            app/android/app/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Same pin as ios-testflight.yml; bump both together.
+          flutter-version: 3.44.6
+          channel: stable
+          cache: true
+
+      - name: Upload key (from secrets, if set)
+        env:
+          KS_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "SIGNED_WITH=debug" >> "$GITHUB_ENV"
+            echo "::warning::No upload key for this run: the release build is debug-signed and must not be uploaded anywhere."
+            exit 0
+          fi
+          printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          # key.properties is gitignored; build.gradle.kts reads it.
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.jks"
+            echo "storePassword=$KS_PASS"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASS:-$KS_PASS}"
+          } > android/key.properties
+          echo "SIGNED_WITH=upload" >> "$GITHUB_ENV"
+
+      - name: Build AAB + APK
+        run: |
+          set -euo pipefail
+          # versionCode must only ever grow for one package on Play. This
+          # workflow's run_number only grows; the attempt digit keeps a re-run
+          # from colliding with its first try.
+          BUILD_NUMBER=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          flutter pub get
+          flutter build appbundle --release --dart-define=ENV="$APP_ENV" --build-number="$BUILD_NUMBER"
+          flutter build apk --release --dart-define=ENV="$APP_ENV" --build-number="$BUILD_NUMBER"
+          ls -la build/app/outputs/bundle/release/ build/app/outputs/flutter-apk/
+
+      - name: Play checks (package, SDK levels, permissions, 16 KB, signature)
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          fail() { echo "::error::$*"; exit 1; }
+
+          badging=$("$BT/aapt2" dump badging "$APK")
+          pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$badging")
+          vcode=$(sed -n "s/^package: .*versionCode='\([^']*\)'.*/\1/p" <<<"$badging")
+          vname=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<<"$badging")
+          minsdk=$(sed -n "s/^minSdkVersion:'\([0-9]*\)'.*/\1/p" <<<"$badging")
+          target=$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p" <<<"$badging")
+          echo "package $pkg  version $vname ($vcode)  minSdk $minsdk  targetSdk $target"
+          [ "$pkg" = "$PACKAGE" ] || fail "package is $pkg, expected $PACKAGE"
+          [ "$vcode" = "$BUILD_NUMBER" ] || fail "versionCode $vcode, expected $BUILD_NUMBER"
+          [ "$target" -ge "$MIN_TARGET_SDK" ] || fail "targetSdk $target < $MIN_TARGET_SDK: Play rejects it"
+
+          echo "--- permissions"
+          perms=$(sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" <<<"$badging" | sort -u)
+          echo "$perms"
+          # The camera plugin adds RECORD_AUDIO; the manifest strips it (the
+          # app never records sound). Background location is never needed.
+          for bad in android.permission.RECORD_AUDIO android.permission.ACCESS_BACKGROUND_LOCATION \
+                     android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO; do
+            grep -qx "$bad" <<<"$perms" && fail "$bad is in the manifest; Play asks for a justification and the app has none"
+          done
+
+          echo "--- 16 KB page alignment (64-bit native libraries)"
+          "$BT/zipalign" -c -P 16 4 "$APK" || fail "APK zip entries are not 16 KB aligned"
+          rm -rf "$RUNNER_TEMP/so" && mkdir -p "$RUNNER_TEMP/so"
+          unzip -q -o "$APK" 'lib/arm64-v8a/*' 'lib/x86_64/*' -d "$RUNNER_TEMP/so"
+          python3 - "$RUNNER_TEMP/so" <<'PY'
+          import pathlib, struct, sys
+          bad = []
+          for so in sorted(pathlib.Path(sys.argv[1]).rglob("*.so")):
+              b = so.read_bytes()
+              if b[:4] != b"\x7fELF" or b[4] != 2:
+                  continue  # not ELF64
+              phoff, = struct.unpack_from("<Q", b, 0x20)
+              phentsize, phnum = struct.unpack_from("<HH", b, 0x36)
+              aligns = [struct.unpack_from("<Q", b, phoff + i * phentsize + 0x30)[0]
+                        for i in range(phnum)
+                        if struct.unpack_from("<I", b, phoff + i * phentsize)[0] == 1]  # PT_LOAD
+              ok = min(aligns) >= 16384
+              print(f"{'ok ' if ok else 'BAD'} {min(aligns):>6} {so.relative_to(sys.argv[1])}")
+              if not ok:
+                  bad.append(so.name)
+          if bad:
+              print(f"::error::not 16 KB aligned: {', '.join(bad)}")
+              sys.exit(1)
+          PY
+
+          echo "--- signature"
+          apk_dn=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'certificate DN' | sed 's/.*DN: //')
+          aab_dn=$(keytool -printcert -jarfile "$AAB" | grep -m1 '^Owner:' | sed 's/^Owner: //')
+          aab_sha1=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA1:' | sed 's/.*SHA1: //')
+          echo "APK signer: $apk_dn"
+          echo "AAB signer: $aab_dn  SHA-1 $aab_sha1"
+          case "$aab_dn" in
+            *"Android Debug"*) [ "$SIGNED_WITH" = debug ] || fail "upload key configured but the bundle is debug-signed" ;;
+            *) [ "$SIGNED_WITH" = upload ] || fail "unexpected signer: $aab_dn" ;;
+          esac
+
+          {
+            echo "### Android $APP_ENV build $vname ($vcode)"
+            echo "- package \`$pkg\`, minSdk $minsdk, targetSdk $target"
+            echo "- signed with: **$SIGNED_WITH** key ($aab_dn, SHA-1 \`$aab_sha1\`)"
+            [ "$SIGNED_WITH" = debug ] && echo "- ⚠️ debug-signed: for looking at only, never upload"
+            echo "- AAB $(du -h "$AAB" | cut -f1), APK $(du -h "$APK" | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: snoutbook-android-${{ env.APP_ENV }}-${{ env.BUILD_NUMBER }}-${{ env.SIGNED_WITH }}-signed
+          path: |
+            app/build/app/outputs/bundle/release/app-release.aab
+            app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" android/key.properties
