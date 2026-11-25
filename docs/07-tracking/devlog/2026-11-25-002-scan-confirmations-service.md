@@ -53,6 +53,10 @@ General's first manual run of `expire_confirmations` (dry run, after #46 merged,
 - Step 2 (`answer == "yes"`, then single dog reads) and `erase_dog` (`dogId ==`) use automatic single-field indexes, and the service listener has its composite.
 - The error reached Modal's log only as a SerializationError, because google's exception does not pickle. The four Firestore crons now run through `_run_firestore_job` in `snoutbook_ai.py`, which prints `Type: message` and raises a plain RuntimeError with it.
 
+## After the berry rebuild: the kill switch was missing from the repo compose
+
+"What changed" above says the berry compose carries `LEARN_CONFIRMATIONS`. It didn't. The line went into `/srv/docker/snoutbook/compose.yaml` by hand (backup `compose.yaml.bak-20261125-125340`), never into `deploy/berry/compose.yaml`, so `install.sh` dropped it at 13:40 (backup `compose.yaml.bak-20261125-134031`). Learning stayed on through the config default, but `SNOUTBOOK_AI_LEARN_CONFIRMATIONS=off` did nothing on berry. Branch `fix/berry-learn-switch` adds the line and its comment to the repo compose, identical to that backup. From now on, berry deploy files change only in the repo (General's rule).
+
 ## Open
 
 - Snoutbook 4's app has to follow ADR-0037: Learned photos query by `confirmerUid`, no owner review screen, no `config/confirmations` read. The Privacy wording about the owner seeing a confirming account can go.
