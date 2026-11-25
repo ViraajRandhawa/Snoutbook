@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+from collections.abc import Callable
+from typing import Any
 
 import modal
 
@@ -144,6 +146,27 @@ purge_image = (
 app = modal.App(APP_NAME)
 
 
+def _run_firestore_job(run: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+    """Call ``run(client, *args, **kwargs)`` with the Admin SDK's Firestore client.
+
+    A google.api_core error (FailedPrecondition for a missing index, say) does not
+    pickle, so Modal would report only a SerializationError. Print the real
+    message and raise a plain RuntimeError that carries it instead.
+    """
+    _use_firebase_secret()
+    import firebase_admin
+    from firebase_admin import firestore
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+    try:
+        run(firestore.client(), *args, **kwargs)
+    except Exception as e:
+        message = f"{type(e).__name__}: {e}"
+        print(message)
+        raise RuntimeError(message) from None
+
+
 def _use_firebase_secret() -> None:
     # The Firebase Admin SDK finds credentials through this variable; the key
     # (Firestore-only service account) arrives as a Modal secret.
@@ -219,14 +242,9 @@ def spend_guard():
 )
 def purge_deleted():
     """Finish deleting dogs an open report held back (ADR-0030)."""
-    _use_firebase_secret()
-    import firebase_admin
-    from firebase_admin import firestore
     from purge_deleted import purge_deleted as run
 
-    if not firebase_admin._apps:
-        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
-    run(firestore.client(), dry_run=not PURGE_LIVE)
+    _run_firestore_job(run, dry_run=not PURGE_LIVE)
 
 
 @app.function(
@@ -241,14 +259,9 @@ def purge_deleted():
 )
 def recount_scores():
     """Recount the pack board from its records (ADR-0031)."""
-    _use_firebase_secret()
-    import firebase_admin
-    from firebase_admin import firestore
     from recount_scores import recount_scores as run
 
-    if not firebase_admin._apps:
-        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
-    run(firestore.client(), dry_run=not RECOUNT_LIVE)
+    _run_firestore_job(run, dry_run=not RECOUNT_LIVE)
 
 
 @app.function(
@@ -263,14 +276,9 @@ def recount_scores():
 )
 def expire_confirmations():
     """Auto-reject stale pending confirmations, drop orphaned ones (ADR-0036)."""
-    _use_firebase_secret()
-    import firebase_admin
     from expire_confirmations import expire_confirmations as run
-    from firebase_admin import firestore
 
-    if not firebase_admin._apps:
-        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
-    run(firestore.client(), dry_run=not EXPIRE_CONFIRMATIONS_LIVE)
+    _run_firestore_job(run, dry_run=not EXPIRE_CONFIRMATIONS_LIVE)
 
 
 @app.function(
@@ -286,17 +294,13 @@ def expire_confirmations():
 )
 def report_alerts():
     """Email reports@ about new reports (F-016)."""
-    _use_firebase_secret()
-    import firebase_admin
-    from firebase_admin import firestore
     from report_alerts import resend_sender, send_alerts
 
-    if not firebase_admin._apps:
-        firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
     send = resend_sender(
         os.environ.get("RESEND_API_KEY", ""),
         os.environ.get("MAIL_FROM", ""),
         os.environ.get("REPORTS_TO", ""),
     )
-    send_alerts(firestore.client(), send, project_id=FIREBASE_PROJECT_ID,
-                dry_run=not REPORT_ALERTS_LIVE)
+    _run_firestore_job(
+        send_alerts, send, project_id=FIREBASE_PROJECT_ID, dry_run=not REPORT_ALERTS_LIVE
+    )
