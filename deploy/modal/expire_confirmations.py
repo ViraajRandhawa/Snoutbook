@@ -108,8 +108,12 @@ def expire_confirmations(
 
     # 2. Orphans: every "yes" (the ones carrying a crop or a learned vector)
     # whose dog's registrant is not its ownerUid. Index: answer (single field).
+    # Projected to two fields: the documents hold crops up to 150 KB each.
     owners: dict[str, str | None] = {}
-    for snap in confirmations.where(filter=FieldFilter("answer", "==", "yes")).stream():
+    yeses = confirmations.where(filter=FieldFilter("answer", "==", "yes")).select(
+        ["dogId", "ownerUid"]
+    )
+    for snap in yeses.stream():
         data = snap.to_dict() or {}
         dog_id = data.get("dogId")
         if not isinstance(dog_id, str) or not dog_id:

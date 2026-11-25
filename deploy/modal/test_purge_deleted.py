@@ -65,20 +65,26 @@ class FakeDoc:
 
 
 class FakeSnap:
-    def __init__(self, ref: FakeDoc) -> None:
+    def __init__(self, ref: FakeDoc, fields: tuple[str, ...] | None = None) -> None:
         self.reference, self.id = ref, ref.id
         self.exists = ref.path in ref.db.docs
+        self._fields = fields
 
     def to_dict(self) -> dict[str, Any] | None:
         data = self.reference.db.docs.get(self.reference.path)
-        return dict(data) if data is not None else None
+        if data is None:
+            return None
+        if self._fields is not None:  # a projection, like the SDK's select()
+            return {k: v for k, v in data.items() if k in self._fields}
+        return dict(data)
 
 
 class FakeCollection:
     def __init__(self, db: FakeDB, name: str, parent: FakeDoc | None,
-                 filters: tuple = (), limit: int | None = None) -> None:
+                 filters: tuple = (), limit: int | None = None,
+                 fields: tuple[str, ...] | None = None) -> None:
         self.db, self.id, self.parent = db, name, parent
-        self.filters, self._limit = filters, limit
+        self.filters, self._limit, self._fields = filters, limit, fields
         self.path = f"{parent.path}/{name}" if parent else name
 
     def document(self, doc_id: str) -> FakeDoc:
@@ -86,10 +92,14 @@ class FakeCollection:
 
     def where(self, *, filter: Any) -> FakeCollection:  # noqa: A002 (SDK name)
         return FakeCollection(self.db, self.id, self.parent,
-                              self.filters + (filter,), self._limit)
+                              self.filters + (filter,), self._limit, self._fields)
 
     def limit(self, n: int) -> FakeCollection:
-        return FakeCollection(self.db, self.id, self.parent, self.filters, n)
+        return FakeCollection(self.db, self.id, self.parent, self.filters, n, self._fields)
+
+    def select(self, field_paths: list[str]) -> FakeCollection:
+        return FakeCollection(self.db, self.id, self.parent, self.filters, self._limit,
+                              tuple(field_paths))
 
     def stream(self) -> list[FakeSnap]:
         out = []
@@ -102,7 +112,7 @@ class FakeCollection:
                 f.field_path in data and _OPS[f.op_string](data[f.field_path], f.value)
                 for f in self.filters
             ):
-                out.append(FakeSnap(FakeDoc(self.db, path)))
+                out.append(FakeSnap(FakeDoc(self.db, path), self._fields))
         return out[: self._limit] if self._limit is not None else out
 
 

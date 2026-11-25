@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 from expire_confirmations import DELETE_FIELD, PENDING_DAYS, expire_confirmations
-from test_purge_deleted import NOW, FakeDB
+from test_purge_deleted import NOW, FakeCollection, FakeDB
 
 DAY = dt.timedelta(days=1)
 
@@ -61,6 +61,25 @@ def test_a_yes_whose_dog_lost_its_owner_is_deleted():
     assert run.orphans_deleted == 3
     left = sorted(p.split("/")[1] for p in db.docs if p.startswith("scanConfirmations/"))
     assert left == ["a-no", "keep"]
+
+
+def test_the_orphan_scan_reads_two_fields_never_the_crops(monkeypatch):
+    selected: list[list[str]] = []
+    original = FakeCollection.select
+
+    def spy(self, field_paths):
+        selected.append(list(field_paths))
+        return original(self, field_paths)
+
+    monkeypatch.setattr(FakeCollection, "select", spy)
+    db = _db()
+    db.put("dogs/gone-owner", status="active")
+    _conf(db, "keep", status="approved")
+    _conf(db, "orphan", dog="gone-owner", status="approved")
+    run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
+    assert selected == [["dogId", "ownerUid"]]
+    assert run.orphans_deleted == 1
+    assert "scanConfirmations/keep" in db.docs
 
 
 def test_an_orphan_that_is_also_stale_is_deleted_not_rejected():
