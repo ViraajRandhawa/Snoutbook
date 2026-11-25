@@ -198,6 +198,18 @@ A person's pack-board numbers ([ADR-0031](decisions/ADR-0031-pack-board.md)). Wr
 
 `{ dogIds, at }`: the candidates of the person's last "Could this be…?" camera scan, good for 10 minutes. Service only; no client access.
 
+## scanReceipts/{scanId}
+
+What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmations.md) § 1): `{ uid, rows: {dogId: {score, rank (0-based), breedAgreement | null}}, breedTop3, pipelineVersion, cropSha256, createdAt, expireAt }`. Written by the AI service only; no client access. TTL on `expireAt` (24 h).
+
+## scanConfirmations/{scanId}
+
+"Is this <dog>?" answers ([ADR-0036](decisions/ADR-0036-scan-confirmations.md); full field contract and rules there). One per scan, id = the receipt's `scanId`: `{ dogId, confirmerUid, ownerUid, answer: yes|no, status: pending|approved|rejected, crop (yes only, ≤ 150 000 bytes), scan {…equal to the receipt}, createdAt, reviewedBy?, reviewedAt?, learned? }`. The owner's own "yes" and every "no" are `approved` at once; anyone else's "yes" is `pending` until the admin decides ([ADR-0037](decisions/ADR-0037-confirmations-admin-review.md)). Reject removes the crop. Only the sender and the admin read or delete a confirmation; the dog's owner never sees other people's. `learned` is service-only: `{vector: f32 bytes, modelId, addedAt}` or `{skipped: duplicate|crop_mismatch|bad_image, modelId, at}`; the newest 20 learned vectors per dog join the search gallery as `c:<scanId>`.
+
+## confirmQuota/{uid}
+
+`{ day, count ≤ 20, last }`: pending "yes" answers per person per UTC day, written in the same batch or transaction as each one. Readable and deletable by its `uid`.
+
 ## Cloud Storage layout
 
 ```
@@ -210,12 +222,13 @@ Storage rules mirror Firestore access (public read for dog images, owner-write; 
 
 ## Indexes
 
-V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). The pack board adds three `scores` composites: `weekKey` ASC with `weekPoints` / `weekMet` / `weekAdded` DESC; all time uses single-field indexes. Composite indexes are added when a query demands them and recorded here.
+V1 queries need only single-field indexes (automatic), apart from the composites in `firestore.indexes.json` (among them `dogs` `status` + `archivedAt`, unused since [ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)): `dogs.registeredBy`, `scans.scannedBy` (+ `createdAt` ordering), `comments.createdAt` (per-dog subcollection ordering), and a collection-group field override on `comments.authorId` (account deletion finds a person's comments across dogs; `firestore.indexes.json`). The map queries `mapPins` by a range on `cell` only (single-field, automatic). `mapPins.expireAt` has a **TTL** field override in `firestore.indexes.json` (deletes older builds' street pins at their legacy expiry; [ADR-0023](decisions/ADR-0023-dog-map-pins.md), [ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)). The pack board adds three `scores` composites: `weekKey` ASC with `weekPoints` / `weekMet` / `weekAdded` DESC; all time uses single-field indexes. Scan confirmations add three `scanConfirmations` composites (a person's learned photos of a dog, admin review and the 30-day expiry, the service listener) and a TTL on `scanReceipts.expireAt`. Composite indexes are added when a query demands them and recorded here.
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; the `scanConfirmations` they made and `confirmQuota/{uid}` (confirmations of their dogs made by others go with the daily `expire_confirmations` job once the dogs lose `registeredBy`); dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins no longer expire ([ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)); only older builds' pins carry a TTL `expireAt`. An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion (updated 2026-11-21, round 3):** the owner either archives (hidden, kept, restore any time) or deletes for good: `DELETE /v1/dogs/{dogId}` on the AI service drops the dog's vectors from the index and erases everything under the dog, its map pin and the dog at once ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). Before that: a 30-day purge after Remove (ADR-0027, 2026-11-16), and before that no hard deletes in V1.
+- **Scan confirmations ([ADR-0036](decisions/ADR-0036-scan-confirmations.md)):** deleted with the dog (`erase_dog`); a pending "yes" nobody reviews in 30 days is auto-rejected (`reviewedBy: 'auto'`, crop removed) by the daily Modal job `expire_confirmations`, which also deletes any "yes" whose dog's `registeredBy` is no longer its `ownerUid`. Any delete takes the learned vector out of search.
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.
 - **Held deletes ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)):** a comment with an open report outlives "Delete for good", and so does a dog reported itself, marked `deleted` (see `status`). The daily Modal job `purge_deleted` finds `status == 'deleted'` and finishes each one with the same routine once the report is handled. Reports are never deleted.

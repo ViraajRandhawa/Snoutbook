@@ -34,7 +34,9 @@ class FakePipeline:
         self.band, self.score, self.top = band, score, top
         self.owners = {"d1": OWNER, "d2": OWNER, "mine": ME}
 
-    def analyze(self, data: bytes, geohash: str | None, client: Any) -> AnalyzeResponse:  # noqa: ANN401
+    def analyze(  # noqa: ANN401
+        self, data: bytes, geohash: str | None, client: Any, uid: str | None = None
+    ) -> AnalyzeResponse:
         return AnalyzeResponse(
             detection=Detection(found=True),
             match=Match(

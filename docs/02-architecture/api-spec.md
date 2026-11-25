@@ -50,9 +50,10 @@ Optional field `clientDetection` ([ADR-0025](decisions/ADR-0025-on-device-dog-ch
                           { "label": "labrador-retriever", "confidence": 0.11 } ],
                  "indieOrMix": true, "modelId": "breed-v1" },
   "match":     { "band": "high",
-                 "candidates": [ { "dogId": "abc123", "score": 0.87, "nearby": true },
+                 "candidates": [ { "dogId": "abc123", "score": 0.87, "nearby": true, "breedAgreement": 0.81 },
                                  { "dogId": "def456", "score": 0.61 } ] },
-  "pipelineVersion": "2026-07-b"
+  "pipelineVersion": "2026-07-b",
+  "confirmation": { "scanId": "Xq3…20 chars", "crop": "<base64 JPEG>" }
 }
 ```
 
@@ -64,6 +65,8 @@ Semantics:
 - `candidates[].nearby` (optional bool) — whether that dog's coarse home area is near where the scan happened. **Omitted means unknown**, not "far": either the request carried no `geohash` or the dog has no `approxLocation` on file. Clients must render it only when explicitly `true`; treating an omission as "not from around here" would turn a missing signal into a claim about the dog.
 - `breed.top` labels come from the label space in [Breed Classification](../03-ai/breed-classification.md); the app maps labels to display strings via the `breeds` collection.
 - `meet` (optional, [ADR-0031](decisions/ADR-0031-pack-board.md)) — `{ "dogId": "abc123", "points": 15, "first": true }` when this scan was the caller's first confident camera meet of someone else's dog (band `high`, top candidate, score under 0.97). Absent otherwise, and absent if recording it failed. A `mid` camera scan instead remembers its candidates for 10 minutes for `POST /v1/meets`.
+- `candidates[].breedAgreement` (optional, [ADR-0036](decisions/ADR-0036-scan-confirmations.md)) — how far the scan's breed estimate and the dog's agree, Σ min(p_scan, p_dog) over shared labels, rounded to 4 places; ≥ 0.25 reads as "same breed". **Omitted** when either side has no breed estimate or is Indie/mixed.
+- `confirmation` (optional, [ADR-0036](decisions/ADR-0036-scan-confirmations.md)) — present on a signed-in scan with at least one candidate once the service has written `scanReceipts/{scanId}` (bounded to 1.5 s; on any failure it is absent and the scan answers as before). `crop` is the scan's dog crop as base64 JPEG, long side ≤ 512 px, ≤ 140 KB; the app sends it back as the confirmation's `crop` bytes unchanged (its SHA-256 is on the receipt). A confirmation's `scan.rank` is the row's **0-based** index in `match.candidates`.
 - The service is **stateless about scans**: recording the scan (Firestore `scans/{scanId}`, photo upload) is the app's job after this response.
 
 ## POST /v1/breed

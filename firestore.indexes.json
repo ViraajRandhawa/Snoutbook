@@ -40,11 +40,45 @@
         { "fieldPath": "archivedAt", "order": "ASCENDING" }
       ]
     }
+ ,
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "dogId", "order": "ASCENDING" },
+        { "fieldPath": "confirmerUid", "order": "ASCENDING" },
+        { "fieldPath": "answer", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "answer", "order": "ASCENDING" }
+      ]
+    }
   ],
   "fieldOverrides": [
     {
       "_comment": "Street-dog map pins expire 28 days after they were placed (ADR-0023). TTL deletes the document some time after expireAt; the app hides it from expireAt on. No index on the field: nothing queries it.",
       "collectionGroup": "mapPins",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "_comment": "Scan receipts (ADR-0036) are deleted by TTL some time after expireAt (24 h after the scan); a confirmation must be made before expireAt. Nothing queries the field.",
+      "collectionGroup": "scanReceipts",
       "fieldPath": "expireAt",
       "ttl": true,
       "indexes": []
