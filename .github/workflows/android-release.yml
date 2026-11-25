@@ -24,6 +24,10 @@ on:
         type: choice
         options: [dev, prod]
         default: dev
+      distribute:
+        description: "Also send the APK to Firebase App Distribution on dev2 (testers group). Leave off until testers are invited."
+        type: boolean
+        default: false
   pull_request:
     paths: ["app/**", ".github/workflows/android-release.yml"]
   push:
@@ -190,6 +194,33 @@ jobs:
             app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
 
+      # Firebase App Distribution on dev2 (free): the testers get the APK by
+      # email / the invite link and install it with the App Tester app. Only
+      # an upload-signed dev build goes out; App Distribution takes the APK
+      # (an AAB would need the app linked to Play first).
+      # Needs repo secret FIREBASE_APPDIST_SA_JSON: a dev2 service account key
+      # with the "Firebase App Distribution Admin" role. Optional repo
+      # variable APPDIST_GROUPS (default "testers").
+      - name: Firebase App Distribution (dev2)
+        if: github.event_name == 'workflow_dispatch' && inputs.distribute
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_APPDIST_SA_JSON }}
+          APPDIST_GROUPS: ${{ vars.APPDIST_GROUPS || 'testers' }}
+          DEV2_ANDROID_APP: "1:176910634345:android:ebb8def30d96c3ad6641f8"
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$APP_ENV" = dev ] || fail "App Distribution is for dev builds; this run is $APP_ENV"
+          [ "$SIGNED_WITH" = upload ] || fail "refusing to send a debug-signed build to testers"
+          [ -n "$SA_JSON" ] || fail "secret FIREBASE_APPDIST_SA_JSON is not set"
+          printf '%s' "$SA_JSON" > "$RUNNER_TEMP/appdist-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/appdist-sa.json"
+          notes="Snoutbook build $BUILD_NUMBER ($APP_ENV), ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}"
+          npx --yes firebase-tools@14 appdistribution:distribute \
+            build/app/outputs/flutter-apk/app-release.apk \
+            --app "$DEV2_ANDROID_APP" --groups "$APPDIST_GROUPS" --release-notes "$notes"
+          echo "- sent to App Distribution group(s) \`$APPDIST_GROUPS\`" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Clean up signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload.jks" android/key.properties
+        run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/appdist-sa.json" android/key.properties

@@ -246,7 +246,7 @@ void main() {
 
     router().go('/my-dogs');
     await wait(1500);
-    router().push('/dog/tour-bruno');
+    unawaited(router().push('/dog/tour-bruno'));
     await shot('10-dog-profile', settle: 4000);
     await ask('BACK');
     await ask('INFO after back: ${router().routerDelegate.currentConfiguration.uri}', ms: 200);
@@ -260,7 +260,7 @@ void main() {
     await shot('14-dark-map', settle: 8000);
     router().go('/settings');
     await shot('15-dark-settings');
-    router().push('/dog/tour-laddu');
+    unawaited(router().push('/dog/tour-laddu'));
     await shot('16-dark-dog-profile', settle: 4000);
     await ask('NIGHT off', ms: 2000);
   });
