@@ -64,6 +64,14 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "answer", "order": "ASCENDING" }
       ]
     }
@@ -77,11 +85,13 @@
       "indexes": []
     },
     {
-      "_comment": "Scan receipts (ADR-0036) are deleted by TTL some time after expireAt (24 h after the scan); a confirmation must be made before expireAt. Nothing queries the field.",
+      "_comment": "Scan receipts (ADR-0036) are deleted by TTL some time after expireAt (24 h after the scan); a confirmation must be made before expireAt. Until TTL can be enabled (billing), the daily expire_confirmations job deletes them with a range query on expireAt, so the field keeps its ascending index.",
       "collectionGroup": "scanReceipts",
       "fieldPath": "expireAt",
       "ttl": true,
-      "indexes": []
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" }
+      ]
     },
     {
       "collectionGroup": "photos",

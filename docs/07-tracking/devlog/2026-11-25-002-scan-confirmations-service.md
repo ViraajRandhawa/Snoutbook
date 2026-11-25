@@ -45,6 +45,14 @@ General deployed the rules and indexes to dev2 after #44 and #45 merged (build/r
 - The job is still a dry run until `EXPIRE_CONFIRMATIONS_LIVE`, so receipts pile up until that flag is flipped. Reading the first dry run soon matters more now.
 - Tests: four new cases in `test_expire_confirmations.py` (grace hour, dry run, shared cap, a full run leaving receipts for tomorrow), and the projection test also checks the receipt query.
 
+## After the Modal deploy: two missing indexes
+
+General's first manual run of `expire_confirmations` (dry run, after #46 merged, build/round5 e68fbc9) failed with FailedPrecondition, "query requires an index", on `scanConfirmations (status, createdAt ASC)`. The note under Indexes above was wrong: the admin review index is `createdAt` DESC, and the step 1 range on `createdAt` needs ASC. The rules emulator never runs the jobs' queries, so CI could not catch it. General created the index on dev2 by hand; branch `fix/expire-index` adds it to `firestore.indexes.json`.
+
+- Step 3 would have failed next: the `scanReceipts.expireAt` field override had `"indexes": []`, the usual setting for a TTL field nobody queries, which removes the automatic index the receipt range query needs. The override now keeps an ascending index.
+- Step 2 (`answer == "yes"`, then single dog reads) and `erase_dog` (`dogId ==`) use automatic single-field indexes, and the service listener has its composite.
+- The error reached Modal's log only as a SerializationError, because google's exception does not pickle. The four Firestore crons now run through `_run_firestore_job` in `snoutbook_ai.py`, which prints `Type: message` and raises a plain RuntimeError with it.
+
 ## Open
 
 - Snoutbook 4's app has to follow ADR-0037: Learned photos query by `confirmerUid`, no owner review screen, no `config/confirmations` read. The Privacy wording about the owner seeing a confirming account can go.
