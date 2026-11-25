@@ -76,7 +76,7 @@ class SightingsReviewRow extends ConsumerWidget {
   }
 }
 
-/// Someone said "yes, this is <dog>" about a dog that isn't theirs. The
+/// Someone said `yes, this is <dog>` about a dog that isn't theirs. The
 /// reviewer compares the crop with the dog and approves or rejects it. Who
 /// confirmed is never shown (ADR-0036 §6).
 class SightingsReviewScreen extends ConsumerWidget {

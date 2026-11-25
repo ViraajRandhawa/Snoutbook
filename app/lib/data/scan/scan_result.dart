@@ -83,7 +83,7 @@ class ScanResult {
   final int? rank;
   final double? breedAgreement;
 
-  /// What the app needs to ask "Is this <name>?" (ADR-0036). Null when the
+  /// What the app needs to ask `Is this <name>?` (ADR-0036). Null when the
   /// service wrote no receipt, and then the app asks nothing.
   final ConfirmationTicket? confirmation;
 }

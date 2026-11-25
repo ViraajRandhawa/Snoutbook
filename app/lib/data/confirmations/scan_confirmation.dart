@@ -35,7 +35,9 @@ class ScanConfirmation {
 
   static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
-    final scan = data['scan'] is Map ? data['scan'] as Map : const {};
+    final scan = data['scan'] is Map
+        ? data['scan'] as Map<String, dynamic>
+        : const <String, dynamic>{};
     final crop = data['crop'];
     final created = data['createdAt'];
     return ScanConfirmation(
