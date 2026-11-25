@@ -15,7 +15,7 @@ The upload key is now made and kept on berry, and release builds are signed by G
 | Upload keystore | berry `~/.config/pawid-signing/snoutbook-upload.jks` (mode 600) | PKCS12, RSA 4096, SHA384withRSA, alias `snoutbook-upload`, `CN=Snoutbook upload key, O=Snoutbook, C=IN`, valid to **2054-04-12**. Generated with `keytool` in a throwaway container, no network |
 | Its password | berry `~/.config/pawid-signing/snoutbook-upload.jks.password` (mode 600) | Store and key password are the same (PKCS12) |
 | CI copies | repo secrets `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` | Set with `gh secret set … < file`; never printed. GitHub cannot give them back, so they are not a backup |
-| Offsite backup | berry's weekly encrypted Drive backup | `berry backup` tars all of `~/.config` into the host-config archive that `ops/backup-offsite.sh` uploads to `berry-crypt:` |
+| Offsite copy | Drive, encrypted: `berry-crypt:signing-keys/pawid/` (keystore + password file) | Copied 2026-11-25 and checked with `rclone cryptcheck`. Also covered by berry's weekly encrypted backup (`berry backup` tars all of `~/.config`; `ops/backup-offsite.sh` uploads it). Restore needs the berry-crypt passphrase (`/etc/berry/backup-crypt.pass`) |
 
 Upload key fingerprints (register on the dev2 Android app for Google sign-in in CI-signed builds that are installed outside Play):
 
