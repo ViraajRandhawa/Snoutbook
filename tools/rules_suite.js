@@ -40,6 +40,7 @@ const {
   collectionGroup,
   serverTimestamp,
   Timestamp,
+  Bytes,
   limit,
 } = require('firebase/firestore');
 
@@ -1433,6 +1434,302 @@ async function main() {
   await expectAllowed('a person deletes their own score', () =>
     deleteDoc(doc(alice, 'scores', 'alice'))
   );
+
+  console.log('\n— Scan confirmations (ADR-0036) —');
+  {
+    // Receipts are what the AI service wrote for each scan (Admin SDK). A
+    // confirmation must match one: same person, a dog the scan returned, the
+    // numbers it returned, before expireAt. One receipt per create, because
+    // the confirmation's id IS the scanId.
+    const HOUR = 3600 * 1000;
+    const today = Math.floor(Date.now() / 86400000);
+    const top3 = [{ label: 'indie', confidence: 0.8 }];
+    const rowAlice = { score: 0.91, rank: 1, breedAgreement: 0.5 };
+    const rowAi = { score: 0.7, rank: 2, breedAgreement: null };
+    const receipt = (uid, rows, expireInMs = 24 * HOUR) => ({
+      uid,
+      rows,
+      breedTop3: top3,
+      pipelineVersion: 'pv-test',
+      cropSha256: 'ab'.repeat(32),
+      createdAt: Timestamp.fromMillis(Date.now()),
+      expireAt: Timestamp.fromMillis(Date.now() + expireInMs),
+    });
+    const crop = (n = 2000) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
+    const scanOf = (scanId, row) => ({
+      scanId,
+      score: row.score,
+      rank: row.rank,
+      breedAgreement: row.breedAgreement,
+      breedTop3: top3,
+      pipelineVersion: 'pv-test',
+    });
+    const conf = (scanId, confirmerUid, { dogId = 'dog-alice', row = rowAlice,
+      answer = 'yes', status, withCrop = answer === 'yes' } = {}) => {
+      const d = {
+        dogId,
+        confirmerUid,
+        ownerUid: 'alice',
+        answer,
+        status,
+        scan: scanOf(scanId, row),
+        createdAt: serverTimestamp(),
+      };
+      if (withCrop) d.crop = crop();
+      return d;
+    };
+    // A pending create: the confirmation plus today's quota, in one batch.
+    const pendingBatch = (db, uid, scanId, data, count) => {
+      const b = writeBatch(db);
+      b.set(doc(db, 'scanConfirmations', scanId), data);
+      b.set(doc(db, 'confirmQuota', uid), { day: today, count, last: scanId });
+      return b.commit();
+    };
+    const pendingSeed = () => ({
+      ...conf('x', 'bob', { status: 'pending' }),
+      createdAt: Timestamp.fromMillis(Date.now()),
+    });
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const both = { 'dog-alice': rowAlice, 'dog-ai': rowAi };
+      await setDoc(doc(db, 'scanReceipts', 'r-a1'), receipt('alice', { 'dog-alice': rowAlice }));
+      await setDoc(doc(db, 'scanReceipts', 'r-a2'), receipt('alice', { 'dog-alice': rowAlice }));
+      for (const id of ['r-b1', 'r-b2', 'r-b3', 'r-b4']) {
+        await setDoc(doc(db, 'scanReceipts', id), receipt('bob', both));
+      }
+      await setDoc(doc(db, 'scanReceipts', 'r-old'), receipt('bob', both, -HOUR));
+      await setDoc(doc(db, 'scanReceipts', 'r-c1'), receipt('carol', both));
+      await setDoc(doc(db, 'confirmQuota', 'carol'), { day: today, count: 20, last: 'earlier' });
+      for (const id of ['p-1', 'p-2', 'p-3', 'p-4']) {
+        await setDoc(doc(db, 'scanConfirmations', id), {
+          ...pendingSeed(), scan: scanOf(id, rowAlice),
+        });
+      }
+    });
+
+    const carol = testEnv.authenticatedContext('carol').firestore();
+    const admin = testEnv.authenticatedContext('root', { admin: true }).firestore();
+    const setReviewer = (reviewer) =>
+      testEnv.withSecurityRulesDisabled((ctx) =>
+        setDoc(doc(ctx.firestore(), 'config', 'confirmations'), { reviewer })
+      );
+
+    // --- create ---
+    await expectDenied("the owner's yes cannot be filed as pending", () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-a1'), conf('r-a1', 'alice', { status: 'pending' }))
+    );
+    await expectDenied("the owner's yes cannot name a dog the scan did not return", () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-a1'),
+        conf('r-a1', 'alice', { dogId: 'dog-ai', row: rowAi, status: 'approved' }))
+    );
+    await expectDenied('a confirmation cannot carry learned', () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-a1'), {
+        ...conf('r-a1', 'alice', { status: 'approved' }),
+        learned: { modelId: 'm', vector: crop(8) },
+      })
+    );
+    await expectAllowed("the owner's yes counts at once (approved)", () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-a1'), conf('r-a1', 'alice', { status: 'approved' }))
+    );
+    await expectDenied('a crop over 150000 bytes is refused', () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-a2'), {
+        ...conf('r-a2', 'alice', { status: 'approved' }), crop: crop(150001),
+      })
+    );
+    await expectDenied("someone else's receipt cannot be used", () =>
+      setDoc(doc(alice, 'scanConfirmations', 'r-b1'), conf('r-b1', 'alice', { status: 'approved' }))
+    );
+    await expectDenied("someone else's yes cannot be approved by its sender", () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-b1'), conf('r-b1', 'bob', { status: 'approved' }))
+    );
+    await expectDenied("someone else's yes needs the quota write in the same batch", () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-b1'), conf('r-b1', 'bob', { status: 'pending' }))
+    );
+    await expectDenied('the quota count must be exactly one more', () =>
+      pendingBatch(bob, 'bob', 'r-b1', conf('r-b1', 'bob', { status: 'pending' }), 5)
+    );
+    await expectDenied('a score that differs from the receipt is refused', () =>
+      pendingBatch(bob, 'bob', 'r-b1',
+        conf('r-b1', 'bob', { status: 'pending', row: { ...rowAlice, score: 0.99 } }), 1)
+    );
+    await expectDenied('a dog the scan did not return is refused', () =>
+      pendingBatch(bob, 'bob', 'r-b1',
+        conf('r-b1', 'bob', { dogId: 'dog-leaving', status: 'pending' }), 1)
+    );
+    await expectDenied('the owner field must be the dog\'s owner', () =>
+      pendingBatch(bob, 'bob', 'r-b1',
+        { ...conf('r-b1', 'bob', { status: 'pending' }), ownerUid: 'bob' }, 1)
+    );
+    await expectAllowed("someone else's yes waits, pending, and takes one of today's 20", () =>
+      pendingBatch(bob, 'bob', 'r-b1', conf('r-b1', 'bob', { status: 'pending' }), 1)
+    );
+    await expectDenied('a scan is confirmed once', () =>
+      pendingBatch(bob, 'bob', 'r-b1', conf('r-b1', 'bob', { status: 'pending' }), 2)
+    );
+    await expectDenied('the quota cannot be bumped without a new confirmation', () =>
+      setDoc(doc(bob, 'confirmQuota', 'bob'), { day: today, count: 2, last: 'r-b1' })
+    );
+    await expectDenied('a no carries no crop', () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-b2'),
+        conf('r-b2', 'bob', { answer: 'no', status: 'approved', withCrop: true }))
+    );
+    await expectAllowed('a no is approved at once, without review or quota', () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-b2'),
+        conf('r-b2', 'bob', { dogId: 'dog-ai', row: rowAi, answer: 'no', status: 'approved' }))
+    );
+    await expectDenied('an expired receipt is refused', () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-old'),
+        conf('r-old', 'bob', { answer: 'no', status: 'approved' }))
+    );
+    await expectDenied('a 21st pending confirmation in a day is refused', () =>
+      pendingBatch(carol, 'carol', 'r-c1', {
+        ...conf('r-c1', 'carol', { status: 'pending' }),
+      }, 21)
+    );
+    await expectDenied('a confirmation without a receipt is refused', () =>
+      setDoc(doc(bob, 'scanConfirmations', 'r-none'),
+        conf('r-none', 'bob', { answer: 'no', status: 'approved' }))
+    );
+
+    // --- read (reviewer: admin, the default) ---
+    await expectAllowed('the sender reads their own pending confirmation', () =>
+      getDoc(doc(bob, 'scanConfirmations', 'r-b1'))
+    );
+    await expectDenied("the owner cannot read pending when the admin reviews", () =>
+      getDoc(doc(alice, 'scanConfirmations', 'r-b1'))
+    );
+    await expectDenied("the owner cannot read someone's no", () =>
+      getDoc(doc(alice, 'scanConfirmations', 'r-b2'))
+    );
+    await expectDenied('a stranger cannot read a confirmation', () =>
+      getDoc(doc(carol, 'scanConfirmations', 'r-b1'))
+    );
+    await expectAllowed('the admin reads any confirmation', () =>
+      getDoc(doc(admin, 'scanConfirmations', 'r-b2'))
+    );
+    await expectAllowed("the owner lists the approved yeses on their dogs (Learned photos)", () =>
+      getDocs(query(collection(alice, 'scanConfirmations'),
+        where('ownerUid', '==', 'alice'), where('answer', '==', 'yes'),
+        where('status', '==', 'approved')))
+    );
+    await expectDenied('the owner cannot list every status when the admin reviews', () =>
+      getDocs(query(collection(alice, 'scanConfirmations'),
+        where('ownerUid', '==', 'alice'), where('answer', '==', 'yes')))
+    );
+    await expectAllowed('the admin lists pending confirmations', () =>
+      getDocs(query(collection(admin, 'scanConfirmations'), where('status', '==', 'pending')))
+    );
+
+    // --- review ---
+    const review = (status, uid) => ({
+      status, reviewedBy: uid, reviewedAt: serverTimestamp(),
+    });
+    await expectDenied('the sender cannot review their own confirmation', () =>
+      updateDoc(doc(bob, 'scanConfirmations', 'p-1'), review('approved', 'bob'))
+    );
+    await expectDenied('the owner cannot review when the admin reviews', () =>
+      updateDoc(doc(alice, 'scanConfirmations', 'p-1'), review('approved', 'alice'))
+    );
+    await expectDenied('a rejection must remove the crop', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-1'), review('rejected', 'root'))
+    );
+    await expectAllowed('the admin rejects, removing the crop', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-1'),
+        { ...review('rejected', 'root'), crop: deleteField() })
+    );
+    await expectDenied('a review cannot change what was confirmed', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'),
+        { ...review('approved', 'root'), dogId: 'dog-ai' })
+    );
+    await expectDenied('a review must name its reviewer', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'), review('approved', 'alice'))
+    );
+    await expectDenied('an approval keeps the crop', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'),
+        { ...review('approved', 'root'), crop: deleteField() })
+    );
+    await expectAllowed('the admin approves', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'), review('approved', 'root'))
+    );
+    await expectDenied('a decided confirmation cannot be reviewed again', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'),
+        { ...review('rejected', 'root'), crop: deleteField() })
+    );
+    await expectDenied('nobody edits a confirmation outside review', () =>
+      updateDoc(doc(alice, 'scanConfirmations', 'r-a1'), { dogId: 'dog-ai' })
+    );
+    await expectDenied('a client cannot write learned', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'r-a1'), { learned: { modelId: 'm' } })
+    );
+    await expectAllowed('the owner reads an approved yes on their dog', () =>
+      getDoc(doc(alice, 'scanConfirmations', 'p-2'))
+    );
+
+    await setReviewer('owner');
+    await expectDenied('the admin cannot review when the owner reviews', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-3'), review('approved', 'root'))
+    );
+    await expectDenied('a non-owner cannot review when the owner reviews', () =>
+      updateDoc(doc(carol, 'scanConfirmations', 'p-3'), review('approved', 'carol'))
+    );
+    await expectAllowed('the owner reads pending when the owner reviews', () =>
+      getDoc(doc(alice, 'scanConfirmations', 'p-3'))
+    );
+    await expectAllowed('the owner reviews when the setting says owner', () =>
+      updateDoc(doc(alice, 'scanConfirmations', 'p-3'), review('approved', 'alice'))
+    );
+
+    await setReviewer('both');
+    await expectAllowed('the admin reviews when the setting says both', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-4'),
+        { ...review('rejected', 'root'), crop: deleteField() })
+    );
+    await setReviewer('admin');
+
+    // --- delete ---
+    await expectDenied('a stranger cannot delete a confirmation', () =>
+      deleteDoc(doc(carol, 'scanConfirmations', 'p-2'))
+    );
+    await expectAllowed('the owner removes a learned photo', () =>
+      deleteDoc(doc(alice, 'scanConfirmations', 'p-2'))
+    );
+    await expectAllowed('the sender deletes their own confirmation', () =>
+      deleteDoc(doc(bob, 'scanConfirmations', 'r-b2'))
+    );
+    await expectAllowed('the admin deletes any confirmation', () =>
+      deleteDoc(doc(admin, 'scanConfirmations', 'p-1'))
+    );
+
+    // --- quota, receipts, config ---
+    await expectAllowed('a person reads their own quota', () =>
+      getDoc(doc(bob, 'confirmQuota', 'bob'))
+    );
+    await expectDenied("a person cannot read someone else's quota", () =>
+      getDoc(doc(alice, 'confirmQuota', 'bob'))
+    );
+    await expectAllowed('a person deletes their own quota (account deletion)', () =>
+      deleteDoc(doc(bob, 'confirmQuota', 'bob'))
+    );
+    await expectDenied('receipts are closed to clients (read)', () =>
+      getDoc(doc(bob, 'scanReceipts', 'r-b1'))
+    );
+    await expectDenied('receipts are closed to clients (write)', () =>
+      setDoc(doc(bob, 'scanReceipts', 'r-new'), receipt('bob', { 'dog-alice': rowAlice }))
+    );
+    await expectAllowed('a signed-in person reads the confirmations setting', () =>
+      getDoc(doc(bob, 'config', 'confirmations'))
+    );
+    await expectDenied('a signed-out visitor cannot read the setting', () =>
+      getDoc(doc(anon, 'config', 'confirmations'))
+    );
+    await expectDenied('other config docs are closed', () =>
+      getDoc(doc(bob, 'config', 'other'))
+    );
+    await expectDenied('no client writes the setting, admin included', () =>
+      setDoc(doc(admin, 'config', 'confirmations'), { reviewer: 'owner' })
+    );
+  }
 
   console.log('\n— Everything else —');
   await expectDenied('undeclared collections are closed', () =>
