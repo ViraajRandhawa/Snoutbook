@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"  # maplibre_gl compiles with source release 21
           cache: gradle
           cache-dependency-path: |
             app/android/*.gradle*
