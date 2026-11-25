@@ -468,6 +468,9 @@ class AiClient {
           : (band == ScanBand.high ? ScanBand.mid : band);
       final meet = MeetSlip.fromJson(body['meet']);
       return ScanResult(
+        rank: i,
+        breedAgreement: (candidate['breedAgreement'] as num?)?.toDouble(),
+        confirmation: _ticket(body),
         // Only for the dog it was earned on (always the top candidate).
         meet: meet != null && meet.dogId == dog.id ? meet : null,
         outcome: switch (spokenBand) {
@@ -491,6 +494,7 @@ class AiClient {
                 dog: other,
                 score: (raw['score'] as num?)?.toDouble(),
                 nearby: raw['nearby'] as bool?,
+                breedAgreement: (raw['breedAgreement'] as num?)?.toDouble(),
               ),
         ],
       );
@@ -502,6 +506,35 @@ class AiClient {
       outcome: ScanOutcome.noMatch,
       band: band,
       serviceHadCandidates: rawCandidates.isNotEmpty,
+    );
+  }
+
+  /// The `confirmation` block (ADR-0036 §2), or null when it is missing or
+  /// unreadable: then the app simply doesn't ask.
+  ConfirmationTicket? _ticket(Map<String, dynamic> body) {
+    final raw = body['confirmation'];
+    if (raw is! Map<String, dynamic>) return null;
+    final scanId = raw['scanId'];
+    final crop = raw['crop'];
+    if (scanId is! String || scanId.isEmpty || crop is! String) return null;
+    final Uint8List bytes;
+    try {
+      bytes = base64Decode(crop);
+    } on FormatException {
+      return null;
+    }
+    if (bytes.isEmpty) return null;
+    final top = (body['breed'] as Map<String, dynamic>?)?['top'];
+    return ConfirmationTicket(
+      scanId: scanId,
+      crop: bytes,
+      breedTop3: [
+        if (top is List)
+          for (final g in top)
+            if (g is Map<String, dynamic>)
+              {'label': g['label'], 'confidence': g['confidence']},
+      ],
+      pipelineVersion: body['pipelineVersion'] as String? ?? '',
     );
   }
 

@@ -11,6 +11,7 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/pack_board_section.dart';
+import '../../confirmations/presentation/sightings_review.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
@@ -90,6 +91,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icon(PhosphorIcons.pencilSimple(), size: 18),
                   label: const Text('Change name'),
                 ),
+                const SightingsReviewRow(),
               ],
             ),
           ),

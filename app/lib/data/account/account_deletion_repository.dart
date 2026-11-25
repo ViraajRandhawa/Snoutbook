@@ -179,6 +179,16 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
       }
     }
     await _db.collection('scores').doc(uid).delete();
+    // Scan confirmations this person made, approved or not, and their day's
+    // quota (ADR-0036 §5; Privacy Policy 13.2).
+    final confirmations = await _db
+        .collection('scanConfirmations')
+        .where('confirmerUid', isEqualTo: uid)
+        .get();
+    for (final d in confirmations.docs) {
+      await d.reference.delete();
+    }
+    await _db.collection('confirmQuota').doc(uid).delete();
   }
 
   Future<void> _deleteProfile(String uid) async {

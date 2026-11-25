@@ -8,6 +8,7 @@ import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/confirmations/presentation/sightings_review.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
@@ -135,6 +136,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/delete-account',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const DeleteAccountScreen(),
+      ),
+      GoRoute(
+        path: '/settings/review',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SightingsReviewScreen(),
       ),
       GoRoute(
         path: '/dog/:dogId',

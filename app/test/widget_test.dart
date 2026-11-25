@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
@@ -17,6 +18,7 @@ import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_board_repository.dart';
+import 'fakes/fake_confirmation_repository.dart';
 
 // ADR-0016 confirmation evidence, extended through F-002: the whole app is
 // driven through providers, so overriding the auth + dog + user repositories
@@ -134,6 +136,8 @@ ProviderScope _app(
       ),
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+      confirmationRepositoryProvider
+          .overrideWithValue(FakeConfirmationRepository()),
     ],
     child: const PawIdApp(),
   );

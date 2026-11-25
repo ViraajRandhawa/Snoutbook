@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../dogs/dog.dart';
 
 /// Confidence band as returned by the (future) identification pipeline.
@@ -32,6 +34,9 @@ class ScanResult {
     this.others = const [],
     this.checkedOnDevice = false,
     this.meet,
+    this.rank,
+    this.breedAgreement,
+    this.confirmation,
   });
 
   final ScanOutcome outcome;
@@ -72,6 +77,34 @@ class ScanResult {
   /// anything: a confident camera scan of someone else's dog, met for the
   /// first time. Null for everything else, which shows no slip at all.
   final MeetSlip? meet;
+
+  /// [matchedDog]'s place in the service's ranking (0 = first) and its breed
+  /// agreement (ADR-0036 §2), copied into a confirmation exactly as received.
+  final int? rank;
+  final double? breedAgreement;
+
+  /// What the app needs to ask "Is this <name>?" (ADR-0036). Null when the
+  /// service wrote no receipt, and then the app asks nothing.
+  final ConfirmationTicket? confirmation;
+}
+
+/// The response's `confirmation` block plus the scan facts a confirmation
+/// must repeat (ADR-0036 §2–3). [crop] is the service's own crop, decoded from
+/// base64 and never re-encoded: the service checks its hash.
+class ConfirmationTicket {
+  const ConfirmationTicket({
+    required this.scanId,
+    required this.crop,
+    required this.breedTop3,
+    required this.pipelineVersion,
+  });
+
+  final String scanId;
+  final Uint8List crop;
+
+  /// The response's `breed.top`, as `{label, confidence}` maps; `[]` if absent.
+  final List<Map<String, Object?>> breedTop3;
+  final String pipelineVersion;
 }
 
 /// A meet the service recorded: [points] it earned and whether this person is
@@ -94,9 +127,17 @@ class MeetSlip {
 
 /// One dog the service ranked, as the scan result shows it.
 class ScanCandidate {
-  const ScanCandidate({required this.dog, this.score, this.nearby});
+  const ScanCandidate({
+    required this.dog,
+    this.score,
+    this.nearby,
+    this.rank,
+    this.breedAgreement,
+  });
 
   final Dog dog;
   final double? score; // 0..1 similarity
   final bool? nearby; // null = unknown, see [ScanResult.nearby]
+  final int? rank; // place in the service's ranking, 0 = first
+  final double? breedAgreement; // 0..1, null = unknown (ADR-0036)
 }
