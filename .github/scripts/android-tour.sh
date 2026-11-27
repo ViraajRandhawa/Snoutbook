@@ -25,7 +25,9 @@ adb emu geo fix 77.6412 12.9716 || true   # longitude first
 
 cd app
 flutter pub get >/dev/null
-flutter drive --driver=test_driver/android_tour.dart \
+# The tour itself takes a few minutes. Cap the run so a hang ends with the
+# log, logcat and pictures uploaded rather than the job timing out silently.
+timeout --foreground 25m flutter drive --driver=test_driver/android_tour.dart \
   --target=integration_test/android_tour_test.dart \
   --dart-define=ENV=dev 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
   case "$line" in
@@ -38,6 +40,7 @@ flutter drive --driver=test_driver/android_tour.dart \
   esac
 done
 rc=${PIPESTATUS[0]}
+[ "$rc" -eq 124 ] && echo "::error::flutter drive did not finish in 25 minutes"
 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
 ls -la "$OUT"
 exit "$rc"
