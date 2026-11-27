@@ -66,3 +66,25 @@ def run_guard(
     stop_app()
     log("stopped")
     return True
+
+
+def check_before_deploy(read_summary: Callable[[], Any], stop_at: float, log: Log = print) -> None:
+    """Raise unless the guard could do its job right now (the deploy workflow's gate).
+
+    Same read as `run_guard`, but it never stops anything. It fails when the summary
+    can't be read (the guard would stop the app within the hour) and when the month is
+    already over the line (the guard would stop a fresh deploy at its next run).
+    """
+    try:
+        summary = read_summary()
+    except Exception as e:  # noqa: BLE001 (any failure to read is a failed check)
+        raise RuntimeError(
+            f"the guard token can't read billing ({type(e).__name__}: {e}); "
+            "replace the snoutbook-guard secret before deploying"
+        ) from None
+    metered, billed = read_costs(summary)
+    if math.isinf(metered):
+        raise RuntimeError("the billing summary has no readable metered_cost / billed_cost")
+    log(f"guard token OK: metered ${metered:.2f}, billed ${billed:.2f} (stop at ${stop_at:.2f})")
+    if over_the_line(metered, billed, stop_at):
+        raise RuntimeError("already over the line this month: the guard would stop a deploy within the hour")

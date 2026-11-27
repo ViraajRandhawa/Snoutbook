@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-11-27 | 002 | [A deploy workflow that checks the guard first](2026-11-27-002-modal-deploy-workflow.md) | A hand-started GitHub Actions deploy of snoutbook-ai to Modal that refuses to deploy unless the guard token can read billing. |
 | 2026-11-27 | 001 | [The spend guard that never checked](2026-11-27-001-spend-guard.md) | Why Modal's `spend_guard` failed every hour without stopping anything, and the fix: an explicit client from the guard's token, fail closed on any read error (BUG-043). |
 | 2026-11-25 | 002 | [Scan confirmations: rules and service](2026-11-25-002-scan-confirmations-service.md) | The rules, indexes and rules tests for `scanConfirmations`; scan receipts, `breedAgreement` and the crop in `/v1/analyze`; approved "yes" crops become learned photos; erase and the daily expiry job (ADR-0036). |
 | 2026-11-25 | 001 | ["Is this Fofo?" in the app](2026-11-25-001-scan-confirmations-app.md) | Round 5c app side of ADR-0036: the Yes/No prompt, Sightings to review, Learned photos, account-deletion cleanup, Privacy Policy wording. |
