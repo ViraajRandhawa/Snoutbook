@@ -120,16 +120,19 @@ image = (
     )
 )
 
+HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
+
 # Every container re-imports this file, and the import reads models.env
-# (MODELS above), so every image must carry it, not just the ML one.
+# (MODELS above), so every image must carry it, not just the ML one. The guard
+# talks to Modal through the SDK that Modal puts in every container; it does not
+# shell out to the `modal` CLI (BUG-043).
 guard_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .pip_install("modal")
+    .add_local_file(str(HERE / "spend_guard.py"), "/root/spend_guard.py")
     .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
 )
 
 # The purge needs only the Admin SDK and its own module, not the ML image.
-HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
 purge_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("firebase-admin==6.5.0")
@@ -208,26 +211,30 @@ def serve():
     timeout=120,
 )
 def spend_guard():
-    """Stop the whole app when this month's metered cost reaches STOP_AT_USD."""
-    import json
-    import subprocess
+    """Stop the whole app when this month's metered cost reaches STOP_AT_USD.
 
-    out = subprocess.run(
-        ["modal", "billing", "summary", "--json"],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    data = json.loads(out)
-    # Fail closed: anything unreadable counts as over the line, and any billed
-    # (out-of-pocket) cost at all stops it regardless of the metered number.
-    try:
-        metered = float(data["metered_cost"])
-        billed = float(data["billed_cost"])
-    except (KeyError, TypeError, ValueError):
-        metered, billed = float("inf"), float("inf")
-    print(f"metered ${metered:.2f}, billed ${billed:.2f} (stop at ${STOP_AT_USD:.2f})")
-    if metered >= STOP_AT_USD or billed > 0:
-        print("over the line: stopping", APP_NAME)
-        subprocess.run(["modal", "app", "stop", APP_NAME], check=True)
+    Inside a Modal container the CLI and `Client.from_env()` ignore MODAL_TOKEN_ID
+    and MODAL_TOKEN_SECRET and act as the container itself, which can't read the
+    workspace's billing, so `modal billing summary` exited 1 on every run and the guard
+    never got as far as its fail-closed check (BUG-043). Build a client from the
+    snoutbook-guard token explicitly and use it for both the read and the stop.
+    """
+    from spend_guard import run_guard
+
+    token_id = os.environ.get("MODAL_TOKEN_ID", "")
+    token_secret = os.environ.get("MODAL_TOKEN_SECRET", "")
+    if not (token_id and token_secret):
+        # Nothing to read billing or stop the app with: fail loudly so Modal emails.
+        raise RuntimeError("snoutbook-guard secret has no MODAL_TOKEN_ID / MODAL_TOKEN_SECRET")
+    client = modal.Client.from_credentials(token_id, token_secret)
+
+    def read_summary() -> Any:
+        return modal.Workspace.from_context(client=client).billing.summary()
+
+    def stop_app() -> None:
+        modal.App.lookup(APP_NAME, client=client).stop(client=client)
+
+    run_guard(read_summary, stop_app, STOP_AT_USD)
 
 
 @app.function(
