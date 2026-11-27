@@ -1,12 +1,13 @@
 """spend_guard's decision (ADR-0024, BUG-043): stop at $20 metered or any billed cost,
-and fail closed when the billing summary can't be read. No Modal account needed."""
+and fail closed when the billing summary can't be read; and the deploy workflow's
+pre-deploy check of the guard token. No Modal account needed."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import pytest
-from spend_guard import over_the_line, read_costs, run_guard
+from spend_guard import check_before_deploy, over_the_line, read_costs, run_guard
 
 STOP_AT = 20.0
 
@@ -104,3 +105,51 @@ def test_over_the_line_boundaries():
     assert over_the_line(20.0, 0.0, STOP_AT)
     assert over_the_line(0.0, 0.01, STOP_AT)
     assert over_the_line(float("inf"), float("inf"), STOP_AT)
+
+
+def _check(read) -> list[str]:
+    lines: list[str] = []
+    check_before_deploy(read, STOP_AT, log=lines.append)
+    return lines
+
+
+def test_check_passes_under_the_line():
+    assert _check(lambda: _summary("4.37", "0")) == [
+        "guard token OK: metered $4.37, billed $0.00 (stop at $20.00)"
+    ]
+
+
+def test_check_fails_when_the_token_cant_read_billing():
+    def read():
+        raise PermissionError("not allowed")
+
+    with pytest.raises(RuntimeError, match="can't read billing.*PermissionError"):
+        _check(read)
+
+
+@pytest.mark.parametrize("summary", [None, {}, _summary("NaN", "0"), object()])
+def test_check_fails_on_an_unreadable_summary(summary):
+    with pytest.raises(RuntimeError, match="no readable"):
+        _check(lambda: summary)
+
+
+@pytest.mark.parametrize(("metered", "billed"), [("20", "0"), ("3", "0.01")])
+def test_check_fails_when_already_over_the_line(metered, billed):
+    with pytest.raises(RuntimeError, match="already over the line"):
+        _check(lambda: _summary(metered, billed))
+
+
+def test_the_check_and_the_guard_share_one_stop_line():
+    import ast
+    import pathlib
+
+    def stop_at(name: str) -> float:
+        tree = ast.parse((pathlib.Path(__file__).parent / name).read_text())
+        for node in tree.body:
+            if isinstance(node, ast.AnnAssign | ast.Assign):
+                targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+                if any(getattr(t, "id", None) == "STOP_AT_USD" for t in targets):
+                    return ast.literal_eval(node.value)
+        raise AssertionError(f"no STOP_AT_USD in {name}")
+
+    assert stop_at("guard_check.py") == stop_at("snoutbook_ai.py")

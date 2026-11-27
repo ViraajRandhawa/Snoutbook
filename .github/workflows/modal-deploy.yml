@@ -1,0 +1,92 @@
+# Deploy the AI service (snoutbook-ai) to Modal. Started by hand only:
+# Actions → "Modal deploy" → Run workflow, on the branch to deploy.
+#
+# It needs two repository secrets, a Modal token of the owner's account
+# (workspace viraajrandhawa), made with `modal token new`:
+#   MODAL_TOKEN_ID      ak-...
+#   MODAL_TOKEN_SECRET  as-...
+# Settings → Secrets and variables → Actions → New repository secret.
+#
+# Order, and why:
+# 1. The Modal job tests (the same ones modal-jobs.yml runs on a PR).
+# 2. The guard token check (deploy/modal/guard_check.py): a small container with
+#    the real snoutbook-guard secret reads this month's billing the way
+#    spend_guard does. If it can't, or the month is already over the stop line,
+#    nothing is deployed: the guard would stop the app within the hour anyway,
+#    and the owner's rule is that the card is never charged (ADR-0024, BUG-043).
+# 3. `modal deploy deploy/modal/snoutbook_ai.py`, as DEPLOY.md says.
+# 4. A health check of the live URL (a cold start loads the models first).
+#
+# Cost: the check runs on an eighth of a core for a few seconds, and the health
+# check wakes the service for a couple of minutes, cents at most. An image
+# rebuild happens only when ai-service/ changes.
+
+name: Modal deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      breed_gate:
+        description: "Breed gate (ADR-0035)"
+        type: choice
+        options: ["on", "off"]
+        default: "on"
+      learn_confirmations:
+        description: "Learn from approved confirmations (ADR-0036)"
+        type: choice
+        options: ["on", "off"]
+        default: "on"
+
+concurrency:
+  group: modal-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: check guard, deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install modal==1.6.4 pytest==9.1.1
+
+      - name: Modal token is set
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add the MODAL_TOKEN_ID and MODAL_TOKEN_SECRET repository secrets (see this file's header)."
+            exit 1
+          fi
+
+      - name: Modal job tests
+        working-directory: deploy/modal
+        run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py
+
+      - name: Guard token can read billing
+        run: modal run deploy/modal/guard_check.py
+
+      - name: Deploy snoutbook-ai
+        env:
+          BREED_GATE: ${{ inputs.breed_gate }}
+          LEARN_CONFIRMATIONS: ${{ inputs.learn_confirmations }}
+        run: modal deploy deploy/modal/snoutbook_ai.py
+
+      - name: Health check
+        run: |
+          url=https://viraajrandhawa--snoutbook-ai.us-east.modal.run/v1/healthz
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 90 "$url"; then echo; exit 0; fi
+            echo "attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          echo "::error::$url did not answer after a deploy. Check: modal app logs snoutbook-ai"
+          exit 1

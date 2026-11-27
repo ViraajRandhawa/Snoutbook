@@ -28,12 +28,23 @@ the card must not be charged. Three locks:
 
 ## Deploy
 
+From GitHub: Actions → **Modal deploy** → Run workflow, on the branch to deploy
+([`.github/workflows/modal-deploy.yml`](../../.github/workflows/modal-deploy.yml)). It runs
+only when started by hand. It runs the Modal job tests, then the guard token check
+(`modal run deploy/modal/guard_check.py`, below), and deploys only if both pass, then
+checks `/v1/healthz`. It needs two repository secrets, a Modal token of the owner's
+account (`modal token new`): `MODAL_TOKEN_ID` (`ak-...`) and `MODAL_TOKEN_SECRET`
+(`as-...`), under Settings → Secrets and variables → Actions. The breed gate and
+confirmation learning switches are inputs of the run.
+
+By hand, from the repo root:
+
 ```bash
-~/agent-teams/teams/Snoutbook/venv-modal/bin/modal deploy deploy/modal/snoutbook_ai.py
+modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_ai.py
 ```
 
-Run it from the repo root; the image is built from `ai-service/` (CPU torch, the same
-pinned requirements, weights baked in).
+The image is built from `ai-service/` (CPU torch, the same pinned requirements, weights
+baked in).
 
 Secrets (already created; `--force` to replace):
 - `snoutbook-firebase`: `FIREBASE_SA_JSON` = a JSON key for
@@ -42,7 +53,10 @@ Secrets (already created; `--force` to replace):
   (TD-BETA-PHOTO), so no Storage role is needed.
 - `snoutbook-guard`: `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`, so the guard can read billing
   and stop the app. The token must belong to someone allowed to see the workspace's
-  billing (the owner). Check it before deploying, from a computer, not a container:
+  billing (the owner). The deploy workflow checks it with `guard_check.py`, which runs
+  in a container with the real secret and reads billing the way the guard does; it fails,
+  and nothing deploys, if the read fails or the month is already over the line. To check
+  a token before storing it, from a computer, not a container:
 
   ```bash
   MODAL_TOKEN_ID=ak-... MODAL_TOKEN_SECRET=as-... modal billing summary --json
