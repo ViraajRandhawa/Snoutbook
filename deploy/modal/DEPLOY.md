@@ -13,10 +13,16 @@ the card must not be charged. Three locks:
 1. **Size.** One container at most (`max_containers=1`), 2 cores and 3 GiB, scale to zero
    after 2 idle minutes, 60 s per request. Warm, that is about $0.12/hour (Modal rates
    2026-11: $0.0473/core/h, $0.008/GiB/h), so $30 covers ~250 warm hours a month.
-2. **`spend_guard`** (same app, hourly) reads `modal billing summary --json` and runs
-   `modal app stop snoutbook-ai` once `metered_cost` reaches $20 or `billed_cost` is above
-   zero. It fails closed: output it can't read counts as over the line. Once stopped, it
-   stays stopped (the guard goes with it) until someone redeploys.
+2. **`spend_guard`** (same app, hourly) reads this month's workspace billing summary and
+   stops `snoutbook-ai` once `metered_cost` reaches $20 or `billed_cost` is above zero.
+   It fails closed: a summary it can't read, for any reason, counts as over the line. If
+   the stop itself fails, the run fails, so Modal emails the owner. Once stopped, the app
+   stays stopped (the guard goes with it) until someone redeploys. The guard uses the
+   Python SDK with a client built from the `snoutbook-guard` token
+   (`modal.Client.from_credentials`), not the `modal` CLI: inside a container the CLI
+   ignores `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` and acts as the container, which can't
+   read billing ([BUG-043](../../docs/07-tracking/bugs.md#bug-043)). The decision is in
+   `spend_guard.py` and tested in `test_spend_guard.py`.
 3. **Workspace spend limit** in the dashboard (Settings → Usage & Billing). Only the owner
    can set it; the CLI can't.
 
@@ -35,7 +41,17 @@ Secrets (already created; `--force` to replace):
   `roles/datastore.user`. Photos are inline in Firestore while Storage is unavailable
   (TD-BETA-PHOTO), so no Storage role is needed.
 - `snoutbook-guard`: `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`, so the guard can read billing
-  and stop the app.
+  and stop the app. The token must belong to someone allowed to see the workspace's
+  billing (the owner). Check it before deploying, from a computer, not a container:
+
+  ```bash
+  MODAL_TOKEN_ID=ak-... MODAL_TOKEN_SECRET=as-... modal billing summary --json
+  ```
+
+  It must print `metered_cost` and `billed_cost`. If it errors, make a new token
+  (`modal token new`) and replace the secret
+  (`modal secret create snoutbook-guard MODAL_TOKEN_ID=... MODAL_TOKEN_SECRET=... --force`);
+  otherwise the guard fails closed and stops the app within the hour.
 - `snoutbook-resend`: `RESEND_API_KEY` (send-only, domain snoutbook.in), `MAIL_FROM`
   (noreply@snoutbook.in), `REPORTS_TO` (reports@snoutbook.in), for `report_alerts`.
 
