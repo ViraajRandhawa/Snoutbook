@@ -1,12 +1,12 @@
 # Store Listing Copy — Apple App Store & Google Play
 
 > **Purpose:** Ready-to-paste listing text for both consoles, with every field's character limit checked.
-> **Class:** Stable (published artifact) · **Status:** Draft — needs owner review
+> **Class:** Stable (published artifact) · **Status:** Active — rewritten 2026-11-27 for iOS 1.0 ([submission sheet](app-store-1.0.md))
 > **Up:** [Store Submission](README.md) · **Related:** [Product Principles § 5](../../01-product/product-principles.md) · [Known Limitations](../../07-tracking/known-limitations.md)
 
 Everything here is written against [Principle 5 — honest machine, humble claims](../../01-product/product-principles.md). Recognition on real Indian street dogs is **not yet validated** (the `field-v1` bake-off has not run), so no copy below promises that a scan will identify a dog. It says the app *tries*, and shows how sure it is. **Do not "improve" this copy by adding confidence it hasn't earned** — over-claiming here is also the fastest route to a rejection under Apple 2.3 (accurate metadata).
 
-> **Blocked on [Q-002](../../07-tracking/open-questions.md):** "Snoutbook" has not been checked for trademark conflicts or name availability on either store. Do that before pasting any of this in — a rename is cheap now and expensive after screenshots exist.
+> **Name:** "Snoutbook" was chosen on 2026-11-13 ([Q-002](../../07-tracking/open-questions.md)) because "PawID" was taken on the App Store. A trademark search is still owed before the listing goes public.
 
 ---
 
@@ -19,143 +19,168 @@ Snoutbook
 
 **Short description** (≤ 80 chars) — 74 used
 ```
-Give a street dog a name that sticks. Register once, recognise them again.
+Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — ~1,830 used
+**Full description** (≤ 4000 chars) — 2,583 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
-Snoutbook gives community dogs a lasting identity.
+Snoutbook gives community dogs a page of their own.
 
-Register a dog once — a few photos, a name, roughly where they hang around — and that dog now exists. The next person who meets them can point their phone at them and find out who they are, who named them, and what's known about them.
+Add a dog once (a few photos, a name, where they hang around) and that dog now exists. The next person who meets them can point their phone at them and find out who they are, who named them, and what's known about them.
 
 WHAT YOU CAN DO
 
-• Register a dog — a short guided flow: photos, a name, an approximate area.
-• Scan a dog — take a photo and Snoutbook looks for the closest match among dogs already registered nearby.
-• Read a dog's profile — their name, who registered them, roughly where they're usually seen, and a breed estimate.
-• Learn how to behave around them — practical DOs and DON'Ts, with the sources cited, so you can tell where the advice came from.
-• Talk to your neighbours — Paw Pack rooms for the people looking after the same dogs.
+• Scan a dog. Take a photo, or pick one from your library, and Snoutbook looks for the closest dog already added. When it isn't sure, it asks "Is it Bruno?" and lets you compare before you say yes.
+• Add a dog. A short guided flow: photos, a name, a pin on the map, and a rough breed guess you can change.
+• Find dogs on the map, and plan a walk past the ones near you.
+• Read a dog's page: their name, who added them, a breed guess, and practical DOs and DON'Ts with their sources, so you can see where the advice came from.
+• Leave a note on a dog's page for the people who look after them.
+• Climb the pack board. Every dog you add and every dog you meet counts, and the board starts again each Monday. You appear as "a neighbor" unless you choose to show your name.
 
 HOW HONEST IT IS
 
-Recognising an individual street dog from a photo is genuinely hard, and we would rather tell you that than pretend otherwise.
+Recognising one street dog from a photo is genuinely hard, and we would rather tell you that than pretend otherwise.
 
-• Snoutbook shows you how confident it is. A strong match, a possible match, and "here's the closest dog we found, but we're not sure" are three different screens, and you always know which one you're looking at.
-• A scan never claims certainty it doesn't have.
-• It only recognises dogs that somebody already registered. An unregistered dog cannot be identified — by us or by anyone.
-• It works better on clear, close photos of the dog in daylight, and worse on dark, distant, or cluttered ones.
+• Snoutbook shows how sure it is. A strong match and "here's the closest dog we know, but we're not sure" look different, and you always know which one you're looking at.
+• It only recognises dogs that somebody has already added. A dog nobody has added can't be recognised, by us or by anyone.
+• It works best on clear, close photos in daylight, and worse on dark, distant or cluttered ones.
 
 Treat a match as a strong hint, not proof.
 
 YOUR PRIVACY
 
-• We never store your precise location. Snoutbook records only a rough area — about a 5 km square — so look-alike dogs in different neighbourhoods can be told apart. Location is optional.
-• Photos are stripped of EXIF data, including any embedded GPS, on your phone before they are uploaded.
+• Your own location and where you've been are never saved. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on.
+• Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
-• No ads. No trackers. No analytics SDKs. We do not sell your data.
+• No ads, no trackers, no analytics. We do not sell your data.
 • You can delete your account from inside the app.
 
 A NOTE ON SAFETY
 
-The interaction advice in Snoutbook is general guidance, not veterinary or medical advice. Community dogs are animals, not exhibits. Do not approach a dog that is eating, sleeping, injured, or with puppies. If you are bitten or scratched, wash the wound and see a doctor — in India, contact the nearest anti-rabies clinic immediately.
+The advice in Snoutbook is general guidance, not veterinary or medical advice. Do not approach a dog that is eating, sleeping, injured or with puppies. If you are bitten or scratched, wash the wound and see a doctor; in India, go to the nearest anti-rabies clinic straight away.
 ```
 
 **Category:** Lifestyle *(alternative: Social — Lifestyle fits the "know your neighbourhood" framing better)*
 **Tags:** pets, community, animals
 **Contact email:** `[CONTACT EMAIL]`
-**Privacy policy URL:** `https://snoutbook.in/privacy` — see [privacy-policy.md](privacy-policy.md)
+**Privacy policy URL:** `https://www.snoutbook.in/privacy` — see [privacy-policy.md](privacy-policy.md)
 
 ---
 
 ## Apple App Store
 
-**App name** (≤ 30 chars) — 5 used
+Paste into App Store Connect → Snoutbook → the 1.0 version page (and App Information for the fields marked *app-level*). Character counts measured 2026-11-27.
+
+**App name** (≤ 30, *app-level*) — 9 used
 ```
 Snoutbook
 ```
 
-**Subtitle** (≤ 30 chars) — 29 used
+**Subtitle** (≤ 30, *app-level*) — 28 used
 ```
 Know your neighbourhood dogs
 ```
 
-**Promotional text** (≤ 170 chars, changeable without review) — 148 used
+**Promotional text** (≤ 170, changeable without review) — 135 used
 ```
-Register a street dog once and the whole neighbourhood can recognise them again. Honest about what it knows — and about what it doesn't.
-```
-
-**Keywords** (≤ 100 chars, comma-separated, no spaces after commas) — 96 used
-```
-street dog,stray,community,rescue,animal,pet id,dog scan,neighbourhood,indie,pariah,shelter,feeder
+Register a street dog once and the whole neighbourhood can recognise them again. Honest about what it knows, and about what it doesn't.
 ```
 
-**Description** (≤ 4000 chars) — same body as Play's full description above; Apple allows the identical text.
+**Keywords** (≤ 100, comma-separated, no spaces after commas) — 95 used. Apple already indexes the name and category, so neither is repeated.
+```
+street dog,stray,community dog,rescue,animal,dog scan,neighbourhood,indie,pariah,feeder,dog map
+```
 
-**Support URL:** `[SUPPORT URL]` — a GitHub Pages page or a mailto: landing page is sufficient for review
-**Marketing URL:** optional — leave blank for the pilot
-**Copyright:** `2026 [ENTITY]`
-**Primary category:** Lifestyle · **Secondary:** Social Networking
+**Description** (≤ 4000) — the same text as Play's full description above.
 
-### App Review notes (paste into "Notes" in App Store Connect)
+**What's New** — not shown for a first version; leave it empty.
+
+| Field | Value |
+|---|---|
+| Support URL | `https://www.snoutbook.in/support` |
+| Marketing URL | `https://www.snoutbook.in` |
+| Privacy Policy URL (*app-level*) | `https://www.snoutbook.in/privacy` |
+| Copyright | `2026 Viraaj Randhawa` |
+| Primary / secondary category (*app-level*) | Lifestyle / Social Networking |
+| Price | Free, no in-app purchases |
+| Availability | India only for 1.0 (see [submission sheet § decisions](app-store-1.0.md#decisions)) |
+| Licence agreement | Apple's standard EULA. The site's own Terms still apply; a custom EULA would make Apple's minimum terms, including a postal address, apply to it |
+| Content rights | "No, it does not contain, show, or access third-party content" is **wrong**: map tiles come from OpenFreeMap/OpenStreetMap. Answer **Yes**, and that the app has the rights (ODbL attribution is shown on the map) |
+| Sign-in required | **No.** Every feature works after "Continue without an account" |
+
+`www.snoutbook.in` is the host Vercel serves (the bare domain redirects to it with a 308), so the URLs above are written with `www`. The site is deployed from `build/round5` and was READY on 2026-11-27.
+
+### App Review notes (App Review Information → Notes)
 
 ```
-Snoutbook identifies individual community/street dogs from photographs.
+Snoutbook helps people in India recognise and look after community (street)
+dogs. People add a dog once with a few photos; anyone who meets the dog later
+can scan it to see its page.
 
-DEMO ACCOUNT
-Email:    [REVIEW ACCOUNT EMAIL]
-Password: [REVIEW ACCOUNT PASSWORD]
+SIGN-IN
+No account is needed. On the first screen tap "Continue without an account",
+then confirm you are 18 or over. Sign in with Apple, Google and email accounts
+also work if you want to try them.
 
-The reviewer needs a signed-in account to reach any feature. Please use the
-account above rather than creating one.
+TRYING THE MAIN FEATURE
+1. Open the Scan tab (the centre button).
+2. Use the camera on any dog, or tap the gallery button and pick a clear,
+   close photo of a dog.
+3. Snoutbook shows the closest dog already added. If it is not sure, it asks
+   "Is it ...?" so you can compare. Because the dogs added so far are in
+   India, a dog near you will usually come back as "the closest we know,
+   but we're not sure". That is the designed, honest outcome.
+4. "Add dog" lets you register a dog yourself, from anywhere.
 
-HOW TO SEE THE MAIN FEATURE
-1. Sign in with the account above.
-2. Tap "Scan a dog".
-3. The app expects a photo of a dog. If the reviewer is not near a dog, please
-   use a clear, close-up photo of any dog from the photo library — the picker
-   is offered alongside the camera.
-4. The app will show one of: a confident match, a possible match, or the
-   closest dog it found with an explicit "we are not sure" message. All three
-   are correct, designed outcomes.
+LOCATION
+Optional. Used to show dogs near you on the map and to place a dog's pin.
+A pin is saved to within about 40 m of the spot the user picks for the dog;
+the user's own location and movements are never stored. Declining location
+leaves every feature working; the map then opens on a default area.
 
-WHY LOCATION IS REQUESTED
-Location is optional and used only to distinguish look-alike dogs in different
-neighbourhoods. Only a coarse ~5 km grid cell is ever stored; precise
-coordinates are never persisted, and no location history is kept for any user.
-Declining location leaves every feature working.
-
-WHY CAMERA AND PHOTO LIBRARY ARE REQUESTED
-Photographing a dog is the app's core input, for both registration and scanning.
+USER CONTENT
+Comments on dog pages can be reported or their author blocked (press and
+hold a comment). Reports reach a moderation inbox and are acted on within
+24 hours. Words on a blocklist are refused before posting.
 
 ACCOUNT DELETION
-Settings -> Delete account. It is reachable in-app without contacting support.
-
-The dogs shown in the app are real community dogs registered by users. Dog
-profiles are public by design; no personal data of any user is shown beyond a
-chosen display name.
+The You tab > Delete my account (near the bottom). It works in the app with no
+email needed. Accounts made with Sign in with Apple ask the user to confirm
+with Apple once more, so the Apple tokens can be revoked.
 ```
 
 ---
 
-## Screenshots — required sizes
+## Screenshots
 
-Neither store accepts a submission without screenshots. **None have been produced yet** (see [README § what is blocked](README.md)).
+Apple needs **one iPhone set**: 6.9" (1320 × 2868 portrait), 3 to 10 images. The app is iPhone-only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad set. Smaller iPhone sizes are scaled from the 6.9" set.
+
+The eight shots in `assets/screenshots/` are from **August** and show screens that no longer exist (the chat rooms, the old home). Do not upload them.
+
+Shots for 1.0, in order, each a real screen of the release build with real dogs:
+
+| # | Screen | Caption (optional overlay) |
+|---|---|---|
+| 1 | A dog's page with a good photo, name and the breed card | Every neighbourhood dog, a page of their own |
+| 2 | Scan, camera open on a dog | Point, scan, find out who they are |
+| 3 | Scan result asking "Is it …?" with the compare view | When it isn't sure, it asks |
+| 4 | The map with several community dog pins | Find the dogs near you |
+| 5 | The dog walk across a few pins | Plan a walk past them |
+| 6 | Add dog, mid-flow | Add a dog in a minute |
+| 7 | The pack board | Every dog you meet counts |
+| 8 | A dog's DOs and DON'Ts with sources | How to say hello safely |
+
+How they are made: see [submission sheet § screenshots](app-store-1.0.md#screenshots). A simulator run with fake dogs is fine for layout checks but not for the store set, because the dog photos are what sells the app and they must be real.
+
+---
+
+## Google Play graphics
 
 | Store | Required | Size |
 |---|---|---|
-| Apple | 6.9" iPhone — 3 to 10 shots | 1290 × 2796 px |
-| Apple | 6.5" iPhone (only if 6.9" not supplied) | 1242 × 2688 px |
-| Apple | 13" iPad — only if the app is offered on iPad | 2064 × 2752 px |
-| Play | Phone — 2 to 8 shots | ≥ 1080 px on the short edge, 16:9 or 9:16 |
-| Play | Feature graphic — **mandatory** | 1024 × 500 px |
-| Play | App icon | 512 × 512 px (32-bit PNG) |
-| Apple | App icon | 1024 × 1024 px, no alpha — **generated**, see `assets/app-icon-1024.png` |
-
-Suggested five shots, in order — each should show a real screen, not a mockup:
-1. A dog's profile — the "this dog has a name" moment.
-2. The scan result card, showing a **confident** match with its similarity score.
-3. The scan result card showing a **hedged** result — proof the app admits uncertainty.
-4. The registration wizard mid-flow.
-5. The DOs & DON'Ts knowledge card with its sources visible.
+| Play | Phone, 2 to 8 shots | ≥ 1080 px short edge, at most 2:1 |
+| Play | Feature graphic (mandatory) | 1024 × 500 px, in `assets/play/` |
+| Play | App icon | 512 × 512 px, in `assets/play/` |
+| Apple | App icon | 1024 × 1024 px, no alpha, `assets/app-icon-1024.png`, already in the build's asset catalogue |

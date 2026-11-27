@@ -71,10 +71,12 @@ class ScanController extends AsyncNotifier<ScanResult?> {
           (askLocation
               ? await ref.read(locationServiceProvider).currentGeohash()
               : null);
-      final dogs = await ref.read(dogRepositoryProvider).watchDogs().first;
+      final repo = ref.read(dogRepositoryProvider);
+      final dogs = await repo.watchDogs().first;
       return ref.read(aiClientProvider).identify(
             photo: upload,
             candidates: dogs,
+            lookup: repo.getDog,
             geohash: where,
             clientDetection: clientDetection,
             source: source,

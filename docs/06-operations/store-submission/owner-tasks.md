@@ -4,6 +4,8 @@
 > **Class:** Living (items are checked off and dated, never deleted) · **Status:** Active
 > **Up:** [Store Submission Pack](README.md) · **Related:** [App Store Runbook](app-store-runbook.md) — the full sequence, of which this is the human subset
 
+> **For the App Store 1.0 submission, the current list is [app-store-1.0.md § Owner steps](app-store-1.0.md#owner-steps-in-order) (2026-11-27).** The items below are older and mostly done.
+
 Written 2026-08-01, when the production backend was built out as far as credentials allowed. Everything **not** on this list is either already done ([prod-setup.md](prod-setup.md)) or something a session can do on request.
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.

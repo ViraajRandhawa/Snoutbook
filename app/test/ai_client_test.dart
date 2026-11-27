@@ -15,10 +15,10 @@ import 'package:pawid/data/scan/scan_result.dart';
 /// one place a weak likeness could be mis-presented as an identification, so it
 /// is asserted band by band rather than inferred from the UI.
 
-Dog _dog(String id) => Dog(
+Dog _dog(String id, {String status = 'active'}) => Dog(
   id: id,
   name: 'Dog $id',
-  status: 'active',
+  status: status,
   sex: 'unknown',
   ageBand: 'adult',
   earNotch: 'unsure',
@@ -41,6 +41,7 @@ String _body(String band, List<(String, double)> candidates) => jsonEncode({
 Future<ScanResult> _analyze(
   String responseBody, {
   List<Dog> known = const [],
+  DogLookup? lookup,
 }) {
   final client = MockClient((_) async => http.Response(responseBody, 200));
   final ai = AiClient(
@@ -48,7 +49,7 @@ Future<ScanResult> _analyze(
     const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
     _StubAuthRepository(),
   );
-  return ai.identify(photo: Uint8List(0), candidates: known);
+  return ai.identify(photo: Uint8List(0), candidates: known, lookup: lookup);
 }
 
 void main() {
@@ -102,6 +103,45 @@ void main() {
     expect(result.outcome, ScanOutcome.uncertain);
     expect(result.matchedDog?.id, 'b');
     expect(result.score, 0.64);
+  });
+
+  group('a ranked dog the device list lacks (BUG-040)', () {
+    test('is fetched by id and keeps the top band', () async {
+      final asked = <String>[];
+      final result = await _analyze(
+        _body('high', [('old', 0.9), ('b', 0.6)]),
+        known: [_dog('b')],
+        lookup: (id) async {
+          asked.add(id);
+          return _dog(id);
+        },
+      );
+
+      expect(asked, ['old']);
+      expect(result.outcome, ScanOutcome.match);
+      expect(result.matchedDog?.id, 'old');
+      expect(result.others.map((c) => c.dog.id), ['b']);
+    });
+
+    test('an archived one stays out, as in the device list', () async {
+      final result = await _analyze(
+        _body('mid', [('gone', 0.8), ('b', 0.6)]),
+        known: [_dog('b')],
+        lookup: (id) async => _dog(id, status: 'archived'),
+      );
+
+      expect(result.matchedDog?.id, 'b');
+    });
+
+    test('a failed fetch falls through as before', () async {
+      final result = await _analyze(
+        _body('mid', [('x', 0.8), ('b', 0.6)]),
+        known: [_dog('b')],
+        lookup: (_) async => throw Exception('offline'),
+      );
+
+      expect(result.matchedDog?.id, 'b');
+    });
   });
 
   test('a fall-through candidate is never asserted as a confident match',
