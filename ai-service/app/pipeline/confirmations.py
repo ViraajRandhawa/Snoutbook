@@ -21,7 +21,7 @@ from app.pipeline.breed_labels import INDIE_LABEL, MIXED_LABEL
 if TYPE_CHECKING:
     from PIL.Image import Image
 
-    from app.api.schemas import Candidate
+    from app.api.schemas import AreaScore, Candidate
     from app.pipeline.ranking import BreedGuess, DogMeta
 
 # Gallery key of a learned photo: beside the registration photos' own ids, so
@@ -90,6 +90,12 @@ def receipt_rows(candidates: list[Candidate]) -> dict[str, dict[str, Any]]:
         c.dog_id: {"score": c.score, "rank": rank, "breedAgreement": c.breed_agreement}
         for rank, c in enumerate(candidates)
     }
+
+
+def receipt_area(area: list[AreaScore]) -> dict[str, dict[str, Any]]:
+    """Exactly the area rows a pick=1 response returns (ADR-0038); null where the
+    response leaves a number out."""
+    return {a.dog_id: {"score": a.score, "breedAgreement": a.breed_agreement} for a in area}
 
 
 def pack_vector(vector: Any) -> bytes:  # noqa: ANN401 — list or ndarray

@@ -12,7 +12,9 @@ What counts, the same rules as ``scoreboard.py``:
   still registered by the person who added it;
 - a meet (``meets/{uid}_{dogId}``) while that dog is still active: 5 points, or
   15 for the first person ever to meet it, and 3 for whoever registers the dog
-  now;
+  now. A meet that came from a pick (it carries a ``scanId``, ADR-0038) counts only
+  while that pick is there, names that dog and hasn't been rejected by the reviewer;
+  the 30-day auto-reject doesn't take it back;
 - this week's numbers are the records stamped with this week.
 
 A score whose person no longer exists and who has nothing left to count is
@@ -28,7 +30,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
-from scoreboard import ADD, FIRST_MEET, MEET, MET_YOUR_DOG, week_key
+from scoreboard import ADD, FIRST_MEET, MEET, MET_YOUR_DOG, FieldFilter, week_key
 
 BATCH_SIZE = 400
 NUMBERS = ("points", "met", "added", "weekPoints", "weekMet", "weekAdded")
@@ -53,6 +55,23 @@ def _counts(dog: dict[str, Any] | None) -> bool:
     return dog is not None and dog.get("status", "active") == "active"
 
 
+def _standing_picks(db: Any) -> set[tuple[str, str, str]]:
+    """(scanId, uid, dogId) of every pick that still earns its meet: stored, and not
+    rejected by a person. Projected: the documents carry crops."""
+    query = (
+        db.collection("scanConfirmations")
+        .where(filter=FieldFilter("answer", "==", "yes"))
+        .select(["confirmerUid", "dogId", "status", "reviewedBy"])
+    )
+    standing = set()
+    for snap in query.stream():
+        c = snap.to_dict() or {}
+        if c.get("status") == "rejected" and c.get("reviewedBy") != "auto":
+            continue
+        standing.add((snap.id, c.get("confirmerUid"), c.get("dogId")))
+    return standing
+
+
 def tally(db: Any, now: dt.datetime) -> dict[str, Counter[str]]:
     """Every person's numbers, from the records alone."""
     dogs = {snap.id: snap.to_dict() or {} for snap in db.collection("dogs").stream()}
@@ -72,11 +91,14 @@ def tally(db: Any, now: dt.datetime) -> dict[str, Counter[str]]:
         if a.get("counted") and _counts(dog) and added_it:
             credit(a["uid"], a.get("week"), points=ADD, added=1)
 
-    for snap in db.collection("meets").stream():
-        m = snap.to_dict() or {}
+    meets = [snap.to_dict() or {} for snap in db.collection("meets").stream()]
+    picks = _standing_picks(db) if any(m.get("scanId") for m in meets) else set()
+    for m in meets:
         dog = dogs.get(m.get("dogId", ""))
         uid = m.get("uid")
         if not uid or not _counts(dog) or not dog:
+            continue
+        if m.get("scanId") and (m["scanId"], uid, m["dogId"]) not in picks:
             continue
         credit(uid, m.get("week"), points=MEET + (FIRST_MEET if m.get("first") else 0), met=1)
         owner = dog.get("registeredBy")

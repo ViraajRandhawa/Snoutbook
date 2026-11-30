@@ -74,9 +74,23 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "answer", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "confirmerUid", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
+    {
+      "_comment": "The area of a pick scan (ADR-0038): up to 200 dogs with two numbers each. Nothing queries it, so it gets no index entries.",
+      "collectionGroup": "scanReceipts",
+      "fieldPath": "area",
+      "indexes": []
+    },
     {
       "_comment": "Street-dog map pins expire 28 days after they were placed (ADR-0023). TTL deletes the document some time after expireAt; the app hides it from expireAt on. No index on the field: nothing queries it.",
       "collectionGroup": "mapPins",

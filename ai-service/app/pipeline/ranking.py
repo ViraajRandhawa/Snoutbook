@@ -16,6 +16,7 @@ stand out from the crowd this photo was compared against?
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from statistics import median
 
@@ -47,6 +48,49 @@ class DogMeta:
     geohash: str | None = None
     active: bool = True
     indie_or_mix: bool = False
+    # ``street`` | ``pet`` | None, and who registered it (ADR-0038): a pet whose
+    # pin is off is offered by place to its own registrant only.
+    kind: str | None = None
+    registrant: str | None = None
+
+
+def area_dogs(
+    dog_meta: dict[str, DogMeta],
+    cells: list[str],
+    *,
+    uid: str | None,
+    pinned_pets: set[str] | None,
+    cap: int,
+    salt: str,
+) -> tuple[list[str], bool]:
+    """The active dogs a scan in ``cells`` may offer (ADR-0038), and whether
+    ``cap`` cut any.
+
+    A dog whose kind isn't ``street`` counts only with its pin on, or for the
+    person who registered it. ``pinned_pets`` None means the pins aren't known
+    right now: everyone else's pets are left out (fail closed).
+
+    The service can't tell who is nearest, so the cut is the scan's own cell
+    first, then an order unrelated to the visual score (a hash of this scan's
+    ``salt`` and the dog): cutting by score would bias the picks it collects.
+    """
+    nearby = set(cells)
+    own = cells[0]
+    found: list[tuple[bool, bytes, str]] = []
+    for dog_id, meta in dog_meta.items():
+        if not meta.active or not meta.geohash:
+            continue
+        cell = meta.geohash[: len(own)].lower()
+        if cell not in nearby:
+            continue
+        mine = uid is not None and meta.registrant == uid
+        shown = meta.kind == "street" or (pinned_pets is not None and dog_id in pinned_pets)
+        if not (mine or shown):
+            continue
+        order = hashlib.sha256(f"{salt}:{dog_id}".encode()).digest()
+        found.append((cell != own, order, dog_id))
+    found.sort()
+    return [dog_id for _far, _order, dog_id in found[:cap]], len(found) > cap
 
 
 # Labels that say "no single breed": a dog carrying one is compatible with any

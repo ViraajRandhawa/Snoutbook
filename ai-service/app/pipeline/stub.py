@@ -50,6 +50,7 @@ class StubPipeline:
         geohash: str | None,
         client_detection: ClientDetection | None = None,
         uid: str | None = None,
+        pick: bool = False,
     ) -> AnalyzeResponse:
         decode_image(image_bytes)  # validate the upload exactly as real mode does
         return AnalyzeResponse(

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, TypeVar
 from app.admin.store import AdminStore
 from app.api.schemas import (
     AnalyzeResponse,
+    AreaScore,
     Breed,
     BreedResponse,
     Confirmation,
@@ -30,6 +31,7 @@ from app.api.schemas import (
     Detection,
     IndexResponse,
     Quality,
+    TopGuess,
 )
 from app.config import Settings
 from app.cpu_policy import ScanCpu, ScanPlan
@@ -46,6 +48,7 @@ from app.pipeline.confirmations import (
     needs_embedding,
     new_scan_id,
     pack_vector,
+    receipt_area,
     receipt_rows,
     scan_breed_agreement,
     sha256_hex,
@@ -54,10 +57,12 @@ from app.pipeline.confirmations import (
 from app.pipeline.detection import Detector, RawDetection
 from app.pipeline.embedding import Embedder
 from app.pipeline.gate import gate, gate_client_box
+from app.pipeline.geo import neighbourhood
 from app.pipeline.ranking import (
     BreedGuess,
     DogMeta,
     aggregate,
+    area_dogs,
     breed_gate,
     build_match,
     collapse_duplicates,
@@ -129,6 +134,8 @@ class RealPipeline:
         self._learning: set[str] = set()
         self._learn_pool: ThreadPoolExecutor | None = None
         self._learn_futures: list[Future[None]] = []
+        # Pets whose "Show on map" is on (ADR-0038); None = not known.
+        self._pinned_pets: set[str] | None = None
         # Guards the index, the meta and the vectors: the listener applies
         # changes from its own thread while scans search (ADR-0032).
         self._lock = threading.RLock()
@@ -171,8 +178,12 @@ class RealPipeline:
             )
         }
         learned, to_embed = self._read_learned()
+        listen = self._settings.index_listen
+        pins = None if listen else self._read_pinned_pets()
         with self._lock:
             self._dog_meta = meta
+            if not listen:
+                self._pinned_pets = pins
             self._learned = learned
             vectors.update(self._capped_learned(learned))
             self._vectors = vectors
@@ -182,7 +193,7 @@ class RealPipeline:
                 if dog_id in meta and meta[dog_id].active
             )
             self._index_built_at = monotonic()
-        self.sync.record_full_read(len(meta) + len(vectors))
+        self.sync.record_full_read(len(meta) + len(vectors) + len(pins or ()))
         for record in to_embed:
             self._queue_learning(record)
 
@@ -368,12 +379,16 @@ class RealPipeline:
             self._watch.close()
             self._watch = None
         self._watch_started_at = monotonic()
+        with self._lock:
+            self._pinned_pets = None  # until this listener's first snapshot
         try:
             extra: dict[str, object] = {}
             if self._settings.learn_confirmations and hasattr(
                 self._store, "iter_learned_confirmations"
             ):
                 extra["on_confirmations"] = self.apply_confirmation_changes
+            if hasattr(self._store, "iter_pinned_pets"):
+                extra["on_pinned_pets"] = self.apply_pinned_pets
             self._watch = watch_index(
                 self._embedder.model_id,
                 on_photos=self.apply_photo_changes,
@@ -516,6 +531,7 @@ class RealPipeline:
         geohash: str | None,
         client_detection: ClientDetection | None = None,
         uid: str | None = None,
+        pick: bool = False,
     ) -> AnalyzeResponse:
         timer = StageTimer()
         plan = self._plan()
@@ -615,7 +631,14 @@ class RealPipeline:
                 candidate.breed_agreement = scan_breed_agreement(
                     scan_breed, scan_open, meta_view.get(candidate.dog_id)
                 )
-        confirmation = self._write_receipt(uid, match, breed_block, crop) if uid else None
+            scan_id = new_scan_id()
+            if pick:
+                self._add_area(
+                    match, vector, geohash, uid, scan_id, scan_breed, scan_open, meta_view
+                )
+        confirmation = (
+            self._write_receipt(uid, match, breed_block, crop, scan_id, pick=pick) if uid else None
+        )
         for removal in removed:
             logger.info(
                 "breed gate removed",
@@ -674,6 +697,10 @@ class RealPipeline:
             clientBox=client_box,
             # Whether the app may ask "Is this <dog>?" (ADR-0036).
             receipt=confirmation is not None,
+            # How many area dogs a pick could choose from (null: not a pick scan,
+            # or no area), never which (ADR-0038).
+            area=None if match.area_scores is None else len(match.area_scores),
+            areaTruncated=bool(match.area_truncated),
             pipelineVersion=self._settings.pipeline_version,
         )
         return AnalyzeResponse(
@@ -681,30 +708,119 @@ class RealPipeline:
             breed=breed_block,
             match=match,
             pipelineVersion=self._settings.pipeline_version,
+            modelId=self._embedder.model_id if pick else None,
             confirmation=confirmation,
         )
 
+    def _add_area(
+        self,
+        match: Match,
+        vector: np.ndarray,
+        geohash: str | None,
+        uid: str | None,
+        scan_id: str,
+        scan_breed: list[BreedGuess],
+        scan_open: bool,
+        dog_meta: dict[str, DogMeta],
+    ) -> None:
+        """Give a pick=1 match every dog of its area with its raw score, and the
+        service's guess (ADR-0038). The scan's place is only ever a geohash-5 cell:
+        a longer one is cut to it."""
+        cells = neighbourhood(geohash)
+        if cells is not None:
+            ids, truncated = area_dogs(
+                dog_meta,
+                cells,
+                uid=uid,
+                pinned_pets=self._pets_on_map(),
+                cap=self._settings.area_cap,
+                salt=scan_id,
+            )
+            with self._lock:
+                photos = self._photos_of(set(ids))
+            match.area_scores = [
+                AreaScore(
+                    dogId=dog_id,
+                    score=_best_cosine(vector, photos.get(dog_id)),
+                    breedAgreement=scan_breed_agreement(
+                        scan_breed, scan_open, dog_meta.get(dog_id)
+                    ),
+                )
+                for dog_id in sorted(ids)
+            ]
+            match.area_truncated = truncated or None
+        if match.candidates:
+            first = match.candidates[0]
+            match.top = TopGuess(dogId=first.dog_id, score=first.score)
+            return
+        scored = [a for a in match.area_scores or [] if a.score is not None]
+        if scored:
+            best = max(scored, key=lambda a: a.score or 0.0)
+            match.top = TopGuess(dogId=best.dog_id, score=best.score or 0.0)
+
+    def _pets_on_map(self) -> set[str] | None:
+        """Pets whose pin is on, or None when that isn't known right now: no
+        listener (or a dead one) where the pins come from it, or a failed read."""
+        if self._settings.index_listen and not self.listening:
+            return None
+        with self._lock:
+            return self._pinned_pets
+
+    def apply_pinned_pets(self, dog_ids: set[str]) -> None:
+        """The pets with their pin on, as the listener now sees them (ADR-0038)."""
+        with self._lock:
+            self._pinned_pets = set(dog_ids)
+
+    def _read_pinned_pets(self) -> set[str] | None:
+        """For a service without listeners (Modal), with each rebuild. Where there
+        is a listener only it sets the pins: a slow rebuild must not bring back a
+        pin that was turned off meanwhile."""
+        iterate = getattr(self._store, "iter_pinned_pets", None)
+        if iterate is None:
+            return None
+        try:
+            return set(iterate())
+        except Exception:  # unknown pins leave other people's pets out
+            logger.exception("reading pet pins failed; leaving other people's pets out")
+            return None
+
     def _write_receipt(
-        self, uid: str, match: Match, breed_block: Breed | None, crop: Image
+        self,
+        uid: str,
+        match: Match,
+        breed_block: Breed | None,
+        crop: Image,
+        scan_id: str,
+        *,
+        pick: bool = False,
     ) -> Confirmation | None:
         """Record what this scan returned (scanReceipts, ADR-0036 § 1) and hand
         the app the crop it may confirm. Nothing to confirm, a store without
         receipts, or a failed or slow write: no confirmation, and the scan
-        answers as before."""
+        answers as before. A pick=1 scan also records its area, guess and model
+        (ADR-0038)."""
         write = getattr(self._store, "write_scan_receipt", None)
-        if not match.candidates or write is None:
+        if write is None or not (match.candidates or match.area_scores):
             return None
         settings = self._settings
+        picking: dict[str, object] = {}
+        if pick:
+            picking = {
+                "area": receipt_area(match.area_scores or []),
+                "topDogId": match.top.dog_id if match.top else None,
+                "topScore": match.top.score if match.top else None,
+                "modelId": self._embedder.model_id,
+            }
         try:
             jpeg = encode_crop(
                 crop, settings.confirmation_crop_long_side, settings.confirmation_crop_max_bytes
             )
-            scan_id = new_scan_id()
             write(
                 scan_id,
                 {
                     "uid": uid,
                     "rows": receipt_rows(match.candidates),
+                    **picking,
                     "breedTop3": [
                         {"label": g.label, "confidence": g.confidence}
                         for g in (breed_block.top if breed_block is not None else [])
@@ -942,6 +1058,16 @@ class RealPipeline:
         except Exception:  # breed is never load-bearing for identity
             logger.exception("breed stage failed; continuing without a breed estimate")
             return None
+
+
+def _best_cosine(query: np.ndarray, photos: list[list[float]] | None) -> float | None:
+    """The best raw cosine over a dog's photos, or None when it has none in search.
+    The vectors are L2-normalised, as in the index."""
+    import numpy as np
+
+    if not photos:
+        return None
+    return float(np.max(np.asarray(photos, dtype=np.float32) @ query))
 
 
 def _scan_breed(breed_block: Breed | None) -> list[BreedGuess]:

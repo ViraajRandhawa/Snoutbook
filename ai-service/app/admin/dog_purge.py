@@ -13,7 +13,8 @@ Through the Admin SDK it deletes:
 - its pack-board records, ``meets`` of it and ``adds/{dogId}`` (ADR-0031); the
   points they earned fall away at the nightly recount,
 - every ``scanConfirmations`` of it, crops and learned vectors with them
-  (ADR-0036); the service's listener drops the learned photos,
+  (ADR-0036); the service's listener drops the learned photos. A "none of these"
+  that was linked to this dog (``newDogId``, ADR-0038) goes too,
 - and last the dog document itself.
 
 Reports are the exception (kept from ADR-0027). A comment with an *open* report
@@ -146,6 +147,11 @@ def erase_dog(
     # So do scan confirmations (ADR-0036): crops of the dog, not evidence.
     board += (
         db.collection("scanConfirmations").where(filter=FieldFilter("dogId", "==", dog_id)).stream()
+    )
+    board += (
+        db.collection("scanConfirmations")
+        .where(filter=FieldFilter("newDogId", "==", dog_id))
+        .stream()
     )
     for b in board:
         writes.append(("delete", b.reference, None))

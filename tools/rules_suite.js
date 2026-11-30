@@ -1693,6 +1693,241 @@ async function main() {
       deleteDoc(doc(admin, 'scanConfirmations', 'p-1'))
     );
 
+    // --- picks (ADR-0038) ---
+    {
+      const areaRow = { score: 0.41, breedAgreement: 0.2 };
+      const bareRow = { score: null, breedAgreement: null };
+      const pickReceipt = (uid, extra = {}) => ({
+        ...receipt(uid, { 'dog-alice': rowAlice }),
+        area: { 'dog-alice': { score: 0.88, breedAgreement: 0.5 }, 'dog-ai': areaRow },
+        topDogId: 'dog-alice',
+        topScore: 0.91,
+        modelId: 'm-test',
+        ...extra,
+      });
+      const yesPick = { shownCount: 5, pickedIndex: 1, topShown: true, topDogId: 'dog-alice',
+        topScore: 0.91, modelId: 'm-test', appVersion: '1.0.0+42' };
+      const nonePick = { shownCount: 5, topDogId: 'dog-alice', topScore: 0.91,
+        modelId: 'm-test', appVersion: '1.0.0+42' };
+      const yes = (scanId, uid, { dogId = 'dog-alice', row = rowAlice, pick = {}, ...over } = {}) => ({
+        ...conf(scanId, uid, { dogId, row, status: 'pending' }),
+        pick: { ...yesPick, ...pick },
+        ...over,
+      });
+      const none = (scanId, uid, { pick = {}, ...over } = {}) => ({
+        confirmerUid: uid,
+        answer: 'none',
+        status: 'approved',
+        scan: scanOf(scanId, { score: null, rank: null, breedAgreement: null }),
+        pick: { ...nonePick, ...pick },
+        createdAt: serverTimestamp(),
+        ...over,
+      });
+      const without = (o, key) => {
+        const copy = { ...o };
+        delete copy[key];
+        return copy;
+      };
+      const setNone = (id, data) => setDoc(doc(bob, 'scanConfirmations', id), data);
+      const areaOf200 = { 'dog-ai': areaRow };
+      for (let i = 0; i < 199; i++) {
+        areaOf200[`dog-${String(i).padStart(16, '0')}`] = { score: 0.123456789, breedAgreement: 0.25 };
+      }
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        for (const id of ['k-y1', 'k-y2', 'k-y3', 'k-y4', 'k-n1', 'k-n2']) {
+          await setDoc(doc(db, 'scanReceipts', id), pickReceipt('bob'));
+        }
+        await setDoc(doc(db, 'scanReceipts', 'k-cap'), pickReceipt('bob', { rows: {}, area: areaOf200 }));
+        await setDoc(doc(db, 'scanReceipts', 'k-bare'), pickReceipt('bob',
+          { rows: {}, area: { 'dog-ai': bareRow }, topDogId: null, topScore: null }));
+        await setDoc(doc(db, 'scanReceipts', 'k-old'),
+          { ...pickReceipt('bob'), expireAt: Timestamp.fromMillis(Date.now() - HOUR) });
+        await setDoc(doc(db, 'scanReceipts', 'k-a1'), pickReceipt('alice'));
+        await setDoc(doc(db, 'scanReceipts', 'k-nopick'), receipt('bob', { 'dog-alice': rowAlice }));
+        await setDoc(doc(db, 'scanReceipts', 'k-c1'), pickReceipt('carol'));
+        await setDoc(doc(db, 'confirmQuota', 'bob'), { day: today, count: 1, last: 'r-b1' });
+        await setDoc(doc(db, 'confirmQuota', 'alice'), { day: today - 1, count: 3, last: 'x' });
+        const at = (ms) => Timestamp.fromMillis(Date.now() - ms);
+        await setDoc(doc(db, 'scanConfirmations', 'k-nold'), none('k-nold', 'alice', { createdAt: at(25 * HOUR) }));
+        await setDoc(doc(db, 'scanConfirmations', 'k-nnew'), none('k-nnew', 'alice', { createdAt: at(HOUR) }));
+        await setDoc(doc(db, 'scanConfirmations', 'k-nbob'), none('k-nbob', 'bob', { createdAt: at(HOUR) }));
+      });
+
+      // Each broken in exactly one way; the same batch without the break passes below.
+      const badYes = [
+        ['approved instead of pending', { status: 'approved' }],
+        ['an extra field', { note: 'hi' }],
+        ['an extra pick field (shown ids)', { pick: { shownIds: ['dog-alice'] } }],
+        ['a pickedIndex past the list', { pick: { pickedIndex: 5 } }],
+        ['a negative pickedIndex', { pick: { pickedIndex: -1 } }],
+        ['a fractional pickedIndex', { pick: { pickedIndex: 0.5 } }],
+        ['nothing shown', { pick: { shownCount: 0, pickedIndex: 0 } }],
+        ['more than 7 shown', { pick: { shownCount: 8 } }],
+        ['topShown that is not a bool', { pick: { topShown: 'yes' } }],
+        ['another top dog than the receipt', { pick: { topDogId: 'dog-ai' } }],
+        ['another top score than the receipt', { pick: { topScore: 0.5 } }],
+        ['another model than the receipt', { pick: { modelId: 'm-other' } }],
+        ['a long appVersion', { pick: { appVersion: 'v'.repeat(33) } }],
+        ['no crop', { crop: deleteField() }],
+        ['a crop over 150000 bytes', { crop: crop(150001) }],
+        ['another owner', { ownerUid: 'bob' }],
+        ['a dog outside rows and area', { dogId: 'dog-leaving' }],
+        ['another rank', { row: { ...rowAlice, rank: 2 } }],
+        ["the area's score where a row exists", { row: { ...rowAlice, score: 0.88 } }],
+        ['a scan with a missing key', { scan: without(scanOf('k-y1', rowAlice), 'rank') }],
+        ['a scan with an extra key', { scan: { ...scanOf('k-y1', rowAlice), geohash: 'tdr1y' } }],
+        ['a scan naming another scanId', { scan: scanOf('k-y2', rowAlice) }],
+        ['the answer no', { answer: 'no' }],
+      ];
+      for (const [what, change] of badYes) {
+        let data = yes('k-y1', 'bob', change);
+        if (what === 'no crop') data = without(data, 'crop');
+        await expectDenied(`a pick with ${what} is refused`, () =>
+          pendingBatch(bob, 'bob', 'k-y1', data, 2)
+        );
+      }
+      for (const key of Object.keys(yesPick)) {
+        await expectDenied(`a pick without ${key} is refused`, () =>
+          pendingBatch(bob, 'bob', 'k-y1',
+            { ...yes('k-y1', 'bob'), pick: without(yesPick, key) }, 2)
+        );
+      }
+      await expectDenied('a pick without the quota write is refused', () =>
+        setDoc(doc(bob, 'scanConfirmations', 'k-y1'), yes('k-y1', 'bob'))
+      );
+      await expectDenied('a pick on an expired receipt is refused', () =>
+        pendingBatch(bob, 'bob', 'k-old', yes('k-old', 'bob'), 2)
+      );
+      await expectDenied("a pick on someone else's receipt is refused", () =>
+        pendingBatch(bob, 'bob', 'k-a1', yes('k-a1', 'bob'), 2)
+      );
+      await expectDenied('a pick on a scan that was not a pick scan is refused', () =>
+        pendingBatch(bob, 'bob', 'k-nopick', yes('k-nopick', 'bob'), 2)
+      );
+      await expectDenied('a pick past the daily 20 is refused', () =>
+        pendingBatch(carol, 'carol', 'k-c1', yes('k-c1', 'carol'), 21)
+      );
+      await expectAllowed('a pick of a candidate waits, with the row\'s numbers', () =>
+        pendingBatch(bob, 'bob', 'k-y1', yes('k-y1', 'bob'), 2)
+      );
+      await expectDenied('a scan is picked once', () =>
+        pendingBatch(bob, 'bob', 'k-y1', yes('k-y1', 'bob'), 3)
+      );
+      await expectDenied('an area pick cannot claim a rank', () =>
+        pendingBatch(bob, 'bob', 'k-y2',
+          yes('k-y2', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: 1 } }), 3)
+      );
+      await expectAllowed('a pick of an area dog has no rank', () =>
+        pendingBatch(bob, 'bob', 'k-y2',
+          yes('k-y2', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null } }), 3)
+      );
+      await expectAllowed('an area dog without photos has no score, and no guess at all is fine', () =>
+        pendingBatch(bob, 'bob', 'k-bare',
+          yes('k-bare', 'bob', { dogId: 'dog-ai', row: { ...bareRow, rank: null },
+            pick: { topDogId: null, topScore: null, topShown: false } }), 4)
+      );
+      await expectAllowed('a pick from an area of 200 dogs', () =>
+        pendingBatch(bob, 'bob', 'k-cap',
+          yes('k-cap', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null } }), 5)
+      );
+      await expectDenied("the owner's own pick is not approved at once", () =>
+        setDoc(doc(alice, 'scanConfirmations', 'k-a1'), yes('k-a1', 'alice', { status: 'approved' }))
+      );
+      await expectAllowed("the owner's own pick waits too", () =>
+        pendingBatch(alice, 'alice', 'k-a1', yes('k-a1', 'alice'), 1)
+      );
+      await expectAllowed('a yes without pick on a pick receipt keeps the old rules', () =>
+        pendingBatch(bob, 'bob', 'k-y3', conf('k-y3', 'bob', { status: 'pending' }), 6)
+      );
+      await expectDenied('a yes without pick cannot name an area dog', () =>
+        pendingBatch(bob, 'bob', 'k-y4',
+          conf('k-y4', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null }, status: 'pending' }), 7)
+      );
+
+      const badNone = [
+        ['a dog', { dogId: 'dog-alice' }],
+        ['an owner', { ownerUid: 'alice' }],
+        ['a crop', { crop: crop() }],
+        ['status pending', { status: 'pending' }],
+        ['a newDogId from the start', { newDogId: 'dog-ai' }],
+        ['a position', { pick: { pickedIndex: 0 } }],
+        ['topShown', { pick: { topShown: false } }],
+        ['shown ids', { pick: { shownIds: [] } }],
+        ['more than 7 shown', { pick: { shownCount: 8 } }],
+        ['another top dog', { pick: { topDogId: 'dog-ai' } }],
+        ['another top score', { pick: { topScore: 0.1 } }],
+        ['another model', { pick: { modelId: 'm-other' } }],
+        ['a score in its scan', { scan: scanOf('k-n1', rowAlice) }],
+        ['another person', { confirmerUid: 'alice' }],
+      ];
+      for (const [what, change] of badNone) {
+        await expectDenied(`a none with ${what} is refused`, () =>
+          setNone('k-n1', none('k-n1', 'bob', change))
+        );
+      }
+      for (const key of Object.keys(nonePick)) {
+        await expectDenied(`a none without ${key} is refused`, () =>
+          setNone('k-n1', { ...none('k-n1', 'bob'), pick: without(nonePick, key) })
+        );
+      }
+      await expectDenied('a none without pick is refused', () =>
+        setNone('k-n1', without(none('k-n1', 'bob'), 'pick'))
+      );
+      await expectDenied('a none on an expired receipt is refused', () =>
+        setNone('k-old', none('k-old', 'bob'))
+      );
+      await expectDenied('a none on a scan that was not a pick scan is refused', () =>
+        setNone('k-nopick', none('k-nopick', 'bob'))
+      );
+      await expectAllowed('a none is stored at once, without review or quota', () =>
+        setNone('k-n1', none('k-n1', 'bob'))
+      );
+      await expectAllowed('a none with nobody shown', () =>
+        setNone('k-n2', none('k-n2', 'bob', { pick: { shownCount: 0 } }))
+      );
+
+      const link = (db, id, data) => updateDoc(doc(db, 'scanConfirmations', id), data);
+      await expectDenied('a none cannot be linked to a dog someone else registered', () =>
+        link(bob, 'k-nbob', { newDogId: 'dog-alice' })
+      );
+      await expectDenied('a none cannot be linked to a dog that does not exist', () =>
+        link(alice, 'k-nnew', { newDogId: 'dog-nowhere' })
+      );
+      await expectDenied("someone else's none cannot be linked", () =>
+        link(alice, 'k-nbob', { newDogId: 'dog-alice' })
+      );
+      await expectDenied('a link changes nothing else', () =>
+        link(alice, 'k-nnew', { newDogId: 'dog-alice', answer: 'yes' })
+      );
+      await expectDenied('a none older than a day cannot be linked', () =>
+        link(alice, 'k-nold', { newDogId: 'dog-alice' })
+      );
+      await expectDenied('a yes cannot be linked', () =>
+        link(alice, 'k-a1', { newDogId: 'dog-alice' })
+      );
+      await expectAllowed('the person links their none to the dog they registered', () =>
+        link(alice, 'k-nnew', { newDogId: 'dog-alice' })
+      );
+      await expectDenied('a link is made once', () =>
+        link(alice, 'k-nnew', { newDogId: 'dog-ai' })
+      );
+      await expectAllowed('the person lists their own answers, newest first', () =>
+        getDocs(query(collection(bob, 'scanConfirmations'),
+          where('confirmerUid', '==', 'bob')))
+      );
+      await expectAllowed('the admin approves a pick', () =>
+        link(admin, 'k-y1', review('approved', 'root'))
+      );
+      await expectAllowed('the admin rejects a pick, crop gone', () =>
+        link(admin, 'k-y2', { ...review('rejected', 'root'), crop: deleteField() })
+      );
+      await testEnv.withSecurityRulesDisabled((ctx) =>
+        setDoc(doc(ctx.firestore(), 'confirmQuota', 'bob'), { day: today, count: 1, last: 'r-b1' })
+      );
+    }
+
     // --- quota, receipts, config ---
     await expectAllowed('a person reads their own quota', () =>
       getDoc(doc(bob, 'confirmQuota', 'bob'))

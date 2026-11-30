@@ -200,6 +200,16 @@ class FirebaseAdminStore:
         for snap in query.stream():
             yield snap.id, dog_meta_from_doc(snap.to_dict() or {})
 
+    def _pet_pins(self) -> Any:  # noqa: ANN401 — SDK Query
+        from google.cloud.firestore_v1 import FieldFilter
+
+        return self._db.collection("mapPins").where(filter=FieldFilter("kind", "==", "pet"))
+
+    def iter_pinned_pets(self) -> Iterable[str]:
+        """Pets whose "Show on map" is on (ADR-0038): ids only, no place."""
+        for snap in self._pet_pins().select(["kind"]).stream():
+            yield snap.id
+
     # -- scan confirmations (ADR-0036) ----------------------------------------
 
     def write_scan_receipt(
@@ -283,6 +293,7 @@ class FirebaseAdminStore:
         on_dogs: Callable[[list[DogChange]], None],
         stats: SyncStats | None = None,
         on_confirmations: Callable[[list[ConfirmationRecord]], None] | None = None,
+        on_pinned_pets: Callable[[set[str]], None] | None = None,
     ) -> _FirestoreWatch:
         """Listen to the active model's photo embeddings and to the dog documents
         (ADR-0032), calling back with plain change records.
@@ -313,10 +324,22 @@ class FirebaseAdminStore:
                     )
                 )
             )
+        # Pets with their pin on (ADR-0038). Every snapshot hands over the whole
+        # set, so even an empty first one says "loaded".
+        if on_pinned_pets is not None:
+            watches.append(self._pet_pins().on_snapshot(_pins_callback(on_pinned_pets, stats)))
         return _FirestoreWatch(*watches)
 
 
-_META_FIELDS = ("status", "archivedAt", "approxLocation", "breedLabel", "breedEstimate")
+_META_FIELDS = (
+    "status",
+    "archivedAt",
+    "approxLocation",
+    "breedLabel",
+    "breedEstimate",
+    "kind",
+    "registeredBy",
+)
 
 
 def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
@@ -333,7 +356,13 @@ def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
         geohash=geohash if isinstance(geohash, str) and geohash else None,
         active=(status is None or status == "active") and data.get("archivedAt") is None,
         indie_or_mix=not data.get("breedLabel") and bool(estimate.get("indieOrMix")),
+        kind=_text(data.get("kind")),
+        registrant=_text(data.get("registeredBy")),
     )
+
+
+def _text(value: Any) -> str | None:  # noqa: ANN401 — a field of any type
+    return value if isinstance(value, str) and value else None
 
 
 def _breed_signal(dog: dict[str, Any]) -> list[BreedGuess]:
@@ -427,6 +456,26 @@ def _confirmation_change(change: Any) -> ConfirmationRecord:  # noqa: ANN401 —
         return ConfirmationRecord(doc.id, str(data.get("dogId", "")), 0.0, removed=True)
     record = _confirmation_record(doc.id, data, with_crop=True)
     return record or ConfirmationRecord(doc.id, "", 0.0, removed=True)
+
+
+def _pins_callback(
+    apply: Callable[[set[str]], None], stats: SyncStats | None
+) -> Callable[[Any, Any, Any], None]:
+    first = True
+
+    def callback(docs: Any, changes: Any, read_time: Any) -> None:  # noqa: ANN401 — SDK types
+        nonlocal first
+        try:
+            apply({doc.id for doc in docs})
+            if stats is not None:
+                if first:
+                    stats.record_initial_snapshot()
+                stats.record_snapshot(len(changes))
+            first = False
+        except Exception:  # an exception here would end the listener silently
+            logger.exception("pin listener callback failed")
+
+    return callback
 
 
 def _snapshot_callback(

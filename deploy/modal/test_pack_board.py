@@ -11,7 +11,10 @@ from dog_purge import erase_dog
 from recount_scores import recount_scores
 from scoreboard import (
     ADDS_PER_DAY,
+    close_offer,
+    find_offer,
     offer,
+    picked,
     record_add,
     record_meet,
     set_show_name,
@@ -144,6 +147,81 @@ def test_a_newer_scan_replaces_the_offer() -> None:
     offer(db, "u-a", ["d1"], now=NOW)
     offer(db, "u-a", ["d9"], now=NOW + MIN)
     assert not was_offered(db, "u-a", "d1", now=NOW + 2 * MIN)
+
+
+# --- picks (ADR-0038) ---------------------------------------------------------
+
+
+def _pick(db: FakeDB, scan_id: str, uid: str, dog: str, **over: object) -> None:
+    base = {
+        "confirmerUid": uid,
+        "dogId": dog,
+        "answer": "yes",
+        "status": "pending",
+        "pick": {"shownCount": 3},
+        "scan": {"score": 0.6},
+    }
+    db.docs[f"scanConfirmations/{scan_id}"] = base | over
+
+
+def test_a_pick_scans_offer_names_no_dog_and_closes() -> None:
+    db = FakeDB()
+    offer(db, "u-a", [], "s1", now=NOW)
+    assert db.docs["pendingMeets/u-a"] == {"dogIds": [], "at": NOW, "scanId": "s1"}
+    found = find_offer(db, "u-a", "any", now=NOW + MIN)
+    assert found is not None and found.scan_id == "s1"
+    assert find_offer(db, "u-a", "any", now=NOW + 11 * MIN) is None
+    close_offer(db, "u-a")
+    assert find_offer(db, "u-a", "any", now=NOW + MIN) is None
+
+
+def test_a_meet_needs_that_scans_own_stored_pick() -> None:
+    db = FakeDB()
+    assert not picked(db, "u-a", "d1", "s1", 0.97)  # nothing stored
+    _pick(db, "s1", "u-a", "d1")
+    assert picked(db, "u-a", "d1", "s1", 0.97)
+    assert not picked(db, "u-a", "d2", "s1", 0.97)
+    assert not picked(db, "u-b", "d1", "s1", 0.97)
+    for broken in (
+        {"answer": "none"},
+        {"pick": None},
+        {"scan": {"score": 0.97}},
+        {"scan": {"score": None}},
+    ):
+        _pick(db, "s1", "u-a", "d1", **broken)
+        assert not picked(db, "u-a", "d1", "s1", 0.97), broken
+
+
+def test_a_rejected_pick_takes_its_meet_back_but_the_30_day_expiry_does_not() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    for uid in ("u-a", "u-owner"):
+        db.put(f"users/{uid}", displayName=uid)
+    record_meet(db, "u-a", "d1", "u-owner", scan_id="s1", now=NOW)
+    assert db.docs["meets/u-a_d1"]["scanId"] == "s1"
+    _pick(db, "s1", "u-a", "d1")
+    for over, points in (
+        ({}, 15),
+        ({"status": "approved"}, 15),
+        ({"status": "rejected", "reviewedBy": "auto"}, 15),
+        ({"status": "rejected", "reviewedBy": "root"}, 0),
+    ):
+        _pick(db, "s1", "u-a", "d1", **over)
+        recount_scores(db, now=NOW, dry_run=False)
+        assert score(db, "u-a")["points"] == points, over
+    del db.docs["scanConfirmations/s1"]
+    recount_scores(db, now=NOW, dry_run=False)
+    assert score(db, "u-a")["points"] == 0
+
+
+def test_deleting_a_dog_takes_the_none_linked_to_it() -> None:
+    db = FakeDB()
+    db.docs["dogs/d1"] = {"registeredBy": "u-a", "status": "archived"}
+    db.docs["scanConfirmations/n1"] = {"answer": "none", "confirmerUid": "u-a", "newDogId": "d1"}
+    db.docs["scanConfirmations/n2"] = {"answer": "none", "confirmerUid": "u-a"}
+    erase_dog(db, "d1")
+    assert "scanConfirmations/n1" not in db.docs
+    assert "scanConfirmations/n2" in db.docs
 
 
 # --- names --------------------------------------------------------------------

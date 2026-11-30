@@ -14,7 +14,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile
 
-from app.api.meets import BoardDep, meet_after_scan
+from app.api.meets import BoardDep, meet_after_scan, offer_pick
 from app.api.schemas import AnalyzeResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import InvalidImage
@@ -36,6 +36,7 @@ async def analyze(
     geohash: Annotated[str | None, Form()] = None,
     client_detection: Annotated[str | None, Form(alias="clientDetection")] = None,
     source: Annotated[str | None, Form()] = None,
+    pick: Annotated[str | None, Form()] = None,
 ) -> AnalyzeResponse:
     data = await image.read()
     if not data:
@@ -47,6 +48,12 @@ async def analyze(
 
     def scan() -> AnalyzeResponse:
         # uid: the scan receipt a confirmation is checked against (ADR-0036).
+        if pick == "1":
+            # The person picks the dog (ADR-0038): the area's dogs come back, and
+            # no meet is written now, which would give the answer away.
+            result = pipeline.analyze(data, geohash, detection, uid=uid, pick=True)
+            offer_pick(board, uid, result, source)
+            return result
         result = pipeline.analyze(data, geohash, detection, uid=uid)
         # The pack board (ADR-0031): camera | gallery, absent counts as camera.
         result.meet = meet_after_scan(pipeline, board, uid, result, source)

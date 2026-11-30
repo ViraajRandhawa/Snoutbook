@@ -80,6 +80,12 @@ class InMemoryAdminStore:
     receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
     confirmations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+    # Pets whose pin is on (ADR-0038).
+    pinned_pets: set[str] = field(default_factory=set)
+
+    def iter_pinned_pets(self) -> Iterable[str]:
+        return list(self.pinned_pets)
+
     def write_scan_receipt(
         self, scan_id: str, receipt: dict[str, Any], *, timeout: float, ttl_hours: int
     ) -> None:
