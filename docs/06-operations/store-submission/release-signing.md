@@ -6,37 +6,29 @@
 
 ## Android
 
-### What exists (regenerated 2026-08-01 on Windows)
+### What exists (2026-11-25: generated on berry, signed in CI)
 
-> **The 2026-07-31 keystore is gone.** It lived only in `~/.pawid-keys/` on the Mac, was never backed up, and the Mac is no longer available (`be29365` "No more mac"). A replacement was generated on the Windows box on 2026-08-01.
->
-> **That was safe only because nothing had ever been uploaded to Play.** Before the first upload an upload key is disposable — after it, the key is fixed for the life of the package name. This is the last moment at which losing it costs nothing, and it is exactly the loss [§ back it up](#-back-the-keystore-up-now) is about.
+The upload key is now made and kept on berry, and release builds are signed by GitHub Actions (`.github/workflows/android-release.yml`), so no laptop holds anything a release needs. Nothing had been uploaded to Play yet, so replacing the 2026-08-01 Windows key cost nothing; that key is **retired** (never use it for Play). Its SHA-1 `33:2A:05:…` stays registered on `pawid-app-prod2`, inert.
 
 | Thing | Where | Notes |
 |---|---|---|
-| Upload keystore | `C:\Users\Viraaj\.pawid-keys\pawid-upload.jks` | PKCS12, RSA 4096, SHA384withRSA, valid to **2053-12-17**, alias `pawid-upload`, `CN=PawID` |
-| Keystore credentials | `app/android/key.properties` | **Gitignored** (`app/android/.gitignore:12`, verified). Holds the store/key password and the absolute path |
+| Upload keystore | berry `~/.config/pawid-signing/snoutbook-upload.jks` (mode 600) | PKCS12, RSA 4096, SHA384withRSA, alias `snoutbook-upload`, `CN=Snoutbook upload key, O=Snoutbook, C=IN`, valid to **2054-04-12**. Generated with `keytool` in a throwaway container, no network |
+| Its password | berry `~/.config/pawid-signing/snoutbook-upload.jks.password` (mode 600) | Store and key password are the same (PKCS12) |
+| CI copies | repo secrets `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` | Set with `gh secret set … < file`; never printed. GitHub cannot give them back, so they are not a backup |
+| Offsite copy | Drive, encrypted: `berry-crypt:signing-keys/pawid/` (keystore + password file) | Copied 2026-11-25 and checked with `rclone cryptcheck`. Also covered by berry's weekly encrypted backup (`berry backup` tars all of `~/.config`; `ops/backup-offsite.sh` uploads it). Restore needs the berry-crypt passphrase (`/etc/berry/backup-crypt.pass`) |
 
-Fingerprints, now registered on `pawid-app-prod2`:
+Upload key fingerprints (register on the dev2 Android app for Google sign-in in CI-signed builds that are installed outside Play):
 
 ```
-SHA-1   33:2A:05:64:D5:D2:CF:14:AD:18:03:EB:96:8B:6F:A2:46:C4:0E:F6
-SHA-256 5C:33:9E:3E:68:6D:39:CA:F8:67:04:98:72:8A:B5:57:FF:E4:73:3B:FE:0F:46:84:25:D2:43:BC:3F:2C:A2:A2
+SHA-1   70:F3:0F:FA:22:E9:F5:38:D1:59:E0:78:59:76:65:25:15:B2:11:67
+SHA-256 BD:DE:17:9E:70:2F:14:8D:CF:67:09:5C:32:7F:07:F9:4D:14:A6:72:D9:53:49:FB:F7:22:56:9B:B8:CE:2F:0F
 ```
 
-> The **dead** key's fingerprints (`FA:C7:39:7B…` / `10:53:6A:CC…`) are still registered on the prod Android app. They are inert — no build can ever carry them again — and were left in place rather than deleted, since removing them gains nothing and would be irreversible if the Mac ever resurfaces. Ignore them; do not copy them into anything.
+`app/android/app/build.gradle.kts` reads `app/android/key.properties` (gitignored) and signs `release` with it; CI writes that file from the secrets and deletes it after the build. **If it is absent** (a PR build, a fresh clone) the release build falls back to the *debug* key. The workflow names such artifacts `…-debug-signed` and fails if a run that should be upload-signed comes out debug-signed.
 
-`app/android/app/build.gradle.kts` reads `key.properties` and signs `release` with it. **If `key.properties` is absent** — a fresh clone, CI, a new machine — the release build falls back to the *debug* key so `flutter run --release` still works locally.
+> ⚠️ **A debug-signed build must never be uploaded.** Play rejects it permanently.
 
-> ⚠️ **That fallback must never be uploaded.** Play permanently rejects debug-signed artifacts. Before any upload, confirm the signature (below). This fallback is what the previous `signingConfig = signingConfigs.getByName("debug")` did unconditionally — the bug this replaced.
-
-### 🔴 Back the keystore up, now
-
-**The keystore and its password are not in the repo and exist on exactly one machine.** This has already happened once on this project, which is why the section above exists. Lose them *after* the first upload and the app can never be updated under this package name.
-
-1. Copy `C:\Users\Viraaj\.pawid-keys\pawid-upload.jks` **and** `app/android/key.properties` to a password manager or encrypted backup. Attach the `.jks` to the password entry so the passwords travel with the file.
-2. Do not commit either. Do not email them.
-3. **Enrol in Play App Signing at first upload.** Google then holds the *app* signing key and this file becomes only the *upload* key — which Google can reset if lost. That single checkbox converts an unrecoverable loss into a support ticket.
+**Losing the key.** Enrol in Play App Signing at the first upload (the default for new apps). Google then holds the app signing key, and this one is only the upload key, which Play support can reset. Without that, losing it after the first upload would mean the app can never be updated under `com.pawid.pawid`.
 
 ### 🔴 Play App Signing changes which fingerprint your users carry
 
@@ -55,7 +47,13 @@ Full sequence and the rest of the Play submission: [play-store-runbook.md](play-
 
 ### Build a signed bundle
 
+Actions → **Android release** → *Run workflow* (env `dev` for the test builds on dev2, `prod` once prod has a backend). The run checks package, versionCode, targetSdk ≥ 36, permissions, 16 KB alignment and the signer, and keeps the AAB and APK as an artifact for 14 days. The versionCode is `run_number × 10 + attempt`, so it only grows.
+
+The Windows build steps below are history: a local build signs with whatever `key.properties` that machine has, and only the berry key above may go to Play.
+
+
 ```powershell
+# history (2026-08-01, Windows key, retired)
 $env:JAVA_HOME  = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH       = "$env:JAVA_HOME\bin;" + $env:PATH
 $env:ANDROID_HOME = "C:\Users\Viraaj\AppData\Local\Android\sdk"
@@ -83,7 +81,7 @@ $e = $zip.Entries | Where-Object { $_.FullName -match '^META-INF/.*\.RSA$' } | S
 keytool -printcert -file "$env:TEMP\c.rsa" | Select-String "Owner:|SHA1:"
 ```
 
-**Expect `Owner: CN=PawID …`, not `CN=Android Debug`.**
+**Expect `Owner: CN=Snoutbook upload key, …`, not `CN=Android Debug`.** (CI checks this on every run.)
 
 For permissions, read the merged manifest the build already produced rather than the bundle:
 
