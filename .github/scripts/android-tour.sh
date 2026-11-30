@@ -29,7 +29,7 @@ flutter pub get >/dev/null
 # log, logcat and pictures uploaded rather than the job timing out silently.
 timeout --foreground 25m flutter drive --driver=test_driver/android_tour.dart \
   --target=integration_test/android_tour_test.dart \
-  --dart-define=ENV=dev 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
+  --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
   case "$line" in
     *"TOUR:SHOT "*)
       name=${line##*TOUR:SHOT }; name=${name//[^A-Za-z0-9_-]/}

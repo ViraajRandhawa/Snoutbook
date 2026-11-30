@@ -87,7 +87,7 @@ void main() {
   });
 
   test('an unsure guess never reads as a breed', () {
-    expect(breedGuessText('indie'), 'Looks mostly Indie (Indian Pariah Dog)');
+    expect(breedGuessText('indie'), 'Looks mostly Indie (Indian Pariah)');
     for (final label in ['mixed', null, 'from_a_newer_build']) {
       expect(breedGuessText(label), 'Looks mixed, or hard to tell');
     }

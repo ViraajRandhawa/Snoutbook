@@ -79,7 +79,7 @@ jobs:
 
       # Build the tour's debug APK before the emulator starts, so the Gradle
       # build (10+ minutes cold) doesn't run inside the emulator step. The
-      # `flutter drive` there then finds Gradle up to date. Run 45967686011
+      # `flutter drive` there installs this APK and never starts Gradle. Run 45967686011
       # (2026-11-27) hit the job timeout in "Run the tour" with no log.
       - name: Build the tour APK
         working-directory: app
@@ -88,6 +88,11 @@ jobs:
           flutter build apk --debug \
             --target=integration_test/android_tour_test.dart \
             --dart-define=ENV=dev
+          # The Gradle and Kotlin daemons (up to 8 GB heap) would otherwise
+          # sit in memory next to the emulator.
+          ./android/gradlew --stop -p android || true
+          pkill -f KotlinCompileDaemon || true
+          free -m; nproc
 
       - name: Run the tour
         uses: reactivecircus/android-emulator-runner@v2
@@ -96,8 +101,11 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          cores: 4  # a hosted Linux runner has 4 vCPUs; the default is 2
-          ram-size: 4096M
+          # This runner has 2 vCPUs (run 46359688170: "exceeds the recommended
+          # cpus supported by KVM (2)"). With 4 cores and 4 GB for the emulator
+          # it was shut down a minute after the emulator started.
+          cores: 2
+          ram-size: 2048M
           disk-size: 4000M
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
