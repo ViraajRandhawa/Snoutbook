@@ -46,12 +46,14 @@ PickRound _round({String? top = 'seen', double? topScore = 0.7}) => PickRound(
       options: [_near, _seen],
     );
 
-Map<String, Object?> _create(Dog? dog, {PickRound? round, String uid = 'me'}) =>
+Map<String, Object?> _create(Dog? dog,
+        {PickRound? round, String uid = 'me', bool trainingOk = false}) =>
     pickCreate(
       uid: uid,
       dog: dog,
       round: round ?? _round(),
       ticket: _ticket,
+      trainingOk: trainingOk,
       createdAt: 'now',
     );
 
@@ -65,6 +67,23 @@ void main() {
         expect(c['ownerUid'], 'alice');
         expect((c['crop'] as Blob).bytes, [9, 8, 7]);
       }
+    });
+
+    test('the training opt-in is stored only when on, and only with a photo',
+        () {
+      expect(_create(_near), isNot(contains('trainingOk')));
+      expect(_create(_near, trainingOk: true)['trainingOk'], isTrue);
+      expect(_create(null, trainingOk: true), isNot(contains('trainingOk')));
+      // Nothing else about the pick changes with it.
+      expect(_create(_near, trainingOk: true).keys.toSet().difference(
+          _create(_near).keys.toSet()), {'trainingOk'});
+    });
+
+    test('a pick from an older build is not opted in', () {
+      expect(parseTrainingOk({'answer': 'yes', 'status': 'approved'}), isFalse);
+      expect(parseTrainingOk({'trainingOk': false}), isFalse);
+      expect(parseTrainingOk({'trainingOk': 'yes'}), isFalse);
+      expect(parseTrainingOk({'trainingOk': true}), isTrue);
     });
 
     test('an area-only dog repeats its area row: no rank, no score', () {

@@ -105,7 +105,7 @@ class BreedField extends StatelessWidget {
                   value == null
                       ? 'Choose a breed'
                       : (_showingSuggestion
-                          ? 'Looks mostly ${breedDisplayName(value)}'
+                          ? breedGuessText(value)
                           : breedDisplayName(value)),
                   style: theme.textTheme.bodyLarge?.copyWith(
                     color: value == null ? context.snout.inkMuted : null,

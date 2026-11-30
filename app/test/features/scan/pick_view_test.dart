@@ -14,7 +14,9 @@ import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
+import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_comments_repository.dart';
@@ -292,6 +294,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.picks.single.dogId, isNull);
     expect(find.text('register page'), findsOneWidget);
+  });
+
+  group('teaching Snoutbook', () {
+    bool checked(WidgetTester tester) =>
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value!;
+
+    testWidgets('off by default, and a pick works the same', (tester) async {
+      await show(tester, _round());
+      expect(checked(tester), isFalse);
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [false]);
+      expect(met, ['b']);
+      expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    });
+
+    testWidgets('turned on: it travels with the pick and is remembered',
+        (tester) async {
+      await show(tester, _round());
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [true]);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(trainingChoiceKey('me')), isTrue);
+    });
+
+    testWidgets('remembered from last time, and turned off again',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {'pickNoteSeen': true, trainingChoiceKey('me'): true});
+      await show(tester, _round());
+      expect(checked(tester), isTrue);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [false]);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey(trainingChoiceKey('me')), isFalse);
+    });
+
+    testWidgets('someone else\'s yes on this phone is not mine',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {'pickNoteSeen': true, trainingChoiceKey('other'): true});
+      await show(tester, _round());
+      expect(checked(tester), isFalse);
+    });
+
+    testWidgets('not offered when nothing would be kept', (tester) async {
+      await show(tester, _round(ticket: false));
+      expect(find.byType(CheckboxListTile), findsNothing);
+    });
+
+    testWidgets('"none" never carries it', (tester) async {
+      await show(tester, _round());
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await pick(tester, 'None of these', 'It’s none of these');
+      expect(repo.trainingOks, [false]);
+    });
+
+    testWidgets('Settings turns it off', (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {trainingChoiceKey('me'): true});
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'),
+          )),
+        ],
+        child: MaterialApp(
+          theme: buildDarkTheme(),
+          home: const Scaffold(body: TrainingChoiceSwitch()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey(trainingChoiceKey('me')), isFalse);
+    });
   });
 
   testWidgets('six dogs at the largest text do not overflow', (tester) async {

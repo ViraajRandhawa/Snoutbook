@@ -17,6 +17,8 @@
 - "None" starts Add dog with the photo and place; registering it links the scan to the new dog.
 - A page to say where the dog was, when neither the phone nor the photo says.
 - An answer without `modelId` (a service without picks) keeps the old result screens.
+- Training opt-in on the pick screen and in Settings: off by default, remembered per account only once turned on, stored as `trainingOk: true` on a `yes` pick and otherwise absent.
+- An unsure breed guess reads "Looks mixed, or hard to tell" instead of "Looks mostly Mixed / unsure".
 - PR #51 merged in (emulator tour, lost camera photo), and the tour now walks the pick screens.
 - Copy drafts for the listing, App Review notes, privacy page, iOS location string and first-pick note. None of it is live; the first-pick note ships in the code and waits on Q-006.
 
@@ -30,4 +32,5 @@
 ## Still open
 
 - Q-006 wording and the retention promise (Vortex).
+- The "Your data" paragraph in Settings and the privacy page (§ 5.3, § 5.4) need Vortex's wording before this build ships.
 - `ADR-0038` and the rules are on the service branch; the two must merge together.

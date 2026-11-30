@@ -62,11 +62,16 @@ class _PickViewState extends ConsumerState<_PickView> {
       _busy = true;
       _failed = false;
     });
+    final trainingOk = ref.read(trainingChoiceProvider);
     try {
       final repo = ref.read(confirmationRepositoryProvider);
       try {
         await repo.pick(
-            uid: me.uid, dog: dog, round: widget.round, ticket: ticket);
+            uid: me.uid,
+            dog: dog,
+            round: widget.round,
+            ticket: ticket,
+            trainingOk: trainingOk);
         _recorded = true;
       } on QuotaUsedUp {
         _quotaUsed = true;
@@ -291,6 +296,23 @@ class _PickViewState extends ConsumerState<_PickView> {
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: t.redPencil),
                   ),
+                ),
+              if (_ticket != null && ref.watch(currentUserProvider) != null)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  dense: true,
+                  title: Text(
+                    'This photo may be used to teach Snoutbook to recognise '
+                    'dogs.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  value: ref.watch(trainingChoiceProvider),
+                  onChanged: _busy
+                      ? null
+                      : (on) => ref
+                          .read(trainingChoiceProvider.notifier)
+                          .set(on ?? false),
                 ),
               FilledButton(
                 onPressed: selected == null || _busy ? null : _confirm,
@@ -580,9 +602,9 @@ class PickNote extends StatelessWidget {
         Text('Before your first pick', style: text.headlineMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'We keep this crop of the dog and your pick so Snoutbook recognises '
-          '$name better. Snoutbook reviews it first, and $name’s owner never '
-          'sees who picked. It’s never sold or used for ads.',
+          'We keep this crop of the dog and your pick so Snoutbook can check '
+          'it. It teaches Snoutbook only if you turned that on. $name’s owner '
+          'never sees who picked. It’s never sold or used for ads.',
           style: text.bodyMedium?.copyWith(color: t.inkMuted),
         ),
         const SizedBox(height: AppSpace.l),

@@ -25,6 +25,7 @@ class ScanConfirmation {
     this.score,
     this.breedAgreement,
     this.createdAt,
+    this.trainingOk = false,
   });
 
   final String id;
@@ -34,6 +35,10 @@ class ScanConfirmation {
   final double? score;
   final double? breedAgreement;
   final DateTime? createdAt;
+
+  /// Whether the person who picked let the photo teach Snoutbook. Missing, as
+  /// in every document from before the opt-in, means no.
+  final bool trainingOk;
 
   static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
@@ -50,9 +55,13 @@ class ScanConfirmation {
       score: (scan['score'] as num?)?.toDouble(),
       breedAgreement: (scan['breedAgreement'] as num?)?.toDouble(),
       createdAt: created is Timestamp ? created.toDate() : null,
+      trainingOk: parseTrainingOk(data),
     );
   }
 }
+
+/// Only a stored `true` counts as the opt-in.
+bool parseTrainingOk(Map<String, dynamic> data) => data['trainingOk'] == true;
 
 enum ConfirmationStatus {
   approved,
@@ -100,12 +109,14 @@ abstract class ConfirmationRepository {
   });
 
   /// Records the dog picked from [round], or with [dog] null that it was none
-  /// of them (ADR-0038). Throws like [answer], or [QuotaUsedUp].
+  /// of them (ADR-0038). [trainingOk] is the person's opt-in to the photo
+  /// teaching Snoutbook. Throws like [answer], or [QuotaUsedUp].
   Future<void> pick({
     required String uid,
     required Dog? dog,
     required PickRound round,
     required ConfirmationTicket ticket,
+    bool trainingOk = false,
   });
 
   /// Says which dog a "none of these" scan was registered as, once.
@@ -204,6 +215,7 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
     required Dog? dog,
     required PickRound round,
     required ConfirmationTicket ticket,
+    bool trainingOk = false,
   }) {
     final doc = _col.doc(ticket.scanId);
     final data = pickCreate(
@@ -211,6 +223,7 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
       dog: dog,
       round: round,
       ticket: ticket,
+      trainingOk: trainingOk,
       createdAt: FieldValue.serverTimestamp(),
     );
     return dog == null ? doc.set(data) : _createPending(doc, data, uid);
@@ -363,6 +376,7 @@ Map<String, Object?> pickCreate({
   required PickRound round,
   required ConfirmationTicket ticket,
   required Object createdAt,
+  bool trainingOk = false,
 }) {
   final offer = round.offer;
   final row = dog == null
@@ -377,6 +391,8 @@ Map<String, Object?> pickCreate({
       'dogId': dog.id,
       'ownerUid': dog.registeredBy,
       'crop': Blob(ticket.crop),
+      // True or absent: "none" keeps no photo to teach with.
+      if (trainingOk) 'trainingOk': true,
     },
     'answer': dog == null ? 'none' : 'yes',
     'status': dog == null ? 'approved' : 'pending',

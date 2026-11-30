@@ -182,6 +182,7 @@ class _SightingCardState extends ConsumerState<SightingCard> {
             [
               if (score != null) 'Match $score%',
               BreedAgreement.of(item.breedAgreement).label,
+              if (item.trainingOk) 'May teach Snoutbook',
             ].join(' · '),
             style: text.bodySmall?.copyWith(color: t.inkMuted),
           ),

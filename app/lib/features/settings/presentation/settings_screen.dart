@@ -12,6 +12,7 @@ import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/pack_board_section.dart';
 import '../../confirmations/presentation/sightings_review.dart';
+import '../../scan/application/training_choice.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
@@ -132,6 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'before upload.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
+                if (user != null) const TrainingChoiceSwitch(),
                 const SizedBox(height: AppSpace.s),
                 TextButton(
                   onPressed: () => context.push('/settings/delete-account'),
@@ -245,6 +247,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
 /// One tappable line in a ledger section: icon, label, an optional detail
 /// under it, and a caret.
+/// The pick screen's opt-in, where it can be changed at any time.
+class TrainingChoiceSwitch extends ConsumerWidget {
+  const TrainingChoiceSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(trainingChoiceProvider);
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Let my picks teach Snoutbook'),
+      subtitle: Text(on
+          ? 'On: photos you pick a dog for may be used'
+          : 'Off: photos you pick a dog for are not used'),
+      value: on,
+      onChanged: ref.read(trainingChoiceProvider.notifier).set,
+    );
+  }
+}
+
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
     required this.icon,

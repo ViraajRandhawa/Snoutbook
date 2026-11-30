@@ -45,12 +45,26 @@ Add to "How location works":
 
 Add to the photo section:
 
-> When you say which dog a scan shows, we keep your choice, a small crop of the dog, the guess our software made, and how many dogs you were offered. A Snoutbook reviewer checks the crop before it is used to improve recognition, and it is deleted if the review rejects it. The dog's owner never sees who picked. Choosing "none of these" keeps no picture. We do not sell this and do not use it for ads.
+> When you say which dog a scan shows, we keep your choice, a small crop of the dog, the guess our software made, and how many dogs you were offered, so a Snoutbook reviewer can check the pick; the crop is deleted if the review rejects it. The crop is used to teach Snoutbook to recognise dogs only if you turn that on when you pick. It is off unless you do, and you can turn it off again in Settings for later picks. The dog's owner never sees who picked. Choosing "none of these" keeps no picture. We do not sell this and do not use it for ads.
 
 
 ## First-pick note (in the app, flagged Q-006)
 
-> We keep this crop of the dog and your pick so Snoutbook recognises Bruno better. Snoutbook reviews it first, and Bruno's owner never sees who picked. It's never sold or used for ads.
+> We keep this crop of the dog and your pick so Snoutbook can check it. It teaches Snoutbook only if you turned that on. Bruno's owner never sees who picked. It's never sold or used for ads.
+
+## Training opt-in (in the app, off by default)
+
+On the pick screen:
+
+> This photo may be used to teach Snoutbook to recognise dogs.
+
+In Settings, under "Your data":
+
+> Let my picks teach Snoutbook
+
+The existing "Your data" paragraph there says the crop "helps us know them" once a match is confirmed. With the opt-in that should read (not changed in the code yet):
+
+> The scan photo isn't kept unless you pick a dog: then a crop is kept to check the pick, and teaches Snoutbook only if you turn that on below.
 
 ## iOS location string (Info.plist)
 

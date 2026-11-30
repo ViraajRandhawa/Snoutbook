@@ -77,6 +77,13 @@ const String kMixedBreedLabel = 'mixed';
 bool isKnownBreedLabel(String? label) =>
     label != null && kBreedDisplayNames.containsKey(label);
 
+/// A breed nobody has confirmed, in the estimate voice. "Mixed / unsure" is not
+/// a breed a dog can look mostly like.
+String breedGuessText(String? label) =>
+    label == kMixedBreedLabel || !isKnownBreedLabel(label)
+        ? 'Looks mixed, or hard to tell'
+        : 'Looks mostly ${breedDisplayName(label)}';
+
 /// The human-readable name for [label], falling back to the `mixed` entry.
 String breedDisplayName(String? label) =>
     kBreedDisplayNames[label] ?? kBreedDisplayNames[kMixedBreedLabel]!;

@@ -22,6 +22,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
+import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
 
 part 'pick_view.dart';
@@ -909,7 +910,7 @@ class _DogFacts extends StatelessWidget {
           if (dog.breed case final breed?)
             breed.confirmed
                 ? breedDisplayName(breed.label)
-                : 'Looks mostly ${breedDisplayName(breed.label)}',
+                : breedGuessText(breed.label),
           // Only when the service positively confirmed it: a null `nearby`
           // means nobody knew, and silence is the honest rendering (ADR-0008).
           if (candidate.nearby == true) 'Usually seen around here',

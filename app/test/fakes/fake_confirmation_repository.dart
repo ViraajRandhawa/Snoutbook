@@ -39,6 +39,8 @@ class FakeConfirmationRepository implements ConfirmationRepository {
   }
 
   final picks = <({String? dogId, String scanId})>[];
+  /// The opt-in each of [picks] was made with.
+  final trainingOks = <bool>[];
   final linked = <(String, String)>[];
 
   /// What [myPicks] returns, newest first; a pick is put in front.
@@ -51,9 +53,11 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     required Dog? dog,
     required PickRound round,
     required ConfirmationTicket ticket,
+    bool trainingOk = false,
   }) async {
     if (pickError case final e?) throw e;
     picks.add((dogId: dog?.id, scanId: ticket.scanId));
+    trainingOks.add(trainingOk);
     history.insert(
         0, PickRecord(dogId: dog?.id, topDogId: round.offer.topDogId));
   }
