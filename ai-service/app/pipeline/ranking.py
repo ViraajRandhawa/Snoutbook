@@ -158,8 +158,18 @@ def breed_agreement(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
     """
     if not scan or not stored:
         return 0.0
-    stored_conf = {g.label: g.confidence for g in stored}
-    total = sum(min(g.confidence, stored_conf[g.label]) for g in scan if g.label in stored_conf)
+
+    def merged(guesses: list[BreedGuess]) -> dict[str, float]:
+        # "indie" and "mixed" both say "no single breed". A dog stored as Indie
+        # before "mixed" could be promoted must still agree with a scan of it.
+        out: dict[str, float] = {}
+        for g in guesses:
+            key = INDIE_LABEL if g.label in _OPEN_LABELS else g.label
+            out[key] = max(out.get(key, 0.0), g.confidence)
+        return out
+
+    stored_conf = merged(stored)
+    total = sum(min(c, stored_conf[k]) for k, c in merged(scan).items() if k in stored_conf)
     return max(0.0, min(1.0, total))
 
 
