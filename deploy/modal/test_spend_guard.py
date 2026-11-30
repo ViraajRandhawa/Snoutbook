@@ -7,7 +7,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from spend_guard import check_before_deploy, over_the_line, read_costs, run_guard
+from spend_guard import (
+    READ_DELAYS_S,
+    READ_TIMEOUT_S,
+    check_before_deploy,
+    over_the_line,
+    read_costs,
+    run_guard,
+)
 
 STOP_AT = 20.0
 
@@ -29,7 +36,9 @@ def _summary(metered: object, billed: object) -> SimpleNamespace:
 
 def _run(read, stop: Stopper) -> tuple[bool, list[str]]:
     lines: list[str] = []
-    stopped = run_guard(read, stop, STOP_AT, log=lines.append)
+    slept: list[float] = []
+    stopped = run_guard(read, stop, STOP_AT, log=lines.append, sleep=slept.append, timeout_s=0.2)
+    assert slept == list(READ_DELAYS_S[: len(slept)])
     return stopped, lines
 
 
@@ -62,7 +71,63 @@ def test_a_failed_read_fails_closed():
     stop = Stopper()
     stopped, lines = _run(read, stop)
     assert stopped and stop.calls == 1
-    assert "failing closed" in lines[0] and "PermissionError" in lines[0]
+    tries = len(READ_DELAYS_S) + 1
+    assert len([x for x in lines if "PermissionError" in x]) == tries
+    assert any("failing closed" in x for x in lines)
+
+
+@pytest.mark.parametrize("bad", [None, "raise", "hang"])
+def test_one_bad_read_does_not_stop_the_app(bad):
+    """Stopping is permanent until a deploy, so one blip must not do it."""
+    import threading
+
+    calls = 0
+
+    def read():
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            return _summary("4.37", "0")
+        if bad == "raise":
+            raise ConnectionError("reset")
+        if bad == "hang":
+            threading.Event().wait(5)
+        return None
+
+    stop = Stopper()
+    stopped, lines = _run(read, stop)
+    assert not stopped and stop.calls == 0 and calls == 2
+    assert "try 1 of" in lines[0]
+
+
+def test_a_read_that_recovers_over_the_line_still_stops():
+    answers = iter([None, _summary("20.01", "0")])
+    stop = Stopper()
+    stopped, _ = _run(lambda: next(answers), stop)
+    assert stopped and stop.calls == 1
+
+
+def test_a_read_over_the_line_stops_at_once():
+    calls = 0
+
+    def read():
+        nonlocal calls
+        calls += 1
+        return _summary("25", "0")
+
+    stopped, _ = _run(read, Stopper())
+    assert stopped and calls == 1
+
+
+def test_retries_fit_inside_the_modal_timeout():
+    import pathlib
+    import re
+
+    source = (pathlib.Path(__file__).parent / "snoutbook_ai.py").read_text()
+    before = source[: source.index("def spend_guard")]
+    timeout = int(re.findall(r"timeout=(\d+)", before)[-1])
+    worst = sum(READ_DELAYS_S) + (len(READ_DELAYS_S) + 1) * READ_TIMEOUT_S
+    assert worst + 120 <= timeout
 
 
 @pytest.mark.parametrize(

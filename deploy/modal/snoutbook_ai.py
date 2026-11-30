@@ -208,14 +208,16 @@ def serve():
     schedule=modal.Period(hours=1),
     cpu=0.125,
     memory=256,
-    timeout=120,
+    # Above the guard's own worst case (retries, spend_guard.py): a run Modal kills
+    # stops nothing.
+    timeout=900,
 )
 def spend_guard():
     """Stop the whole app when this month's metered cost reaches STOP_AT_USD.
 
     Inside a Modal container the CLI and `Client.from_env()` ignore MODAL_TOKEN_ID
     and MODAL_TOKEN_SECRET and act as the container itself, which can't read the
-    workspace's billing, so `modal billing summary` exited 1 on every run and the guard
+    workspace's billing. When `modal billing summary` exited 1 (21 and 22 Nov) the guard
     never got as far as its fail-closed check (BUG-043). Build a client from the
     snoutbook-guard token explicitly and use it for both the read and the stop.
     """
