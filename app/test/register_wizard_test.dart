@@ -19,6 +19,7 @@ import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
@@ -32,6 +33,8 @@ import 'package:pawid/features/register/application/register_wizard_controller.d
 import 'package:pawid/features/register/presentation/register_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
+
+import 'fakes/fake_confirmation_repository.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -371,10 +374,13 @@ void main() {
   group('registering twice', () {
     late ProviderContainer container;
     late _FakeDogRepository repo;
+    late FakeConfirmationRepository confirmations;
 
     setUp(() async {
       repo = _FakeDogRepository();
+      confirmations = FakeConfirmationRepository();
       container = ProviderContainer(overrides: [
+        confirmationRepositoryProvider.overrideWithValue(confirmations),
         aiClientProvider.overrideWithValue(_offlineAiClient()),
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
@@ -418,6 +424,60 @@ void main() {
       expect(after.name, '');
       expect(after.bodyPhotos, isEmpty);
       expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('a scan that was none of them starts the form and is linked once',
+        () async {
+      final photo = _fakePhoto(3);
+      container.read(addDogPrefillProvider.notifier).set((
+        photo: photo,
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      final started = container.read(registerWizardProvider);
+      expect(started.bodyPhotos.single, same(photo));
+      expect(started.homeCell, 'tdr1v9qp');
+      expect(started.homeSource, HomeSource.here);
+
+      container.read(registerWizardProvider.notifier)
+        ..next()
+        ..setName('Fofo')
+        ..setKind(DogKind.street)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9qp',
+            source: HomeSource.here,
+            ready: true)
+        ..next();
+      final id = await container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+      expect(confirmations.linked, [('scan1', id)]);
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      // The next dog has nothing to do with that scan.
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, hasLength(1));
+    });
+
+    test('a scan whose photo was taken out of the form is not linked',
+        () async {
+      container.read(addDogPrefillProvider.notifier).set((
+        photo: _fakePhoto(3),
+        cell: null,
+        source: null,
+        scanId: 'scan1',
+      ));
+      container.read(registerWizardProvider.notifier).removeBodyPhoto(0);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, isEmpty);
     });
 
     test('the same draft saved twice is one dog', () async {

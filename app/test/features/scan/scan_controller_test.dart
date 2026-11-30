@@ -15,6 +15,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/application/scan_controller.dart';
 
 /// The scan flow's half of ADR-0025: the phone answers a photo with no usable
@@ -59,8 +60,14 @@ class _Here implements LocationService {
   }
 }
 
+class _Exact implements LocationService {
+  @override
+  Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
+}
+
 class _Harness {
-  _Harness(DogCheck check, {ScanUpload? crop, LocationService? location})
+  _Harness(DogCheck check,
+      {ScanUpload? crop, LocationService? location, bool picks = false})
       : vision = FakeDogVision(check) {
     container = ProviderContainer(
       overrides: [
@@ -71,6 +78,10 @@ class _Harness {
         }),
         locationServiceProvider.overrideWithValue(location ?? _NoLocation()),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
+        pickRoundProvider.overrideWithValue((offer, place, known) async {
+          rounds.add(place);
+          return PickRound(offer: offer, options: const [], place: place);
+        }),
         aiClientProvider.overrideWithValue(
           AiClient(
             MockClient((request) async {
@@ -80,6 +91,7 @@ class _Harness {
                   'detection': {'found': true},
                   'match': {'band': 'low', 'candidates': <Object>[]},
                   'pipelineVersion': 'test',
+                  if (picks) 'modelId': 'm1',
                 }),
                 200,
               );
@@ -95,6 +107,7 @@ class _Harness {
   final FakeDogVision vision;
   late final ProviderContainer container;
   final List<String> sent = [];
+  final List<ScanPlace?> rounds = [];
   final List<ScanCropRequest> cropRequests = [];
 
   Future<ScanResult?> scan({bool forceServer = false}) async {
@@ -109,11 +122,13 @@ class _Harness {
     ScanPlace? place,
     bool askLocation = true,
     ScanSource source = ScanSource.camera,
+    Future<ScanPlace?> Function()? askPlace,
   }) async {
     await container.read(scanControllerProvider.notifier).analyze(
           _photo,
           place: place,
           askLocation: askLocation,
+          askPlace: askPlace,
           source: source,
           forceServer: true,
         );
@@ -251,6 +266,52 @@ void main() {
       addTearDown(h.container.dispose);
       await h.scan();
       expect(h.sent.single, matches(RegExp(r'name="source"\r\n\r\ncamera')));
+    });
+  });
+
+  group('where the dog was (ADR-0038)', () {
+    const check = DogCheck(verdict: DogVerdict.noDog);
+
+    test('asked when nothing else says, and only the area is sent', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      final result = await h.scanAt(
+          askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      expect(h.sent.single, contains('tdr1v'));
+      expect(h.sent.single, isNot(contains('tdr1v9')));
+      expect(h.rounds.single?.isExact, isTrue);
+      expect(result?.round, isNotNull);
+    });
+
+    test('not asked when the phone knows', () async {
+      final h = _Harness(check, location: _Exact(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => fail('asked'));
+      expect(h.sent.single, isNot(contains('tdr1v9')));
+      expect(h.rounds.single?.isExact, isTrue);
+    });
+
+    test('not asked about a photo the phone turned down', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      await h.container.read(scanControllerProvider.notifier).analyze(_photo,
+          askPlace: () async => fail('asked'));
+      expect(h.sent, isEmpty);
+    });
+
+    test('skipped: the scan goes without a place', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      final result = await h.scanAt(askPlace: () async => null);
+      expect(h.sent.single, isNot(contains('geohash')));
+      expect(result?.round, isNotNull);
+    });
+
+    test('a service that knows no picks makes no round', () async {
+      final h = _Harness(check);
+      addTearDown(h.container.dispose);
+      expect((await h.scanAt())?.round, isNull);
+      expect(h.rounds, isEmpty);
     });
   });
 
