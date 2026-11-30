@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/location/scan_place.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
-import '../../../data/dogs/dog.dart';
+import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
 
 /// Asks where a scanned dog was, when neither the phone nor the photo says
