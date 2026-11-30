@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/images/dog_crop.dart';
 import '../../../core/images/dog_vision.dart';
 import '../../../core/location/location_service.dart';
+import '../../../core/location/scan_place.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
+import 'pick_round.dart';
 
 /// The scan flow's state machine: `idle → analyzing → result` expressed as an
 /// `AsyncValue<ScanResult?>` (null = idle). Calls the real AI client (F-011);
@@ -19,13 +21,13 @@ class ScanController extends AsyncNotifier<ScanResult?> {
 
   /// Runs a scan of [photo] against the current community of registered dogs.
   ///
-  /// Attaches the scanner's coarse location when the device will give one, which
-  /// lets the service prefer dogs known to live around here (ADR-0008). Pass
-  /// [geohash] explicitly to bypass the lookup; leave it null and the location
-  /// service is asked, and a null answer from it is simply a scan without the
-  /// signal — never an error, never a blocked scan. A gallery photo passes
-  /// [askLocation] false: where the phone is now says nothing about where that
-  /// photo was taken, so it sends its own EXIF cell or nothing (ADR-0029).
+  /// Where the dog is decides which dogs are offered (ADR-0038): [place] if
+  /// given, else the phone's position, else [askPlace], which may ask the person
+  /// to put a spot on the map. It is asked before sending, because the service
+  /// needs the ~4.9 km cell. No answer is a scan without the signal — never an
+  /// error, never a blocked scan. A gallery photo passes [askLocation] false:
+  /// where the phone is now says nothing about where that photo was taken, so
+  /// it has its own EXIF place or none (ADR-0029).
   /// It also passes [source] gallery: only a camera scan can record a meet on
   /// the pack board (ADR-0031).
   ///
@@ -35,8 +37,9 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   /// and sends the whole photo, exactly as before ADR-0025.
   Future<void> analyze(
     Uint8List photo, {
-    String? geohash,
+    ScanPlace? place,
     bool askLocation = true,
+    Future<ScanPlace?> Function()? askPlace,
     bool forceServer = false,
     ScanSource source = ScanSource.camera,
   }) async {
@@ -67,20 +70,29 @@ class ScanController extends AsyncNotifier<ScanResult?> {
           }
         }
       }
-      final where = geohash ??
+      var where = place ??
           (askLocation
-              ? await ref.read(locationServiceProvider).currentGeohash()
+              ? await ref.read(locationServiceProvider).currentPlace()
               : null);
+      if (run == _run && askPlace != null && !(where?.isExact ?? false)) {
+        where = await askPlace() ?? where;
+      }
+      if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
       final dogs = await repo.watchDogs().first;
-      return ref.read(aiClientProvider).identify(
+      final result = await ref.read(aiClientProvider).identify(
             photo: upload,
             candidates: dogs,
             lookup: repo.getDog,
-            geohash: where,
+            geohash: where?.geohash,
             clientDetection: clientDetection,
             source: source,
           );
+      final offer = result.offer;
+      if (offer == null || run != _run) return result;
+      return result.withRound(
+        await ref.read(pickRoundProvider)(offer, where, dogs),
+      );
     });
     // A reset (tapping Scan again) or a newer scan came first: this answer
     // belongs to a photo nobody is looking at any more.

@@ -1,0 +1,601 @@
+part of 'scan_result_view.dart';
+
+/// "Which dog is this?" (ADR-0038): the dogs near the scan, with nothing to say
+/// which one Snoutbook would choose, and "None of these". Picking one shows
+/// what Snoutbook guessed; picking none starts Add dog with this photo.
+class _PickView extends ConsumerStatefulWidget {
+  const _PickView({
+    super.key,
+    required this.photo,
+    required this.round,
+    required this.onReset,
+    this.onConfirmMeet,
+  });
+
+  final Uint8List photo;
+  final PickRound round;
+  final VoidCallback onReset;
+  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+
+  @override
+  ConsumerState<_PickView> createState() => _PickViewState();
+}
+
+/// Set once the first-time note about picks has been read and accepted.
+const kPickNoteSeenKey = 'pickNoteSeen';
+
+/// How long "None of these" waits for the server before going on.
+const _noneTimeout = Duration(seconds: 8);
+
+class _PickViewState extends ConsumerState<_PickView> {
+  static const _none = -1;
+
+  /// The option tapped: an index, [_none], or null.
+  int? _selected;
+  bool _busy = false;
+  bool _failed = false;
+
+  /// The answer, once given: [_none] or an index.
+  int? _answer;
+  bool _recorded = false;
+  bool _quotaUsed = false;
+  MeetSlip? _meet;
+  PickTally? _tally;
+
+  List<Dog> get _options => widget.round.options;
+  ConfirmationTicket? get _ticket => widget.round.offer.ticket;
+
+  Future<void> _confirm() async {
+    final selected = _selected;
+    if (selected == null || _busy) return;
+    if (selected == _none) return _confirmNone();
+    final me = ref.read(currentUserProvider);
+    final ticket = _ticket;
+    final dog = _options[selected];
+    if (me == null || ticket == null) {
+      // Nothing to record it under: show the answer, no points.
+      setState(() => _answer = selected);
+      return;
+    }
+    if (!await _noteAccepted(dog.name) || !mounted) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final repo = ref.read(confirmationRepositoryProvider);
+      try {
+        await repo.pick(
+            uid: me.uid, dog: dog, round: widget.round, ticket: ticket);
+        _recorded = true;
+      } on QuotaUsedUp {
+        _quotaUsed = true;
+      }
+      if (_recorded && widget.onConfirmMeet != null) {
+        // The pick is saved; a meet that fails costs only the points.
+        try {
+          _meet = await widget.onConfirmMeet!(dog.id);
+        } on Object {
+          _meet = null;
+        }
+      }
+      if (_recorded) await _loadTally(repo, me.uid);
+      _answer = selected;
+    } on Object {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _loadTally(ConfirmationRepository repo, String uid) async {
+    try {
+      _tally = PickTally.of(await repo.myPicks(uid));
+    } on Object {
+      _tally = null;
+    }
+  }
+
+  Future<void> _confirmNone() async {
+    setState(() => _busy = true);
+    await _recordNone();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _answer = _none;
+    });
+  }
+
+  /// Best effort: a person with a new dog is never held up by the record.
+  Future<void> _recordNone() async {
+    final me = ref.read(currentUserProvider);
+    final ticket = _ticket;
+    if (me == null || ticket == null || _recorded) return;
+    try {
+      await ref
+          .read(confirmationRepositoryProvider)
+          .pick(uid: me.uid, dog: null, round: widget.round, ticket: ticket)
+          .timeout(_noneTimeout);
+      _recorded = true;
+    } on TimeoutException {
+      // Queued: it goes up, and the link after it, when there is a connection.
+      _recorded = true;
+    } on Object {
+      _recorded = false;
+    }
+  }
+
+  Future<void> _addDog() async {
+    if (_busy) return;
+    if (ref.exists(registerWizardProvider)) {
+      final draft = ref.read(registerWizardProvider);
+      if (draft.bodyPhotos.isNotEmpty || draft.name.trim().isNotEmpty) {
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Start a new dog?'),
+            content: const Text(
+                'You were already adding a dog. Starting this one clears it.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Keep it'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Start this one'),
+              ),
+            ],
+          ),
+        );
+        if (replace != true) return;
+      }
+    }
+    if (!mounted) return;
+    // With no dogs to choose from, adding it is the answer "none".
+    if (_answer == null) {
+      setState(() => _busy = true);
+      await _recordNone();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
+    final place = widget.round.place;
+    ref.read(addDogPrefillProvider.notifier).set((
+      photo: widget.photo,
+      cell: place == null || !place.isExact
+          ? null
+          : encodeGeohash(place.lat, place.lon, precision: kPinPrecision),
+      source: place == null
+          ? null
+          : place.fromPhone
+              ? HomeSource.here
+              : HomeSource.pin,
+      scanId: _recorded ? _ticket?.scanId : null,
+    ));
+    context.go('/register');
+  }
+
+  /// The first pick explains what it keeps; later ones go straight through.
+  Future<bool> _noteAccepted(String name) async {
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(kPickNoteSeenKey) == true) return true;
+    } on Object {
+      prefs = null;
+    }
+    if (!mounted) return false;
+    final ok = await showSpringSheet<bool>(
+      context: context,
+      builder: (context, scroll) => PickNote(scroll: scroll, name: name),
+    );
+    if (ok != true) return false;
+    try {
+      await prefs?.setBool(kPickNoteSeenKey, true);
+    } on Object {
+      // Seeing the note twice is harmless.
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Kept alive here: a bare read in _confirm would find auth still loading.
+    ref.watch(currentUserProvider);
+    final answer = _answer;
+    if (answer == _none || (answer == null && _options.isEmpty)) {
+      return _newDog(context);
+    }
+    return answer == null ? _choose(context) : _reveal(context, _options[answer]);
+  }
+
+  Widget _choose(BuildContext context) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final selected = _selected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: AppSpace.m),
+            children: [
+              _PhotoHeader(photo: widget.photo),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.l, AppSpace.m, AppSpace.l, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text('Which dog is this?',
+                          style: theme.textTheme.headlineMedium),
+                    ),
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      'Pick the one you saw. Then see what Snoutbook guessed.',
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: t.inkMuted),
+                    ),
+                    const SizedBox(height: AppSpace.m),
+                    for (var i = 0; i < _options.length; i += 2) ...[
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: _tile(i)),
+                            const SizedBox(width: AppSpace.s),
+                            Expanded(
+                              child: i + 1 < _options.length
+                                  ? _tile(i + 1)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpace.s),
+                    ],
+                    _PickTile(
+                      selected: selected == _none,
+                      semanticLabel: 'None of these',
+                      onTap: _busy
+                          ? null
+                          : () => setState(() => _selected = _none),
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpace.m),
+                        child: Text(
+                          'None of these',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_failed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                  child: Text(
+                    'Couldn’t save that. Try again.',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: t.redPencil),
+                  ),
+                ),
+              FilledButton(
+                onPressed: selected == null || _busy ? null : _confirm,
+                child: Text(switch (selected) {
+                  null => 'Pick a dog',
+                  _none => 'It’s none of these',
+                  final int i => 'It’s ${_options[i].name}',
+                }),
+              ),
+              TextButton(
+                onPressed: _busy ? null : widget.onReset,
+                child: const Text('Scan another dog'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tile(int i) {
+    final dog = _options[i];
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final area = dog.areaLabel;
+    return _PickTile(
+      selected: _selected == i,
+      semanticLabel: area == null ? dog.name : '${dog.name}, $area',
+      onTap: _busy ? null : () => setState(() => _selected = i),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: LayoutBuilder(
+              builder: (context, box) =>
+                  DogPhoto(dog: dog, size: box.maxWidth, borderRadius: 2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpace.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(dog.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium),
+                if (area != null)
+                  Text(
+                    area,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: t.inkMuted),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reveal(BuildContext context, Dog dog) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final offer = widget.round.offer;
+    final same = offer.topDogId == dog.id;
+    final big = theme.textTheme.displayLarge;
+    return _Reveal(
+      builder: (context, beat) => ListView(
+        padding: const EdgeInsets.only(bottom: AppSpace.l),
+        children: [
+          _PhotoHeader(
+            photo: widget.photo,
+            badge: Transform.scale(
+              scale: beat.badge,
+              child: _DogBadge(dog: dog),
+            ),
+            side: Opacity(
+              opacity: beat.stamp,
+              child: _StampLine(
+                icon: PhosphorIcons.checkCircle(),
+                text: 'Your pick',
+                color: t.ink,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.l, AppSpace.s, AppSpace.l, 0),
+            child: Semantics(
+              header: true,
+              child: Text(dog.name, style: big),
+            ),
+          ),
+          _Body(
+            beat: beat,
+            children: [
+              Text(
+                switch ((offer.topDogId, widget.round.topName)) {
+                  (null, _) => 'Snoutbook had no guess.',
+                  _ when same => 'Snoutbook guessed ${dog.name} too.',
+                  (_, final name?) => 'Snoutbook guessed $name.',
+                  _ => 'Snoutbook guessed another dog.',
+                },
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: same ? t.greenInk : t.ink),
+              ),
+              if (_tally case final tally? when tally.total > 0) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'Same dog as Snoutbook: ${tally.same} of ${tally.total}'
+                  '${tally.streak > 1 ? ' · ${tally.streak} in a row' : ''}',
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: t.inkMuted),
+                ),
+              ],
+              if (_quotaUsed) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'You’ve picked $kPendingPerDay dogs today, so this one '
+                  'isn’t saved.',
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: t.inkMuted),
+                ),
+              ],
+              if (_meet case final meet?) ...[
+                const SizedBox(height: AppSpace.m),
+                MeetSlipCard(meet: meet, dogName: dog.name),
+              ],
+              const SizedBox(height: AppSpace.l),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _ActionTile(
+                        icon: PhosphorIcons.dog(),
+                        label: 'Open page',
+                        filled: true,
+                        onTap: () => context.push('/dog/${dog.id}'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.s),
+                    Expanded(
+                      child: _ActionTile(
+                        icon: PhosphorIcons.pencilSimple(),
+                        label: 'Comment',
+                        onTap: () => showScanComments(context, dog),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.s),
+                    Expanded(
+                      child: _ActionTile(
+                        icon: PhosphorIcons.arrowClockwise(),
+                        label: 'Scan again',
+                        onTap: widget.onReset,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// None of them, or nobody on file near here.
+  Widget _newDog(BuildContext context) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final picked = _answer == _none;
+    final name = widget.round.topName;
+    return _Reveal(
+      builder: (context, beat) => ListView(
+        padding: const EdgeInsets.only(bottom: AppSpace.l),
+        children: [
+          _PhotoHeader(
+            photo: widget.photo,
+            badge: Transform.scale(
+              scale: beat.badge,
+              child: const _UnknownBadge(),
+            ),
+          ),
+          _Body(
+            beat: beat,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  picked ? 'A dog we don’t know yet' : 'No dogs on file here',
+                  style: theme.textTheme.headlineMedium,
+                ),
+              ),
+              const SizedBox(height: AppSpace.xs),
+              if (picked) ...[
+                Text(
+                  name == null
+                      ? 'Snoutbook had no guess either.'
+                      : 'Snoutbook’s closest was $name.',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpace.xs),
+              ],
+              Text(
+                'Register this dog so they’re recognised next time. Your '
+                'photo is already added.',
+                style:
+                    theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted),
+              ),
+              const SizedBox(height: AppSpace.m),
+              FilledButton.icon(
+                onPressed: _busy ? null : _addDog,
+                icon: Icon(PhosphorIcons.heart()),
+                label: const Text('Register this dog'),
+              ),
+              const SizedBox(height: AppSpace.s),
+              _scanAgainButton(widget.onReset),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One choice in the grid: a tap selects it, the button below confirms.
+class _PickTile extends StatelessWidget {
+  const _PickTile({
+    required this.selected,
+    required this.semanticLabel,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool selected;
+  final String semanticLabel;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticLabel,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: t.raised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: BorderSide(
+            color: selected ? t.ink : t.rule,
+            width: selected ? 3 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onTap, child: child),
+      ),
+    );
+  }
+}
+
+/// The first-time note: what a pick keeps and who sees it. The wording waits
+/// for Vortex (Q-006), with the Privacy Policy's.
+class PickNote extends StatelessWidget {
+  const PickNote({super.key, required this.scroll, required this.name});
+
+  final ScrollController scroll;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    return ListView(
+      controller: scroll,
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
+      children: [
+        Text('Before your first pick', style: text.headlineMedium),
+        const SizedBox(height: AppSpace.s),
+        Text(
+          'We keep this crop of the dog and your pick so Snoutbook recognises '
+          '$name better. Snoutbook reviews it first, and $name’s owner never '
+          'sees who picked. It’s never sold or used for ads.',
+          style: text.bodyMedium?.copyWith(color: t.inkMuted),
+        ),
+        const SizedBox(height: AppSpace.l),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text('Yes, it’s $name'),
+        ),
+        const SizedBox(height: AppSpace.s),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}

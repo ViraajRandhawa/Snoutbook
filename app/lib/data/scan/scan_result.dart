@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../core/location/scan_place.dart';
 import '../dogs/dog.dart';
 
 /// Confidence band as returned by the (future) identification pipeline.
@@ -37,6 +38,8 @@ class ScanResult {
     this.rank,
     this.breedAgreement,
     this.confirmation,
+    this.offer,
+    this.round,
   });
 
   final ScanOutcome outcome;
@@ -86,6 +89,83 @@ class ScanResult {
   /// What the app needs to ask `Is this <name>?` (ADR-0036). Null when the
   /// service wrote no receipt, and then the app asks nothing.
   final ConfirmationTicket? confirmation;
+
+  /// What the service sent for picking the dog (ADR-0038). Null from a service
+  /// that doesn't know `pick=1`: the result is then shown as before.
+  final PickOffer? offer;
+
+  /// The dogs offered, worked out on the phone from [offer].
+  final PickRound? round;
+
+  ScanResult withRound(PickRound round) => ScanResult(
+        outcome: outcome,
+        band: band,
+        matchedDog: matchedDog,
+        score: score,
+        rejectionReason: rejectionReason,
+        nearby: nearby,
+        serviceHadCandidates: serviceHadCandidates,
+        others: others,
+        checkedOnDevice: checkedOnDevice,
+        meet: meet,
+        rank: rank,
+        breedAgreement: breedAgreement,
+        confirmation: confirmation,
+        offer: offer,
+        round: round,
+      );
+}
+
+/// What the service made of one dog of the area. Null score = no indexed photo.
+typedef VisualScore = ({double? score, double? breedAgreement});
+
+/// The pick part of an `/v1/analyze` answer (ADR-0038): everything the service
+/// knows, none of which is shown before the person picks.
+class PickOffer {
+  const PickOffer({
+    required this.area,
+    required this.candidates,
+    required this.modelId,
+    this.band,
+    this.topDogId,
+    this.topScore,
+    this.ticket,
+  });
+
+  /// `match.areaScores` by dog id; empty when no location was sent.
+  final Map<String, VisualScore> area;
+
+  /// `match.candidates` this phone can show, best first, each with its rank.
+  final List<ScanCandidate> candidates;
+  final ScanBand? band;
+
+  /// `match.top`: the service's guess, or null when nothing has a score.
+  final String? topDogId;
+  final double? topScore;
+  final String modelId;
+
+  /// Null when the service wrote no receipt: the pick is then not recorded.
+  final ConfirmationTicket? ticket;
+}
+
+/// The options of one scan, in the order shown (ADR-0038).
+class PickRound {
+  const PickRound({
+    required this.offer,
+    required this.options,
+    this.topName,
+    this.place,
+  });
+
+  final PickOffer offer;
+  final List<Dog> options;
+
+  /// The name of the service's guess, for the reveal; null when there was no
+  /// guess or the dog can't be read.
+  final String? topName;
+
+  /// Where the dog was seen, to start Add Dog at. Never sent.
+  final ScanPlace? place;
 }
 
 /// The response's `confirmation` block plus the scan facts a confirmation

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/env/app_version.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../scan/scan_result.dart';
@@ -98,6 +99,21 @@ abstract class ConfirmationRepository {
     double? breedAgreement,
   });
 
+  /// Records the dog picked from [round], or with [dog] null that it was none
+  /// of them (ADR-0038). Throws like [answer], or [QuotaUsedUp].
+  Future<void> pick({
+    required String uid,
+    required Dog? dog,
+    required PickRound round,
+    required ConfirmationTicket ticket,
+  });
+
+  /// Says which dog a "none of these" scan was registered as, once.
+  Future<void> linkNewDog({required String scanId, required String dogId});
+
+  /// [uid]'s latest picks, newest first.
+  Future<List<PickRecord>> myPicks(String uid);
+
   /// Every pending "yes" confirmation, newest first. Admin only.
   Stream<List<ScanConfirmation>> watchToReview();
 
@@ -157,10 +173,18 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
       await doc.set(data);
       return;
     }
-    // Someone else's dog: the pending create and the day's quota go together,
-    // and the rules check each against the other (ADR-0036 §3).
+    await _createPending(doc, data, uid);
+  }
+
+  /// The pending create and the day's quota go together, and the rules check
+  /// each against the other (ADR-0036 §3).
+  Future<void> _createPending(
+    DocumentReference<Map<String, dynamic>> doc,
+    Map<String, Object?> data,
+    String uid,
+  ) {
     final quotaRef = _db.collection('confirmQuota').doc(uid);
-    await _db.runTransaction((tx) async {
+    return _db.runTransaction((tx) async {
       final quota = await tx.get(quotaRef);
       tx.set(doc, data);
       tx.set(
@@ -168,10 +192,44 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
         quotaUpdate(
           old: quota.data(),
           today: utcDay(DateTime.now()),
-          scanId: ticket.scanId,
+          scanId: doc.id,
         ),
       );
     });
+  }
+
+  @override
+  Future<void> pick({
+    required String uid,
+    required Dog? dog,
+    required PickRound round,
+    required ConfirmationTicket ticket,
+  }) {
+    final doc = _col.doc(ticket.scanId);
+    final data = pickCreate(
+      uid: uid,
+      dog: dog,
+      round: round,
+      ticket: ticket,
+      createdAt: FieldValue.serverTimestamp(),
+    );
+    return dog == null ? doc.set(data) : _createPending(doc, data, uid);
+  }
+
+  @override
+  Future<void> linkNewDog({required String scanId, required String dogId}) =>
+      _col.doc(scanId).update({'newDogId': dogId});
+
+  @override
+  Future<List<PickRecord>> myPicks(String uid) async {
+    final snap = await _col
+        .where('confirmerUid', isEqualTo: uid)
+        .orderBy('createdAt', descending: true)
+        .limit(kTallyPicks)
+        .get();
+    return [
+      for (final doc in snap.docs) ?PickRecord.fromMap(doc.data()),
+    ];
   }
 
   @override
@@ -293,6 +351,106 @@ Map<String, Object?> confirmationCreate({
     },
     'createdAt': createdAt,
   };
+}
+
+/// The create a pick writes (ADR-0038). Like [confirmationCreate], `scan` is
+/// the receipt's own values: the candidate row's if the dog has one, else the
+/// area's, and nothing for "none". Counts only: no id of a dog that was merely
+/// shown is stored.
+Map<String, Object?> pickCreate({
+  required String uid,
+  required Dog? dog,
+  required PickRound round,
+  required ConfirmationTicket ticket,
+  required Object createdAt,
+}) {
+  final offer = round.offer;
+  final row = dog == null
+      ? null
+      : offer.candidates.where((c) => c.dog.id == dog.id).firstOrNull;
+  final area = dog == null ? null : offer.area[dog.id];
+  // A "top" the app can't name both halves of is no guess at all.
+  final top = offer.topScore == null ? null : offer.topDogId;
+  return {
+    'confirmerUid': uid,
+    if (dog != null) ...{
+      'dogId': dog.id,
+      'ownerUid': dog.registeredBy,
+      'crop': Blob(ticket.crop),
+    },
+    'answer': dog == null ? 'none' : 'yes',
+    'status': dog == null ? 'approved' : 'pending',
+    'scan': {
+      'scanId': ticket.scanId,
+      'score': row != null ? row.score : area?.score,
+      'rank': row?.rank,
+      'breedAgreement': row != null ? row.breedAgreement : area?.breedAgreement,
+      'breedTop3': ticket.breedTop3,
+      'pipelineVersion': ticket.pipelineVersion,
+    },
+    'pick': {
+      'shownCount': round.options.length,
+      if (dog != null) ...{
+        'pickedIndex': round.options.indexWhere((d) => d.id == dog.id),
+        'topShown': top != null && round.options.any((d) => d.id == top),
+      },
+      'topDogId': top,
+      'topScore': top == null ? null : offer.topScore,
+      'modelId': offer.modelId,
+      'appVersion': kAppVersion,
+    },
+    'createdAt': createdAt,
+  };
+}
+
+/// How many of a person's latest picks the tally looks at.
+const kTallyPicks = 200;
+
+/// One of a person's own picks, as far as the tally needs it.
+class PickRecord {
+  const PickRecord({this.dogId, this.topDogId});
+
+  /// Null for "none of these".
+  final String? dogId;
+
+  /// Snoutbook's guess, or null when it had none.
+  final String? topDogId;
+
+  /// Null for a confirmation from before picks.
+  static PickRecord? fromMap(Map<String, dynamic> data) {
+    final pick = data['pick'];
+    if (pick is! Map) return null;
+    return PickRecord(
+      dogId: data['dogId'] as String?,
+      topDogId: pick['topDogId'] as String?,
+    );
+  }
+}
+
+/// You against Snoutbook. Only picks where both named a dog count: a "none of
+/// these" never breaks a streak, so nobody is nudged into naming a wrong dog.
+class PickTally {
+  const PickTally({this.same = 0, this.total = 0, this.streak = 0});
+
+  /// [picks] newest first.
+  factory PickTally.of(Iterable<PickRecord> picks) {
+    var same = 0, total = 0, streak = 0;
+    for (final p in picks) {
+      if (p.dogId == null || p.topDogId == null) continue;
+      if (p.dogId == p.topDogId) {
+        if (streak == total) streak++;
+        same++;
+      }
+      total++;
+    }
+    return PickTally(same: same, total: total, streak: streak);
+  }
+
+  final int same;
+  final int total;
+
+  /// The latest picks in a row where both named the same dog.
+  final int streak;
 }
 
 /// Days since the epoch, UTC: the `confirmQuota.day` the rules compute.

@@ -9,6 +9,7 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/dog_crop.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
@@ -44,7 +45,7 @@ class _Dogs implements DogRepository {
 
 class _NoLocation implements LocationService {
   @override
-  Future<String?> currentGeohash() async => null;
+  Future<ScanPlace?> currentPlace() async => null;
 }
 
 /// A phone that knows where it is, and counts how often it was asked.
@@ -52,9 +53,9 @@ class _Here implements LocationService {
   int asked = 0;
 
   @override
-  Future<String?> currentGeohash() async {
+  Future<ScanPlace?> currentPlace() async {
     asked++;
-    return 'tdr1y';
+    return ScanPlace.ofCell('tdr1y');
   }
 }
 
@@ -99,19 +100,19 @@ class _Harness {
   Future<ScanResult?> scan({bool forceServer = false}) async {
     await container
         .read(scanControllerProvider.notifier)
-        .analyze(_photo, geohash: 'tdr1', forceServer: forceServer);
+        .analyze(_photo, place: ScanPlace.ofCell('tdr1v'), forceServer: forceServer);
     return container.read(scanControllerProvider).value;
   }
 
   /// A scan sent to the server, located the way the screen locates it.
   Future<ScanResult?> scanAt({
-    String? geohash,
+    ScanPlace? place,
     bool askLocation = true,
     ScanSource source = ScanSource.camera,
   }) async {
     await container.read(scanControllerProvider.notifier).analyze(
           _photo,
-          geohash: geohash,
+          place: place,
           askLocation: askLocation,
           source: source,
           forceServer: true,
@@ -208,7 +209,7 @@ void main() {
       final here = _Here();
       final h = _Harness(const DogCheck(verdict: DogVerdict.noDog), location: here);
       addTearDown(h.container.dispose);
-      await h.scanAt(geohash: 'ttnfv', askLocation: false);
+      await h.scanAt(place: ScanPlace.ofCell('ttnfv'), askLocation: false);
       expect(here.asked, 0);
       expect(h.sent.single, contains('ttnfv'));
       expect(h.sent.single, isNot(contains('tdr1y')));
@@ -260,7 +261,7 @@ void main() {
     final sub = h.container.listen(scanControllerProvider, (_, _) {});
     addTearDown(sub.close);
     final notifier = h.container.read(scanControllerProvider.notifier);
-    final late = notifier.analyze(_photo, geohash: 'tdr1');
+    final late = notifier.analyze(_photo, place: ScanPlace.ofCell('tdr1v'));
     notifier.reset();
     await late;
     final state = h.container.read(scanControllerProvider);

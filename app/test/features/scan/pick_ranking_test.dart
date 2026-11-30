@@ -57,7 +57,6 @@ List<String> _rank({
       now: _now,
       here: here,
       accuracyMetres: accuracy,
-      scanCell: _cell,
       pins: pinList ?? [for (final e in pins.entries) _pin(e.key, e.value)],
       metAt: metAt,
     )))

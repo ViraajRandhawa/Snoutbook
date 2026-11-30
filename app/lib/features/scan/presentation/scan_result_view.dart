@@ -1,21 +1,30 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/location/geohash.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/breeds/breed_labels.dart';
+import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../register/application/register_wizard_controller.dart';
 import 'confirm_prompt.dart';
+
+part 'pick_view.dart';
 
 /// A scan's answer, in design C ("the big reveal", Vortex's pick 2026-11-16):
 /// your photo across the top, the dog we think it is popping up over its
@@ -85,6 +94,16 @@ class ScanResultView extends StatelessWidget {
         extraAction: rejectedAction,
       );
     }
+    if (result.round case final round?) {
+      return _PickView(
+        key: ObjectKey(round),
+        photo: photo,
+        round: round,
+        onReset: onReset,
+        onConfirmMeet: onConfirmMeet,
+      );
+    }
+    // From here on: an answer from a service that doesn't know `pick=1`.
     if (result.outcome == ScanOutcome.noMatch || dog == null) {
       // Two different situations, two different messages (BUG-016). Telling
       // someone "we don't know this one" when the gallery is full and their

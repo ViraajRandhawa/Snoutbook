@@ -266,7 +266,19 @@ class WizardState {
 /// therefore resets this provider itself after a successful register.
 class RegisterWizardController extends Notifier<WizardState> {
   @override
-  WizardState build() => WizardState(draftId: newDogId());
+  WizardState build() {
+    final prefill = ref.watch(addDogPrefillProvider);
+    if (prefill == null) return WizardState(draftId: newDogId());
+    Future.microtask(() {
+      if (ref.mounted) unawaited(_check(prefill.photo));
+    });
+    return WizardState(
+      draftId: newDogId(),
+      bodyPhotos: [prefill.photo],
+      homeCell: prefill.cell,
+      homeSource: prefill.cell == null ? null : prefill.source,
+    );
+  }
 
   void next() {
     if (!state.canProceed) return;
@@ -426,6 +438,30 @@ final registerWizardProvider =
     NotifierProvider.autoDispose<RegisterWizardController, WizardState>(
         RegisterWizardController.new);
 
+/// What a scan that was none of the dogs on file starts Add dog with: its
+/// photo, where the dog was seen, and the scan to link to the new dog
+/// (ADR-0038). Setting it starts a fresh draft.
+typedef AddDogPrefill = ({
+  Uint8List photo,
+  String? cell,
+  String? source,
+  String? scanId,
+});
+
+class AddDogPrefillNotifier extends Notifier<AddDogPrefill?> {
+  @override
+  AddDogPrefill? build() => null;
+
+  void set(AddDogPrefill? value) => state = value;
+}
+
+final addDogPrefillProvider =
+    NotifierProvider<AddDogPrefillNotifier, AddDogPrefill?>(
+        AddDogPrefillNotifier.new);
+
 /// Add dog's tab reset (round 5): back to the first step, empty, with a new
 /// draft id. The same reset [RegisterController] does after a register.
-void resetAddDog(WidgetRef ref) => ref.invalidate(registerWizardProvider);
+void resetAddDog(WidgetRef ref) {
+  ref.read(addDogPrefillProvider.notifier).set(null);
+  ref.invalidate(registerWizardProvider);
+}

@@ -15,6 +15,7 @@ import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
@@ -76,7 +77,7 @@ class _NoLocation implements LocationService {
   const _NoLocation();
 
   @override
-  Future<String?> currentGeohash() async => null;
+  Future<ScanPlace?> currentPlace() async => null;
 }
 
 class _FakeDogRepository implements DogRepository {

@@ -38,6 +38,36 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     answers.add((dogId: dog.id, yes: yes, scanId: ticket.scanId, rank: rank));
   }
 
+  final picks = <({String? dogId, String scanId})>[];
+  final linked = <(String, String)>[];
+
+  /// What [myPicks] returns, newest first; a pick is put in front.
+  final history = <PickRecord>[];
+  Object? pickError;
+
+  @override
+  Future<void> pick({
+    required String uid,
+    required Dog? dog,
+    required PickRound round,
+    required ConfirmationTicket ticket,
+  }) async {
+    if (pickError case final e?) throw e;
+    picks.add((dogId: dog?.id, scanId: ticket.scanId));
+    history.insert(
+        0, PickRecord(dogId: dog?.id, topDogId: round.offer.topDogId));
+  }
+
+  @override
+  Future<void> linkNewDog({
+    required String scanId,
+    required String dogId,
+  }) async =>
+      linked.add((scanId, dogId));
+
+  @override
+  Future<List<PickRecord>> myPicks(String uid) async => [...history];
+
   Stream<List<ScanConfirmation>> _live(List<ScanConfirmation> Function() f) {
     late final StreamController<List<ScanConfirmation>> c;
     StreamSubscription<void>? sub;

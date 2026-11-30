@@ -27,9 +27,6 @@ const _breedWeight = 0.03;
 /// A meet this recent counts as "recent".
 const _recentMeet = Duration(days: 30);
 
-/// The service's answer about one dog of the area, or one ranked candidate.
-typedef VisualScore = ({double? score, double? breedAgreement});
-
 /// Everything [rankPickOptions] looks at. Nothing here leaves the phone.
 class PickInputs {
   const PickInputs({
@@ -41,7 +38,6 @@ class PickInputs {
     required this.now,
     this.here,
     this.accuracyMetres = 0,
-    this.scanCell,
     this.pins = const [],
     this.metAt = const {},
   });
@@ -66,8 +62,6 @@ class PickInputs {
   /// How far off [here] may be.
   final double accuracyMetres;
 
-  /// The geohash-5 cell the scan sent, for the owner's own unpinned pets.
-  final String? scanCell;
   final List<MapPin> pins;
 
   /// When this person last met each dog.
@@ -88,7 +82,7 @@ List<Dog> rankPickOptions(PickInputs i) {
     for (final pin in i.pins) {
       if (!pin.isShownAt(i.now)) continue;
       pinned.add(pin.dogId);
-      final metres = _metresTo(pin, here, i.accuracyMetres);
+      final metres = _metresToCell(pin.cell, here, i.accuracyMetres);
       if (metres > kPickRadiusMetres) continue;
       final dog = _offerable(i, pin.dogId);
       if (dog != null) ranked.add((dog: dog, value: _value(i, dog, metres)));
@@ -98,8 +92,14 @@ List<Dog> rankPickOptions(PickInputs i) {
       final dog = _offerable(i, id);
       if (dog == null || i.uid == null || dog.registeredBy != i.uid) continue;
       // Pin off: offered to its own person only, and only around its area.
-      if (dog.approxGeohash != i.scanCell) continue;
-      ranked.add((dog: dog, value: _value(i, dog, _ownUnpinnedMetres)));
+      final area = dog.approxGeohash;
+      if (area == null || area.isEmpty) continue;
+      final metres = _metresToCell(area, here, i.accuracyMetres);
+      if (metres > kPickRadiusMetres) continue;
+      ranked.add((
+        dog: dog,
+        value: _value(i, dog, math.max(_ownUnpinnedMetres, metres)),
+      ));
     }
     ranked.sort((a, b) {
       final byValue = b.value.compareTo(a.value);
@@ -142,8 +142,8 @@ Dog? _offerable(PickInputs i, String id) {
 
 /// Distance to the nearest place the pin could mean: older pins are whole
 /// cells up to a kilometre wide, and a vague fix could be anywhere around it.
-double _metresTo(MapPin pin, WalkPoint here, double accuracy) {
-  final cell = decodeGeohash(pin.cell);
+double _metresToCell(String geohash, WalkPoint here, double accuracy) {
+  final cell = decodeGeohash(geohash);
   final lat = here.lat.clamp(cell.south, cell.north);
   final lon = here.lon.clamp(cell.west, cell.east);
   final metres = metresBetween(here, (lat: lat, lon: lon));

@@ -34,6 +34,30 @@ class MapPinRepository {
     ];
   }
 
+  /// Every pin in [prefix] however many there are, for ranking a scan's dogs:
+  /// [pinsIn] stops at [queryLimit], and the one cut could be the dog here.
+  Future<List<MapPin>> allPinsIn(String prefix) async {
+    final pins = <MapPin>[];
+    DocumentSnapshot<Map<String, dynamic>>? after;
+    for (var page = 0; page < 5; page++) {
+      var query = _db
+          .collection('mapPins')
+          .where('cell', isGreaterThanOrEqualTo: prefix)
+          .where('cell', isLessThan: '$prefix{')
+          .orderBy('cell')
+          .limit(queryLimit);
+      if (after != null) query = query.startAfterDocument(after);
+      final snap = await query.get();
+      for (final doc in snap.docs) {
+        final pin = MapPin.fromMap(doc.id, doc.data());
+        if (pin != null) pins.add(pin);
+      }
+      if (snap.docs.length < queryLimit) break;
+      after = snap.docs.last;
+    }
+    return pins;
+  }
+
   /// The dog's pin as it changes, or null while it has none: what the
   /// "Show on the map" switch shows.
   Stream<MapPin?> watchPin(String dogId) => _db

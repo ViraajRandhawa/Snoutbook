@@ -2,19 +2,18 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-import 'geohash.dart';
+import 'scan_place.dart';
 
-/// Where a gallery photo was taken, as the scan's geohash-5 cell, or null
-/// (ADR-0029).
+/// Where a gallery photo was taken, or null (ADR-0029).
 ///
 /// Read on the phone from the photo's own EXIF GPS **before** [normalizeImage]
-/// strips it (ADR-0014): the coordinate is rounded to a ~4.9 km cell here and
-/// only that cell is sent. A gallery photo says nothing about where the phone
+/// strips it (ADR-0014). It stays on the phone; only its ~4.9 km cell
+/// ([ScanPlace.geohash]) is sent. A gallery photo says nothing about where the phone
 /// is now, so a photo without GPS (a screenshot, a forwarded chat image, a
 /// picker that removed it) sends no location rather than the current one.
 ///
 /// Never throws: location is an accelerant, never a reason a scan fails.
-String? photoGeohash(Uint8List bytes) {
+ScanPlace? photoPlace(Uint8List bytes) {
   try {
     final exif = img.decodeJpgExif(bytes);
     if (exif == null) return null;
@@ -26,7 +25,7 @@ String? photoGeohash(Uint8List bytes) {
     if (lat.abs() > 90 || lon.abs() > 180 || (lat == 0 && lon == 0)) {
       return null;
     }
-    return encodeGeohash(lat, lon);
+    return ScanPlace(lat: lat, lon: lon);
   } on Object {
     return null;
   }
