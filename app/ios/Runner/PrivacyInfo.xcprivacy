@@ -74,12 +74,9 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Coarse area only: a geohash-5 cell (~5 km), recorded per registration
-		     and per scan so look-alike dogs in different neighbourhoods can be told
-		     apart, and the dog map's pins (ADR-0023): a geohash-7 cell (~150 m) for
-		     a street dog, a geohash-6 cell (~1 km) for an opted-in pet. Both are
-		     coarser than Apple's precise threshold (three decimal places, ~110 m).
-		     Precise location is never stored and no location history is kept. -->
+		<!-- Coarse area: a geohash-5 cell (~5 km), saved with each dog as its
+		     area and sent once with a scan (used to rank, then discarded), so
+		     look-alike dogs in different neighbourhoods can be told apart. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeCoarseLocation</string>
@@ -92,7 +89,26 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Messages posted in Paw Pack neighbourhood chat rooms. -->
+		<!-- Precise location: a dog's map pin (ADR-0033) is a geohash-8 cell,
+		     about 38 m by 19 m, at a spot the user picks on the map, often
+		     starting from the device's own position. That is finer than Apple's
+		     precise threshold (three decimal places, ~110 m), so it is declared
+		     here, as the privacy policy (§ 6.2) already says. The user's own
+		     position and any location history are still never stored. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePreciseLocation</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<!-- Comments on dog profiles, reports, and "Is this the dog?" scan
+		     confirmations (with, for a yes, the scan picture's dog crop). -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>

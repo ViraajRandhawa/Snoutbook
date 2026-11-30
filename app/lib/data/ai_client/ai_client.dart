@@ -11,6 +11,9 @@ import '../auth/auth_repository.dart';
 import '../dogs/dog.dart';
 import '../scan/scan_result.dart';
 
+/// Reads one dog by id; null when it doesn't exist or can't be read.
+typedef DogLookup = Future<Dog?> Function(String dogId);
+
 /// Thrown when the `/v1/analyze` call itself fails (network, non-2xx, missing
 /// auth, unconfigured endpoint) — distinct from a well-formed low-confidence
 /// result, which is a normal [ScanResult], never an exception.
@@ -79,9 +82,15 @@ class AiClient {
     Duration(seconds: 8),
   ];
 
+  /// [candidates] is the device's list of dogs, used first to show a ranked
+  /// dog. [lookup] fetches a ranked dog that list doesn't hold: the list is
+  /// capped (`maxWatchedDogs`), while the service ranks every active dog, so
+  /// without it an older dog the service ranked first was skipped and the
+  /// next one shown in its place (BUG-040).
   Future<ScanResult> identify({
     required Uint8List photo,
     required List<Dog> candidates,
+    DogLookup? lookup,
     String? geohash,
     String? clientDetection,
     ScanSource source = ScanSource.camera,
@@ -94,6 +103,7 @@ class AiClient {
     return _send(
       photo: photo,
       candidates: candidates,
+      lookup: lookup,
       geohash: geohash,
       clientDetection: clientDetection,
       source: source,
@@ -105,6 +115,7 @@ class AiClient {
   Future<ScanResult> _send({
     required Uint8List photo,
     required List<Dog> candidates,
+    DogLookup? lookup,
     required String? geohash,
     String? clientDetection,
     ScanSource source = ScanSource.camera,
@@ -161,7 +172,7 @@ class AiClient {
           'Sorry, we got a reply we couldn’t read. Try again.',
         );
       }
-      return _toScanResult(body, candidates);
+      return _toScanResult(body, await _withRanked(body, candidates, lookup));
     }
 
     final error = _tryParseError(response.body);
@@ -181,6 +192,7 @@ class AiClient {
       return _send(
         photo: photo,
         candidates: candidates,
+        lookup: lookup,
         geohash: geohash,
         clientDetection: clientDetection,
         source: source,
@@ -194,6 +206,7 @@ class AiClient {
       return _send(
         photo: photo,
         candidates: candidates,
+        lookup: lookup,
         geohash: geohash,
         clientDetection: clientDetection,
         source: source,
@@ -439,6 +452,37 @@ class AiClient {
       },
       _ => RejectionReason.unknown,
     };
+  }
+
+  /// [candidates] plus any dog the service ranked that the list doesn't hold,
+  /// fetched one by one with [lookup] (BUG-040). Only active dogs are added,
+  /// as in the device's list; a dog that can't be read stays out, and the
+  /// walk below moves on to the next candidate as before.
+  Future<List<Dog>> _withRanked(
+      Map<String, dynamic> body, List<Dog> candidates, DogLookup? lookup) async {
+    if (lookup == null) return candidates;
+    final match = body['match'];
+    final ranked = match is Map<String, dynamic> ? match['candidates'] : null;
+    if (ranked is! List) return candidates;
+    final known = {for (final dog in candidates) dog.id};
+    final missing = <String>[
+      for (final raw in ranked)
+        if (raw is Map<String, dynamic>)
+          if (raw['dogId'] case final String id when !known.contains(id)) id,
+    ];
+    if (missing.isEmpty) return candidates;
+    final fetched = await Future.wait(missing.toSet().map((id) async {
+      try {
+        return await lookup(id);
+      } on Object {
+        return null;
+      }
+    }));
+    return [
+      ...candidates,
+      for (final dog in fetched)
+        if (dog != null && dog.status == 'active') dog,
+    ];
   }
 
   ScanResult _toScanResult(Map<String, dynamic> body, List<Dog> candidates) {

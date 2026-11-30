@@ -4,7 +4,14 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-11-13-001](devlog/2026-11-13-001-audit-and-testflight-ci.md)*
+*Last session: [2026-11-27-003](devlog/2026-11-27-003-app-store-1-0.md)*
+
+> **Start here (2026-11-27) — iOS 1.0 is audited for the App Store; what's left is one decision and the owner's console steps.**
+>
+> - The sheet: [app-store-1.0.md](../06-operations/store-submission/app-store-1.0.md) (audit, decisions, owner steps in order). Signing and upload work (build 1461, run 146).
+> - ⚠️ **Open decision: which backend the store build uses.** `ENV=prod` still points at the closed Cloud Run service ([BUG-042](bugs.md)); the working stack is `dev2` + berry + Modal.
+> - Fixed for review: Precise Location declared for the ~40 m dog pin, [BUG-040](bugs.md), Sign in with Apple turned on by `tools/asc_signing.py setup`.
+> - The 2026-11-13 block below is older; parts of it (BUG-042's cause, TestFlight not yet run, 4.8) have moved on.
 
 > **🔴 Start here (2026-11-13) — the Apple Developer membership is approved and iOS has a release path with no Mac, but scanning is down.**
 >

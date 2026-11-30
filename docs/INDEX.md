@@ -91,7 +91,7 @@
 |---|---|
 | [deployment.md](06-operations/deployment.md) | Ship paths per component + rollback |
 | [release-checklist.md](06-operations/release-checklist.md) | The V1 gate, executed into a devlog entry |
-| [store-submission/](06-operations/store-submission/README.md) | The submission pack: [Play runbook](06-operations/store-submission/play-store-runbook.md), [iOS runbook](06-operations/store-submission/app-store-runbook.md), [TestFlight CI](06-operations/store-submission/testflight-ci.md), [owner tasks](06-operations/store-submission/owner-tasks.md), [prod setup](06-operations/store-submission/prod-setup.md), [public site](06-operations/store-submission/site/README.md), listing copy, privacy policy, console declarations, signing |
+| [store-submission/](06-operations/store-submission/README.md) | The submission pack: [Play runbook](06-operations/store-submission/play-store-runbook.md), [iOS runbook](06-operations/store-submission/app-store-runbook.md), [App Store 1.0 sheet](06-operations/store-submission/app-store-1.0.md), [TestFlight CI](06-operations/store-submission/testflight-ci.md), [owner tasks](06-operations/store-submission/owner-tasks.md), [prod setup](06-operations/store-submission/prod-setup.md), [public site](06-operations/store-submission/site/README.md), listing copy, privacy policy, console declarations, signing |
 | [beta-testing.md](06-operations/beta-testing.md) | Tester-facing guide: install, what to test, what's real vs. demo, reporting |
 | [costs.md](06-operations/costs.md) | Cost model, budget ($15/mo), alarms, cost smells |
 
