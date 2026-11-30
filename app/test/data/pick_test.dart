@@ -1,0 +1,155 @@
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/env/app_version.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
+import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/scan/scan_result.dart';
+
+Dog _dog(String id, {String owner = 'alice'}) => Dog(
+      id: id,
+      name: id,
+      status: 'active',
+      sex: 'male',
+      ageBand: 'adult',
+      earNotch: 'yes',
+      collar: 'unsure',
+      temperamentTags: const [],
+      registeredBy: owner,
+    );
+
+final _ticket = ConfirmationTicket(
+  scanId: 's1',
+  crop: Uint8List.fromList([9, 8, 7]),
+  breedTop3: const [],
+  pipelineVersion: 'p7',
+);
+
+final _near = _dog('near');
+final _seen = _dog('seen');
+
+PickRound _round({String? top = 'seen', double? topScore = 0.7}) => PickRound(
+      offer: PickOffer(
+        area: const {
+          'near': (score: null, breedAgreement: null),
+          'seen': (score: 0.69, breedAgreement: 0.1),
+        },
+        candidates: [
+          ScanCandidate(dog: _seen, score: 0.7, rank: 2, breedAgreement: 0.5),
+        ],
+        modelId: 'm1',
+        topDogId: top,
+        topScore: topScore,
+        ticket: _ticket,
+      ),
+      options: [_near, _seen],
+    );
+
+Map<String, Object?> _create(Dog? dog, {PickRound? round, String uid = 'me'}) =>
+    pickCreate(
+      uid: uid,
+      dog: dog,
+      round: round ?? _round(),
+      ticket: _ticket,
+      createdAt: 'now',
+    );
+
+void main() {
+  group('the pick a person makes (ADR-0038)', () {
+    test('every picked dog waits for review, the owner\'s own too', () {
+      for (final uid in ['me', 'alice']) {
+        final c = _create(_near, uid: uid);
+        expect(c['answer'], 'yes');
+        expect(c['status'], 'pending');
+        expect(c['ownerUid'], 'alice');
+        expect((c['crop'] as Blob).bytes, [9, 8, 7]);
+      }
+    });
+
+    test('an area-only dog repeats its area row: no rank, no score', () {
+      final scan = _create(_near)['scan']! as Map;
+      expect(scan, {
+        'scanId': 's1',
+        'score': null,
+        'rank': null,
+        'breedAgreement': null,
+        'breedTop3': isEmpty,
+        'pipelineVersion': 'p7',
+      });
+    });
+
+    test('a candidate\'s row wins over its area row', () {
+      final scan = _create(_seen)['scan']! as Map;
+      expect(scan['score'], 0.7);
+      expect(scan['rank'], 2);
+      expect(scan['breedAgreement'], 0.5);
+    });
+
+    test('the pick holds counts and the guess, and no id merely shown', () {
+      final c = _create(_seen);
+      expect(c['pick'], {
+        'shownCount': 2,
+        'pickedIndex': 1,
+        'topShown': true,
+        'topDogId': 'seen',
+        'topScore': 0.7,
+        'modelId': 'm1',
+        'appVersion': kAppVersion,
+      });
+      expect(c.toString(), isNot(contains('near')));
+    });
+
+    test('no guess: null, and not shown', () {
+      final pick =
+          _create(_near, round: _round(top: null, topScore: null))['pick']!
+              as Map;
+      expect(pick['topDogId'], isNull);
+      expect(pick['topScore'], isNull);
+      expect(pick['topShown'], isFalse);
+    });
+
+    test('none keeps no picture, names no dog and needs no review', () {
+      final c = _create(null);
+      expect(c['answer'], 'none');
+      expect(c['status'], 'approved');
+      for (final key in ['dogId', 'ownerUid', 'crop']) {
+        expect(c.containsKey(key), isFalse, reason: key);
+      }
+      final scan = c['scan']! as Map;
+      expect(scan['score'], isNull);
+      expect(scan['rank'], isNull);
+      expect((c['pick']! as Map).keys.toSet(), {
+        'shownCount', 'topDogId', 'topScore', 'modelId', 'appVersion', //
+      });
+    });
+  });
+
+  group('you and Snoutbook', () {
+    const same = PickRecord(dogId: 'a', topDogId: 'a');
+    const other = PickRecord(dogId: 'a', topDogId: 'b');
+    const none = PickRecord(topDogId: 'b');
+    const noGuess = PickRecord(dogId: 'a');
+
+    void expectTally(List<PickRecord> picks, int s, int t, int streak) {
+      final tally = PickTally.of(picks);
+      expect((tally.same, tally.total, tally.streak), (s, t, streak));
+    }
+
+    test('counts newest first; none and no guess never count', () {
+      expectTally([], 0, 0, 0);
+      expectTally([same, same, other, same], 3, 4, 2);
+      expectTally([other, same], 1, 2, 0);
+      expectTally([none, same, noGuess, none, same, other], 2, 3, 2);
+    });
+
+    test('a confirmation from before picks is not one', () {
+      expect(PickRecord.fromMap({'dogId': 'a', 'answer': 'yes'}), isNull);
+      final r = PickRecord.fromMap({
+        'dogId': 'a',
+        'pick': {'topDogId': 'b'},
+      })!;
+      expect((r.dogId, r.topDogId), ('a', 'b'));
+    });
+  });
+}
