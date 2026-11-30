@@ -1736,7 +1736,7 @@ async function main() {
 
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
-        for (const id of ['k-y1', 'k-y2', 'k-y3', 'k-y4', 'k-n1', 'k-n2']) {
+        for (const id of ['k-y1', 'k-y2', 'k-y3', 'k-y4', 'k-t1', 'k-n1', 'k-n2']) {
           await setDoc(doc(db, 'scanReceipts', id), pickReceipt('bob'));
         }
         await setDoc(doc(db, 'scanReceipts', 'k-cap'), pickReceipt('bob', { rows: {}, area: areaOf200 }));
@@ -1758,6 +1758,9 @@ async function main() {
       // Each broken in exactly one way; the same batch without the break passes below.
       const badYes = [
         ['approved instead of pending', { status: 'approved' }],
+        ['trainingOk false (it is true or absent)', { trainingOk: false }],
+        ['trainingOk that is not a bool', { trainingOk: 'true' }],
+        ['trainingOk inside pick', { pick: { trainingOk: true } }],
         ['an extra field', { note: 'hi' }],
         ['an extra pick field (shown ids)', { pick: { shownIds: ['dog-alice'] } }],
         ['a pickedIndex past the list', { pick: { pickedIndex: 5 } }],
@@ -1838,18 +1841,26 @@ async function main() {
       await expectAllowed("the owner's own pick waits too", () =>
         pendingBatch(alice, 'alice', 'k-a1', yes('k-a1', 'alice'), 1)
       );
+      await expectAllowed('a pick with the opt-in (ADR-0039)', () =>
+        pendingBatch(bob, 'bob', 'k-t1', yes('k-t1', 'bob', { trainingOk: true }), 6)
+      );
+      await expectDenied('a yes without pick cannot carry the opt-in', () =>
+        pendingBatch(bob, 'bob', 'k-y3',
+          { ...conf('k-y3', 'bob', { status: 'pending' }), trainingOk: true }, 7)
+      );
       await expectAllowed('a yes without pick on a pick receipt keeps the old rules', () =>
-        pendingBatch(bob, 'bob', 'k-y3', conf('k-y3', 'bob', { status: 'pending' }), 6)
+        pendingBatch(bob, 'bob', 'k-y3', conf('k-y3', 'bob', { status: 'pending' }), 7)
       );
       await expectDenied('a yes without pick cannot name an area dog', () =>
         pendingBatch(bob, 'bob', 'k-y4',
-          conf('k-y4', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null }, status: 'pending' }), 7)
+          conf('k-y4', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null }, status: 'pending' }), 8)
       );
 
       const badNone = [
         ['a dog', { dogId: 'dog-alice' }],
         ['an owner', { ownerUid: 'alice' }],
         ['a crop', { crop: crop() }],
+        ['the opt-in', { trainingOk: true }],
         ['status pending', { status: 'pending' }],
         ['a newDogId from the start', { newDogId: 'dog-ai' }],
         ['a position', { pick: { pickedIndex: 0 } }],
@@ -1917,8 +1928,26 @@ async function main() {
         getDocs(query(collection(bob, 'scanConfirmations'),
           where('confirmerUid', '==', 'bob')))
       );
-      await expectAllowed('the admin approves a pick', () =>
+      await expectDenied('approving a pick without the opt-in cannot keep its crop', () =>
         link(admin, 'k-y1', review('approved', 'root'))
+      );
+      await expectDenied('a review cannot add the opt-in', () =>
+        link(admin, 'k-y1', { ...review('approved', 'root'), trainingOk: true })
+      );
+      await expectDenied('the person cannot add the opt-in later', () =>
+        link(bob, 'k-y1', { trainingOk: true })
+      );
+      await expectAllowed('the admin approves a pick without the opt-in, crop gone', () =>
+        link(admin, 'k-y1', { ...review('approved', 'root'), crop: deleteField() })
+      );
+      await expectDenied('approving a pick with the opt-in cannot drop its crop', () =>
+        link(admin, 'k-t1', { ...review('approved', 'root'), crop: deleteField() })
+      );
+      await expectDenied('a review cannot take the opt-in away', () =>
+        link(admin, 'k-t1', { ...review('approved', 'root'), trainingOk: deleteField() })
+      );
+      await expectAllowed('the admin approves a pick with the opt-in, crop kept', () =>
+        link(admin, 'k-t1', review('approved', 'root'))
       );
       await expectAllowed('the admin rejects a pick, crop gone', () =>
         link(admin, 'k-y2', { ...review('rejected', 'root'), crop: deleteField() })

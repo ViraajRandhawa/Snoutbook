@@ -46,5 +46,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0036](ADR-0036-scan-confirmations.md) | A confirmed scan becomes a reference photo: `scanConfirmations/{scanId}` checked against a service-written `scanReceipts` record; owner "yes" counts at once, anyone else's waits for review (reviewer and owner read amended by [ADR-0037](ADR-0037-confirmations-admin-review.md)); ≤ 20 learned photos per dog, duplicates (≥ 0.97) skipped; pending auto-rejected after 30 days | Accepted |
 | [ADR-0037](ADR-0037-confirmations-admin-review.md) | Only the admin reviews other people's scan confirmations; only the sender and the admin read or delete one, so the owner never sees who confirmed | Accepted |
 | [ADR-0038](ADR-0038-pick-the-dog.md) | A `pick=1` scan returns the dogs of its 9 geohash-5 cells (`areaScores`, cap 200, no floor, no breed gate) and the person's pick or "none" is stored, always for review; supersedes parts of ADR-0020/0029/0035/0036 for such scans | Accepted |
+| [ADR-0039](ADR-0039-teaching-opt-in.md) | A pick is learned or used as a label only with the person's own `trainingOk: true` (off by default, fixed at create); without it the approval must remove the crop; supersedes parts of ADR-0036/0038 | Accepted |
 
-Next available number: **ADR-0039**.
+Next available number: **ADR-0040**.

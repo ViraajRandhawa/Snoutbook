@@ -21,6 +21,7 @@ from app.config import Settings  # noqa: E402
 from app.pipeline.confirmations import (  # noqa: E402
     ConfirmationRecord,
     learned_key,
+    may_learn,
     pack_vector,
     scan_breed_agreement,
     sha256_hex,
@@ -302,3 +303,57 @@ def test_the_kill_switch_learns_nothing() -> None:
     pipeline.wait_learning(timeout=30)
     assert "learned" not in store.confirmations["c1"]
     assert pipeline.index_size == 1
+
+
+# --- the opt-in to teaching (ADR-0039) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("doc", "allowed"),
+    [
+        ({}, True),  # "Is this <dog>?" answers carry no pick
+        ({"pick": {}}, False),
+        ({"pick": {}, "trainingOk": False}, False),
+        ({"pick": {}, "trainingOk": "true"}, False),
+        ({"pick": {}, "trainingOk": 1}, False),
+        ({"pick": {}, "trainingOk": True}, True),
+    ],
+)
+def test_a_pick_teaches_only_with_its_opt_in(doc: dict[str, Any], allowed: bool) -> None:
+    assert may_learn(doc) is allowed
+
+
+def test_a_pick_without_the_opt_in_is_never_learned_or_read() -> None:
+    crop = dog_jpeg(PINK, seed=7)
+    for extra, learned in (({"pick": {}}, False), ({"pick": {}, "trainingOk": True}, True)):
+        pipeline, store = pipeline_with(("red", RED))
+        record = approve(store, "c1", "red", crop)
+        store.confirmations["c1"].update(extra)
+        learn(pipeline, record)  # even if the listener handed it over
+        pipeline.rebuild_index()
+        pipeline.wait_learning(timeout=30)
+        assert ("learned" in store.confirmations["c1"]) is learned
+        assert bool(list(store.iter_learned_confirmations())) is learned
+
+
+def test_the_firestore_records_leave_out_a_pick_without_the_opt_in() -> None:
+    from app.admin.firebase import _confirmation_change, _confirmation_record
+
+    doc = {"dogId": "red", "pick": {}, "crop": b"x"}
+    assert _confirmation_record("c1", doc, with_crop=True) is None
+    kept = _confirmation_record("c1", {**doc, "trainingOk": True}, with_crop=True)
+    assert kept is not None and kept.crop == b"x"
+
+    class Change:
+        class type:  # noqa: N801 — the SDK's attribute
+            name = "ADDED"
+
+        class document:  # noqa: N801
+            id = "c1"
+
+            @staticmethod
+            def to_dict() -> dict[str, Any]:
+                return doc
+
+    change = _confirmation_change(Change)
+    assert change.removed and change.crop is None

@@ -707,7 +707,9 @@ service cloud.firestore {
       // Every picked dog waits for the admin, the person's own dog too.
       function validYesPick(d, r, owner) {
         return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
-                                 'crop', 'scan', 'pick', 'createdAt'])
+                                 'crop', 'scan', 'pick', 'trainingOk', 'createdAt'])
+               // ADR-0039: the person's own opt-in to teaching, true or absent.
+               && (!('trainingOk' in d) || d.trainingOk == true)
                && pickReceiptOk(d, r)
                && (d.dogId in r.rows || d.dogId in r.area)
                && owner is string && owner.size() > 0
@@ -751,7 +753,9 @@ service cloud.firestore {
       }
 
       // pending -> approved | rejected, nothing else. A rejection removes the
-      // crop in the same write; an approval keeps it as it was.
+      // crop in the same write, and so does the approval of a pick without the
+      // opt-in (ADR-0039: its crop was kept only to be checked). Any other
+      // approval keeps it as it was.
       function validReview() {
         let before = resource.data;
         let after = request.resource.data;
@@ -763,6 +767,7 @@ service cloud.firestore {
                && after.diff(before).affectedKeys()
                     .hasOnly(['status', 'reviewedBy', 'reviewedAt', 'crop'])
                && (after.status == 'rejected'
+                   || ('pick' in before && before.get('trainingOk', false) != true)
                      ? !('crop' in after)
                      : after.get('crop', null) == before.get('crop', null));
       }

@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from app.api.schemas import Quality
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord
+from app.pipeline.confirmations import ConfirmationRecord, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 
 
@@ -98,6 +98,8 @@ class InMemoryAdminStore:
 
     def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
         for conf_id, doc in self._approved_yes():
+            if not may_learn(doc):
+                continue
             yield ConfirmationRecord(
                 conf_id, doc["dogId"], float(doc.get("createdAt", 0.0)), doc.get("learned")
             )
@@ -113,6 +115,8 @@ class InMemoryAdminStore:
     ) -> dict[str, Any] | None:
         doc = self.confirmations.get(conf_id)
         if doc is None or doc.get("status") != "approved" or doc.get("answer") != "yes":
+            return None
+        if not may_learn(doc):
             return None
         current = doc.get("learned")
         if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):

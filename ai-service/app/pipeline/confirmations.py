@@ -37,6 +37,13 @@ def learned_key(conf_id: str) -> str:
     return LEARNED_PREFIX + conf_id
 
 
+def may_learn(data: dict[str, Any]) -> bool:
+    """Whether a confirmation may become a learned photo or a training label. A
+    pick only with the person's own opt-in (ADR-0039); "Is this <dog>?" answers,
+    which have no ``pick``, as before (ADR-0036)."""
+    return "pick" not in data or data.get("trainingOk") is True
+
+
 def new_scan_id() -> str:
     """A random 20-character id, like a Firestore auto-id."""
     return "".join(secrets.choice(_ID_ALPHABET) for _ in range(20))

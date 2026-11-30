@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from app.api.schemas import Quality
 from app.config import Settings
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord
+from app.pipeline.confirmations import ConfirmationRecord, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 from app.search.sync import DogChange, PhotoChange, SyncStats
 
@@ -240,9 +240,10 @@ class FirebaseAdminStore:
         )
 
     def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
-        """Every approved "yes", without its crop (a rebuild fetches the few
-        it needs)."""
-        for snap in self._approved_yes().select(["dogId", "createdAt", "learned"]).stream():
+        """Every approved "yes" that may be learned, without its crop (a rebuild
+        fetches the few it needs)."""
+        fields = ["dogId", "createdAt", "learned", "pick", "trainingOk"]
+        for snap in self._approved_yes().select(fields).stream():
             record = _confirmation_record(snap.id, snap.to_dict() or {}, with_crop=False)
             if record is not None:
                 yield record
@@ -262,8 +263,8 @@ class FirebaseAdminStore:
         self, conf_id: str, learned: dict[str, Any]
     ) -> dict[str, Any] | None:
         """Write ``learned`` unless this model already has one: first writer
-        wins, a later one gets the stored value. None when the document is gone
-        or no longer an approved yes."""
+        wins, a later one gets the stored value. None when the document is gone,
+        no longer an approved yes, or a pick without the opt-in (ADR-0039)."""
         from google.cloud import firestore as gcf
 
         ref = self._db.collection("scanConfirmations").document(conf_id)
@@ -271,9 +272,14 @@ class FirebaseAdminStore:
 
         @gcf.transactional
         def run(transaction: Any) -> dict[str, Any] | None:  # noqa: ANN401
-            snap = ref.get(field_paths=["status", "answer", "learned"], transaction=transaction)
+            snap = ref.get(
+                field_paths=["status", "answer", "learned", "pick", "trainingOk"],
+                transaction=transaction,
+            )
             data = snap.to_dict() or {} if snap.exists else None
             if data is None or data.get("status") != "approved" or data.get("answer") != "yes":
+                return None
+            if not may_learn(data):
                 return None
             current = data.get("learned")
             if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
@@ -435,7 +441,7 @@ def _confirmation_record(
     conf_id: str, data: dict[str, Any], *, with_crop: bool
 ) -> ConfirmationRecord | None:
     dog_id = data.get("dogId")
-    if not isinstance(dog_id, str) or not dog_id:
+    if not isinstance(dog_id, str) or not dog_id or not may_learn(data):
         return None
     created = data.get("createdAt")
     learned = data.get("learned")

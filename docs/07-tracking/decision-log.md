@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-11-30 | **A pick teaches Snoutbook only with the person's opt-in** (off by default, on the pick screen; Vortex). `trainingOk: true` or absent, fixed at create; without it nothing is learned and the approval removes the crop | [ADR-0039](../02-architecture/decisions/ADR-0039-teaching-opt-in.md) |
 | 2026-11-30 | **A `pick=1` scan returns the dogs of its area and the person's pick is stored, always for review.** Round 6, Vortex: "pick the dog". Shown ids are never stored (counts only), a none is not a hard negative, the offer behind a meet keeps no dog ids, and other people's pets need a map pin (fail closed). Open: policy wording for the 24 h receipt (privacy 5.3) | [ADR-0038](../02-architecture/decisions/ADR-0038-pick-the-dog.md) |
 | 2026-11-30 | **A breed the model cannot call is "Mixed / unsure", not Indie.** Only dingo/basenji-family mass promotes `indie`; a flat or spread-out top-3 promotes `mixed`. `indieOrMix` and the breed gate are unchanged. This trades Indie recall (a street dog with no dingo mass now reads Mixed) for not claiming Indie without evidence; round 6 brief (Whiskey) | `ai-service/app/pipeline/breed.py`, [breed-classification](../03-ai/breed-classification.md) |
 | 2026-11-30 | **One failed billing read no longer stops the app for good.** The spend guard retries within the run, then stops | [BUG-043](bugs.md), `03d9b57` |
