@@ -172,6 +172,7 @@ final metDogsProvider =
     final snap = await db
         .collection('meets')
         .where('uid', isEqualTo: uid)
+        .orderBy('at', descending: true)
         .limit(300)
         .get();
     return {
