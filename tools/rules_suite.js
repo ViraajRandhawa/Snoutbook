@@ -1983,6 +1983,82 @@ async function main() {
       );
     }
 
+    // --- the app's own writes ---
+    // tools/fixtures/app_writes.json is what pickCreate, quotaUpdate and
+    // reviewUpdate produce: app/test/data/rules_fixture_test.dart fails if it
+    // isn't. Nothing here is written by hand except the receipts.
+    {
+      const fixture = JSON.parse(
+        fs.readFileSync(path.join(__dirname, 'fixtures', 'app_writes.json'), 'utf8'));
+      const revive = (v) => {
+        if (Array.isArray(v)) return v.map(revive);
+        if (v === null || typeof v !== 'object') return v;
+        switch (v.$) {
+          case 'serverTimestamp': return serverTimestamp();
+          case 'delete': return deleteField();
+          case 'bytes': return Bytes.fromBase64String(v.base64);
+          case undefined:
+            return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)]));
+          default: throw new Error(`unknown fixture value ${v.$}`);
+        }
+      };
+      const cropSha256 = crypto.createHash('sha256')
+        .update(Buffer.from(fixture.crop.base64, 'base64')).digest('hex');
+      const scored = {
+        rows: { 'dog-alice': rowAlice },
+        area: { 'dog-alice': { score: 0.88, breedAgreement: 0.5 },
+          'dog-ai': { score: 0.41, breedAgreement: 0.2 } },
+        topDogId: 'dog-alice',
+        topScore: 0.91,
+      };
+      const nothing = { score: null, breedAgreement: null };
+      const unscored = {
+        rows: {},
+        area: { 'dog-alice': nothing, 'dog-ai': nothing },
+        topDogId: null,
+        topScore: null,
+      };
+      const creates = Object.entries(fixture.creates);
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        for (const uid of ['dave', 'alice']) await deleteDoc(doc(db, 'confirmQuota', uid));
+        for (const [id, { data }] of creates) {
+          await setDoc(doc(db, 'scanReceipts', id), {
+            ...receipt(data.confirmerUid, {}),
+            ...(data.pick.topDogId === null ? unscored : scored),
+            cropSha256,
+            modelId: 'm-test',
+          });
+        }
+      });
+      for (const [id, { data, quota }] of creates) {
+        const db = testEnv.authenticatedContext(data.confirmerUid).firestore();
+        // A copy that does not match the receipt first, so a pass means something.
+        const write = (d) => {
+          const b = writeBatch(db);
+          b.set(doc(db, 'scanConfirmations', id), revive(d));
+          if (quota) b.set(doc(db, 'confirmQuota', data.confirmerUid), { ...quota, day: today });
+          return b.commit();
+        };
+        await expectDenied(`the app's write ${id} with another model is refused`, () =>
+          write({ ...data, pick: { ...data.pick, modelId: 'm-other' } })
+        );
+        await expectAllowed(`the app's write ${id}`, () => write(data));
+      }
+      for (const [id, data] of Object.entries(fixture.reviews)) {
+        await expectAllowed(`the app's review of ${id}`, () =>
+          updateDoc(doc(admin, 'scanConfirmations', id), revive(data))
+        );
+      }
+      await expectAllowed('a none is linked as the app does it', async () => {
+        await testEnv.withSecurityRulesDisabled((ctx) => setDoc(
+          doc(ctx.firestore(), 'dogs', 'dog-dave'), { registeredBy: 'dave', status: 'active' }));
+        await updateDoc(
+          doc(testEnv.authenticatedContext('dave').firestore(), 'scanConfirmations', 'f-none'),
+          { newDogId: 'dog-dave' });
+      });
+    }
+
     // --- quota, receipts, config ---
     await expectAllowed('a person reads their own quota', () =>
       getDoc(doc(bob, 'confirmQuota', 'bob'))
