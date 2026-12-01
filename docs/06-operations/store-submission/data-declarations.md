@@ -16,7 +16,7 @@ These three must agree exactly — reviewers compare them, and a mismatch is a r
 **Does your app collect or share any of the required user data types?** → **Yes**
 **Is all data encrypted in transit?** → **Yes** (HTTPS/TLS to Firebase and Cloud Run)
 **Do you provide a way for users to request that their data be deleted?** → **Yes** — in-app *and* a URL
-**Data deletion URL** → `https://<user>.github.io/pawid-site/delete-account.html` — written at [site/delete-account.html](site/delete-account.html), **not yet published** ([owner task 9](owner-tasks.md)). *(Play requires a web URL even when in-app deletion exists.)*
+**Data deletion URL** → `https://www.snoutbook.in/delete-account`. *(Play requires a web URL even when in-app deletion exists.)*
 **Has your app committed to the Play Families policy?** → No (not directed at children)
 **Independent security review?** → No
 
@@ -35,7 +35,7 @@ These three must agree exactly — reviewers compare them, and a mismatch is a r
 | **Messages → Other in-app messages** | Yes | No | Optional | App functionality | Yes |
 | **App activity → Other user-generated content** (dog profiles) | Yes | No | Required | App functionality | Yes |
 
-> **Scan records were removed from that last row on 2026-08-01, because they do not exist.** Nothing writes the `scans` collection — the only reference in the app is the *deletion* path reading it (`account_deletion_repository.dart:100`), and F-011-T7 is open. Declaring data we do not collect is as much a mismatch as omitting data we do. **When F-011-T7 lands, this row, [privacy-policy.md](privacy-policy.md) and [site/privacy.html](site/privacy.html) all change in the same commit.**
+> **Scan records were removed from that last row on 2026-08-01, because they do not exist.** Nothing writes the `scans` collection — the only reference in the app is the *deletion* path reading it (`account_deletion_repository.dart:100`), and F-011-T7 is open. Declaring data we do not collect is as much a mismatch as omitting data we do. **When F-011-T7 lands, this row, [privacy-policy.md](privacy-policy.md) and <https://www.snoutbook.in/privacy> all change in the same commit.**
 
 **Explicitly NOT collected** — answer "No" to all of these: financial info, health/fitness, contacts, calendar, SMS/call logs, browsing history, search history, installed apps, device or advertising IDs, crash logs, diagnostics, product interaction analytics.
 
@@ -122,7 +122,7 @@ Then set **Age Rating Override → 18+**. The questionnaire alone will land lowe
 
 ## Play policy items that are not questionnaires
 
-- **Account deletion (Play Policy — "Data deletion"):** apps that let users create an account must offer in-app deletion **and** a web-accessible deletion request URL. Both now exist — in-app at Settings → Delete my account ([F-014](../../05-planning/features/F-014-account-management.md)), and the URL is [site/delete-account.html](site/delete-account.html), **pending publication**. [F014-T4](../../05-planning/features/F-014-account-management.md) is still open: the flow has never run against a live account.
+- **Account deletion (Play Policy — "Data deletion"):** apps that let users create an account must offer in-app deletion **and** a web-accessible deletion request URL. Both now exist — in-app at Settings → Delete my account ([F-014](../../05-planning/features/F-014-account-management.md)), and the URL is <https://www.snoutbook.in/delete-account>. [F014-T4](../../05-planning/features/F-014-account-management.md) is still open: the flow has never run against a live account.
 - **Target API level:** `targetSdk 36`, measured in the merged manifest of the 2026-08-01 release bundle — above Play's current floor. Re-check at submission; the requirement moves every August.
 - **App signing:** upload key **regenerated 2026-08-01** after the original was lost with the Mac; see [release-signing.md](release-signing.md). Enrol in Play App Signing at first upload — and then register Play's app-signing SHA-1 with Firebase, or Google Sign-In fails for every tester ([runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-add-plays-app-signing-sha-1-to-firebase)).
 - **Ads:** declare **contains no ads**.

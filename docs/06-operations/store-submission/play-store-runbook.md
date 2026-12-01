@@ -34,7 +34,7 @@ Green, measured on 2026-08-01 on this machine, not remembered:
 | Permissions | `ACCESS_COARSE_LOCATION`, `CAMERA`, `INTERNET`, `ACCESS_NETWORK_STATE`, storage (legacy). **No** fine location, **no** `RECORD_AUDIO`, **no** background location |
 | Firebase SHAs | New upload-key SHA-1 + SHA-256 registered on `pawid-app-prod2` |
 | Store graphics | 512 icon, 1024 × 500 feature graphic, 8 screenshots at **1434 × 2868 (2:1)** — `assets/play/` |
-| Public site | Written, **not yet published** — [site/](site/README.md) |
+| Public site | Live at <https://www.snoutbook.in> — [site/](site/README.md) |
 | Android toolchain | `flutter doctor` Android section green; cmdline-tools installed and licences accepted 2026-08-01 |
 | Gates | app **128/128** tests, `analyze lib test integration_test test_driver` clean |
 | Android smoke test | **Passed 2026-08-01** — first time this app has ever run on Android (below) |
@@ -77,7 +77,7 @@ Open <https://play.google.com/console> → the dashboard states plainly whether 
 
 ### 0.3 Confirm the legal name on the Play account
 
-Play publishes the developer's legal name on the listing, and the [privacy policy](site/privacy.html) names **Viraaj Randhawa** as the operator. **Confirmed by the owner on 2026-08-07** — the pages previously said *Navneet Randhawa*, inherited from the repo's git author, and were corrected before publishing. These two must agree; if the Play account ever changes name, fix the site pages first — see [site/README.md](site/README.md).
+Play publishes the developer's legal name on the listing, and the [privacy policy](https://www.snoutbook.in/privacy) names **Viraaj Randhawa** as the operator. **Confirmed by the owner on 2026-08-07** — the pages previously said *Navneet Randhawa*, inherited from the repo's git author, and were corrected before publishing. These two must agree; if the Play account ever changes name, fix the site pages first — see [site/README.md](site/README.md).
 
 ---
 
@@ -107,13 +107,13 @@ Google then holds the *app signing* key and this file becomes only the *upload* 
 
 ## Phase 2 — publish the three URLs Play requires
 
-Play will not let you complete the Data Safety form without a live **data deletion URL**, and the listing requires a **privacy policy URL**. Both are written and ready in [site/](site/README.md); publishing is one `gh repo create` plus a push, and the commands are in that README.
+Play will not let you complete the Data Safety form without a live **data deletion URL**, and the listing requires a **privacy policy URL**. Both are live ([site/](site/README.md)).
 
 Then open all three in a **private window**, signed out, on a phone:
 
-- `https://<user>.github.io/pawid-site/` — support
-- `https://<user>.github.io/pawid-site/privacy.html` — privacy policy
-- `https://<user>.github.io/pawid-site/delete-account.html` — data deletion
+- `https://www.snoutbook.in/support` — support
+- `https://www.snoutbook.in/privacy` — privacy policy
+- `https://www.snoutbook.in/delete-account` — data deletion
 
 **A 404 is a rejection**, and both consoles fetch these anonymously — "works for me" usually means "works while logged in".
 
@@ -137,7 +137,7 @@ Then work the **Dashboard → "Set up your app"** checklist top to bottom. It ga
 
 ## Phase 4 — the declarations
 
-Every answer is pre-written in [data-declarations.md](data-declarations.md), derived from what the code actually does. Do not improvise at the console — the three declarations (that file, the [privacy policy](site/privacy.html), and the app's actual behaviour) are compared by reviewers, and a mismatch is both a rejection and a trust problem.
+Every answer is pre-written in [data-declarations.md](data-declarations.md), derived from what the code actually does. Do not improvise at the console — the three declarations (that file, the [privacy policy](https://www.snoutbook.in/privacy), and the app's actual behaviour) are compared by reviewers, and a mismatch is both a rejection and a trust problem.
 
 | Console section | Where the answers are |
 |---|---|
@@ -262,7 +262,7 @@ Ordered by how likely it is to actually happen here.
 
 1. **Google Sign-In failing for every Play tester** — Phase 5.3. The single most likely failure in this list, because everything works locally right up until it doesn't.
 2. **Account deletion** (Play "Data deletion" policy). Both the in-app route and the URL are required; both now exist, but [F014-T4](../../05-planning/features/F-014-account-management.md) is open and **the flow has never run against a live account**. This project has twice declared something done from code review and been wrong.
-3. **A Data Safety answer that contradicts the app.** The declarations were derived from the code, and the scan-history claims were *removed* from the published policy because nothing writes the `scans` collection yet ([site/README.md](site/README.md)). Keep the three artifacts in step.
+3. **A Data Safety answer that contradicts the app.** The declarations were derived from the code, and the scan-history claims were *removed* from the published policy because nothing writes the `scans` collection yet. Keep the three artifacts in step.
 4. **Permissions with no visible justification.** `ACCESS_COARSE_LOCATION` is declared and used; there is no fine location and no `RECORD_AUDIO`. If a plugin bump reintroduces either, the merged-manifest check in [release-signing.md](release-signing.md) is what catches it.
 5. **Over-claiming in the listing.** Recognition on real Indian street dogs is **not yet validated** — `field-v1` does not exist and [R-004](../../07-tracking/risks.md) is unresolved. The copy in [listing-copy.md](listing-copy.md) is written to promise only that the app *tries* and shows how sure it is. Do not "improve" it by adding confidence it has not earned.
 6. **[BUG-032](../../07-tracking/bugs.md) ships open by owner decision** — a scan card once named a dog the service never ranked (once in 16, mechanism not established). Recorded as an accepted-at-launch risk, not an oversight.
