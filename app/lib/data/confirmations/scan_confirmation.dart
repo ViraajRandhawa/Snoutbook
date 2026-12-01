@@ -25,6 +25,7 @@ class ScanConfirmation {
     this.score,
     this.breedAgreement,
     this.createdAt,
+    this.isPick = false,
     this.trainingOk = false,
   });
 
@@ -39,6 +40,13 @@ class ScanConfirmation {
   /// Whether the person who picked let the photo teach Snoutbook. Missing, as
   /// in every document from before the opt-in, means no.
   final bool trainingOk;
+
+  /// Whether this came from the pick screen (ADR-0038).
+  final bool isPick;
+
+  /// Whether the photo may teach Snoutbook once approved. An answer that was
+  /// not a pick always may (ADR-0036); a pick only with the opt-in (ADR-0039).
+  bool get mayTeach => !isPick || trainingOk;
 
   static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
@@ -55,6 +63,7 @@ class ScanConfirmation {
       score: (scan['score'] as num?)?.toDouble(),
       breedAgreement: (scan['breedAgreement'] as num?)?.toDouble(),
       createdAt: created is Timestamp ? created.toDate() : null,
+      isPick: data.containsKey('pick'),
       trainingOk: parseTrainingOk(data),
     );
   }
@@ -134,9 +143,9 @@ abstract class ConfirmationRepository {
     required String uid,
   });
 
-  /// Approves or rejects a pending confirmation. A rejection drops the crop.
+  /// Approves or rejects a pending confirmation, see [reviewUpdate].
   Future<void> review({
-    required String id,
+    required ScanConfirmation item,
     required String uid,
     required bool approve,
   });
@@ -259,20 +268,24 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
   }) =>
       learnedQuery(_db, dogId: dogId, uid: uid)
           .snapshots()
-          .map((s) => s.docs.map(ScanConfirmation.fromDoc).toList());
+          .map((s) => s.docs
+              .map(ScanConfirmation.fromDoc)
+              .where((c) => c.mayTeach)
+              .toList());
 
   @override
   Future<void> review({
-    required String id,
+    required ScanConfirmation item,
     required String uid,
     required bool approve,
   }) =>
-      _col.doc(id).update({
-        'status': approve ? 'approved' : 'rejected',
-        'reviewedBy': uid,
-        'reviewedAt': FieldValue.serverTimestamp(),
-        if (!approve) 'crop': FieldValue.delete(),
-      });
+      _col.doc(item.id).update(reviewUpdate(
+        item: item,
+        uid: uid,
+        approve: approve,
+        reviewedAt: FieldValue.serverTimestamp(),
+        deleted: FieldValue.delete(),
+      ));
 
   @override
   Future<void> remove(String id) => _col.doc(id).delete();
@@ -333,6 +346,23 @@ Query<Map<String, dynamic>> learnedQuery(
         .where('confirmerUid', isEqualTo: uid)
         .where('answer', isEqualTo: 'yes')
         .where('status', isEqualTo: 'approved');
+
+/// The write that settles [item]. A photo that will not teach Snoutbook has
+/// served its purpose, so its crop goes with it: on a rejection, and on
+/// approving a pick without the opt-in (ADR-0039; the rules insist).
+Map<String, Object?> reviewUpdate({
+  required ScanConfirmation item,
+  required String uid,
+  required bool approve,
+  required Object reviewedAt,
+  required Object deleted,
+}) =>
+    {
+      'status': approve ? 'approved' : 'rejected',
+      'reviewedBy': uid,
+      'reviewedAt': reviewedAt,
+      if (!approve || !item.mayTeach) 'crop': deleted,
+    };
 
 /// The create a confirmation writes. `scan` must equal the service's receipt,
 /// so every value is the response's own (ADR-0036 §3).

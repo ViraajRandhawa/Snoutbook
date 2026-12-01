@@ -101,13 +101,13 @@ class FakeConfirmationRepository implements ConfirmationRepository {
 
   @override
   Future<void> review({
-    required String id,
+    required ScanConfirmation item,
     required String uid,
     required bool approve,
   }) async {
     if (fail) throw StateError('permission-denied');
-    reviews.add((id, approve));
-    _toReview.removeWhere((c) => c.id == id);
+    reviews.add((item.id, approve));
+    _toReview.removeWhere((c) => c.id == item.id);
     _changes.add(null);
   }
 

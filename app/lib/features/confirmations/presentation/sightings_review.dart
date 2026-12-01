@@ -123,7 +123,7 @@ class _SightingCardState extends ConsumerState<SightingCard> {
     setState(() => _busy = true);
     try {
       await ref.read(confirmationRepositoryProvider).review(
-            id: widget.item.id,
+            item: widget.item,
             uid: me.uid,
             approve: approve,
           );

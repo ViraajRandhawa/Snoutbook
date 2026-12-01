@@ -5,7 +5,7 @@
 ## Needs Vortex
 
 - **Q-006, consent wording.** The note shown before the first pick, and the privacy paragraphs below, say what a pick keeps. Wording is Vortex's to approve.
-- **Retention.** The drafts say a saved crop is deleted when its review rejects it, and is otherwise kept while it helps recognition. Confirm that is the intended promise.
+- **Retention.** The code deletes a pick's crop when its review ends, approved or rejected, or after 30 days without one. With the training opt-in on, an approved crop is kept while it helps recognition. Confirm that is the intended promise.
 
 ## Listing: full description
 
@@ -45,12 +45,12 @@ Add to "How location works":
 
 Add to the photo section:
 
-> When you say which dog a scan shows, we keep your choice, a small crop of the dog, the guess our software made, and how many dogs you were offered, so a Snoutbook reviewer can check the pick; the crop is deleted if the review rejects it. The crop is used to teach Snoutbook to recognise dogs only if you turn that on when you pick. It is off unless you do, and you can turn it off again in Settings for later picks. The dog's owner never sees who picked. Choosing "none of these" keeps no picture. We do not sell this and do not use it for ads.
+> When you say which dog a scan shows, we keep your choice, a small crop of the dog, the guess our software made, and how many dogs you were offered, so a Snoutbook reviewer can check the pick. The crop is deleted when the review ends, or after 30 days without one. An approved crop is kept, and used to teach Snoutbook to recognise dogs, only if you turn that on when you pick. It is off unless you do, and you can turn it off again in Settings for later picks. The dog's owner never sees who picked. Choosing "none of these" keeps no picture. We do not sell this and do not use it for ads.
 
 
 ## First-pick note (in the app, flagged Q-006)
 
-> We keep this crop of the dog and your pick so Snoutbook can check it. It teaches Snoutbook only if you turned that on. Bruno's owner never sees who picked. It's never sold or used for ads.
+> We keep your pick, and this crop of the dog until Snoutbook has checked it. The crop stays to teach Snoutbook only if you turned that on. Bruno's owner never sees who picked. It's never sold or used for ads.
 
 ## Training opt-in (in the app, off by default)
 
@@ -64,7 +64,7 @@ In Settings, under "Your data":
 
 The existing "Your data" paragraph there says the crop "helps us know them" once a match is confirmed. With the opt-in that should read (not changed in the code yet):
 
-> The scan photo isn't kept unless you pick a dog: then a crop is kept to check the pick, and teaches Snoutbook only if you turn that on below.
+> The scan photo isn't kept unless you pick a dog: then a crop is kept until the pick is checked, and stays to teach Snoutbook only if you turn that on below.
 
 ## iOS location string (Info.plist)
 

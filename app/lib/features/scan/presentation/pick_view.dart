@@ -602,9 +602,10 @@ class PickNote extends StatelessWidget {
         Text('Before your first pick', style: text.headlineMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'We keep this crop of the dog and your pick so Snoutbook can check '
-          'it. It teaches Snoutbook only if you turned that on. $name’s owner '
-          'never sees who picked. It’s never sold or used for ads.',
+          'We keep your pick, and this crop of the dog until Snoutbook has '
+          'checked it. The crop stays to teach Snoutbook only if you turned '
+          'that on. $name’s owner never sees who picked. It’s never sold or '
+          'used for ads.',
           style: text.bodyMedium?.copyWith(color: t.inkMuted),
         ),
         const SizedBox(height: AppSpace.l),

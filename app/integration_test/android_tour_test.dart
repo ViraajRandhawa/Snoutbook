@@ -39,6 +39,7 @@ import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/main.dart';
@@ -218,6 +219,8 @@ Widget _pick({Widget? page, bool dark = false}) => ProviderScope(
       overrides: [
         authRepositoryProvider
             .overrideWithValue(FakeAuthRepository(initialUser: _me)),
+        // Sign-in waits for the profile write, so it must not be the real one.
+        userRepositoryProvider.overrideWithValue(_Users()),
         mapPinRepositoryProvider.overrideWithValue(_Pins()),
         confirmationRepositoryProvider
             .overrideWithValue(FakeConfirmationRepository()),
@@ -226,6 +229,9 @@ Widget _pick({Widget? page, bool dark = false}) => ProviderScope(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: dark ? buildDarkTheme() : buildLightTheme(),
+        // As in PawIdApp: scaffolds are transparent over the paper.
+        builder: (context, child) =>
+            NotebookPaper(child: child ?? const SizedBox.shrink()),
         home: page ??
             Scaffold(
               body: SafeArea(

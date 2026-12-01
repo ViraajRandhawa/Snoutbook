@@ -18,6 +18,8 @@
 - A page to say where the dog was, when neither the phone nor the photo says.
 - An answer without `modelId` (a service without picks) keeps the old result screens.
 - Training opt-in on the pick screen and in Settings: off by default, remembered per account only once turned on, stored as `trainingOk: true` on a `yes` pick and otherwise absent.
+- Reviewing a pick deletes its crop unless the opt-in was on (ADR-0039, service branch); "Learned photos" leaves out picks that may not teach.
+- The emulator tour passed for the first time (run 46375740291): the runner has 2 vCPUs, so the emulator now gets 2 cores and 2 GB, with the Gradle daemons stopped and the prebuilt APK driven. Its pick shots ran signed out, without the app's paper; the harness now fakes the profile write and paints it.
 - An unsure breed guess reads "Looks mixed, or hard to tell" instead of "Looks mostly Mixed / unsure".
 - PR #51 merged in (emulator tour, lost camera photo), and the tour now walks the pick screens.
 - Copy drafts for the listing, App Review notes, privacy page, iOS location string and first-pick note. None of it is live; the first-pick note ships in the code and waits on Q-006.

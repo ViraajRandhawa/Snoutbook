@@ -86,6 +86,40 @@ void main() {
       expect(parseTrainingOk({'trainingOk': true}), isTrue);
     });
 
+    test('the crop goes with a review unless the photo may teach', () {
+      ScanConfirmation item({bool pick = true, bool opted = false}) =>
+          ScanConfirmation(
+            id: 'c',
+            dogId: 'b',
+            status: ConfirmationStatus.pending,
+            isPick: pick,
+            trainingOk: opted,
+          );
+      Map<String, Object?> write(ScanConfirmation c, bool approve) =>
+          reviewUpdate(
+            item: c,
+            uid: 'admin',
+            approve: approve,
+            reviewedAt: 'now',
+            deleted: 'gone',
+          );
+      const approved = {
+        'status': 'approved',
+        'reviewedBy': 'admin',
+        'reviewedAt': 'now',
+      };
+      expect(write(item(), true), {...approved, 'crop': 'gone'});
+      expect(write(item(opted: true), true), approved);
+      expect(write(item(pick: false), true), approved);
+      for (final c in [item(), item(opted: true), item(pick: false)]) {
+        expect(write(c, false),
+            {...approved, 'status': 'rejected', 'crop': 'gone'});
+      }
+      expect(item().mayTeach, isFalse);
+      expect(item(opted: true).mayTeach, isTrue);
+      expect(item(pick: false).mayTeach, isTrue);
+    });
+
     test('an area-only dog repeats its area row: no rank, no score', () {
       final scan = _create(_near)['scan']! as Map;
       expect(scan, {
