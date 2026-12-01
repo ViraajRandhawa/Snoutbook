@@ -16,6 +16,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
+import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/training_choice_switch.dart';
@@ -91,7 +92,24 @@ class _Dogs implements DogRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// This install's marks that the note was shown: gone after a restore.
+class _Marks implements PickNoteMark {
+  final seen = <String>{};
+  bool broken = false;
+
+  @override
+  Future<bool> exists(String uid) async =>
+      broken ? throw StateError('disk') : seen.contains(uid);
+
+  @override
+  Future<void> set(String uid) async {
+    if (broken) throw StateError('disk');
+    seen.add(uid);
+  }
+}
+
 void main() {
+  late _Marks marks;
   late FakeConfirmationRepository repo;
   late ProviderContainer container;
   late List<String> met;
@@ -99,6 +117,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({pickNoteSeenKey('me'): true});
+    marks = _Marks()..seen.addAll(['me', 'other']);
     repo = FakeConfirmationRepository();
     met = [];
     dogs = _Dogs();
@@ -147,6 +166,7 @@ void main() {
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
         confirmationRepositoryProvider.overrideWithValue(repo),
         dogRepositoryProvider.overrideWithValue(dogs),
+        pickNoteMarkProvider.overrideWithValue(marks),
         if (store != null) trainingStoreProvider.overrideWithValue(store),
       ],
       child: MaterialApp.router(
@@ -457,6 +477,57 @@ void main() {
     expect(repo.picks, hasLength(1));
     expect((await SharedPreferences.getInstance()).getBool(pickNoteSeenKey('me')),
         isTrue);
+    expect(marks.seen, contains('me'));
+  });
+
+  group('after a restored backup', () {
+    setUp(() => marks.seen.clear());
+
+    testWidgets('the note is shown again, whatever the backup says',
+        (tester) async {
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(find.byType(PickNote), findsOneWidget);
+      expect(repo.picks, isEmpty);
+      await tester.tap(find.text('Yes, it’s Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.picks, hasLength(1));
+      expect(marks.seen, {'me'});
+    });
+
+    testWidgets('a restored "off" stays off, and the note shows it',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): false});
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tester.tap(find.text('Yes, it’s Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.trainingOks, [false]);
+    });
+
+    testWidgets('a mark without the stored note does not count either',
+        (tester) async {
+      marks.seen.add('me');
+      SharedPreferences.setMockInitialValues({});
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(find.byType(PickNote), findsOneWidget);
+    });
+
+    testWidgets('a mark that can\'t be read or kept shows the note, and the '
+        'pick still goes through', (tester) async {
+      marks
+        ..seen.add('me')
+        ..broken = true;
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(find.byType(PickNote), findsOneWidget);
+      await tester.tap(find.text('Yes, it’s Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.picks, hasLength(1));
+    });
   });
 
   testWidgets('none of these: Add dog starts with the photo and the place',

@@ -42,11 +42,11 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/fakes/fake_board_repository.dart';
 import '../test/fakes/fake_comments_repository.dart';
@@ -377,8 +377,7 @@ void main() {
     await night(false);
 
     // Pick the dog (ADR-0038), past its first-time note.
-    await (await SharedPreferences.getInstance())
-        .setBool(pickNoteSeenKey(_me.uid), true);
+    await const PickNoteSeen(CacheNoteMark()).save(_me.uid);
     Finder option(String name) => find.byWidgetPredicate((w) =>
         w is Semantics && (w.properties.label ?? '').startsWith(name));
     await tester.pumpWidget(_pick());

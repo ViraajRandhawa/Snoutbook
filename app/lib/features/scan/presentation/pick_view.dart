@@ -21,11 +21,6 @@ class _PickView extends ConsumerStatefulWidget {
   ConsumerState<_PickView> createState() => _PickViewState();
 }
 
-/// Set once [uid] has seen the first-time note about picks and gone on. Per
-/// account: someone else seeing it on this phone is not them. Whoever saw the
-/// note from before teaching was on by default sees this one too.
-String pickNoteSeenKey(String uid) => 'teachingNoteSeen.$uid';
-
 /// The vaguest fix a new dog's pin may start at (as on the map's "here").
 const _finePlaceMetres = 100.0;
 
@@ -262,24 +257,15 @@ class _PickViewState extends ConsumerState<_PickView> {
 
   /// The first pick explains what it keeps; later ones go straight through.
   Future<bool> _noteAccepted(String uid, String name) async {
-    SharedPreferences? prefs;
-    try {
-      prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(pickNoteSeenKey(uid)) == true) return true;
-    } on Object {
-      prefs = null;
-    }
+    final seen = ref.read(pickNoteSeenProvider);
+    if (await seen.by(uid)) return true;
     if (!mounted) return false;
     final ok = await showSpringSheet<bool>(
       context: context,
       builder: (context, scroll) => PickNote(scroll: scroll, name: name),
     );
     if (ok != true) return false;
-    try {
-      await prefs?.setBool(pickNoteSeenKey(uid), true);
-    } on Object {
-      // Seeing the note twice is harmless.
-    }
+    await seen.save(uid);
     return true;
   }
 
