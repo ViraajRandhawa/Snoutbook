@@ -113,8 +113,8 @@ def add_after_index(board: Board, uid: str, dog_id: str) -> None:
 async def confirm_meet(
     body: MeetRequest, pipeline: PipelineDep, board: BoardDep, uid: AuthedUid
 ) -> MeetResponse:
-    """ "Yes, that's them" on a "Could this be…?" result, or a stored pick
-    (ADR-0038). Only a dog that scan offered, within ten minutes, and never your
+    """Confirm a dog: "Yes, that's them" on a "Could this be…?" result, or a stored
+    pick (ADR-0038). Only a dog that scan offered, within ten minutes, and never your
     own; anything else is simply no meet (200 with ``meet: null``), the same answer
     as "met before"."""
     offer = board.find_offer(uid, body.dog_id)

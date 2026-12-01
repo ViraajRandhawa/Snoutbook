@@ -18,7 +18,6 @@ from scoreboard import (
     record_add,
     record_meet,
     set_show_name,
-    was_offered,
     week_key,
 )
 from test_purge_deleted import AlreadyExists, FakeDB
@@ -136,17 +135,17 @@ def test_more_than_20_new_dogs_a_day_earn_nothing_but_tomorrow_does() -> None:
 def test_an_offered_dog_can_be_confirmed_for_ten_minutes() -> None:
     db = FakeDB()
     offer(db, "u-a", ["d1", "d2"], now=NOW)
-    assert was_offered(db, "u-a", "d2", now=NOW + 9 * MIN)
-    assert not was_offered(db, "u-a", "d3", now=NOW + MIN)
-    assert not was_offered(db, "u-a", "d1", now=NOW + 11 * MIN)
-    assert not was_offered(db, "u-b", "d1", now=NOW + MIN)
+    assert find_offer(db, "u-a", "d2", now=NOW + 9 * MIN) is not None
+    assert find_offer(db, "u-a", "d3", now=NOW + MIN) is None
+    assert find_offer(db, "u-a", "d1", now=NOW + 11 * MIN) is None
+    assert find_offer(db, "u-b", "d1", now=NOW + MIN) is None
 
 
 def test_a_newer_scan_replaces_the_offer() -> None:
     db = FakeDB()
     offer(db, "u-a", ["d1"], now=NOW)
     offer(db, "u-a", ["d9"], now=NOW + MIN)
-    assert not was_offered(db, "u-a", "d1", now=NOW + 2 * MIN)
+    assert find_offer(db, "u-a", "d1", now=NOW + 2 * MIN) is None
 
 
 # --- picks (ADR-0038) ---------------------------------------------------------

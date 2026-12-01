@@ -250,10 +250,6 @@ def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
     return Offer(scan_id=scan_id)
 
 
-def was_offered(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> bool:
-    return find_offer(db, uid, dog_id, now=now) is not None
-
-
 def set_show_name(db: Any, uid: str, show: bool, *, now: dt.datetime | None = None) -> None:
     """Show or hide [uid]'s display name on the board. Hidden is the default."""
     now = now or dt.datetime.now(dt.UTC)
