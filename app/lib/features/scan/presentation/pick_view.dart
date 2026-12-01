@@ -21,11 +21,18 @@ class _PickView extends ConsumerStatefulWidget {
   ConsumerState<_PickView> createState() => _PickViewState();
 }
 
-/// Set once the first-time note about picks has been read and accepted.
-const kPickNoteSeenKey = 'pickNoteSeen';
+/// Set once [uid] has read and accepted the first-time note about picks. Per
+/// account: someone else's yes on this phone is not theirs.
+String pickNoteSeenKey(String uid) => 'pickNoteSeen.$uid';
+
+/// The vaguest fix a new dog's pin may start at (as on the map's "here").
+const _finePlaceMetres = 100.0;
 
 /// How long "None of these" waits for the server before going on.
 const _noneTimeout = Duration(seconds: 8);
+
+/// How long a saved pick waits for its meet and the tally before the reveal.
+const kMeetTimeout = Duration(seconds: 10);
 
 class _PickViewState extends ConsumerState<_PickView> {
   static const _none = -1;
@@ -33,17 +40,25 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The option tapped: an index, [_none], or null.
   int? _selected;
   bool _busy = false;
-  bool _failed = false;
+
+  /// Why the last try was not saved, as shown above the button.
+  String? _problem;
+
+  /// The round as offered now: a dog that is gone drops out of it.
+  late PickRound _round = widget.round;
 
   /// The answer, once given: [_none] or an index.
   int? _answer;
   bool _recorded = false;
   bool _quotaUsed = false;
+
+  /// The pick was saved on an earlier try, with the opt-in on.
+  bool _taughtBefore = false;
   MeetSlip? _meet;
   PickTally? _tally;
 
-  List<Dog> get _options => widget.round.options;
-  ConfirmationTicket? get _ticket => widget.round.offer.ticket;
+  List<Dog> get _options => _round.options;
+  ConfirmationTicket? get _ticket => _round.offer.ticket;
 
   Future<void> _confirm() async {
     final selected = _selected;
@@ -57,48 +72,107 @@ class _PickViewState extends ConsumerState<_PickView> {
       setState(() => _answer = selected);
       return;
     }
-    if (!await _noteAccepted(dog.name) || !mounted) return;
     setState(() {
       _busy = true;
-      _failed = false;
+      _problem = null;
     });
-    final trainingOk = ref.read(trainingChoiceProvider);
     try {
+      if (!await _noteAccepted(me.uid, dog.name) || !mounted) return;
+      final trainingOk = ref.read(trainingChoiceProvider);
       final repo = ref.read(confirmationRepositoryProvider);
       try {
         await repo.pick(
             uid: me.uid,
             dog: dog,
-            round: widget.round,
+            round: _round,
             ticket: ticket,
             trainingOk: trainingOk);
         _recorded = true;
       } on QuotaUsedUp {
         _quotaUsed = true;
-      }
-      if (_recorded && widget.onConfirmMeet != null) {
-        // The pick is saved; a meet that fails costs only the points.
-        try {
-          _meet = await widget.onConfirmMeet!(dog.id);
-        } on Object {
-          _meet = null;
+      } on AlreadyPicked catch (e) {
+        if (e.dogId != dog.id) {
+          _problem = _alreadySaved(e.dogId);
+          return;
         }
+        // The same dog, saved on an earlier try.
+        _recorded = true;
+        _taughtBefore = e.trainingOk;
       }
-      if (_recorded) await _loadTally(repo, me.uid);
+      if (_recorded && mounted) {
+        await _confirmMeet(dog.id);
+        await _loadTally(repo, me.uid);
+      }
       _answer = selected;
     } on Object {
-      _failed = true;
+      _problem = 'Couldn’t save that. Try again.';
+      if (mounted) await _checkStillThere(dog);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  String _alreadySaved(String? dogId) {
+    if (dogId == null) {
+      return 'This scan is already saved as “None of these”.';
+    }
+    final name =
+        _options.where((d) => d.id == dogId).map((d) => d.name).firstOrNull;
+    return name == null
+        ? 'This scan is already saved as another dog.'
+        : 'This scan is already saved as $name.';
+  }
+
+  /// The pick is saved by now: a meet that fails costs only the points, and
+  /// one that takes long is shown when it comes.
+  Future<void> _confirmMeet(String dogId) async {
+    final confirm = widget.onConfirmMeet;
+    if (confirm == null) return;
+    try {
+      final meet = confirm(dogId);
+      try {
+        _meet = await meet.timeout(kMeetTimeout);
+      } on TimeoutException {
+        meet.then((slip) {
+          if (mounted) setState(() => _meet = slip);
+        }).ignore();
+      }
+    } on Object {
+      _meet = null;
+    }
+  }
+
   Future<void> _loadTally(ConfirmationRepository repo, String uid) async {
     try {
-      _tally = PickTally.of(await repo.myPicks(uid));
+      _tally = PickTally.of(await repo.myPicks(uid).timeout(kMeetTimeout));
     } on Object {
       _tally = null;
     }
+  }
+
+  /// After a pick that was refused: the dog may be gone, or someone else's by
+  /// now. Says so and offers what is true.
+  Future<void> _checkStillThere(Dog dog) async {
+    final Dog? now;
+    try {
+      now = await ref
+          .read(dogRepositoryProvider)
+          .getDog(dog.id)
+          .timeout(_noneTimeout);
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+    if (now != null && isPickable(now)) {
+      final fresh = now;
+      _round = _round.withOptions(
+          [for (final d in _options) d.id == dog.id ? fresh : d]);
+      return;
+    }
+    _round =
+        _round.withOptions([for (final d in _options) if (d.id != dog.id) d]);
+    _selected = null;
+    _problem = '${dog.name} is no longer on Snoutbook.';
   }
 
   Future<void> _confirmNone() async {
@@ -119,7 +193,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     try {
       await ref
           .read(confirmationRepositoryProvider)
-          .pick(uid: me.uid, dog: null, round: widget.round, ticket: ticket)
+          .pick(uid: me.uid, dog: null, round: _round, ticket: ticket)
           .timeout(_noneTimeout);
       _recorded = true;
     } on TimeoutException {
@@ -164,15 +238,19 @@ class _PickViewState extends ConsumerState<_PickView> {
       if (!mounted) return;
       setState(() => _busy = false);
     }
-    final place = widget.round.place;
-    ref.read(addDogPrefillProvider.notifier).set((
+    final place = _round.place;
+    // A pin says "within about 40 m": a vaguer fix than a street may not set
+    // one, and the form asks instead.
+    final fine =
+        place != null && place.accuracyMetres <= _finePlaceMetres ? place : null;
+    ref.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
       photo: widget.photo,
-      cell: place == null || !place.isExact
+      cell: fine == null
           ? null
-          : encodeGeohash(place.lat, place.lon, precision: kPinPrecision),
-      source: place == null
+          : encodeGeohash(fine.lat, fine.lon, precision: kPinPrecision),
+      source: fine == null
           ? null
-          : place.fromPhone
+          : fine.fromPhone
               ? HomeSource.here
               : HomeSource.pin,
       scanId: _recorded ? _ticket?.scanId : null,
@@ -181,11 +259,11 @@ class _PickViewState extends ConsumerState<_PickView> {
   }
 
   /// The first pick explains what it keeps; later ones go straight through.
-  Future<bool> _noteAccepted(String name) async {
+  Future<bool> _noteAccepted(String uid, String name) async {
     SharedPreferences? prefs;
     try {
       prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(kPickNoteSeenKey) == true) return true;
+      if (prefs.getBool(pickNoteSeenKey(uid)) == true) return true;
     } on Object {
       prefs = null;
     }
@@ -196,7 +274,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     );
     if (ok != true) return false;
     try {
-      await prefs?.setBool(kPickNoteSeenKey, true);
+      await prefs?.setBool(pickNoteSeenKey(uid), true);
     } on Object {
       // Seeing the note twice is harmless.
     }
@@ -288,11 +366,11 @@ class _PickViewState extends ConsumerState<_PickView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_failed)
+              if (_problem case final problem?)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpace.xs),
                   child: Text(
-                    'Couldn’t save that. Try again.',
+                    problem,
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: t.redPencil),
                   ),
@@ -335,12 +413,10 @@ class _PickViewState extends ConsumerState<_PickView> {
 
   Widget _tile(int i) {
     final dog = _options[i];
-    final t = context.snout;
-    final theme = Theme.of(context);
-    final area = dog.areaLabel;
+    // No area: on the one dog from elsewhere it would say which that is.
     return _PickTile(
       selected: _selected == i,
-      semanticLabel: area == null ? dog.name : '${dog.name}, $area',
+      semanticLabel: dog.name,
       onTap: _busy ? null : () => setState(() => _selected = i),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -354,23 +430,10 @@ class _PickViewState extends ConsumerState<_PickView> {
           ),
           Padding(
             padding: const EdgeInsets.all(AppSpace.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(dog.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium),
-                if (area != null)
-                  Text(
-                    area,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: t.inkMuted),
-                  ),
-              ],
-            ),
+            child: Text(dog.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium),
           ),
         ],
       ),
@@ -380,7 +443,7 @@ class _PickViewState extends ConsumerState<_PickView> {
   Widget _reveal(BuildContext context, Dog dog) {
     final t = context.snout;
     final theme = Theme.of(context);
-    final offer = widget.round.offer;
+    final offer = _round.offer;
     final same = offer.topDogId == dog.id;
     final big = theme.textTheme.displayLarge;
     return _Reveal(
@@ -414,7 +477,7 @@ class _PickViewState extends ConsumerState<_PickView> {
             beat: beat,
             children: [
               Text(
-                switch ((offer.topDogId, widget.round.topName)) {
+                switch ((offer.topDogId, _round.topName)) {
                   (null, _) => 'Snoutbook had no guess.',
                   _ when same => 'Snoutbook guessed ${dog.name} too.',
                   (_, final name?) => 'Snoutbook guessed $name.',
@@ -437,6 +500,15 @@ class _PickViewState extends ConsumerState<_PickView> {
                 Text(
                   'You’ve picked $kPendingPerDay dogs today, so this one '
                   'isn’t saved.',
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: t.inkMuted),
+                ),
+              ],
+              if (_taughtBefore) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'This pick was already saved, with the photo allowed to '
+                  'teach Snoutbook.',
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: t.inkMuted),
                 ),
@@ -489,7 +561,8 @@ class _PickViewState extends ConsumerState<_PickView> {
     final t = context.snout;
     final theme = Theme.of(context);
     final picked = _answer == _none;
-    final name = widget.round.topName;
+    final unchecked = !picked && !_round.complete;
+    final name = _round.topName;
     return _Reveal(
       builder: (context, beat) => ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.l),
@@ -507,11 +580,23 @@ class _PickViewState extends ConsumerState<_PickView> {
               Semantics(
                 header: true,
                 child: Text(
-                  picked ? 'A dog we don’t know yet' : 'No dogs on file here',
+                  picked
+                      ? 'A dog we don’t know yet'
+                      : unchecked
+                          ? 'We couldn’t check the dogs here'
+                          : 'No dogs on file here',
                   style: theme.textTheme.headlineMedium,
                 ),
               ),
               const SizedBox(height: AppSpace.xs),
+              if (_problem case final problem?) ...[
+                Text(
+                  problem,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: t.redPencil),
+                ),
+                const SizedBox(height: AppSpace.xs),
+              ],
               if (picked) ...[
                 Text(
                   name == null
@@ -522,8 +607,11 @@ class _PickViewState extends ConsumerState<_PickView> {
                 const SizedBox(height: AppSpace.xs),
               ],
               Text(
-                'Register this dog so they’re recognised next time. Your '
-                'photo is already added.',
+                unchecked
+                    ? 'This dog may already be on Snoutbook. Scan again, or '
+                        'register them if you’re sure they’re new.'
+                    : 'Register this dog so they’re recognised next time. '
+                        'Your photo is already added.',
                 style:
                     theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted),
               ),

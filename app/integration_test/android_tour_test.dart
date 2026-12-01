@@ -332,7 +332,7 @@ void main() {
 
     // Pick the dog (ADR-0038), past its first-time note.
     await (await SharedPreferences.getInstance())
-        .setBool(kPickNoteSeenKey, true);
+        .setBool(pickNoteSeenKey(_me.uid), true);
     Finder option(String name) => find.byWidgetPredicate((w) =>
         w is Semantics && (w.properties.label ?? '').startsWith(name));
     await tester.pumpWidget(_pick());

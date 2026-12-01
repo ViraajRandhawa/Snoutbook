@@ -42,6 +42,7 @@ List<String> _rank({
   double accuracy = 0,
   List<MapPin>? pinList,
   Map<String, DateTime> metAt = const {},
+  String seed = 'scan1',
 }) {
   final all = dogs ?? [for (final id in pins.keys) _dog(id)];
   return [
@@ -55,6 +56,7 @@ List<String> _rank({
       band: band,
       uid: 'me',
       now: _now,
+      seed: seed,
       here: here,
       accuracyMetres: accuracy,
       pins: pinList ?? [for (final e in pins.entries) _pin(e.key, e.value)],
@@ -64,38 +66,147 @@ List<String> _rank({
   ];
 }
 
+/// Which of [pins] gets the one place that five dogs right here leave.
+String _lastSlot({
+  required Map<String, double> pins,
+  Map<String, double?> scores = const {},
+  Map<String, DateTime> metAt = const {},
+  List<MapPin>? pinList,
+}) {
+  final here = {for (var i = 0; i < 5; i++) 'here$i': 0.0};
+  final all = {...here, ...pins};
+  return _rank(
+    pins: all,
+    dogs: [for (final id in all.keys) _dog(id)],
+    scores: {
+      for (final id in pins.keys) id: scores[id],
+      for (final id in here.keys) id: 1.0,
+    },
+    metAt: metAt,
+    pinList: pinList == null
+        ? null
+        : [...pinList, for (final id in here.keys) _pin(id, 0)],
+  ).singleWhere(pins.containsKey);
+}
+
 void main() {
-  test('nearest pin first', () {
-    expect(_rank(pins: {'far': 900, 'near': 60, 'mid': 300}),
-        ['near', 'mid', 'far']);
+  test('the nearest get in', () {
+    expect(_rank(pins: {for (var i = 0; i < 9; i++) 'd$i': 60.0 + 100 * i}),
+        unorderedEquals(['d0', 'd1', 'd2', 'd3', 'd4', 'd5']));
   });
 
   test('a perfect visual score does not beat being clearly nearer', () {
     expect(
-      _rank(pins: {'lookalike': 900, 'near': 60},
+      _lastSlot(pins: {'lookalike': 900, 'near': 60},
           scores: {'lookalike': 0.99, 'near': 0.4}),
-      ['near', 'lookalike'],
+      'near',
     );
   });
 
   test('every nudge together is still below 400 m versus 60 m', () {
     expect(
-      _rank(
+      _lastSlot(
         pins: {'loved': 400, 'near': 60},
         scores: {'loved': 1, 'near': 0},
         metAt: {'loved': _now},
-      ).first,
+      ),
       'near',
     );
   });
 
-  test('the visual score orders dogs that live side by side', () {
-    expect(_rank(pins: {'a': 100, 'b': 100}, scores: {'a': 0.5, 'b': 0.85}),
-        ['b', 'a']);
+  test('the visual score decides between dogs that live side by side', () {
+    expect(_lastSlot(pins: {'a': 100, 'b': 100}, scores: {'a': 0.5, 'b': 0.85}),
+        'b');
   });
 
   test('a dog you met recently goes ahead of an equal one', () {
-    expect(_rank(pins: {'a': 100, 'b': 100}, metAt: {'b': _now}), ['b', 'a']);
+    expect(_lastSlot(pins: {'a': 100, 'b': 100}, metAt: {'b': _now}), 'b');
+  });
+
+  group('the shown order', () {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+    test('is the same whatever the scores, distances and meets are', () {
+      List<String> order(int turn, {bool met = false, bool scored = true}) =>
+          _rank(
+            seed: 'scan1',
+            pins: {
+              for (var i = 0; i < 6; i++)
+                ids[(i + turn) % 6]: 40.0 + 200 * i,
+            },
+            scores: {
+              for (var i = 0; i < 6; i++)
+                ids[(i + 2 * turn) % 6]: scored ? 0.3 + i / 10 : null,
+            },
+            metAt: {if (met) ids[turn]: _now},
+          );
+      final first = order(0);
+      expect(first, unorderedEquals(ids));
+      for (var turn = 0; turn < 6; turn++) {
+        expect(order(turn), first);
+        expect(order(turn, met: true, scored: false), first);
+      }
+    });
+
+    test('is the same for dogs all at 0 m, whoever looks most alike', () {
+      List<String> order(String alike) => _rank(
+            seed: 'scan1',
+            pins: {for (final id in ids) id: 0},
+            scores: {for (final id in ids) id: id == alike ? 0.95 : 0.4},
+          );
+      expect({for (final id in ids) order(id).join()}, hasLength(1));
+    });
+
+    test('changes from scan to scan', () {
+      expect({
+        for (var i = 0; i < 20; i++)
+          _rank(seed: 'scan$i', pins: {for (final id in ids) id: 0}).join(),
+      }.length, greaterThan(5));
+    });
+
+    test('does not say which dog came from elsewhere', () {
+      final places = [
+        for (var i = 0; i < 60; i++)
+          _rank(
+            seed: 'scan$i',
+            pins: {for (final id in ids) id: 50},
+            candidates: [ScanCandidate(dog: _dog('elsewhere'), score: 0.9)],
+            band: ScanBand.high,
+          ).indexOf('elsewhere'),
+      ];
+      expect(places.toSet(), {0, 1, 2, 3, 4, 5});
+    });
+  });
+
+  test('a dog whose person is gone is never offered', () {
+    final gone = _dog('gone', owner: '');
+    final row = ScanCandidate(dog: gone, score: 0.9);
+    expect(_rank(pins: {'gone': 20, 'ok': 100}, dogs: [gone, _dog('ok')]),
+        ['ok']);
+    expect(
+      _rank(pins: {'ok': 100}, candidates: [row], band: ScanBand.high),
+      ['ok'],
+    );
+    expect(
+      _rank(
+        pins: const {},
+        dogs: const [],
+        here: null,
+        candidates: [row, ScanCandidate(dog: _dog('ok'), score: 0.5)],
+      ),
+      ['ok'],
+    );
+  });
+
+  test('the sure dog is the service\'s first row or nobody', () {
+    expect(
+      _rank(
+        pins: {'ok': 100},
+        candidates: [ScanCandidate(dog: _dog('second'), score: 0.6, rank: 1)],
+        band: ScanBand.high,
+      ),
+      ['ok'],
+    );
   });
 
   test('at most six, and none beyond the radius', () {
@@ -144,17 +255,18 @@ void main() {
         _dog('mine', owner: 'me'),
         _dog('theirs'),
       ]),
-      ['street', 'mine'],
+      unorderedEquals(['street', 'mine']),
     );
   });
 
-  test('a sure dog from elsewhere takes the last slot, once', () {
+  test('a sure dog from elsewhere takes one slot, once', () {
     final elsewhere = ScanCandidate(dog: _dog('elsewhere'), score: 0.9);
     final pins = {for (var i = 0; i < 8; i++) 'd$i': 50.0 * (i + 1)};
     final ids = _rank(
         pins: pins, candidates: [elsewhere], band: ScanBand.high);
     expect(ids, hasLength(kMaxPickOptions));
-    expect(ids.last, 'elsewhere');
+    expect(ids.where((id) => id == 'elsewhere'), hasLength(1));
+    expect(ids, containsAll(['d0', 'd1', 'd2', 'd3', 'd4']));
     expect(_rank(pins: pins, candidates: [elsewhere], band: ScanBand.mid),
         isNot(contains('elsewhere')));
   });
@@ -163,19 +275,18 @@ void main() {
     final near = ScanCandidate(dog: _dog('b'), score: 0.95);
     expect(
       _rank(pins: {'a': 20, 'b': 600}, candidates: [near], band: ScanBand.high),
-      ['a', 'b'],
+      unorderedEquals(['a', 'b']),
     );
   });
 
   test('an old wide pin counts from its edge, not its centre', () {
     final wide = _pin('wide', 0, precision: kLegacyPetPinPrecision);
     expect(
-      _rank(
-        pins: const {},
-        dogs: [_dog('wide'), _dog('near')],
+      _lastSlot(
+        pins: {'wide': 0, 'near': 0},
         pinList: [_pin('near', 150), wide],
       ),
-      ['wide', 'near'],
+      'wide',
     );
   });
 
@@ -183,19 +294,35 @@ void main() {
     expect(_rank(pins: {'a': 2300}, accuracy: 500), ['a']);
   });
 
-  test('no place: the candidates, in an order that is not their ranking', () {
+  test('no place: the first six candidates, and no order that is their ranking', () {
+    expect(
+      {
+        for (var i = 0; i < 30; i++)
+          _rank(
+            seed: 'scan$i',
+            pins: const {},
+            here: null,
+            dogs: const [],
+            candidates: [
+              for (var d = 0; d < 8; d++)
+                ScanCandidate(dog: _dog('d$d'), score: 0.9 - d / 10, rank: d),
+            ],
+            band: ScanBand.high,
+          ).indexOf('d0'),
+      },
+      {0, 1, 2, 3, 4, 5},
+    );
     expect(
       _rank(
         pins: const {},
         here: null,
         dogs: const [],
         candidates: [
-          ScanCandidate(dog: _dog('z'), score: 0.9),
-          ScanCandidate(dog: _dog('a'), score: 0.7),
+          for (var d = 0; d < 8; d++)
+            ScanCandidate(dog: _dog('d$d'), score: 0.9 - d / 10, rank: d),
         ],
-        band: ScanBand.high,
       ),
-      ['a', 'z'],
+      unorderedEquals(['d0', 'd1', 'd2', 'd3', 'd4', 'd5']),
     );
   });
 }

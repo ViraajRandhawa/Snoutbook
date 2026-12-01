@@ -11,8 +11,8 @@ import '../../../data/scan/scan_result.dart';
 import '../../auth/application/auth_controller.dart';
 
 /// "Is this Fofo? Yes / No" under the top row of a scan (ADR-0036 §6). Asked
-/// once per scan. An owner's "yes" teaches the matcher at once; anyone else's
-/// is sent to Snoutbook for review. On an unsure camera scan, "yes" is also the meet
+/// once per scan. No answer here
+/// teaches Snoutbook (ADR-0040); a "yes" about someone else's dog is reviewed. On an unsure camera scan, "yes" is also the meet
 /// (ADR-0031), so [onConfirmMeet] runs with it.
 class ConfirmPrompt extends ConsumerStatefulWidget {
   const ConfirmPrompt({
@@ -84,7 +84,7 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
       final text = !yes
           ? 'Thanks for telling us.'
           : dog.registeredBy == me.uid
-              ? 'Thanks. ${dog.name} will be easier to recognise.'
+              ? 'Thanks.'
               : 'Thanks. Sent for review.';
       _answered[widget.ticket.scanId] = _Answer(text, meet);
     } on Object {
@@ -194,10 +194,9 @@ class ConfirmNote extends StatelessWidget {
         Text('Before you say yes', style: text.headlineMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'We keep this crop of the dog so Snoutbook recognises $name better. '
-          'If $name isn’t yours, Snoutbook reviews it first, and '
-          '$name’s owner never sees who sent it. '
-          'It’s never sold or used for ads.',
+          'We keep this crop of the dog until Snoutbook has checked it, and '
+          'don’t use it to teach Snoutbook. $name’s owner never sees who sent '
+          'it. It’s never sold or used for ads.',
           style: text.bodyMedium?.copyWith(color: t.inkMuted),
         ),
         const SizedBox(height: AppSpace.l),

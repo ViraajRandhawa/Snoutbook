@@ -110,14 +110,15 @@ void main() {
       };
       expect(write(item(), true), {...approved, 'crop': 'gone'});
       expect(write(item(opted: true), true), approved);
-      expect(write(item(pick: false), true), approved);
+      expect(write(item(pick: false), true), {...approved, 'crop': 'gone'});
       for (final c in [item(), item(opted: true), item(pick: false)]) {
         expect(write(c, false),
             {...approved, 'status': 'rejected', 'crop': 'gone'});
       }
       expect(item().mayTeach, isFalse);
       expect(item(opted: true).mayTeach, isTrue);
-      expect(item(pick: false).mayTeach, isTrue);
+      expect(item(pick: false).mayTeach, isFalse,
+          reason: 'a plain yes is not a yes to teaching');
     });
 
     test('an area-only dog repeats its area row: no rank, no score', () {
@@ -137,6 +138,22 @@ void main() {
       expect(scan['score'], 0.7);
       expect(scan['rank'], 2);
       expect(scan['breedAgreement'], 0.5);
+    });
+
+    test('a row of a dog this phone did not hold is repeated all the same', () {
+      final round = PickRound(
+        offer: PickOffer(
+          area: const {'near': (score: 0.1, breedAgreement: null)},
+          rows: const {'near': (score: 0.6, rank: 3, breedAgreement: 0.4)},
+          candidates: const [],
+          modelId: 'm1',
+          ticket: _ticket,
+        ),
+        options: [_near],
+      );
+      final scan = _create(_near, round: round)['scan']! as Map;
+      expect((scan['score'], scan['rank'], scan['breedAgreement']),
+          (0.6, 3, 0.4));
     });
 
     test('the pick holds counts and the guess, and no id merely shown', () {
@@ -175,6 +192,83 @@ void main() {
       expect((c['pick']! as Map).keys.toSet(), {
         'shownCount', 'topDogId', 'topScore', 'modelId', 'appVersion', //
       });
+    });
+  });
+
+  group('a pick whose answer got lost', () {
+    final denied =
+        FirebaseException(plugin: 'firestore', code: 'permission-denied');
+    const mine = {'answer': 'yes', 'dogId': 'near'};
+    var reads = 0;
+
+    Future<void> settle({
+      required Map<String, Object?> data,
+      Object? error,
+      Map<String, dynamic>? stored,
+      bool readFails = false,
+    }) {
+      reads = 0;
+      return settlePick(
+        data: data,
+        write: () async {
+          if (error != null) throw error;
+        },
+        readStored: () async {
+          reads++;
+          if (readFails) throw denied;
+          return stored;
+        },
+      );
+    }
+
+    test('a pick that goes through reads nothing', () async {
+      await settle(data: mine);
+      expect(reads, 0);
+    });
+
+    test('the same pick is already there: it counts as recorded', () async {
+      await settle(data: mine, error: denied, stored: {...mine, 'x': 1});
+      await settle(
+          data: mine, error: const QuotaUsedUp(), stored: {...mine});
+      expect(reads, 1);
+    });
+
+    test('another dog, or none, is there: says which', () async {
+      for (final (stored, dogId) in [
+        ({'answer': 'yes', 'dogId': 'seen'}, 'seen'),
+        ({'answer': 'none'}, null),
+      ]) {
+        await expectLater(
+          settle(data: mine, error: denied, stored: stored),
+          throwsA(isA<AlreadyPicked>()
+              .having((e) => e.dogId, 'dogId', dogId)
+              .having((e) => e.trainingOk, 'trainingOk', isFalse)),
+        );
+      }
+    });
+
+    test('the same dog with another opt-in: says what is stored', () async {
+      await expectLater(
+        settle(
+            data: mine, error: denied, stored: {...mine, 'trainingOk': true}),
+        throwsA(isA<AlreadyPicked>()
+            .having((e) => e.dogId, 'dogId', 'near')
+            .having((e) => e.trainingOk, 'trainingOk', isTrue)),
+      );
+    });
+
+    test('nothing there, or no reading it: the first error stands', () async {
+      await expectLater(settle(data: mine, error: denied), throwsA(denied));
+      await expectLater(settle(data: mine, error: denied, readFails: true),
+          throwsA(denied));
+      await expectLater(settle(data: mine, error: const QuotaUsedUp()),
+          throwsA(isA<QuotaUsedUp>()));
+    });
+
+    test('any other error is not looked into', () async {
+      await expectLater(settle(data: mine, error: StateError('offline')),
+          throwsStateError);
+      expect(reads, 0);
     });
   });
 

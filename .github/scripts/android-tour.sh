@@ -33,13 +33,24 @@ timeout --foreground 25m flutter drive --driver=test_driver/android_tour.dart \
   case "$line" in
     *"TOUR:SHOT "*)
       name=${line##*TOUR:SHOT }; name=${name//[^A-Za-z0-9_-]/}
-      adb exec-out screencap -p > "$OUT/$name.png" && echo "tour: shot $name" ;;
-    *"TOUR:NIGHT on"*) adb shell cmd uimode night yes ;;
-    *"TOUR:NIGHT off"*) adb shell cmd uimode night no ;;
-    *"TOUR:BACK"*) adb shell input keyevent 4 ;;
+      adb exec-out screencap -p </dev/null > "$OUT/$name.png" && echo "tour: shot $name" ;;
+    *"TOUR:NIGHT on"*) adb shell cmd uimode night yes </dev/null ;;
+    *"TOUR:NIGHT off"*) adb shell cmd uimode night no </dev/null ;;
+    *"TOUR:BACK"*) adb shell input keyevent 4 </dev/null ;;
   esac
 done
 rc=${PIPESTATUS[0]}
+# A picture that was asked for and never came is a failed tour: without this,
+# a swallowed request looks like a pass.
+missing=
+while IFS= read -r line; do
+  name=${line##*TOUR:SHOT }; name=${name//[^A-Za-z0-9_-]/}
+  [ -s "$OUT/$name.png" ] || missing="$missing $name"
+done < <(grep -a 'TOUR:SHOT ' "$OUT/drive.log")
+if [ -n "$missing" ]; then
+  echo "::error::tour pictures missing or empty:$missing"
+  [ "$rc" -ne 0 ] || rc=1
+fi
 [ "$rc" -eq 124 ] && echo "::error::flutter drive did not finish in 25 minutes"
 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
 ls -la "$OUT"

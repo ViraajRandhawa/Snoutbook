@@ -11,6 +11,7 @@ import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
+import '../../auth/application/auth_controller.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
 /// the real `/v1/analyze` call behind it — the wizard already has the call
@@ -457,19 +458,41 @@ final registerWizardProvider =
 
 /// What a scan that was none of the dogs on file starts Add dog with: its
 /// photo, where the dog was seen, and the scan to link to the new dog
-/// (ADR-0038). Setting it starts a fresh draft.
-typedef AddDogPrefill = ({
-  Uint8List photo,
-  String? cell,
-  String? source,
-  String? scanId,
-});
+/// (ADR-0038). Setting it starts a fresh draft, also when nothing in it
+/// differs from the last one: each is only equal to itself.
+class AddDogPrefill {
+  const AddDogPrefill({
+    required this.photo,
+    this.cell,
+    this.source,
+    this.scanId,
+  });
+
+  final Uint8List photo;
+  final String? cell;
+  final String? source;
+  final String? scanId;
+}
 
 class AddDogPrefillNotifier extends Notifier<AddDogPrefill?> {
-  @override
-  AddDogPrefill? build() => null;
+  String? _uid;
+  AddDogPrefill? _value;
 
-  void set(AddDogPrefill? value) => state = value;
+  /// Belongs to the person who scanned: gone when they sign out, and never
+  /// the next person's.
+  @override
+  AddDogPrefill? build() {
+    final (loading, uid) = ref.watch(
+        authControllerProvider.select((a) => (a.isLoading, a.value?.uid)));
+    // While signing in or out nobody has left yet.
+    if (!loading) {
+      if (_uid != null && uid != _uid) _value = null;
+      _uid = uid;
+    }
+    return _value;
+  }
+
+  void set(AddDogPrefill? value) => state = _value = value;
 }
 
 final addDogPrefillProvider =

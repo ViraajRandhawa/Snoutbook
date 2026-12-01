@@ -17,11 +17,13 @@ import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
+import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
+import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
 

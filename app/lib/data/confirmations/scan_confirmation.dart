@@ -44,9 +44,9 @@ class ScanConfirmation {
   /// Whether this came from the pick screen (ADR-0038).
   final bool isPick;
 
-  /// Whether the photo may teach Snoutbook once approved. An answer that was
-  /// not a pick always may (ADR-0036); a pick only with the opt-in (ADR-0039).
-  bool get mayTeach => !isPick || trainingOk;
+  /// Whether the photo may teach Snoutbook once approved: no photo without the
+  /// opt-in does, whatever kind of answer it came with (ADR-0040).
+  bool get mayTeach => trainingOk;
 
   static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
@@ -119,7 +119,8 @@ abstract class ConfirmationRepository {
 
   /// Records the dog picked from [round], or with [dog] null that it was none
   /// of them (ADR-0038). [trainingOk] is the person's opt-in to the photo
-  /// teaching Snoutbook. Throws like [answer], or [QuotaUsedUp].
+  /// teaching Snoutbook. Throws like [answer], or [QuotaUsedUp], or
+  /// [AlreadyPicked]; a pick that was already saved just as it is now succeeds.
   Future<void> pick({
     required String uid,
     required Dog? dog,
@@ -235,7 +236,13 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
       trainingOk: trainingOk,
       createdAt: FieldValue.serverTimestamp(),
     );
-    return dog == null ? doc.set(data) : _createPending(doc, data, uid);
+    return settlePick(
+      data: data,
+      write: () =>
+          dog == null ? doc.set(data) : _createPending(doc, data, uid),
+      readStored: () async =>
+          (await doc.get(const GetOptions(source: Source.server))).data(),
+    );
   }
 
   @override
@@ -270,7 +277,9 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
           .snapshots()
           .map((s) => s.docs
               .map(ScanConfirmation.fromDoc)
-              .where((c) => c.mayTeach)
+              // Photos kept from before the opt-in stay listed, so their
+              // owner can still remove them.
+              .where((c) => c.mayTeach || c.crop != null)
               .toList());
 
   @override
@@ -349,7 +358,7 @@ Query<Map<String, dynamic>> learnedQuery(
 
 /// The write that settles [item]. A photo that will not teach Snoutbook has
 /// served its purpose, so its crop goes with it: on a rejection, and on
-/// approving a pick without the opt-in (ADR-0039; the rules insist).
+/// approving an answer without the opt-in (ADR-0040; the rules insist).
 Map<String, Object?> reviewUpdate({
   required ScanConfirmation item,
   required String uid,
@@ -409,9 +418,7 @@ Map<String, Object?> pickCreate({
   bool trainingOk = false,
 }) {
   final offer = round.offer;
-  final row = dog == null
-      ? null
-      : offer.candidates.where((c) => c.dog.id == dog.id).firstOrNull;
+  final row = dog == null ? null : offer.rowOf(dog.id);
   final area = dog == null ? null : offer.area[dog.id];
   // A "top" the app can't name both halves of is no guess at all.
   final top = offer.topScore == null ? null : offer.topDogId;
@@ -447,6 +454,46 @@ Map<String, Object?> pickCreate({
     },
     'createdAt': createdAt,
   };
+}
+
+/// Runs the [write] of a pick. A create whose reply got lost is refused when it
+/// is tried again, because the document is there: then what [readStored] finds
+/// decides. The same pick counts as saved; another one is [AlreadyPicked].
+Future<void> settlePick({
+  required Map<String, Object?> data,
+  required Future<void> Function() write,
+  required Future<Map<String, dynamic>?> Function() readStored,
+}) async {
+  try {
+    await write();
+  } on Object catch (e) {
+    final refused =
+        e is FirebaseException && e.code == 'permission-denied';
+    if (!refused && e is! QuotaUsedUp) rethrow;
+    Map<String, dynamic>? stored;
+    try {
+      stored = await readStored();
+    } on Object {
+      // Nothing there (the rules refuse that read too), or no connection.
+    }
+    if (stored == null) rethrow;
+    final taught = parseTrainingOk(stored);
+    final same = stored['answer'] == data['answer'] &&
+        stored['dogId'] == data['dogId'];
+    if (!same || taught != (data['trainingOk'] == true)) {
+      throw AlreadyPicked(
+          dogId: stored['dogId'] as String?, trainingOk: taught);
+    }
+  }
+}
+
+/// This scan is already saved, not as it was just picked: with [dogId] (null
+/// for "none of these") and the opt-in as [trainingOk].
+class AlreadyPicked implements Exception {
+  const AlreadyPicked({required this.dogId, required this.trainingOk});
+
+  final String? dogId;
+  final bool trainingOk;
 }
 
 /// How many of a person's latest picks the tally looks at.

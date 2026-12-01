@@ -583,6 +583,18 @@ class AiClient {
                   breedAgreement: (e['breedAgreement'] as num?)?.toDouble(),
                 ),
       },
+      areaKnown: area is List,
+      areaTruncated: match['areaTruncated'] == true,
+      rows: {
+        for (final (i, e) in rawCandidates.indexed)
+          if (e is Map<String, dynamic>)
+            if (e['dogId'] case final String id)
+              id: (
+                score: (e['score'] as num?)?.toDouble(),
+                rank: i,
+                breedAgreement: (e['breedAgreement'] as num?)?.toDouble(),
+              ),
+      },
       candidates: [
         for (final (i, e) in rawCandidates.indexed)
           if (e is Map<String, dynamic>)

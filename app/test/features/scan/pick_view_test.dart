@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/scan/application/training_choice.dart';
@@ -26,10 +28,10 @@ import '../../fakes/fake_confirmation_repository.dart';
 final _photo = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
 
-Dog _dog(String id, String name) => Dog(
+Dog _dog(String id, String name, {String status = 'active'}) => Dog(
       id: id,
       name: name,
-      status: 'active',
+      status: status,
       sex: 'male',
       ageBand: 'adult',
       earNotch: 'yes',
@@ -47,6 +49,7 @@ PickRound _round({
   String? top = 'b',
   bool ticket = true,
   ScanPlace? place,
+  bool complete = true,
 }) =>
     PickRound(
       offer: PickOffer(
@@ -70,17 +73,32 @@ PickRound _round({
       options: options ?? [_bruno, _sheru],
       topName: top == null ? null : 'Bruno',
       place: place,
+      complete: complete,
     );
+
+/// What Snoutbook has on file now. An id that isn't there is gone.
+class _Dogs implements DogRepository {
+  final now = {'b': _bruno, 's': _sheru};
+
+  @override
+  Future<Dog?> getDog(String dogId) async => now[dogId];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
 
 void main() {
   late FakeConfirmationRepository repo;
   late ProviderContainer container;
   late List<String> met;
+  late _Dogs dogs;
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({'pickNoteSeen': true});
+    SharedPreferences.setMockInitialValues({pickNoteSeenKey('me'): true});
     repo = FakeConfirmationRepository();
     met = [];
+    dogs = _Dogs();
   });
 
   Future<void> show(
@@ -88,6 +106,7 @@ void main() {
     PickRound round, {
     bool camera = true,
     double textScale = 1,
+    Future<MeetSlip?>? meet,
   }) async {
     tester.view
       ..devicePixelRatio = 3
@@ -104,6 +123,7 @@ void main() {
             onConfirmMeet: camera
                 ? (id) async {
                     met.add(id);
+                    if (meet != null) return meet;
                     return MeetSlip(dogId: id, points: 10, first: false);
                   }
                 : null,
@@ -122,6 +142,7 @@ void main() {
         )),
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
         confirmationRepositoryProvider.overrideWithValue(repo),
+        dogRepositoryProvider.overrideWithValue(dogs),
       ],
       child: MaterialApp.router(
         theme: buildDarkTheme(),
@@ -138,10 +159,8 @@ void main() {
         tester.element(find.byType(ScanResultView)));
   }
 
-  Finder option(String name) => find.byWidgetPredicate((w) =>
-      w is Semantics &&
-      (w.properties.label == name ||
-          w.properties.label == '$name, Besant Nagar'));
+  Finder option(String name) => find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == name);
 
   Future<void> pick(WidgetTester tester, String name, String button) async {
     await tester.tap(option(name));
@@ -164,6 +183,162 @@ void main() {
     final button =
         tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Pick a dog'));
     expect(button.onPressed, isNull);
+  });
+
+  testWidgets('no area on the dogs: it would single out one from elsewhere',
+      (tester) async {
+    await show(tester, _round());
+    expect(find.textContaining('Besant Nagar'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Besant Nagar')), findsNothing);
+  });
+
+  testWidgets('tapping twice asks once and saves once', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await show(tester, _round());
+    await tester.tap(option('Bruno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('It’s Bruno'));
+    await tester.tap(find.text('It’s Bruno'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(PickNote), findsOneWidget);
+    await tester.tap(find.text('Yes, it’s Bruno'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PickNote), findsNothing);
+    expect(repo.picks, hasLength(1));
+    expect(met, ['b']);
+  });
+
+  testWidgets('someone else on this phone read the note, not me',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {pickNoteSeenKey('other'): true, 'pickNoteSeen': true});
+    await show(tester, _round());
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(find.byType(PickNote), findsOneWidget);
+    expect(repo.picks, isEmpty);
+  });
+
+  testWidgets('saved on an earlier try: goes on to the meet', (tester) async {
+    repo.pickError = const AlreadyPicked(dogId: 'b', trainingOk: true);
+    await show(tester, _round());
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(met, ['b']);
+    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('This pick was already saved'), findsOneWidget);
+  });
+
+  testWidgets('saved as another dog on an earlier try: says which, no meet',
+      (tester) async {
+    repo.pickError = const AlreadyPicked(dogId: 's', trainingOk: false);
+    await show(tester, _round());
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(find.text('This scan is already saved as Sheru.'), findsOneWidget);
+    expect(find.text('Which dog is this?'), findsOneWidget);
+    expect(met, isEmpty);
+  });
+
+  testWidgets('saved as none on an earlier try: says so', (tester) async {
+    repo.pickError = const AlreadyPicked(dogId: null, trainingOk: false);
+    await show(tester, _round());
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(find.text('This scan is already saved as “None of these”.'),
+        findsOneWidget);
+    expect(met, isEmpty);
+  });
+
+  testWidgets('a meet that takes too long does not hold up the saved pick',
+      (tester) async {
+    final meet = Completer<MeetSlip?>();
+    await show(tester, _round(), meet: meet.future);
+    await tester.tap(option('Bruno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('It’s Bruno'));
+    await tester.pump();
+    await tester.pump(kMeetTimeout + const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(repo.picks, hasLength(1));
+    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.byType(MeetSlipCard), findsNothing);
+
+    meet.complete(const MeetSlip(dogId: 'b', points: 10, first: false));
+    await tester.pumpAndSettle();
+    expect(find.byType(MeetSlipCard), findsOneWidget);
+  });
+
+  testWidgets('a meet that fails late stays quiet', (tester) async {
+    final meet = Completer<MeetSlip?>();
+    await show(tester, _round(), meet: meet.future);
+    await tester.tap(option('Bruno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('It’s Bruno'));
+    await tester.pump();
+    await tester.pump(kMeetTimeout + const Duration(seconds: 1));
+    meet.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+  });
+
+  for (final (what, now) in [
+    ('deleted', null),
+    ('archived', _dog('b', 'Bruno', status: 'archived')),
+  ]) {
+    testWidgets('a dog $what since the scan is said to be gone and drops out',
+        (tester) async {
+      repo.pickError = StateError('permission-denied');
+      if (now == null) {
+        dogs.now.remove('b');
+      } else {
+        dogs.now['b'] = now;
+      }
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(find.text('Bruno is no longer on Snoutbook.'), findsOneWidget);
+      expect(option('Bruno'), findsNothing);
+      expect(option('Sheru'), findsOneWidget);
+      expect(
+          tester
+              .widget<FilledButton>(
+                  find.widgetWithText(FilledButton, 'Pick a dog'))
+              .onPressed,
+          isNull);
+
+      repo.pickError = null;
+      await pick(tester, 'Sheru', 'It’s Sheru');
+      expect(repo.picks.single.dogId, 's');
+    });
+  }
+
+  testWidgets('the only dog is gone: says so above Add dog', (tester) async {
+    repo.pickError = StateError('permission-denied');
+    dogs.now.remove('b');
+    await show(tester, _round(options: [_bruno]));
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(find.text('Bruno is no longer on Snoutbook.'), findsOneWidget);
+    expect(find.text('Register this dog'), findsOneWidget);
+  });
+
+  testWidgets('dogs that could not be read do not look like no dogs',
+      (tester) async {
+    await show(tester, _round(options: const [], complete: false));
+    expect(find.text('We couldn’t check the dogs here'), findsOneWidget);
+    expect(find.text('No dogs on file here'), findsNothing);
+    expect(find.textContaining('may already be on Snoutbook'), findsOneWidget);
+  });
+
+  testWidgets('a fix vaguer than a street sets no pin', (tester) async {
+    await show(
+      tester,
+      _round(
+        options: const [],
+        place: const ScanPlace(
+            lat: 12.97, lon: 77.59, accuracyMetres: 300, fromPhone: true),
+      ),
+    );
+    await tester.tap(find.text('Register this dog'));
+    await tester.pumpAndSettle();
+    final prefill = container.read(addDogPrefillProvider)!;
+    expect(prefill.cell, isNull);
+    expect(prefill.source, isNull);
   });
 
   testWidgets('the same dog: saved, met, and the reveal agrees',
@@ -250,7 +425,7 @@ void main() {
     await tester.tap(find.text('Yes, it’s Bruno'));
     await tester.pumpAndSettle();
     expect(repo.picks, hasLength(1));
-    expect((await SharedPreferences.getInstance()).getBool(kPickNoteSeenKey),
+    expect((await SharedPreferences.getInstance()).getBool(pickNoteSeenKey('me')),
         isTrue);
   });
 
@@ -323,7 +498,7 @@ void main() {
     testWidgets('remembered from last time, and turned off again',
         (tester) async {
       SharedPreferences.setMockInitialValues(
-          {'pickNoteSeen': true, trainingChoiceKey('me'): true});
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): true});
       await show(tester, _round());
       expect(checked(tester), isTrue);
       await tester.tap(find.byType(CheckboxListTile));
@@ -337,7 +512,7 @@ void main() {
     testWidgets('someone else\'s yes on this phone is not mine',
         (tester) async {
       SharedPreferences.setMockInitialValues(
-          {'pickNoteSeen': true, trainingChoiceKey('other'): true});
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('other'): true});
       await show(tester, _round());
       expect(checked(tester), isFalse);
     });

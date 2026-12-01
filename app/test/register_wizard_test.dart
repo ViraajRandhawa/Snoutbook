@@ -429,7 +429,7 @@ void main() {
     test('a scan that was none of them starts the form and is linked once',
         () async {
       final photo = _fakePhoto(3);
-      container.read(addDogPrefillProvider.notifier).set((
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
         photo: photo,
         cell: 'tdr1v9qp',
         source: HomeSource.here,
@@ -465,9 +465,35 @@ void main() {
       expect(confirmations.linked, hasLength(1));
     });
 
+    test('a scan belongs to the person who made it', () async {
+      final auth = container.read(authControllerProvider.notifier);
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      await auth.signOut();
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+      expect(container.read(registerWizardProvider).homeCell, isNull);
+    });
+
+    test('the same scan again still starts a fresh form', () async {
+      final photo = _fakePhoto(3);
+      AddDogPrefill prefill() => AddDogPrefill(photo: photo, scanId: 'scan1');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      container.read(registerWizardProvider.notifier).setName('Fofo');
+      expect(container.read(registerWizardProvider).name, 'Fofo');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      final again = container.read(registerWizardProvider);
+      expect(again.name, '');
+      expect(again.bodyPhotos.single, same(photo));
+    });
+
     test('a scan whose photo was taken out of the form is not linked',
         () async {
-      container.read(addDogPrefillProvider.notifier).set((
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
         photo: _fakePhoto(3),
         cell: null,
         source: null,

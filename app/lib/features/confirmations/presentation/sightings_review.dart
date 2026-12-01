@@ -273,7 +273,7 @@ class LearnedPhotosSection extends ConsumerWidget {
               style: text.labelSmall?.copyWith(color: t.inkMuted)),
           const SizedBox(height: 6),
           Text(
-            'Your confirmed scans that help Snoutbook recognise ${dog.name}.',
+            'Photos from your scans that Snoutbook keeps for ${dog.name}.',
             style: text.bodySmall?.copyWith(color: t.inkMuted),
           ),
           const SizedBox(height: AppSpace.s),

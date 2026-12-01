@@ -36,6 +36,7 @@ class PickInputs {
     required this.band,
     required this.uid,
     required this.now,
+    this.seed = '',
     this.here,
     this.accuracyMetres = 0,
     this.pins = const [],
@@ -55,6 +56,9 @@ class PickInputs {
   final String? uid;
   final DateTime now;
 
+  /// What the shown order is drawn from: the scan's id.
+  final String seed;
+
   /// Where the dog is: the phone's exact place, the photo's, or a spot the
   /// person put on the map. Null when there is none.
   final WalkPoint? here;
@@ -68,12 +72,13 @@ class PickInputs {
   final Map<String, DateTime> metAt;
 }
 
-/// The dogs to offer, in the order to show them: nearest pin first, with small
-/// nudges from the rest. At most [kMaxPickOptions].
+/// The dogs to offer, at most [kMaxPickOptions]: those with the nearest pins,
+/// with small nudges from the rest. One slot may go to a dog the service is
+/// sure of (band high) that location did not find. With no place at all, the
+/// service's own candidates are offered instead.
 ///
-/// One slot, the last, may go to a dog the service is sure of (band high) that
-/// location did not find. With no place at all, the service's own candidates
-/// are offered instead, in an order that says nothing about its ranking.
+/// How a dog got in never shows: the order is drawn from the scan's and the
+/// dogs' ids alone ([pickOrder]).
 List<Dog> rankPickOptions(PickInputs i) {
   final here = i.here;
   final ranked = <({Dog dog, double value})>[];
@@ -110,31 +115,55 @@ List<Dog> rankPickOptions(PickInputs i) {
   if (here == null) {
     final dogs = [
       for (final c in i.candidates)
-        if (c.dog.status == 'active') c.dog,
-    ]..sort((a, b) => a.id.compareTo(b.id));
-    return dogs.take(kMaxPickOptions).toList();
+        if (isPickable(c.dog)) c.dog,
+    ];
+    return _shuffled(dogs.take(kMaxPickOptions), i.seed);
   }
 
   final near = [for (final r in ranked) r.dog];
-  final top = i.candidates.isEmpty ? null : i.candidates.first.dog;
+  final first = i.candidates.firstOrNull;
+  // The band is about the service's first row and nobody else.
+  final top = first == null || (first.rank ?? 0) != 0 ? null : first.dog;
   final extra = i.band == ScanBand.high &&
           top != null &&
-          top.status == 'active' &&
+          isPickable(top) &&
           !near.take(kMaxPickOptions).any((d) => d.id == top.id)
       ? top
       : null;
-  return [
+  return _shuffled([
     ...near
         .where((d) => d.id != extra?.id)
         .take(extra == null ? kMaxPickOptions : kMaxPickOptions - 1),
     ?extra,
-  ];
+  ], i.seed);
 }
+
+/// Where [dogId] comes in the shown order of the scan [seed]: the same on
+/// every look at that scan, and nothing to do with any score or distance.
+int pickOrder(String seed, String dogId) {
+  var h = 0x811c9dc5;
+  for (final unit in '$seed/$dogId'.codeUnits) {
+    h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+  }
+  // Ids that differ only at the end still land far apart.
+  h = ((h ^ (h >> 16)) * 0x45d9f3b) & 0xffffffff;
+  return h ^ (h >> 16);
+}
+
+List<Dog> _shuffled(Iterable<Dog> dogs, String seed) => [...dogs]..sort((a, b) {
+    final byOrder = pickOrder(seed, a.id).compareTo(pickOrder(seed, b.id));
+    return byOrder != 0 ? byOrder : a.id.compareTo(b.id);
+  });
+
+/// A dog whose person's account is gone has nobody to send a pick to, and the
+/// rules refuse one.
+bool isPickable(Dog dog) =>
+    dog.status == 'active' && dog.registeredBy.isNotEmpty;
 
 /// A dog may only be offered if the receipt allows picking it.
 Dog? _offerable(PickInputs i, String id) {
   final dog = i.dogs[id];
-  if (dog == null || dog.status != 'active') return null;
+  if (dog == null || !isPickable(dog)) return null;
   final allowed = i.areaScores.containsKey(id) ||
       i.candidates.any((c) => c.dog.id == id);
   return allowed ? dog : null;

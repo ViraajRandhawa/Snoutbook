@@ -119,6 +119,9 @@ class ScanResult {
 /// What the service made of one dog of the area. Null score = no indexed photo.
 typedef VisualScore = ({double? score, double? breedAgreement});
 
+/// One row of `match.candidates`, as the receipt has it.
+typedef OfferRow = ({double? score, int? rank, double? breedAgreement});
+
 /// The pick part of an `/v1/analyze` answer (ADR-0038): everything the service
 /// knows, none of which is shown before the person picks.
 class PickOffer {
@@ -126,14 +129,28 @@ class PickOffer {
     required this.area,
     required this.candidates,
     required this.modelId,
+    this.areaKnown = true,
+    this.areaTruncated = false,
+    this.rows = const {},
     this.band,
     this.topDogId,
     this.topScore,
     this.ticket,
   });
 
-  /// `match.areaScores` by dog id; empty when no location was sent.
+  /// `match.areaScores` by dog id.
   final Map<String, VisualScore> area;
+
+  /// Whether the answer had `areaScores` at all. An empty list means nobody
+  /// lives around the place; a missing one means the service couldn't say.
+  final bool areaKnown;
+
+  /// `match.areaTruncated`: the area has more dogs than [area] lists.
+  final bool areaTruncated;
+
+  /// Every `match.candidates` row by dog id, also of dogs the phone's list
+  /// doesn't hold: a pick repeats its dog's row exactly.
+  final Map<String, OfferRow> rows;
 
   /// `match.candidates` this phone can show, best first, each with its rank.
   final List<ScanCandidate> candidates;
@@ -146,6 +163,18 @@ class PickOffer {
 
   /// Null when the service wrote no receipt: the pick is then not recorded.
   final ConfirmationTicket? ticket;
+
+  /// The candidate row of [dogId], or null when it has none.
+  OfferRow? rowOf(String dogId) =>
+      rows[dogId] ??
+      candidates
+          .where((c) => c.dog.id == dogId)
+          .map((c) => (
+                score: c.score,
+                rank: c.rank,
+                breedAgreement: c.breedAgreement,
+              ))
+          .firstOrNull;
 }
 
 /// The options of one scan, in the order shown (ADR-0038).
@@ -155,10 +184,15 @@ class PickRound {
     required this.options,
     this.topName,
     this.place,
+    this.complete = true,
   });
 
   final PickOffer offer;
   final List<Dog> options;
+
+  /// Whether the dogs here could really be checked. When not, no options does
+  /// not mean no dogs.
+  final bool complete;
 
   /// The name of the service's guess, for the reveal; null when there was no
   /// guess or the dog can't be read.
@@ -166,6 +200,15 @@ class PickRound {
 
   /// Where the dog was seen, to start Add Dog at. Never sent.
   final ScanPlace? place;
+
+  /// The same round offering [options].
+  PickRound withOptions(List<Dog> options) => PickRound(
+        offer: offer,
+        options: options,
+        topName: topName,
+        place: place,
+        complete: complete,
+      );
 }
 
 /// The response's `confirmation` block plus the scan facts a confirmation

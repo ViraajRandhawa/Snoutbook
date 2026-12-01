@@ -479,7 +479,39 @@ void _pickTests() {
     test('nobody near and no guess is still a round', () async {
       final offer = (await _analyze(body({'areaScores': <Object>[]}))).offer!;
       expect(offer.area, isEmpty);
+      expect(offer.areaKnown, isTrue);
+      expect(offer.areaTruncated, isFalse);
       expect(offer.topDogId, isNull);
+    });
+
+    test('no area list is not an empty one', () async {
+      expect((await _analyze(body({}))).offer!.areaKnown, isFalse);
+    });
+
+    test('an area with more dogs than the list holds is known to be cut',
+        () async {
+      final offer = (await _analyze(
+              body({'areaScores': <Object>[], 'areaTruncated': true})))
+          .offer!;
+      expect(offer.areaTruncated, isTrue);
+    });
+
+    test('keeps the rows of dogs this phone does not hold', () async {
+      final offer = (await _analyze(
+        body({
+          'candidates': [
+            {'dogId': 'unknown', 'score': 0.5, 'breedAgreement': 0.3},
+            {'dogId': 'a', 'score': 0.4},
+          ],
+        }),
+        known: [_dog('a')],
+      )).offer!;
+      expect(offer.rows, {
+        'unknown': (score: 0.5, rank: 0, breedAgreement: 0.3),
+        'a': (score: 0.4, rank: 1, breedAgreement: null),
+      });
+      expect(offer.rowOf('unknown')!.rank, 0);
+      expect(offer.candidates.map((c) => c.dog.id), ['a']);
     });
 
     test('a service that knows no picks keeps today\'s result', () async {

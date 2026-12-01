@@ -47,7 +47,9 @@ class MapPinRepository {
           .orderBy('cell')
           .limit(queryLimit);
       if (after != null) query = query.startAfterDocument(after);
-      final snap = await query.get();
+      // Not the offline cache: it answers with an empty list, and "no pins"
+      // would read as "no dogs here".
+      final snap = await query.get(const GetOptions(source: Source.server));
       for (final doc in snap.docs) {
         final pin = MapPin.fromMap(doc.id, doc.data());
         if (pin != null) pins.add(pin);
