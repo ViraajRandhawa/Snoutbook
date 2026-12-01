@@ -7,6 +7,7 @@ store, real FAISS."""
 from __future__ import annotations
 
 import base64
+import datetime as dt
 from io import BytesIO
 from typing import Any
 
@@ -19,8 +20,10 @@ pytest.importorskip("faiss")
 from app.admin.store import InMemoryAdminStore  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.pipeline.confirmations import (  # noqa: E402
+    PLAIN_ANSWERS_CUTOFF,
     ConfirmationRecord,
     learned_key,
+    learned_stamp,
     may_learn,
     pack_vector,
     scan_breed_agreement,
@@ -71,8 +74,10 @@ def approve(
     created_at: float = 1.0,
     *,
     receipt_sha: str | None = "match",
+    plain: bool = False,
 ) -> ConfirmationRecord:
-    """An approved yes in the store, as the listener would hand it over."""
+    """An approved yes in the store, as the listener would hand it over: a pick with
+    the opt-in, or a [plain] answer from an older build."""
     store.confirmations[conf_id] = {
         "dogId": dog_id,
         "answer": "yes",
@@ -80,6 +85,8 @@ def approve(
         "crop": crop,
         "createdAt": created_at,
     }
+    if not plain:
+        store.confirmations[conf_id].update(pick={}, trainingOk=True)
     if receipt_sha is not None:
         sha = sha256_hex(crop) if receipt_sha == "match" else receipt_sha
         store.receipts[conf_id] = {"cropSha256": sha}
@@ -311,7 +318,8 @@ def test_the_kill_switch_learns_nothing() -> None:
 @pytest.mark.parametrize(
     ("doc", "allowed"),
     [
-        ({}, True),  # "Is this <dog>?" answers carry no pick
+        ({}, False),  # "Is this <dog>?" answers carry no pick (ADR-0040)
+        ({"trainingOk": True}, True),
         ({"pick": {}}, False),
         ({"pick": {}, "trainingOk": False}, False),
         ({"pick": {}, "trainingOk": "true"}, False),
@@ -323,11 +331,16 @@ def test_a_pick_teaches_only_with_its_opt_in(doc: dict[str, Any], allowed: bool)
     assert may_learn(doc) is allowed
 
 
-def test_a_pick_without_the_opt_in_is_never_learned_or_read() -> None:
+def test_an_answer_without_the_opt_in_is_never_learned_or_read() -> None:
     crop = dog_jpeg(PINK, seed=7)
-    for extra, learned in (({"pick": {}}, False), ({"pick": {}, "trainingOk": True}, True)):
+    cases: list[tuple[dict[str, Any], bool]] = [
+        ({}, False),
+        ({"pick": {}}, False),
+        ({"pick": {}, "trainingOk": True}, True),
+    ]
+    for extra, learned in cases:
         pipeline, store = pipeline_with(("red", RED))
-        record = approve(store, "c1", "red", crop)
+        record = approve(store, "c1", "red", crop, plain=True)
         store.confirmations["c1"].update(extra)
         learn(pipeline, record)  # even if the listener handed it over
         pipeline.rebuild_index()
@@ -357,3 +370,124 @@ def test_the_firestore_records_leave_out_a_pick_without_the_opt_in() -> None:
 
     change = _confirmation_change(Change)
     assert change.removed and change.crop is None
+
+
+# --- plain answers and the cutoff (ADR-0040) -----------------------------------
+
+BEFORE = PLAIN_ANSWERS_CUTOFF - dt.timedelta(seconds=1)
+AFTER = PLAIN_ANSWERS_CUTOFF
+_HELD: dict[str, Any] = {"vector": b"v", "modelId": MODEL}
+
+
+@pytest.mark.parametrize(
+    ("doc", "allowed"),
+    [
+        # Both the approval and the learning must be before the cutoff.
+        ({"reviewedAt": BEFORE, "learned": {**_HELD, "addedAt": BEFORE}}, True),
+        ({"reviewedAt": AFTER, "learned": {**_HELD, "addedAt": BEFORE}}, False),
+        ({"reviewedAt": BEFORE, "learned": {**_HELD, "addedAt": AFTER}}, False),
+        ({"reviewedAt": AFTER, "learned": {**_HELD, "addedAt": AFTER}}, False),
+        # The owner's own yes was approved when it was created.
+        ({"createdAt": BEFORE, "learned": {**_HELD, "addedAt": BEFORE}}, True),
+        ({"createdAt": AFTER, "learned": _HELD}, False),
+        # The review counts, not when it was sent.
+        ({"createdAt": BEFORE, "reviewedAt": AFTER, "learned": _HELD}, False),
+        # Approved before, but not in the gallery: never learned now.
+        ({"reviewedAt": BEFORE}, False),
+        ({"reviewedAt": BEFORE, "learned": None}, False),
+        ({"reviewedAt": BEFORE, "learned": {"skipped": "duplicate", "modelId": MODEL}}, False),
+        # An unknown time counts for nothing, unless it is already in the gallery.
+        ({}, False),
+        ({"learned": _HELD}, True),
+        # Re-embedding found it a near copy under a new model, but it was in before.
+        ({"reviewedAt": BEFORE, "learned": {"skipped": "duplicate", "addedAt": BEFORE}}, True),
+        # A pick is never a plain answer.
+        ({"pick": {}, "reviewedAt": BEFORE, "learned": {**_HELD, "addedAt": BEFORE}}, False),
+        ({"trainingOk": True, "pick": {}, "reviewedAt": AFTER}, True),
+        # Float seconds, as the in-memory store has them.
+        ({"createdAt": BEFORE.timestamp(), "learned": _HELD}, True),
+        ({"createdAt": AFTER.timestamp(), "learned": _HELD}, False),
+    ],
+)
+def test_a_plain_answer_teaches_only_from_before_the_cutoff(
+    doc: dict[str, Any], allowed: bool
+) -> None:
+    assert may_learn(doc) is allowed
+
+
+def held_plain(
+    store: InMemoryAdminStore, *, reviewed: dt.datetime, model: str = MODEL
+) -> ConfirmationRecord:
+    """A plain yes that is in the gallery already."""
+    record = approve(store, "c1", "red", dog_jpeg(PINK, seed=7), plain=True)
+    vector = np.zeros(_DIM, dtype="float32")
+    vector[0] = 1.0
+    learned = {"vector": pack_vector(vector), "modelId": model, "addedAt": BEFORE}
+    store.confirmations["c1"].update(reviewedAt=reviewed, learned=learned)
+    return record
+
+
+def restarted(store: InMemoryAdminStore) -> RealPipeline:
+    fresh = RealPipeline(
+        Settings(), FakeDetector(), FakeEmbedder(), FakeBreed(), VectorIndex(_DIM), store
+    )
+    fresh.rebuild_index()
+    fresh.wait_learning(timeout=30)
+    return fresh
+
+
+@pytest.mark.parametrize(("reviewed", "kept"), [(BEFORE, True), (AFTER, False)])
+def test_a_held_plain_answer_across_a_rebuild_and_a_restart(
+    reviewed: dt.datetime, kept: bool
+) -> None:
+    pipeline, store = pipeline_with(("red", RED))
+    held_plain(store, reviewed=reviewed)
+    before = dict(store.confirmations["c1"])
+    pipeline.rebuild_index()
+    pipeline.wait_learning(timeout=30)
+    for one in (pipeline, restarted(store)):
+        assert (learned_key("c1") in one._vectors) is kept
+        assert one.index_size == (2 if kept else 1)
+    assert store.confirmations["c1"] == before  # nothing stored is undone
+
+
+def test_an_old_plain_answer_not_yet_learned_is_not_learned_by_a_restart() -> None:
+    _, store = pipeline_with(("red", RED))
+    approve(store, "c1", "red", dog_jpeg(PINK, seed=7), plain=True)
+    store.confirmations["c1"]["reviewedAt"] = BEFORE
+    fresh = restarted(store)
+    assert fresh.index_size == 1
+    assert "learned" not in store.confirmations["c1"]
+    assert store.confirmations["c1"]["crop"]
+
+
+def test_a_new_model_keeps_the_time_a_plain_answer_was_added() -> None:
+    _, store = pipeline_with(("red", RED))
+    held_plain(store, reviewed=BEFORE, model="an-older-model")
+    fresh = restarted(store)
+    learned = store.confirmations["c1"]["learned"]
+    assert learned["modelId"] == MODEL and learned["addedAt"] == BEFORE
+    assert learned_key("c1") in fresh._vectors
+    assert learned_key("c1") in restarted(store)._vectors  # and stays
+
+
+def test_the_time_written_beside_learned() -> None:
+    now = "now"
+    opted = {"trainingOk": True, "learned": {"addedAt": BEFORE}}
+    plain = {"learned": {"vector": b"v", "addedAt": BEFORE}}
+    assert learned_stamp(opted, {"vector": b"v"}, now) == {"addedAt": now}
+    assert learned_stamp(opted, {"skipped": "duplicate"}, now) == {"at": now}
+    assert learned_stamp(plain, {"vector": b"v"}, now) == {"addedAt": BEFORE}
+    assert learned_stamp(plain, {"skipped": "duplicate"}, now) == {"addedAt": BEFORE}
+    assert learned_stamp({"learned": {"vector": b"v"}}, {"vector": b"w"}, now) == {}
+
+
+def test_the_firestore_records_keep_a_held_plain_answer_only() -> None:
+    from app.admin.firebase import _confirmation_record
+
+    doc = {"dogId": "red", "crop": b"x", "createdAt": BEFORE}
+    assert _confirmation_record("c1", doc, with_crop=True) is None
+    held = {**doc, "reviewedAt": BEFORE, "learned": {**_HELD, "addedAt": BEFORE}}
+    assert _confirmation_record("c1", held, with_crop=False) is not None
+    late = {**held, "reviewedAt": AFTER}
+    assert _confirmation_record("c1", late, with_crop=False) is None

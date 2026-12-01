@@ -157,6 +157,17 @@ def erase_dog(
         writes.append(("delete", b.reference, None))
         outcome.deleted[b.reference.parent.id] += 1
 
+    # Other people's picks of other dogs stay, but their guess may have named this one.
+    gone = {b.reference.id for b in board}
+    for snap_ in (
+        db.collection("scanConfirmations")
+        .where(filter=FieldFilter("pick.topDogId", "==", dog_id))
+        .stream()
+    ):
+        if snap_.reference.id not in gone:
+            writes.append(("update", snap_.reference, {"pick.topDogId": None}))
+            outcome.deleted["pickGuesses"] += 1
+
     held, dog_reported = open_reports(db, dog_id)
     if dog_reported:
         outcome.held_by_dog_report = True

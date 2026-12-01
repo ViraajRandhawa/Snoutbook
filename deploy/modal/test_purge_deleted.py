@@ -15,6 +15,18 @@ from purge_deleted import BATCH_SIZE, purge_deleted
 NOW = dt.datetime(2026, 12, 20, 3, 0, tzinfo=dt.timezone.utc)
 DAY = dt.timedelta(days=1)
 
+def _has(data: dict[str, Any], path: str) -> bool:
+    head, _, rest = path.partition(".")
+    if not rest:
+        return head in data
+    return isinstance(data.get(head), dict) and _has(data[head], rest)
+
+
+def _at(data: dict[str, Any], path: str) -> Any:
+    head, _, rest = path.partition(".")
+    return _at(data[head], rest) if rest else data[head]
+
+
 _OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.ge}
 
 
@@ -75,7 +87,8 @@ class FakeSnap:
         if data is None:
             return None
         if self._fields is not None:  # a projection, like the SDK's select()
-            return {k: v for k, v in data.items() if k in self._fields}
+            tops = {f.split(".")[0] for f in self._fields}  # 'a.b' keeps a
+            return {k: v for k, v in data.items() if k in tops}
         return dict(data)
 
 
@@ -109,7 +122,7 @@ class FakeCollection:
                 continue
             data = self.db.docs[path]
             if all(
-                f.field_path in data and _OPS[f.op_string](data[f.field_path], f.value)
+                _has(data, f.field_path) and _OPS[f.op_string](_at(data, f.field_path), f.value)
                 for f in self.filters
             ):
                 out.append(FakeSnap(FakeDoc(self.db, path), self._fields))
@@ -143,7 +156,12 @@ class FakeBatch:
                 self.db.docs.pop(path, None)
             elif kind == "update":
                 assert path in self.db.docs, "update needs an existing doc"
-                self.db.docs[path] = {**self.db.docs[path], **data}
+                doc = dict(self.db.docs[path])
+                for key, value in data.items():
+                    top, _, rest = key.partition(".")
+                    assert "." not in rest
+                    doc[top] = {**doc[top], rest: value} if rest else value
+                self.db.docs[path] = doc
             else:
                 self.db.docs[path] = data
         self.db.commits.append(len(self.ops))
@@ -364,6 +382,22 @@ def test_erase_deletes_the_dogs_scan_confirmations_and_no_others():
     outcome = erase_dog(db, "d", now=NOW)
     assert outcome.deleted["scanConfirmations"] == 2
     assert [p for p in db.docs if p.startswith("scanConfirmations/")] == ["scanConfirmations/s3"]
+
+
+def test_a_guess_that_named_the_dog_is_cleared_in_picks_of_other_dogs():
+    db = FakeDB()
+    _dog(db, "d")
+    pick = {"topDogId": "d", "topScore": 0.9, "shownCount": 3}
+    db.put("scanConfirmations/own", dogId="d", answer="yes", pick=dict(pick))
+    db.put("scanConfirmations/other", dogId="neighbour", answer="yes", pick=dict(pick))
+    db.put("scanConfirmations/none", answer="none", pick=dict(pick))
+    db.put("scanConfirmations/apart", answer="none", pick={**pick, "topDogId": "neighbour"})
+    outcome = erase_dog(db, "d", now=NOW)
+    assert outcome.deleted["scanConfirmations"] == 1 and outcome.deleted["pickGuesses"] == 2
+    for conf_id in ("other", "none"):
+        assert db.docs[f"scanConfirmations/{conf_id}"]["pick"] == {**pick, "topDogId": None}
+    assert db.docs["scanConfirmations/apart"]["pick"]["topDogId"] == "neighbour"
+
 
 
 def test_a_dog_held_by_a_report_still_loses_its_scan_confirmations():

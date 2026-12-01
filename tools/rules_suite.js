@@ -17,6 +17,7 @@
  * reports.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -1424,6 +1425,12 @@ async function main() {
   await expectDenied('nobody writes an offer', () =>
     setDoc(doc(alice, 'pendingMeets', 'alice'), { dogIds: ['dog-x'] })
   );
+  await expectDenied("nobody deletes someone else's offer", () =>
+    deleteDoc(doc(alice, 'pendingMeets', 'bob'))
+  );
+  await expectAllowed('a person deletes their own offer (account deletion)', () =>
+    deleteDoc(doc(alice, 'pendingMeets', 'alice'))
+  );
   // Account deletion (F-014) clears a person's own board records.
   await expectAllowed('a person deletes their own add', () =>
     deleteDoc(doc(bob, 'adds', 'dog-bob'))
@@ -1455,6 +1462,7 @@ async function main() {
       createdAt: Timestamp.fromMillis(Date.now()),
       expireAt: Timestamp.fromMillis(Date.now() + expireInMs),
     });
+    const sha256 = (n) => crypto.createHash('sha256').update(Buffer.alloc(n, 7)).digest('hex');
     const crop = (n = 2000) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
     const scanOf = (scanId, row) => ({
       scanId,
@@ -1646,12 +1654,12 @@ async function main() {
     await expectDenied('a review must name its reviewer', () =>
       updateDoc(doc(admin, 'scanConfirmations', 'p-2'), review('approved', 'alice'))
     );
-    await expectDenied('an approval keeps the crop', () =>
+    await expectDenied('approving an answer without the opt-in must remove the crop (ADR-0040)', () =>
+      updateDoc(doc(admin, 'scanConfirmations', 'p-2'), review('approved', 'root'))
+    );
+    await expectAllowed('the admin approves, removing the crop', () =>
       updateDoc(doc(admin, 'scanConfirmations', 'p-2'),
         { ...review('approved', 'root'), crop: deleteField() })
-    );
-    await expectAllowed('the admin approves', () =>
-      updateDoc(doc(admin, 'scanConfirmations', 'p-2'), review('approved', 'root'))
     );
     await expectDenied('a decided confirmation cannot be reviewed again', () =>
       updateDoc(doc(admin, 'scanConfirmations', 'p-2'),
@@ -1676,7 +1684,8 @@ async function main() {
       getDoc(doc(alice, 'scanConfirmations', 'p-3'))
     );
     await expectAllowed('the admin still reviews if config says owner', () =>
-      updateDoc(doc(admin, 'scanConfirmations', 'p-3'), review('approved', 'root'))
+      updateDoc(doc(admin, 'scanConfirmations', 'p-3'),
+        { ...review('approved', 'root'), crop: deleteField() })
     );
 
     // --- delete ---
@@ -1699,12 +1708,14 @@ async function main() {
       const bareRow = { score: null, breedAgreement: null };
       const pickReceipt = (uid, extra = {}) => ({
         ...receipt(uid, { 'dog-alice': rowAlice }),
+        cropSha256: sha256(2000),
         area: { 'dog-alice': { score: 0.88, breedAgreement: 0.5 }, 'dog-ai': areaRow },
         topDogId: 'dog-alice',
         topScore: 0.91,
         modelId: 'm-test',
         ...extra,
       });
+      const badCrop = Bytes.fromUint8Array(new Uint8Array(2000).fill(8));
       const yesPick = { shownCount: 5, pickedIndex: 1, topShown: true, topDogId: 'dog-alice',
         topScore: 0.91, modelId: 'm-test', appVersion: '1.0.0+42' };
       const nonePick = { shownCount: 5, topDogId: 'dog-alice', topScore: 0.91,
@@ -1736,7 +1747,7 @@ async function main() {
 
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
-        for (const id of ['k-y1', 'k-y2', 'k-y3', 'k-y4', 'k-t1', 'k-n1', 'k-n2']) {
+        for (const id of ['k-y1', 'k-y2', 'k-y3', 'k-t1', 'k-n1', 'k-n2']) {
           await setDoc(doc(db, 'scanReceipts', id), pickReceipt('bob'));
         }
         await setDoc(doc(db, 'scanReceipts', 'k-cap'), pickReceipt('bob', { rows: {}, area: areaOf200 }));
@@ -1745,8 +1756,14 @@ async function main() {
         await setDoc(doc(db, 'scanReceipts', 'k-old'),
           { ...pickReceipt('bob'), expireAt: Timestamp.fromMillis(Date.now() - HOUR) });
         await setDoc(doc(db, 'scanReceipts', 'k-a1'), pickReceipt('alice'));
-        await setDoc(doc(db, 'scanReceipts', 'k-nopick'), receipt('bob', { 'dog-alice': rowAlice }));
+        for (const id of ['k-nopick', 'k-plain']) {
+          await setDoc(doc(db, 'scanReceipts', id), receipt('bob', { 'dog-alice': rowAlice }));
+        }
         await setDoc(doc(db, 'scanReceipts', 'k-c1'), pickReceipt('carol'));
+        for (const n of [150000, 150001]) {
+          await setDoc(doc(db, 'scanReceipts', `k-size${n}`),
+            pickReceipt('bob', { cropSha256: sha256(n) }));
+        }
         await setDoc(doc(db, 'confirmQuota', 'bob'), { day: today, count: 1, last: 'r-b1' });
         await setDoc(doc(db, 'confirmQuota', 'alice'), { day: today - 1, count: 3, last: 'x' });
         const at = (ms) => Timestamp.fromMillis(Date.now() - ms);
@@ -1774,7 +1791,7 @@ async function main() {
         ['another model than the receipt', { pick: { modelId: 'm-other' } }],
         ['a long appVersion', { pick: { appVersion: 'v'.repeat(33) } }],
         ['no crop', { crop: deleteField() }],
-        ['a crop over 150000 bytes', { crop: crop(150001) }],
+        ["another photo than the scan's", { crop: badCrop }],
         ['another owner', { ownerUid: 'bob' }],
         ['a dog outside rows and area', { dogId: 'dog-leaving' }],
         ['another rank', { row: { ...rowAlice, rank: 2 } }],
@@ -1808,6 +1825,9 @@ async function main() {
       );
       await expectDenied('a pick on a scan that was not a pick scan is refused', () =>
         pendingBatch(bob, 'bob', 'k-nopick', yes('k-nopick', 'bob'), 2)
+      );
+      await expectDenied('a pick with a crop over 150000 bytes is refused', () =>
+        pendingBatch(bob, 'bob', 'k-size150001', yes('k-size150001', 'bob', { crop: crop(150001) }), 2)
       );
       await expectDenied('a pick past the daily 20 is refused', () =>
         pendingBatch(carol, 'carol', 'k-c1', yes('k-c1', 'carol'), 21)
@@ -1845,15 +1865,21 @@ async function main() {
         pendingBatch(bob, 'bob', 'k-t1', yes('k-t1', 'bob', { trainingOk: true }), 6)
       );
       await expectDenied('a yes without pick cannot carry the opt-in', () =>
-        pendingBatch(bob, 'bob', 'k-y3',
-          { ...conf('k-y3', 'bob', { status: 'pending' }), trainingOk: true }, 7)
+        pendingBatch(bob, 'bob', 'k-plain',
+          { ...conf('k-plain', 'bob', { status: 'pending' }), trainingOk: true }, 7)
       );
-      await expectAllowed('a yes without pick on a pick receipt keeps the old rules', () =>
+      await expectDenied('a yes without pick cannot answer a pick scan', () =>
         pendingBatch(bob, 'bob', 'k-y3', conf('k-y3', 'bob', { status: 'pending' }), 7)
       );
-      await expectDenied('a yes without pick cannot name an area dog', () =>
-        pendingBatch(bob, 'bob', 'k-y4',
-          conf('k-y4', 'bob', { dogId: 'dog-ai', row: { ...areaRow, rank: null }, status: 'pending' }), 8)
+      await expectDenied('a no without pick cannot answer a pick scan', () =>
+        setDoc(doc(bob, 'scanConfirmations', 'k-y3'),
+          conf('k-y3', 'bob', { answer: 'no', status: 'approved' }))
+      );
+      await expectAllowed('the same yes on a scan that was not a pick scan', () =>
+        pendingBatch(bob, 'bob', 'k-plain', conf('k-plain', 'bob', { status: 'pending' }), 7)
+      );
+      await expectAllowed('a pick with a crop of exactly 150000 bytes', () =>
+        pendingBatch(bob, 'bob', 'k-size150000', yes('k-size150000', 'bob', { crop: crop(150000) }), 8)
       );
 
       const badNone = [

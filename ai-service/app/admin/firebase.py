@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from app.api.schemas import Quality
 from app.config import Settings
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord, may_learn
+from app.pipeline.confirmations import ConfirmationRecord, learned_stamp, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 from app.search.sync import DogChange, PhotoChange, SyncStats
 
@@ -242,7 +242,7 @@ class FirebaseAdminStore:
     def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
         """Every approved "yes" that may be learned, without its crop (a rebuild
         fetches the few it needs)."""
-        fields = ["dogId", "createdAt", "learned", "pick", "trainingOk"]
+        fields = ["dogId", "createdAt", "reviewedAt", "learned", "pick", "trainingOk"]
         for snap in self._approved_yes().select(fields).stream():
             record = _confirmation_record(snap.id, snap.to_dict() or {}, with_crop=False)
             if record is not None:
@@ -264,18 +264,23 @@ class FirebaseAdminStore:
     ) -> dict[str, Any] | None:
         """Write ``learned`` unless this model already has one: first writer
         wins, a later one gets the stored value. None when the document is gone,
-        no longer an approved yes, or a pick without the opt-in (ADR-0039)."""
+        no longer an approved yes, or may not be learned (ADR-0039/0040)."""
         from google.cloud import firestore as gcf
 
         ref = self._db.collection("scanConfirmations").document(conf_id)
-        stamp = "addedAt" if "vector" in learned else "at"
+        fields = [
+            "status",
+            "answer",
+            "createdAt",
+            "reviewedAt",
+            "learned",
+            "pick",
+            "trainingOk",
+        ]
 
         @gcf.transactional
         def run(transaction: Any) -> dict[str, Any] | None:  # noqa: ANN401
-            snap = ref.get(
-                field_paths=["status", "answer", "learned", "pick", "trainingOk"],
-                transaction=transaction,
-            )
+            snap = ref.get(field_paths=fields, transaction=transaction)
             data = snap.to_dict() or {} if snap.exists else None
             if data is None or data.get("status") != "approved" or data.get("answer") != "yes":
                 return None
@@ -284,9 +289,8 @@ class FirebaseAdminStore:
             current = data.get("learned")
             if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
                 return current
-            transaction.update(
-                ref, {"learned": {**learned, stamp: self._firestore.SERVER_TIMESTAMP}}
-            )
+            stamp = learned_stamp(data, learned, self._firestore.SERVER_TIMESTAMP)
+            transaction.update(ref, {"learned": {**learned, **stamp}})
             return learned
 
         return run(self._db.transaction())

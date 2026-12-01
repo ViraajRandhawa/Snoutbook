@@ -78,7 +78,8 @@ def area_dogs(
     own = cells[0]
     found: list[tuple[bool, bytes, str]] = []
     for dog_id, meta in dog_meta.items():
-        if not meta.active or not meta.geohash:
+        # No registrant (they deleted their account): the rules take no pick of it.
+        if not meta.active or not meta.geohash or not meta.registrant:
             continue
         cell = meta.geohash[: len(own)].lower()
         if cell not in nearby:

@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from app.api.schemas import Quality
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord, may_learn
+from app.pipeline.confirmations import ConfirmationRecord, learned_stamp, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 
 
@@ -121,7 +121,9 @@ class InMemoryAdminStore:
         current = doc.get("learned")
         if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
             return current
-        doc["learned"] = dict(learned)
+        # No server clock here, so no new stamp; a plain answer keeps its old one.
+        kept = {} if doc.get("trainingOk") is True else learned_stamp(doc, learned, None)
+        doc["learned"] = {**learned, **kept}
         return doc["learned"]
 
     def get_dog_registrant(self, dog_id: str) -> str | None:

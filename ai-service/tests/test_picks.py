@@ -98,10 +98,15 @@ def test_only_active_dogs_with_a_place_in_the_nine_cells() -> None:
             "next": street(NEXT + "abc"),
             "far": street(FAR),
             "archived": street(active=False),
-            "nowhere": DogMeta(kind="street"),
+            "nowhere": DogMeta(kind="street", registrant="owner-uid"),
         }
     )
     assert set(found) == {"own", "next"} and not cut
+
+
+def test_a_dog_without_a_registrant_is_left_out() -> None:
+    assert area({"ownerless": DogMeta(geohash=HERE, kind="street")})[0] == []
+    assert area({"ownerless": DogMeta(geohash=HERE, kind="street")}, uid=None)[0] == []
 
 
 def test_a_pet_shows_with_its_pin_on_or_to_its_registrant() -> None:
