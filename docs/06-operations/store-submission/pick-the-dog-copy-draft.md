@@ -5,13 +5,17 @@
 ## Ruled on 2026-12-01 (Vortex)
 
 - **Policy wording** (clauses 5.3 and 7.7 to 7.12): approved for now and ships with the build. It is in `site/privacy.html` on PR #56 and nowhere here.
-- **Retention**: a pick's crop goes when its review ends, or after 30 days without one, and is kept only with the training opt-in.
-- **A plain "yes" without the opt-in does not teach Snoutbook.** No text in the app may say it does.
+- **Retention**: a pick's crop goes when its review ends, or after 30 days without one, and is kept only if teaching was on for that pick.
+- **An older build's plain "yes" does not teach Snoutbook.** No text in the app may say it does.
+- **Teaching is on by default, with an opt-out** on the pick screen, in the first-pick note and in Settings (afternoon ruling, replaces "off by default"). The other texts here are approved; the lines marked *new* below are the reworded ones he has yet to see.
 
 ## Still needs Vortex
 
-- **First-pick note** (Q-006), below. It is in the code.
-- **Settings paragraph**, below. The code still has the old one, which says the crop "helps us know them".
+- **The lines marked *new***: the first-pick note, the end of the Settings paragraph, the second line of the notice and the pick screen's label. All are in the code.
+- **"No dogs we can show here"**, the page for an empty scan when the service named dogs the app can't offer: "Some dogs may be registered around here that we can’t show. Scan again, or register this dog if you’re sure they’re new."
+
+Approved, to be moved into their files when the build ships:
+
 - **iOS location string**, **listing** and **App Review notes**, below. Today's first privacy bullet in [listing-copy.md](listing-copy.md), "Your own location and where you've been are never saved", does not hold while the 24 h record of a scan exists (clause 5.3).
 - **`site/index.html`, step 2**, below.
 
@@ -51,23 +55,19 @@ Replace "The area is used once and thrown away." (on PR #56, marked as a draft):
 
 > The area isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that.
 
-## First-pick note (in the app, flagged Q-006)
+## First-pick note (in the app, Q-006, *new*, with the switch under it)
 
-> We keep your pick, and this crop of the dog until Snoutbook has checked it. The crop stays to teach Snoutbook only if you turned that on. Bruno's owner never sees who picked. It's never sold or used for ads.
+> We keep your pick, and this crop of the dog until Snoutbook has checked it. A checked photo then stays to teach Snoutbook to recognise dogs, unless you turn that off here. You can turn it off later in Settings too, for the picks you make after that. Bruno's owner never sees who picked. It's never sold or used for ads.
 
-## Training opt-in (in the app, off by default)
+## Teaching choice (in the app, on by default)
 
-On the pick screen:
-
-> This photo may be used to teach Snoutbook to recognise dogs.
-
-In Settings, under "Your data" (clauses that quote the switch use this label):
+One label on the pick screen, in the first-pick note and in Settings (clauses that quote the switch use it; *new* on the pick screen, which said "This photo may be used to teach Snoutbook to recognise dogs."):
 
 > Let my picks teach Snoutbook
 
-The existing "Your data" paragraph there says the crop "helps us know them" once a match is confirmed. With the opt-in and the 24 h record that should read (draft until Vortex approves; not changed in the code):
+The existing "Your data" paragraph there says the crop "helps us know them" once a match is confirmed. It now reads (*new* at its end; the part about the map stays as it was):
 
-> We never keep your exact location. A scan sends only a rough 5 km area, which isn't stored. To check your pick, a record of the dogs the scan offered is kept for 24 hours and deleted within about a day after that. It shows roughly where you scanned, and no other user sees it. The scan photo isn't kept unless you pick a dog: then the part with the dog is kept until the pick is checked, and stays to teach Snoutbook only if you turn that on below (Privacy Policy, sections 5 and 7).
+> We never keep your exact location. A scan sends only a rough 5 km area, which isn't stored. To check your pick, a record of the dogs the scan offered is kept for 24 hours and deleted within about a day after that. It shows roughly where you scanned, and no other user sees it. The scan photo isn't kept unless you pick a dog: then the part with the dog is kept until the pick is checked, and a checked photo stays to teach Snoutbook unless you turn that off below (Privacy Policy, sections 5 and 7).
 
 ## Notice that the policy changed (in the app, clause 19.1)
 
@@ -77,7 +77,7 @@ Shown once per account and phone, above the bottom menu, to anyone who didn't ac
 > What we keep when you pick a dog, and for how long.
 > *(after a tap)*
 > When you pick a dog after a scan, the part of the photo with the dog is kept until the pick is checked, for up to 30 days. A record of the scan is kept for 24 hours and deleted within about a day after that.
-> Your picks don’t teach Snoutbook unless you turn that on. If you do, a checked photo is kept to teach it.
+> A checked photo is kept to teach Snoutbook to recognise dogs, unless you turn that off. The switch is in Settings and on the pick screen. *(new)*
 > [Read the Privacy Policy] [OK]
 
 ## iOS location string (Info.plist)

@@ -13,8 +13,8 @@ const kPolicyNoticeLines = [
   'When you pick a dog after a scan, the part of the photo with the dog is '
       'kept until the pick is checked, for up to 30 days. A record of the scan '
       'is kept for 24 hours and deleted within about a day after that.',
-  'Your picks don’t teach Snoutbook unless you turn that on. If you do, a '
-      'checked photo is kept to teach it.',
+  'A checked photo is kept to teach Snoutbook to recognise dogs, unless you '
+      'turn that off. The switch is in Settings and on the pick screen.',
 ];
 
 /// The one line the small card shows. DRAFT for Vortex, not approved.

@@ -118,8 +118,8 @@ abstract class ConfirmationRepository {
   });
 
   /// Records the dog picked from [round], or with [dog] null that it was none
-  /// of them (ADR-0038). [trainingOk] is the person's opt-in to the photo
-  /// teaching Snoutbook. Throws like [answer], or [QuotaUsedUp], or
+  /// of them (ADR-0038). [trainingOk] is whether the person lets the photo
+  /// teach Snoutbook. Throws like [answer], or [QuotaUsedUp], or
   /// [AlreadyPicked]; a pick that was already saved just as it is now succeeds.
   Future<void> pick({
     required String uid,
@@ -488,7 +488,7 @@ Future<void> settlePick({
 }
 
 /// This scan is already saved, not as it was just picked: with [dogId] (null
-/// for "none of these") and the opt-in as [trainingOk].
+/// for "none of these") and the teaching choice as [trainingOk].
 class AlreadyPicked implements Exception {
   const AlreadyPicked({required this.dogId, required this.trainingOk});
 

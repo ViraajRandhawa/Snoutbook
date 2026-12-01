@@ -21,9 +21,10 @@ class _PickView extends ConsumerStatefulWidget {
   ConsumerState<_PickView> createState() => _PickViewState();
 }
 
-/// Set once [uid] has read and accepted the first-time note about picks. Per
-/// account: someone else's yes on this phone is not theirs.
-String pickNoteSeenKey(String uid) => 'pickNoteSeen.$uid';
+/// Set once [uid] has seen the first-time note about picks and gone on. Per
+/// account: someone else seeing it on this phone is not them. Whoever saw the
+/// note from before teaching was on by default sees this one too.
+String pickNoteSeenKey(String uid) => 'teachingNoteSeen.$uid';
 
 /// The vaguest fix a new dog's pin may start at (as on the map's "here").
 const _finePlaceMetres = 100.0;
@@ -52,7 +53,7 @@ class _PickViewState extends ConsumerState<_PickView> {
   bool _recorded = false;
   bool _quotaUsed = false;
 
-  /// The pick was saved on an earlier try, with the opt-in on.
+  /// The pick was saved on an earlier try, with the photo allowed to teach.
   bool _taughtBefore = false;
   MeetSlip? _meet;
   PickTally? _tally;
@@ -78,7 +79,8 @@ class _PickViewState extends ConsumerState<_PickView> {
     });
     try {
       if (!await _noteAccepted(me.uid, dog.name) || !mounted) return;
-      final trainingOk = ref.read(trainingChoiceProvider);
+      // Read after the note, where it can be turned off.
+      final trainingOk = ref.read(trainingChoiceProvider.notifier).allows(me.uid);
       final repo = ref.read(confirmationRepositoryProvider);
       try {
         await repo.pick(
@@ -380,17 +382,12 @@ class _PickViewState extends ConsumerState<_PickView> {
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   dense: true,
-                  title: Text(
-                    'This photo may be used to teach Snoutbook to recognise '
-                    'dogs.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  value: ref.watch(trainingChoiceProvider),
+                  title: Text(kTrainingChoiceLabel,
+                      style: theme.textTheme.bodySmall),
+                  value: ref.watch(trainingChoiceProvider) ?? false,
                   onChanged: _busy
                       ? null
-                      : (on) => ref
-                          .read(trainingChoiceProvider.notifier)
-                          .set(on ?? false),
+                      : (on) => changeTrainingChoice(context, ref, on ?? false),
                 ),
               FilledButton(
                 onPressed: selected == null || _busy ? null : _confirm,
@@ -671,8 +668,8 @@ class _PickTile extends StatelessWidget {
   }
 }
 
-/// The first-time note: what a pick keeps and who sees it. The wording waits
-/// for Vortex (Q-006), with the Privacy Policy's.
+/// The first-time note: what a pick keeps, who sees it, and that a checked photo
+/// teaches Snoutbook, with the switch to turn that off (Q-006).
 class PickNote extends StatelessWidget {
   const PickNote({super.key, required this.scroll, required this.name});
 
@@ -692,12 +689,15 @@ class PickNote extends StatelessWidget {
         const SizedBox(height: AppSpace.s),
         Text(
           'We keep your pick, and this crop of the dog until Snoutbook has '
-          'checked it. The crop stays to teach Snoutbook only if you turned '
-          'that on. $name’s owner never sees who picked. It’s never sold or '
-          'used for ads.',
+          'checked it. A checked photo then stays to teach Snoutbook to '
+          'recognise dogs, unless you turn that off here. You can turn it off '
+          'later in Settings too, for the picks you make after that. $name’s '
+          'owner never sees who picked. It’s never sold or used for ads.',
           style: text.bodyMedium?.copyWith(color: t.inkMuted),
         ),
-        const SizedBox(height: AppSpace.l),
+        const SizedBox(height: AppSpace.s),
+        const TrainingChoiceSwitch(),
+        const SizedBox(height: AppSpace.m),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
           child: Text('Yes, it’s $name'),

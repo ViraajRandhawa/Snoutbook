@@ -18,6 +18,7 @@ import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/scan/presentation/training_choice_switch.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -110,6 +111,7 @@ void main() {
     bool camera = true,
     double textScale = 1,
     Future<MeetSlip?>? meet,
+    Future<SharedPreferences> Function()? store,
   }) async {
     tester.view
       ..devicePixelRatio = 3
@@ -146,6 +148,7 @@ void main() {
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
         confirmationRepositoryProvider.overrideWithValue(repo),
         dogRepositoryProvider.overrideWithValue(dogs),
+        if (store != null) trainingStoreProvider.overrideWithValue(store),
       ],
       child: MaterialApp.router(
         theme: buildDarkTheme(),
@@ -215,6 +218,15 @@ void main() {
       (tester) async {
     SharedPreferences.setMockInitialValues(
         {pickNoteSeenKey('other'): true, 'pickNoteSeen': true});
+    await show(tester, _round());
+    await pick(tester, 'Bruno', 'It’s Bruno');
+    expect(find.byType(PickNote), findsOneWidget);
+    expect(repo.picks, isEmpty);
+  });
+
+  testWidgets('the note from before teaching was on does not count as seen',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'pickNoteSeen.me': true});
     await show(tester, _round());
     await pick(tester, 'Bruno', 'It’s Bruno');
     expect(find.byType(PickNote), findsOneWidget);
@@ -494,46 +506,140 @@ void main() {
     bool checked(WidgetTester tester) =>
         tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value!;
 
-    testWidgets('off by default, and a pick works the same', (tester) async {
+    Future<bool?> stored() async =>
+        (await SharedPreferences.getInstance()).getBool(trainingChoiceKey('me'));
+
+    testWidgets('on by default: it travels with the pick', (tester) async {
       await show(tester, _round());
+      expect(checked(tester), isTrue);
+      expect(find.text('Let my picks teach Snoutbook'), findsOneWidget);
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [true]);
+    });
+
+    testWidgets('unticked: remembered, and the pick works the same',
+        (tester) async {
+      await show(tester, _round());
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
       expect(checked(tester), isFalse);
       await pick(tester, 'Bruno', 'It’s Bruno');
       expect(repo.trainingOks, [false]);
+      expect(await stored(), isFalse);
       expect(met, ['b']);
       expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
     });
 
-    testWidgets('turned on: it travels with the pick and is remembered',
-        (tester) async {
+    testWidgets('an "off" from last time stays off', (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): false});
+      await show(tester, _round());
+      expect(checked(tester), isFalse);
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [false]);
+    });
+
+    testWidgets('turned on again: remembered', (tester) async {
+      SharedPreferences.setMockInitialValues(
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): false});
       await show(tester, _round());
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
       await pick(tester, 'Bruno', 'It’s Bruno');
       expect(repo.trainingOks, [true]);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(trainingChoiceKey('me')), isTrue);
+      expect(await stored(), isTrue);
     });
 
-    testWidgets('remembered from last time, and turned off again',
+    testWidgets('someone else\'s choice on this phone is not mine',
         (tester) async {
       SharedPreferences.setMockInitialValues(
-          {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): true});
+          {pickNoteSeenKey('me'): true, trainingChoiceKey('other'): false});
       await show(tester, _round());
       expect(checked(tester), isTrue);
+      final choice = container.read(trainingChoiceProvider.notifier);
+      expect(choice.allows('me'), isTrue);
+      expect(choice.allows('other'), isFalse);
+    });
+
+    testWidgets('a pick while the choice is loading never carries it',
+        (tester) async {
+      final loading = Completer<SharedPreferences>();
+      await show(tester, _round(), store: () => loading.future);
+      expect(checked(tester), isFalse);
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.trainingOks, [false]);
+      loading.complete(await SharedPreferences.getInstance());
+      await tester.pumpAndSettle();
+      expect(container.read(trainingChoiceProvider), isTrue);
+    });
+
+    testWidgets('unticked while the choice is loading stays off',
+        (tester) async {
+      final loading = Completer<SharedPreferences>();
+      await show(tester, _round(), store: () => loading.future);
+      final choice = container.read(trainingChoiceProvider.notifier);
+      final done = choice.set(false);
+      loading.complete(await SharedPreferences.getInstance());
+      await tester.pumpAndSettle();
+      expect(await done, isTrue);
+      expect(checked(tester), isFalse);
+      expect(await stored(), isFalse);
+    });
+
+    testWidgets('a choice that can\'t be read counts as off, and stays so',
+        (tester) async {
+      await show(tester, _round(), store: () async => throw StateError('disk'));
+      expect(checked(tester), isFalse);
       await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(checked(tester), isFalse);
+      expect(find.text('Couldn’t save that. It stays off.'), findsOneWidget);
+      // The message covers the button.
+      await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       await pick(tester, 'Bruno', 'It’s Bruno');
       expect(repo.trainingOks, [false]);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.containsKey(trainingChoiceKey('me')), isFalse);
     });
 
-    testWidgets('someone else\'s yes on this phone is not mine',
+    testWidgets('an "off" that can\'t be stored still counts now',
         (tester) async {
-      SharedPreferences.setMockInitialValues(
-          {pickNoteSeenKey('me'): true, trainingChoiceKey('other'): true});
-      await show(tester, _round());
+      var broken = false;
+      await show(tester, _round(), store: () async {
+        if (broken) throw StateError('disk');
+        return SharedPreferences.getInstance();
+      });
+      broken = true;
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
       expect(checked(tester), isFalse);
+      expect(find.textContaining('off until you close'), findsOneWidget);
+    });
+
+    testWidgets('the first pick says so before anything is sent',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      expect(repo.picks, isEmpty);
+      expect(find.textContaining('unless you turn that off here'),
+          findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tester.tap(find.text('Yes, it’s Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.trainingOks, [true]);
+    });
+
+    testWidgets('turned off in the note: the first pick does not carry it',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await show(tester, _round());
+      await pick(tester, 'Bruno', 'It’s Bruno');
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes, it’s Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.trainingOks, [false]);
+      expect(await stored(), isFalse);
     });
 
     testWidgets('not offered when nothing would be kept', (tester) async {
@@ -543,15 +649,13 @@ void main() {
 
     testWidgets('"none" never carries it', (tester) async {
       await show(tester, _round());
-      await tester.tap(find.byType(CheckboxListTile));
-      await tester.pumpAndSettle();
+      expect(checked(tester), isTrue);
       await pick(tester, 'None of these', 'It’s none of these');
       expect(repo.trainingOks, [false]);
     });
 
-    testWidgets('Settings turns it off', (tester) async {
-      SharedPreferences.setMockInitialValues(
-          {trainingChoiceKey('me'): true});
+    testWidgets('Settings starts on and turns it off', (tester) async {
+      SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(ProviderScope(
         overrides: [
           authRepositoryProvider.overrideWithValue(FakeAuthRepository(
@@ -568,8 +672,7 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.containsKey(trainingChoiceKey('me')), isFalse);
+      expect(await stored(), isFalse);
     });
   });
 

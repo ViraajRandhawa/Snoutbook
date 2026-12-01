@@ -122,11 +122,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'We never keep your exact location or where you’ve been. '
-                  'A scan sends only a rough 5 km area, used once to rank '
-                  'matches. The scan photo isn’t kept unless you confirm the '
-                  'match: then the crop of the dog helps us know them (Privacy '
-                  'Policy, section 7). On the map, a dog '
+                  'We never keep your exact location. A scan sends only a '
+                  'rough 5 km area, which isn’t stored. To check your pick, a '
+                  'record of the dogs the scan offered is kept for 24 hours '
+                  'and deleted within about a day after that. It shows roughly '
+                  'where you scanned, and no other user sees it. The scan '
+                  'photo isn’t kept unless you pick a dog: then the part with '
+                  'the dog is kept until the pick is checked, and a checked '
+                  'photo stays to teach Snoutbook unless you turn that off '
+                  'below (Privacy Policy, sections 5 and 7). On the map, a dog '
                   'shows at the spot its person picks, with a 200 m circle '
                   'around it (a pet only if you choose; you can pin a park '
                   'instead). Photos lose their location data on your phone '
@@ -247,25 +251,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
 /// One tappable line in a ledger section: icon, label, an optional detail
 /// under it, and a caret.
-/// The pick screen's opt-in, where it can be changed at any time.
-class TrainingChoiceSwitch extends ConsumerWidget {
-  const TrainingChoiceSwitch({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final on = ref.watch(trainingChoiceProvider);
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Let my picks teach Snoutbook'),
-      subtitle: Text(on
-          ? 'On: photos you pick a dog for may be used'
-          : 'Off: photos you pick a dog for are not used'),
-      value: on,
-      onChanged: ref.read(trainingChoiceProvider.notifier).set,
-    );
-  }
-}
-
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
     required this.icon,

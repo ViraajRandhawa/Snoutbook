@@ -5,53 +5,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/application/auth_controller.dart';
 
-/// Where [uid]'s "may teach Snoutbook" choice is kept on this phone. Per
-/// account, so nobody inherits someone else's yes.
+/// Where [uid]'s "Let my picks teach Snoutbook" choice is kept on this phone.
+/// Per account, so nobody gets someone else's choice.
 String trainingChoiceKey(String uid) => 'trainingOk.$uid';
 
-/// Whether picked photos may be used to teach Snoutbook: off unless this
-/// person turned it on themselves, on the pick screen or in Settings. It only
-/// affects picks made from now on; each pick carries the choice as it was.
-class TrainingChoice extends Notifier<bool> {
+/// The phone's storage, as the choice reads and writes it.
+final trainingStoreProvider = Provider<Future<SharedPreferences> Function()>(
+    (_) => SharedPreferences.getInstance);
+
+/// Whether picked photos may teach Snoutbook: on unless this person turned it
+/// off, on the pick screen, in the first-pick note or in Settings. Null while
+/// the stored choice isn't known, which counts as off: it could be an "off".
+/// It only affects picks made from now on; each carries the choice as it was.
+class TrainingChoice extends Notifier<bool?> {
   String? _uid;
-  bool _touched = false;
+
+  /// Counts what the person did here, so that a slower read or write never
+  /// undoes it.
+  int _turn = 0;
 
   @override
-  bool build() {
+  bool? build() {
     final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
     _uid = uid;
-    _touched = false;
-    if (uid != null) unawaited(_load(uid));
-    return false;
+    _turn++;
+    if (uid != null) unawaited(_load(uid, _turn));
+    return null;
   }
 
-  Future<void> _load(String uid) async {
+  Future<void> _load(String uid, int turn) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!ref.mounted || _uid != uid || _touched) return;
-      if (prefs.getBool(trainingChoiceKey(uid)) == true) state = true;
+      final prefs = await ref.read(trainingStoreProvider)();
+      final stored = prefs.getBool(trainingChoiceKey(uid));
+      if (ref.mounted && _turn == turn) state = stored ?? true;
     } on Object {
-      // Unreadable means off.
+      // Stays unknown.
     }
   }
 
-  Future<void> set(bool on) async {
+  /// Whether a pick [uid] makes now may teach Snoutbook.
+  bool allows(String uid) => state == true && _uid == uid;
+
+  /// Off counts at once, on only when it is stored. False when it could not be
+  /// stored.
+  Future<bool> set(bool on) async {
     final uid = _uid;
-    if (uid == null) return;
-    _touched = true;
-    state = on;
+    if (uid == null) return false;
+    final turn = ++_turn;
+    if (!on) state = false;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (on) {
-        await prefs.setBool(trainingChoiceKey(uid), true);
-      } else {
-        await prefs.remove(trainingChoiceKey(uid));
-      }
+      final prefs = await ref.read(trainingStoreProvider)();
+      if (!ref.mounted) return false;
+      // A later tap writes its own choice.
+      if (_turn != turn) return true;
+      if (!await prefs.setBool(trainingChoiceKey(uid), on)) return false;
     } on Object {
-      // Kept for this session only.
+      return false;
     }
+    if (on && ref.mounted && _turn == turn) state = true;
+    return true;
   }
 }
 
 final trainingChoiceProvider =
-    NotifierProvider<TrainingChoice, bool>(TrainingChoice.new);
+    NotifierProvider<TrainingChoice, bool?>(TrainingChoice.new);
