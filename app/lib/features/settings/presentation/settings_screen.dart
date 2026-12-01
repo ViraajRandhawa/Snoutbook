@@ -130,11 +130,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'photo isn’t kept unless you pick a dog: then the part with '
                   'the dog is kept until the pick is checked, and a checked '
                   'photo stays to teach Snoutbook unless you turn that off '
-                  'below (Privacy Policy, sections 5 and 7). On the map, a dog '
-                  'shows at the spot its person picks, with a 200 m circle '
-                  'around it (a pet only if you choose; you can pin a park '
-                  'instead). Photos lose their location data on your phone '
-                  'before upload.',
+                  'below, for this account on this phone (Privacy Policy, '
+                  'sections 5 and 7). On the map, a dog shows at the spot its '
+                  'person picks, with a 200 m circle around it (a pet only if '
+                  'you choose; you can pin a park instead). Photos lose their '
+                  'location data on your phone before upload.',
                   style: text.bodySmall?.copyWith(color: context.snout.inkMuted),
                 ),
                 if (user != null) const TrainingChoiceSwitch(),

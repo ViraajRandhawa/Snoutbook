@@ -59,6 +59,10 @@ dependencies:
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
+  # The cache folder, which phones leave out of backups: the "note seen" mark
+  # must not survive a restore (pick_note_seen.dart). BSD-3-Clause, Flutter team;
+  # already a transitive dep of google_fonts.
+  path_provider: ^2.1.0
   # Opens the privacy policy, terms and the Grievance Officer's email from
   # Settings and the age step (Apple 5.1.1(i), IT Rules 2021). BSD-3-Clause.
   url_launcher: ^6.3.1

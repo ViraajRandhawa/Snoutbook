@@ -72,3 +72,11 @@ Vortex's ruling replaces "off by default": the checkbox and the Settings switch 
 The choice is not kept on the server: `users/{uid}` is readable by everyone signed in, and its rules take no other field. A new phone or a reinstall starts on again, with the note before the first pick.
 
 The emulator tour on 7c86aed stopped after `16-dark-dog-profile`: the map behind another tab redraws its layers after the light/dark switch, and the tour closed it midway (`MAP_NOT_READY`, uncaught, from `_onStyleLoaded`). That code is older than this branch. The error is now dropped when the page is already gone, and still thrown when it isn't. The tour on 55f90e1 had failed differently: the driver never reached the app, so it took no pictures.
+
+## A closed map, and the note after a restore (2026-12-01)
+
+The combined tour died on `MissingPluginException(map#getVisibleRegion)`: the fix above only knew `PlatformException`. Every call to a map now goes through `runMapCalls` (`map_calls.dart`), in the dog map and the location picker: both failures are dropped once the map on screen is another one or gone, and thrown while it is open; after each wait the map is checked again before the next call. The plugin adds its own annotation layers when a style loads, in calls nobody guards; the app uses none of them, so both maps now ask for none. `map_closed_test.dart` runs the real plugin up to its method channel and was pushed alone first, to see it fail without the fix.
+
+The teaching choice stays per phone for 1.0. A restored backup must not skip the note that explains it: "note seen" now also needs an empty file in the app's cache folder (`pick_note_seen.dart`, `path_provider`), which Android's Auto Backup and device transfer and iOS's backups leave out. The choice itself may come back with a restore (`shared_preferences` is backed up as before, on both); the note then shows it as restored. When the phone empties the cache, the note is shown once more. Excluding the preferences file from Android's backup was not done: it also holds the age gate and the policy notice, and iOS has no such exclusion. Tested: the file and preference logic, and the pick flow with the mark gone. Not tested: a real backup and restore on a phone.
+
+Settings says the switch is "for this account on this phone".

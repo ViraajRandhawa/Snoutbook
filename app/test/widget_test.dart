@@ -319,6 +319,20 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('teaching is said to be off for one account on one phone', (
+      tester,
+    ) async {
+      await pumpApp(tester, _app(FakeAuthRepository(initialUser: me)));
+      await openSettings(tester);
+      expect(
+        find.textContaining(
+          'stays to teach Snoutbook unless you turn that off below, for this '
+          'account on this phone (Privacy Policy, sections 5 and 7).',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('each row opens its page or mail', (tester) async {
       final opened = <Uri>[];
       await pumpApp(

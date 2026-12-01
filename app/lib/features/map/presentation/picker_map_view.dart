@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/map/map_pin.dart' show circleRing;
+import 'map_calls.dart';
 import 'map_style.dart';
 
 typedef LatLon = ({double lat, double lon});
@@ -57,16 +59,34 @@ class _PickerMapViewState extends State<PickerMapView> {
   MapLibreMapController? _controller;
   bool _styleReady = false;
 
+  /// Whether [c] is the map on screen (see DogMapView).
+  bool _isOpen(MapLibreMapController c) =>
+      mounted && identical(c, _controller) && !c.isDisposed;
+
+  /// Every call to the map goes through here.
+  Future<void> _calls(
+    Future<void> Function(MapLibreMapController c) calls,
+  ) async {
+    final c = _controller;
+    if (c == null || !_isOpen(c)) return;
+    await runMapCalls(() => _isOpen(c), () => calls(c));
+  }
+
+  Future<void> _moveTo(CameraUpdate to) => _calls((c) async {
+        await c.animateCamera(to);
+      });
+
   @override
   void didUpdateWidget(PickerMapView old) {
     super.didUpdateWidget(old);
     final goTo = widget.props.goTo;
     if (goTo != null && goTo.seq != old.props.goTo?.seq) {
-      _controller?.animateCamera(CameraUpdate.newLatLngZoom(
-          LatLng(goTo.at.lat, goTo.at.lon), goTo.zoom));
+      unawaited(_moveTo(CameraUpdate.newLatLngZoom(
+          LatLng(goTo.at.lat, goTo.at.lon), goTo.zoom)));
     }
     if (_styleReady && widget.props.centre != old.props.centre) {
-      _controller?.setGeoJsonSource(_source, _areaFeature());
+      unawaited(
+          _calls((c) => c.setGeoJsonSource(_source, _areaFeature())));
     }
   }
 
@@ -88,31 +108,33 @@ class _PickerMapViewState extends State<PickerMapView> {
     };
   }
 
-  Future<void> _onStyleLoaded() async {
-    final c = _controller;
-    if (c == null || !mounted) return;
+  Future<void> _onStyleLoaded() => _calls(_addLayers);
+
+  Future<void> _addLayers(MapLibreMapController c) async {
     final t = context.snout;
     _styleReady = false;
     await c.addGeoJsonSource(_source, _areaFeature());
+    if (!_isOpen(c)) return;
     await c.addFillLayer(
       _source,
       'picked-area-fill',
       FillLayerProperties(fillColor: css(t.highlighter), fillOpacity: 0.3),
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addLineLayer(
       _source,
       'picked-area-line',
       LineLayerProperties(lineColor: css(t.ink), lineWidth: 1.2),
       enableInteraction: false,
     );
-    if (mounted) _styleReady = true;
+    if (_isOpen(c)) _styleReady = true;
   }
 
   void _onIdle() {
     final c = _controller;
     final cam = c?.cameraPosition;
-    if (cam == null) return;
+    if (!mounted || cam == null) return;
     widget.props.onIdle(
         (lat: cam.target.latitude, lon: cam.target.longitude), cam.zoom);
   }
@@ -130,7 +152,9 @@ class _PickerMapViewState extends State<PickerMapView> {
       onMapCreated: (c) => _controller = c,
       onStyleLoadedCallback: _onStyleLoaded,
       onCameraIdle: _onIdle,
-      onMapClick: (_, at) => _controller?.animateCamera(CameraUpdate.newLatLng(at)),
+      onMapClick: (_, at) => unawaited(_moveTo(CameraUpdate.newLatLng(at))),
+      // As on the dog map: no annotation layers of the plugin's.
+      annotationOrder: const [],
       trackCameraPosition: true,
       // The picker sits in a scrolling form: the map, not the page, takes a
       // drag that starts on it.
