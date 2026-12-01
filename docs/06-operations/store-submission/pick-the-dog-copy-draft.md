@@ -71,9 +71,11 @@ The existing "Your data" paragraph there says the crop "helps us know them" once
 
 ## Notice that the policy changed (in the app, clause 19.1)
 
-Shown once per account and phone, above the bottom menu, to anyone who didn't accept the new policy in this build. Off until `kPolicyDate` (`app/lib/features/shell/application/policy_notice.dart`) is set to the policy's "Last updated" date on release day; a dispatched build without it fails. Text is a draft for Vortex:
+Shown once per account and phone, above the bottom menu, to anyone who didn't accept the new policy in this build. Off until `kPolicyDate` (`app/lib/features/shell/application/policy_notice.dart`) is set to the policy's "Last updated" date on release day; a dispatched build without it fails. The card shows the title, one line and the buttons; tapping it opens the two lines in full. Text is a draft for Vortex:
 
 > **Our Privacy Policy has changed**
+> What we keep when you pick a dog, and for how long.
+> *(after a tap)*
 > When you pick a dog after a scan, the part of the photo with the dog is kept until the pick is checked, for up to 30 days. A record of the scan is kept for 24 hours and deleted within about a day after that.
 > Your picks don’t teach Snoutbook unless you turn that on. If you do, a checked photo is kept to teach it.
 > [Read the Privacy Policy] [OK]

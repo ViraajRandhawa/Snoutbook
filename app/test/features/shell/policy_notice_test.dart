@@ -56,9 +56,20 @@ void main() {
   Future<String?> stored() async =>
       (await SharedPreferences.getInstance()).getString(policySeenKey('u1'));
 
-  testWidgets('someone never told is told, with what changed', (tester) async {
+  testWidgets('someone never told is told, small, what changed one tap away',
+      (tester) async {
     await pump(tester);
     expect(find.text(_title), findsOneWidget);
+    expect(find.text(kPolicyNoticeShort), findsOneWidget);
+    for (final line in kPolicyNoticeLines) {
+      expect(find.text(line), findsNothing);
+    }
+    // Title, one line and the buttons, not a third of the screen.
+    expect(tester.getSize(find.byType(PolicyNoticeCard)).height,
+        lessThan(140));
+
+    await tester.tap(find.text(_title));
+    await tester.pumpAndSettle();
     for (final line in kPolicyNoticeLines) {
       expect(find.text(line), findsOneWidget);
     }

@@ -55,7 +55,7 @@ Left alone: `metDogsProvider` reads up to 300 meets in no order, because orderin
 
 ## Notice of a changed policy (2026-12-01)
 
-Clause 19.1 promises that material changes are notified in the app and nothing did. A card above the bottom menu now tells each signed-in account once per phone (`policySeen.<uid>` older than `kPolicyDate`); accepting at the age gate counts as told. `kPolicyDate` is a placeholder until release day: with it the card is off, and `policy_date_test.dart` refuses a dispatched iOS or Android build. The text is a draft and Vortex may drop the whole commit. The answer is kept on the phone only, so someone who accepted in this build is told once more after reinstalling.
+Clause 19.1 promises that material changes are notified in the app and nothing did. A small card above the bottom menu (title and one line; a tap opens the rest) now tells each signed-in account once per phone (`policySeen.<uid>` older than `kPolicyDate`); accepting at the age gate counts as told. `kPolicyDate` is a placeholder until release day: with it the card is off, and `policy_date_test.dart` refuses a dispatched iOS or Android build. The text is a draft and Vortex may drop the whole commit. The answer is kept on the phone only, so someone who accepted in this build is told once more after reinstalling.
 
 ## Tour timing and dark My dogs (2026-12-01)
 

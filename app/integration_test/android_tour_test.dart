@@ -340,6 +340,8 @@ void main() {
     await shot('05-scan', settle: 5000);
     await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
     await shot('05b-policy-notice', settle: 5000);
+    await tester.tap(find.text('Our Privacy Policy has changed'));
+    await shot('05c-policy-notice-open');
     await tester.pumpWidget(_app(user: _me));
     await wait(3000);
     for (final (path, name) in [

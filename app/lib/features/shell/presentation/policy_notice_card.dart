@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -16,19 +17,31 @@ const kPolicyNoticeLines = [
       'checked photo is kept to teach it.',
 ];
 
+/// The one line the small card shows. DRAFT for Vortex, not approved.
+const kPolicyNoticeShort = 'What we keep when you pick a dog, and for how long.';
+
 /// Tells a signed-in person, once, that the Privacy Policy changed (clause
 /// 19.1). Sits above the bottom menu until they tap "OK"; nothing is blocked.
-class PolicyNoticeCard extends ConsumerWidget {
+/// Small, so the Scan page stays usable: tapping it shows what changed.
+class PolicyNoticeCard extends ConsumerStatefulWidget {
   const PolicyNoticeCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PolicyNoticeCard> createState() => _PolicyNoticeCardState();
+}
+
+class _PolicyNoticeCardState extends ConsumerState<PolicyNoticeCard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
     final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
     if (uid == null || !ref.watch(policyNoticeProvider)) {
       return const SizedBox.shrink();
     }
     final t = context.snout;
     final text = Theme.of(context).textTheme;
+    final small = text.bodySmall?.copyWith(color: t.inkMuted);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: t.raised,
@@ -39,23 +52,50 @@ class PolicyNoticeCard extends ConsumerWidget {
         constraints:
             BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpace.m, AppSpace.m, AppSpace.m, AppSpace.s),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Semantics(
-                header: true,
-                child: Text('Our Privacy Policy has changed',
-                    style: text.titleMedium),
-              ),
-              for (final line in kPolicyNoticeLines)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.s),
-                  child: Text(line,
-                      style: text.bodySmall?.copyWith(color: t.inkMuted)),
+                button: true,
+                expanded: _open,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _open = !_open),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppSpace.m, AppSpace.s, AppSpace.m, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Our Privacy Policy has changed',
+                                  style: text.titleMedium),
+                              Text(kPolicyNoticeShort, style: small),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          _open
+                              ? PhosphorIcons.caretDown()
+                              : PhosphorIcons.caretUp(),
+                          size: 20,
+                          color: t.ink,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+              ),
+              if (_open)
+                for (final line in kPolicyNoticeLines)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppSpace.m, AppSpace.s, AppSpace.m, 0),
+                    child: Text(line, style: small),
+                  ),
               Wrap(
                 alignment: WrapAlignment.end,
                 children: [
