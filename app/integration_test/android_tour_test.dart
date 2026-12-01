@@ -13,6 +13,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -40,6 +41,7 @@ import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
@@ -269,15 +271,48 @@ void main() {
       }
     }
 
-    Future<void> ask(String what, {int ms = 2500}) async {
+    // Pumps until [done], or gives up after [ms].
+    Future<bool> until(bool Function() done, {int ms = 20000}) async {
+      final end = DateTime.now().add(Duration(milliseconds: ms));
+      while (!done() && DateTime.now().isBefore(end)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return done();
+    }
+
+    // Asks the runner script and waits for its answer, a file it leaves in the
+    // app's cache once the thing is done. It can be seconds behind the app; a
+    // fixed wait took pictures of the wrong page or of a half-done change.
+    Future<void> ask(String what) async {
+      final answer = File('/data/data/com.pawid.pawid/cache/'
+          'tour-${what.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_')}');
+      if (answer.existsSync()) answer.deleteSync();
       // ignore: avoid_print
       print('TOUR:$what');
-      await wait(ms);
+      if (!await until(answer.existsSync)) {
+        // ignore: avoid_print
+        print('TOUR:INFO no answer to $what');
+      }
     }
 
     Future<void> shot(String name, {int settle = 2500}) async {
       await wait(settle);
-      await ask('SHOT $name', ms: 2000);
+      await ask('SHOT $name');
+    }
+
+    Future<void> night(bool on) async {
+      await ask('NIGHT ${on ? 'on' : 'off'}');
+      final want = on ? Brightness.dark : Brightness.light;
+      // The whole app switches, not only the phone's setting.
+      expect(
+          await until(() =>
+              Theme.of(tester.element(find.byType(Scaffold).first))
+                  .brightness ==
+              want),
+          isTrue,
+          reason: 'the app did not follow the phone to $want');
+      // The status bar's icons change after the page does.
+      await wait(3000);
     }
 
     GoRouter router() =>
@@ -322,10 +357,12 @@ void main() {
     unawaited(router().push('/dog/tour-bruno'));
     await shot('10-dog-profile', settle: 4000);
     await ask('BACK');
-    await ask('INFO after back: ${router().routerDelegate.currentConfiguration.uri}', ms: 200);
+    expect(await until(() => find.byType(DogProfileScreen).evaluate().isEmpty),
+        isTrue,
+        reason: 'Back did not close the dog page');
     await shot('11-after-back');
 
-    await ask('NIGHT on', ms: 3500);
+    await night(true);
     await shot('12-dark-my-dogs');
     router().go('/scan');
     await shot('13-dark-scan', settle: 4000);
@@ -335,7 +372,7 @@ void main() {
     await shot('15-dark-settings');
     unawaited(router().push('/dog/tour-laddu'));
     await shot('16-dark-dog-profile', settle: 4000);
-    await ask('NIGHT off', ms: 2000);
+    await night(false);
 
     // Pick the dog (ADR-0038), past its first-time note.
     await (await SharedPreferences.getInstance())

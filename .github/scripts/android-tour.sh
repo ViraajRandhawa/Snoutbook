@@ -23,6 +23,15 @@ adb emu geo fix 77.6412 12.9716 || true   # longitude first
   echo "tour: permissions granted"
 ) &
 
+# Tells the app that what it asked for is done (it waits for this file).
+answer() {
+  local key=${1##*TOUR:}
+  key=${key//$'\r'/}
+  key=${key//[^A-Za-z0-9_-]/_}
+  adb shell "run-as $PKG sh -c 'mkdir -p cache && touch cache/tour-$key'" </dev/null ||
+    echo "tour: could not answer $key"
+}
+
 cd app
 flutter pub get >/dev/null
 # The tour itself takes a few minutes. Cap the run so a hang ends with the
@@ -33,10 +42,11 @@ timeout --foreground 25m flutter drive --driver=test_driver/android_tour.dart \
   case "$line" in
     *"TOUR:SHOT "*)
       name=${line##*TOUR:SHOT }; name=${name//[^A-Za-z0-9_-]/}
-      adb exec-out screencap -p </dev/null > "$OUT/$name.png" && echo "tour: shot $name" ;;
-    *"TOUR:NIGHT on"*) adb shell cmd uimode night yes </dev/null ;;
-    *"TOUR:NIGHT off"*) adb shell cmd uimode night no </dev/null ;;
-    *"TOUR:BACK"*) adb shell input keyevent 4 </dev/null ;;
+      adb exec-out screencap -p </dev/null > "$OUT/$name.png" && echo "tour: shot $name"
+      answer "$line" ;;
+    *"TOUR:NIGHT on"*) adb shell cmd uimode night yes </dev/null; answer "$line" ;;
+    *"TOUR:NIGHT off"*) adb shell cmd uimode night no </dev/null; answer "$line" ;;
+    *"TOUR:BACK"*) adb shell input keyevent 4 </dev/null; answer "$line" ;;
   esac
 done
 rc=${PIPESTATUS[0]}
