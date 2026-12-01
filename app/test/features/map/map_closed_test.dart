@@ -50,8 +50,8 @@ const _channel = MethodChannel('plugins.flutter.io/maplibre_gl_0');
 class _Phone {
   String? hold;
   Exception error = MissingPluginException();
-  Completer<void> reached = Completer<void>();
-  Completer<void> release = Completer<void>();
+  Completer<void> reached = _completer();
+  Completer<void> release = _completer();
   final calls = <String>[];
 
   Future<Object?> call(MethodCall call) async {
@@ -74,9 +74,12 @@ class _Phone {
   void failOn(String method, Exception with_) {
     hold = method;
     error = with_;
-    reached = Completer<void>();
-    release = Completer<void>();
+    reached = _completer();
+    release = _completer();
   }
+
+  /// Made outside the test's zone, whose microtasks stand still in runAsync.
+  static Completer<void> _completer() => Zone.root.run(Completer<void>.new);
 }
 
 final _errors = <String, Exception>{
@@ -159,7 +162,8 @@ void main() {
 
   /// Drawing the pins and the paw needs real time.
   Future<void> loadStyle(WidgetTester tester) async {
-    await tester.runAsync(waited(view(tester).onStyleLoadedCallback));
+    await tester.runAsync(() => waited(view(tester).onStyleLoadedCallback)()
+        .timeout(const Duration(seconds: 10)));
   }
 
   Future<void> settle(WidgetTester tester) => tester.runAsync(
@@ -219,7 +223,8 @@ void main() {
           Object? thrown;
           await tester.runAsync(() async {
             try {
-              await waited(view(tester).onStyleLoadedCallback)();
+              await waited(view(tester).onStyleLoadedCallback)()
+                  .timeout(const Duration(seconds: 10));
             } on Object catch (e) {
               thrown = e;
             }
@@ -246,7 +251,8 @@ void main() {
         Object? thrown;
         await tester.runAsync(() async {
           try {
-            await waited(view(tester).onCameraIdle)();
+            await waited(view(tester).onCameraIdle)()
+                .timeout(const Duration(seconds: 10));
           } on Object catch (e) {
             thrown = e;
           }
@@ -321,7 +327,8 @@ void main() {
           Object? thrown;
           await tester.runAsync(() async {
             try {
-              await waited(view(tester).onStyleLoadedCallback)();
+              await waited(view(tester).onStyleLoadedCallback)()
+                  .timeout(const Duration(seconds: 10));
             } on Object catch (e) {
               thrown = e;
             }
