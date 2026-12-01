@@ -67,19 +67,30 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               Text('What gets deleted', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Your account. You won’t be able to sign in again.',
-                'Your scan history and scan photos.',
-                'Your profile and block list.',
-                'Your comments.',
+                'Your sign-in. You won’t be able to sign in to this account '
+                    'again.',
+                'Your display name, block list and 18+ confirmation.',
+                'Your map pins.',
+                'Your comments. The dog’s page shows “Comment deleted.”',
+                'Your pack board score, and the list of dogs you met and '
+                    'added.',
+                'Your answers about scans, and the pictures kept with them.',
+                'If you used Sign in with Apple, we also ask Apple to cut the '
+                    'link. If that fails, remove Snoutbook in your Apple '
+                    'Account settings.',
               ]),
               const SizedBox(height: AppSpace.m),
               Text('What stays', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'The dogs you registered stay, so people can still find them. '
-                    'Your name comes off and they’ll show “Registered by a '
-                    'neighbour”.',
-                'After that, nobody can edit them.',
+                'The dogs you registered stay with their photos, so people '
+                    'can still find them. Your name comes off and they’ll show '
+                    '“Registered by a neighbor”.',
+                'After that, nobody can edit them. If you don’t want a dog to '
+                    'stay, archive or delete it first.',
+                'Records of your last scans. Each is kept for 24 hours after '
+                    'its scan and deleted within about a day after that.',
+                'An open report that involves you, until it’s settled.',
               ]),
               const SizedBox(height: AppSpace.l),
               Text('Type $_phrase to confirm', style: text.labelLarge),
@@ -165,7 +176,14 @@ class _Busy extends StatelessWidget {
           const SizedBox(height: AppSpace.s),
           const SkeletonBlock(width: 220, height: 14),
           const SizedBox(height: AppSpace.m),
-          Text(message, style: Theme.of(context).textTheme.bodyMedium),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
         ],
       ),
     );

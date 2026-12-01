@@ -45,6 +45,16 @@ class _RecordingDeletionRepository implements AccountDeletionRepository {
   }
 }
 
+/// Shows one step for as long as the test looks at it.
+class _StuckDeletion extends AccountDeletionController {
+  _StuckDeletion(this._step);
+
+  final DeletionStep _step;
+
+  @override
+  DeletionState build() => DeletionRunning(_step);
+}
+
 class _NoopUserRepository implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -177,11 +187,92 @@ void main() {
 
       // AC2: dog persistence is stated up front, not discovered afterwards.
       expect(find.textContaining('The dogs you registered stay'), findsOneWidget);
-      expect(find.textContaining('Registered by a neighbour'), findsOneWidget);
+      expect(find.textContaining('Registered by a neighbor'), findsOneWidget);
       // Comments go entirely (F-016), so they are listed as deleted.
-      expect(find.text('Your comments.'), findsOneWidget);
+      expect(find.textContaining('Your comments.'), findsOneWidget);
       // And the irreversibility of freezing those dogs is not hidden.
       expect(find.textContaining('nobody can edit them'), findsOneWidget);
+    });
+
+    testWidgets('lists what the deletion really removes, and no scan history',
+        (tester) async {
+      tallSurface(tester);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      await tester.pumpWidget(wrap(auth, _RecordingDeletionRepository(auth)));
+      await tester.pumpAndSettle();
+
+      for (final part in const [
+        'Your sign-in.',
+        'display name, block list and 18+ confirmation',
+        'Your map pins.',
+        'Comment deleted.',
+        'pack board score, and the list of dogs you met and added',
+        'answers about scans, and the pictures kept with them',
+        'ask Apple to cut the link',
+        'kept for 24 hours after its scan',
+        'An open report',
+        'archive or delete it first',
+      ]) {
+        expect(find.textContaining(part), findsOneWidget, reason: part);
+      }
+      // The app never wrote a scan history, so it can't promise to delete one.
+      expect(find.textContaining('scan history'), findsNothing);
+      for (final step in DeletionStep.values) {
+        expect(step.label, isNot(contains('scan history')));
+      }
+    });
+
+    testWidgets('fits a 320 px phone at large text, down to the last button',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      await tester.pumpWidget(wrap(auth, _RecordingDeletionRepository(auth)));
+      await tester.pumpAndSettle();
+      // An overflow fails the test by itself.
+      await tester.scrollUntilVisible(
+        find.text('Keep my account'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Keep my account').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('every step of the deletion fits a 320 px phone at large text',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      for (final step in DeletionStep.values) {
+        await tester.pumpWidget(ProviderScope(
+          key: ValueKey(step),
+          overrides: [
+            authRepositoryProvider.overrideWithValue(auth),
+            accountDeletionControllerProvider
+                .overrideWith(() => _StuckDeletion(step)),
+          ],
+          child: const MaterialApp(home: DeleteAccountScreen()),
+        ));
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: step.label);
+        final box = tester.getRect(find.text(step.label));
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(320));
+      }
     });
 
     testWidgets('the delete button stays disabled until DELETE is typed',
