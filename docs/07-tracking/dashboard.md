@@ -4,7 +4,7 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-12-01-002](devlog/2026-12-01-002-teaching-on-by-default.md)*
+*Last session: [2026-12-01-003](devlog/2026-12-01-003-teaching-choice-per-phone.md)*
 
 > **Start here (2026-11-27) — iOS 1.0 is audited for the App Store; what's left is one decision and the owner's console steps.**
 >
