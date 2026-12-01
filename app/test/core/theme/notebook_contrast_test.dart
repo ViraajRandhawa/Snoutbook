@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
 
 /// WCAG 2.x relative luminance and contrast ratio.
@@ -73,5 +76,34 @@ void main() {
   test('SnoutTokens.of picks the pair for the brightness', () {
     expect(SnoutTokens.of(Brightness.light).paper, SnoutTokens.light.paper);
     expect(SnoutTokens.of(Brightness.dark).paper, SnoutTokens.dark.paper);
+  });
+
+  testWidgets('menu dots and status icons follow the phone to dark while open',
+      (tester) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      home: Scaffold(
+        appBar: AppBar(title: const Text('My dogs')),
+        body: Center(
+          child: PopupMenuButton<int>(itemBuilder: (_) => const []),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+        SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(
+        SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.light);
+    final dots = tester.renderObject<RenderParagraph>(find.descendant(
+        of: find.byType(PopupMenuButton<int>),
+        matching: find.byType(RichText)));
+    expect(_contrast(dots.text.style!.color!, SnoutTokens.dark.paper),
+        greaterThan(4.5));
   });
 }
