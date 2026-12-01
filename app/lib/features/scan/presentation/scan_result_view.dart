@@ -26,6 +26,7 @@ import '../../register/application/register_wizard_controller.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
+import 'training_choice_switch.dart';
 
 part 'pick_view.dart';
 

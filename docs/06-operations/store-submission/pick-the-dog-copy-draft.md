@@ -65,6 +65,11 @@ One label on the pick screen, in the first-pick note and in Settings (clauses th
 
 > Let my picks teach Snoutbook
 
+Under the switch, *new*:
+
+> On for this account on this phone: photos you pick a dog for from now on may be used
+> Off for this account on this phone: photos you pick a dog for from now on are not used
+
 The existing "Your data" paragraph there says the crop "helps us know them" once a match is confirmed. It now reads (*new* at its end; the part about the map stays as it was):
 
 > We never keep your exact location. A scan sends only a rough 5 km area, which isn't stored. To check your pick, a record of the dogs the scan offered is kept for 24 hours and deleted within about a day after that. It shows roughly where you scanned, and no other user sees it. The scan photo isn't kept unless you pick a dog: then the part with the dog is kept until the pick is checked, and a checked photo stays to teach Snoutbook unless you turn that off below (Privacy Policy, sections 5 and 7).

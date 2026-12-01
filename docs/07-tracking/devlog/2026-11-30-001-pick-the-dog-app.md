@@ -17,7 +17,7 @@
 - "None" starts Add dog with the photo and place; registering it links the scan to the new dog.
 - A page to say where the dog was, when neither the phone nor the photo says.
 - An answer without `modelId` (a service without picks) keeps the old result screens.
-- Training opt-in on the pick screen and in Settings: off by default, remembered per account only once turned on, stored as `trainingOk: true` on a `yes` pick and otherwise absent.
+- Training opt-in on the pick screen and in Settings: off by default (on since 2026-12-01, below), remembered per account only once turned on, stored as `trainingOk: true` on a `yes` pick and otherwise absent.
 - Reviewing a pick deletes its crop unless the opt-in was on (ADR-0039, service branch); "Learned photos" leaves out picks that may not teach.
 - The emulator tour passed for the first time (run 46375740291): the runner has 2 vCPUs, so the emulator now gets 2 cores and 2 GB, with the Gradle daemons stopped and the prebuilt APK driven. Its pick shots ran signed out, without the app's paper; the harness now fakes the profile write and paints it.
 - An unsure breed guess reads "Looks mixed, or hard to tell" instead of "Looks mostly Mixed / unsure".
@@ -64,3 +64,9 @@ The tour's `12-dark-my-dogs` showed nearly black menu dots and status icons. Not
 ## Dogs that can't be offered (2026-12-01)
 
 Snoutbook 10's re-read of `3ec23e2`: a round can be complete and still empty while the service named dogs (an area dog whose pin ran out after 28 days, an outside candidate below the high band). It then said "No dogs on file here". Those dogs are still not offered (round 6, point 2), but `PickRound.nobodyHere` is true only when the service named nobody, and otherwise the page says "No dogs we can show here", with Register.
+
+## Teaching is on by default (2026-12-01)
+
+Vortex's ruling replaces "off by default": the checkbox and the Settings switch start on, with an opt-out. The stored choice is now an explicit true or false, per account on this phone; a choice that isn't loaded or can't be read counts as off, so a pick then carries no `trainingOk`. "On" counts only once it is stored, "off" at once. The first-pick note says it and holds the switch, and its key is new, so nobody who saw the older note goes past this one. The ADR that replaces ADR-0039's default belongs to the service branch.
+
+The choice is not kept on the server: `users/{uid}` is readable by everyone signed in, and its rules take no other field. A new phone or a reinstall starts on again, with the note before the first pick.

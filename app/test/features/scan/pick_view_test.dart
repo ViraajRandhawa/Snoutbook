@@ -19,7 +19,6 @@ import 'package:pawid/features/register/application/register_wizard_controller.d
 import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/training_choice_switch.dart';
-import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_comments_repository.dart';

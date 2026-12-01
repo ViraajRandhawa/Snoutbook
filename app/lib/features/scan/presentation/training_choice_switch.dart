@@ -29,8 +29,10 @@ class TrainingChoiceSwitch extends ConsumerWidget {
       contentPadding: EdgeInsets.zero,
       title: const Text(kTrainingChoiceLabel),
       subtitle: Text(on
-          ? 'On: photos you pick a dog for may be used'
-          : 'Off: photos you pick a dog for are not used'),
+          ? 'On for this account on this phone: photos you pick a dog for '
+              'from now on may be used'
+          : 'Off for this account on this phone: photos you pick a dog for '
+              'from now on are not used'),
       value: on,
       onChanged: (on) => changeTrainingChoice(context, ref, on),
     );
