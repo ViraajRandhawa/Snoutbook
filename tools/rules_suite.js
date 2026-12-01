@@ -478,6 +478,42 @@ async function main() {
       crop: { x: 0, y: 0, w: 0.75 },
     })
   );
+
+  // Account deletion takes the uploader's id off their photos (ADR-0043).
+  const p6 = (db) => doc(db, 'dogs', 'dog-alice', 'photos', 'p6');
+  await expectDenied("nobody clears someone else's uploadedBy", () =>
+    updateDoc(p6(bob), { uploadedBy: '' })
+  );
+  await expectDenied('signed-out cannot clear uploadedBy', () =>
+    updateDoc(p6(anon), { uploadedBy: '' })
+  );
+  await expectDenied('uploadedBy cannot be handed to another uid', () =>
+    updateDoc(p6(alice), { uploadedBy: 'bob' })
+  );
+  await expectDenied('clearing uploadedBy cannot smuggle another change', () =>
+    updateDoc(p6(alice), { uploadedBy: '', type: 'nose' })
+  );
+  await expectAllowed('the uploader clears their own uploadedBy', () =>
+    updateDoc(p6(alice), { uploadedBy: '' })
+  );
+  await expectDenied('an empty uploadedBy cannot be claimed', () =>
+    updateDoc(p6(bob), { uploadedBy: 'bob' })
+  );
+  await expectDenied('an empty uploadedBy cannot be taken back', () =>
+    updateDoc(p6(alice), { uploadedBy: 'alice' })
+  );
+  await expectDenied('an empty uploadedBy lets nobody re-frame', () =>
+    updateDoc(p6(bob), { crop: { x: 0, y: 0, w: 0.75, h: 1 } })
+  );
+  await expectDenied('an empty uploadedBy lets nobody delete', () =>
+    deleteDoc(p6(bob))
+  );
+  await expectAllowed('the registrant can still re-frame after it', () =>
+    updateDoc(p6(alice), { crop: { x: 0.1, y: 0, w: 0.75, h: 1 } })
+  );
+  await expectDenied('a new photo cannot start with an empty uploadedBy', () =>
+    setDoc(doc(alice, 'dogs', 'dog-alice', 'photos', 'p8'), validPhoto(''))
+  );
   await expectDenied("stranger cannot delete a dog's photo", () =>
     deleteDoc(doc(bob, 'dogs', 'dog-alice', 'photos', 'p1'))
   );

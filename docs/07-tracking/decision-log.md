@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-02 | A deleted account's uid is cleared from its photos and from settled reports; open reports keep it; reports go after 358 days (General, for the owner's review) | [ADR-0043](../02-architecture/decisions/ADR-0043-account-leftovers.md) |
 | 2026-12-01 | **Teaching from picks is on by default, with an opt-out** on the pick screen and in Settings (Vortex: otherwise no data). Supersedes "off by default" of 2026-11-30; turning it off covers later picks only | [ADR-0042](../02-architecture/decisions/ADR-0042-teaching-on-by-default.md) |
 | 2026-12-01 | The teaching cutoff is set just before the deploy, and a deploy with it unset or in the future is refused (General) | [ADR-0041](../02-architecture/decisions/ADR-0041-cutoff-set-before-deploy.md) |
 | 2026-12-01 | **Answers without the opt-in stop teaching** (Vortex). What was approved and learned before a cutoff set at deploy stays; nothing already learned is undone. Approval removes the crop of any answer without the opt-in. Scan-receipt expiry runs in its own Modal app, outside the spend guard's stop | [ADR-0040](../02-architecture/decisions/ADR-0040-answers-without-opt-in.md) |

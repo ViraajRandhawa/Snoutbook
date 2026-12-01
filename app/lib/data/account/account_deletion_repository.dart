@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_repository.dart';
@@ -71,6 +72,9 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   /// `existsAfter` (dog update) in the rules, and a batch may make 20.
   static const _dogsPerBatch = 5;
 
+  /// How long account deletion spends on [_unlinkPhotos].
+  static const _photosBudget = Duration(seconds: 20);
+
   /// What a de-attributed dog or comment shows instead of a name. The dog
   /// profile and comments UIs render this; it is not a magic value they parse.
   /// Mirrored in `firestore.rules` (validDeattribution on comments).
@@ -132,6 +136,7 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   Future<void> _deattributeDogs(String uid) async {
     final snap = await _db.collection('dogs').where('registeredBy', isEqualTo: uid).get();
     final docs = snap.docs;
+    await _unlinkPhotos(uid, docs);
     for (var i = 0; i < docs.length; i += _dogsPerBatch) {
       final batch = _db.batch();
       for (final d in docs.skip(i).take(_dogsPerBatch)) {
@@ -141,6 +146,27 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
       await batch.commit();
     }
   }
+
+  /// Takes the uploader's id off the photos of [dogs] (ADR-0043). Best effort,
+  /// within [_photosBudget]: a photo may hold 900 KB, and neither a slow
+  /// connection nor rules that don't know this change yet may keep an account
+  /// from being deleted. The upkeep job clears whatever is left.
+  Future<void> _unlinkPhotos(
+    String uid,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> dogs,
+  ) =>
+      runWithinBudget(_photosBudget, [
+        for (final dog in dogs)
+          () async {
+            final photos = await dog.reference
+                .collection('photos')
+                .where('uploadedBy', isEqualTo: uid)
+                .get();
+            await _commitInBatches(
+              photos.docs.map((p) => (p.reference, {'uploadedBy': ''})),
+            );
+          },
+      ]);
 
   /// Comments lose their text and their author, including comments the user
   /// had already deleted (those still carry the name). They are tombstoned,
@@ -216,6 +242,25 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
       }
     }
     if (n > 0) await batch.commit();
+  }
+}
+
+/// Runs [steps] one after the other until they are done, one fails or [budget]
+/// is used up. Never throws an [Exception]: what is left is someone else's job.
+@visibleForTesting
+Future<void> runWithinBudget(
+  Duration budget,
+  List<Future<void> Function()> steps,
+) async {
+  final clock = Stopwatch()..start();
+  for (final step in steps) {
+    final left = budget - clock.elapsed;
+    if (left <= Duration.zero) return;
+    try {
+      await step().timeout(left);
+    } on Exception {
+      return;
+    }
   }
 }
 

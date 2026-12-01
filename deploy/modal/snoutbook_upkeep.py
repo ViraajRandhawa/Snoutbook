@@ -21,6 +21,8 @@ import modal
 
 # A dry run logs what it would do. Live since ADR-0036's first dry run was read.
 EXPIRE_CONFIRMATIONS_LIVE = True
+# Off until its first dry run has been read (ADR-0043, DEPLOY.md).
+ACCOUNT_LEFTOVERS_LIVE = False
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -34,6 +36,7 @@ image = (
     .pip_install("firebase-admin==6.5.0")
     .env({"PYTHONUNBUFFERED": "1"})
     .add_local_file(str(HERE / "expire_confirmations.py"), "/root/expire_confirmations.py")
+    .add_local_file(str(HERE / "account_leftovers.py"), "/root/account_leftovers.py")
 )
 app = modal.App("snoutbook-upkeep")
 
@@ -49,8 +52,10 @@ app = modal.App("snoutbook-upkeep")
     retries=0,
 )
 def expire_confirmations():
-    """Expired receipts and offers, stale and orphaned confirmations."""
+    """Expired receipts and offers, stale and orphaned confirmations, and what
+    deleted accounts left. Both jobs run even if the first one fails."""
     import firebase_admin
+    from account_leftovers import account_leftovers
     from expire_confirmations import expire_confirmations as run
     from firebase_admin import firestore
 
@@ -61,10 +66,17 @@ def expire_confirmations():
     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(path)
     if not firebase_admin._apps:
         firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
-    try:
-        run(firestore.client(), dry_run=not EXPIRE_CONFIRMATIONS_LIVE)
-    except Exception as e:
-        # google.api_core errors don't pickle; Modal would show only that.
-        message = f"{type(e).__name__}: {e}"
-        print(message)
-        raise RuntimeError(message) from None
+    db = firestore.client()
+    failures = []
+    for job, dry_run in (
+        (run, not EXPIRE_CONFIRMATIONS_LIVE),
+        (account_leftovers, not ACCOUNT_LEFTOVERS_LIVE),
+    ):
+        try:
+            job(db, dry_run=dry_run)
+        except Exception as e:
+            # google.api_core errors don't pickle; Modal would show only that.
+            failures.append(f"{job.__name__}: {type(e).__name__}: {e}")
+            print(failures[-1])
+    if failures:
+        raise RuntimeError("; ".join(failures))

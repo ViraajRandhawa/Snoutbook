@@ -62,14 +62,14 @@ One document per body/face **or** nose photo.
 |---|---|---|
 | `type` | string | `body` \| `face` \| `nose` |
 | `storagePath` | string | e.g. `dogs/{dogId}/photos/{photoId}.jpg` (nose: `dogs/{dogId}/nose/…`). **TD-BETA-PHOTO:** until Cloud Storage is provisioned (billing-gated), docs instead carry `inlineData` (base64 JPEG ≤ 900 KB, F-004-normalized) — rules require exactly one of the two |
-| `uploadedBy` | string | userId |
+| `uploadedBy` | string | userId; `''` after the account is deleted ([ADR-0043](decisions/ADR-0043-account-leftovers.md)). Grants nothing |
 | `createdAt` | timestamp | server-set |
 | `crop` | map? | `{x, y, w, h}`, numbers 0..1, same shape as the dog's `keyPhotoCrop`: how this photo is framed (4:3 landscape, 3:4 portrait). The profile shows each photo at this frame. Set at registration for every photo; the registrant may re-frame any photo later (round 5). On the key photo it equals `keyPhotoCrop`. Absent = centred |
 | `embedding` | array\<number\>? | L2-normalized vector; **only** on `body`/`face` after indexing; dimension per `embeddingModelId` |
 | `embeddingModelId` | string? | e.g. `megadesc-t-v1` — ties every vector to a [Model Registry](../03-ai/model-registry.md) row; mixed-model vectors must never be compared |
 | `quality` | map? | `{ dogConfidence: number, bboxArea: number, sharpness: number }` from the [quality gate](../03-ai/identification-pipeline.md#stage-1--detection--quality-gate) |
 
-**Writes:** create by the dog's registrant; the registrant may later update `crop` and nothing else; `embedding*`/`quality` by AI service only. **Reads:** public (nose photos too — they're dog biometrics, not user data).
+**Writes:** create by the dog's registrant; the registrant may later update `crop` and nothing else; the uploader may set their own `uploadedBy` to `''`; `embedding*`/`quality` by AI service only. **Reads:** public (nose photos too — they're dog biometrics, not user data).
 
 ## scans/{scanId}
 
@@ -136,7 +136,7 @@ A write-only drop box for reports. Document ID: auto.
 | `reason` | string | `spam` \| `harassment` \| `hate` \| `unsafe-advice` \| `personal-info` \| `other` |
 | `reporterId` | string | userId; must equal the caller's uid |
 | `createdAt` | timestamp | server-set |
-| `expireAt` | timestamp | Set by the app to `createdAt` + 358 days; the rules accept 351–365 days from now (a week of phone-clock error). A Firestore **TTL policy** on `reports.expireAt` deletes the report after it passes: the privacy policy promises reports are kept up to a year |
+| `expireAt` | timestamp | Set by the app to `createdAt` + 358 days; the rules accept 351–365 days from now (a week of phone-clock error). A Firestore **TTL policy** on `reports.expireAt` deletes the report after it passes: the privacy policy promises reports are kept up to a year. TTL is refused while billing is off, so `account_leftovers` deletes reports 358 days after `createdAt` |
 | `handledAt` | timestamp? | Set by the maintainer (Admin SDK) when the report has been dealt with; clients cannot write it (the create allowlist omits it). A report without it is **open**, and an open report holds its comment, or its whole dog, back from "Delete for good" until it is handled ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)) |
 
 **Writes:** create by any signed-in user (`reporterId == uid`). **Reads:** **never from clients at any uid**. A reporter must not be able to list reports, and a reported person must never learn who reported them. The maintainer reads them via the Admin SDK.
@@ -226,9 +226,9 @@ V1 queries need only single-field indexes (automatic), apart from the composites
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; the `scanConfirmations` they made and `confirmQuota/{uid}` (confirmations of their dogs made by others go with the `expire_confirmations` job once the dogs lose `registeredBy`); dogs they registered persist with `registeredBy` removed; **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; the `scanConfirmations` they made and `confirmQuota/{uid}` (confirmations of their dogs made by others go with the `expire_confirmations` job once the dogs lose `registeredBy`); dogs they registered persist with `registeredBy` removed, and `uploadedBy` of their photos cleared (by the app, best effort, then by `account_leftovers`, which marks the dog `photosUnlinked`); **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins no longer expire ([ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)); only older builds' pins carry a TTL `expireAt`. An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion (updated 2026-11-21, round 3):** the owner either archives (hidden, kept, restore any time) or deletes for good: `DELETE /v1/dogs/{dogId}` on the AI service drops the dog's vectors from the index and erases everything under the dog, its map pin and the dog at once ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). Before that: a 30-day purge after Remove (ADR-0027, 2026-11-16), and before that no hard deletes in V1.
 - **Scan confirmations ([ADR-0036](decisions/ADR-0036-scan-confirmations.md)):** deleted with the dog (`erase_dog`); a pending "yes" nobody reviews in 30 days is auto-rejected (`reviewedBy: 'auto'`, crop removed) by the Modal job `expire_confirmations` (app `snoutbook-upkeep`, every six hours), which also deletes any "yes" whose dog's `registeredBy` is no longer its `ownerUid`. Any delete takes the learned vector out of search.
 - **Message deletion:** tombstone only (`deletedAt` set, `body` cleared) — never a hard delete, so report trails survive the reported user deleting the evidence.
-- **Held deletes ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)):** a comment with an open report outlives "Delete for good", and so does a dog reported itself, marked `deleted` (see `status`). The daily Modal job `purge_deleted` finds `status == 'deleted'` and finishes each one with the same routine once the report is handled. Reports are never deleted.
+- **Held deletes ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)):** a comment with an open report outlives "Delete for good", and so does a dog reported itself, marked `deleted` (see `status`). The daily Modal job `purge_deleted` finds `status == 'deleted'` and finishes each one with the same routine once the report is handled. Reports are deleted after 358 days, open or not; a settled one loses the ids of deleted accounts ([ADR-0043](decisions/ADR-0043-account-leftovers.md)).
