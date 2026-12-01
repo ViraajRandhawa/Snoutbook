@@ -596,7 +596,7 @@ class _Attribution extends ConsumerWidget {
         : ' · ${dog.createdAt!.day}/${dog.createdAt!.month}/${dog.createdAt!.year}';
 
     return Text(
-      'Registered by ${name ?? 'a neighbour'}$when',
+      'Registered by ${name ?? 'a neighbor'}$when',
       style: theme.textTheme.bodyMedium
           ?.copyWith(color: context.snout.inkMuted),
     );

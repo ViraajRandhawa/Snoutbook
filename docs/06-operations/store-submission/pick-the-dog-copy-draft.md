@@ -85,6 +85,25 @@ Shown once per account and phone, above the bottom menu, to anyone who didn't ac
 > A checked photo is kept to teach Snoutbook to recognise dogs, unless you turn that off. The switch is in Settings and on the pick screen. *(new)*
 > [Read the Privacy Policy] [OK]
 
+## Delete account screen (in the app, *new*)
+
+What gets deleted:
+
+> Your sign-in. You won’t be able to sign in to this account again.
+> Your display name, block list and 18+ confirmation.
+> Your map pins.
+> Your comments. The dog’s page shows “Comment deleted.”
+> Your pack board score, and the list of dogs you met and added.
+> Your answers about scans, and the pictures kept with them.
+> If you used Sign in with Apple, we also ask Apple to cut the link. If that fails, remove Snoutbook in your Apple Account settings.
+
+What stays:
+
+> The dogs you registered stay with their photos, so people can still find them. Your name comes off and they’ll show “Registered by a neighbor”.
+> After that, nobody can edit them. If you don’t want a dog to stay, archive or delete it first.
+> Records of your last scans. Each is kept for 24 hours after its scan and deleted within about a day after that.
+> An open report that involves you, until it’s settled.
+
 ## iOS location string (Info.plist)
 
 Two sentences of the current string do not hold: a scan "uses only a rough area of about 5 km" (the phone reads its exact fix to choose the dogs and sends the rough area), and "Your own location and where you've been are never saved" (the 24 h record above, clause 5.3). Draft:

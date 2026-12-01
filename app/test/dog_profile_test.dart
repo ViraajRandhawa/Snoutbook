@@ -315,14 +315,14 @@ void main() {
       expect(frame.h, closeTo(1, 1e-6));
     });
 
-    testWidgets('a dog with registeredBy removed shows "a neighbour" (AC5)',
+    testWidgets('a dog with registeredBy removed shows "a neighbor" (AC5)',
         (tester) async {
       await pump(tester, _app(
         _dog(registeredBy: ''),
         viewerUid: 'bob',
       ));
 
-      expect(find.textContaining('Registered by a neighbour'), findsOneWidget);
+      expect(find.textContaining('Registered by a neighbor'), findsOneWidget);
     });
 
     testWidgets('the profile holds in dark mode (night page)', (tester) async {

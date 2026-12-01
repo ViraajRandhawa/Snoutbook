@@ -80,3 +80,9 @@ The combined tour died on `MissingPluginException(map#getVisibleRegion)`: the fi
 The teaching choice stays per phone for 1.0. A restored backup must not skip the note that explains it: "note seen" now also needs an empty file in the app's cache folder (`pick_note_seen.dart`, `path_provider`), which Android's Auto Backup and device transfer and iOS's backups leave out. The choice itself may come back with a restore (`shared_preferences` is backed up as before, on both); the note then shows it as restored. When the phone empties the cache, the note is shown once more. Excluding the preferences file from Android's backup was not done: it also holds the age gate and the policy notice, and iOS has no such exclusion. Tested: the file and preference logic, and the pick flow with the mark gone. Not tested: a real backup and restore on a phone.
 
 Settings says the switch is "for this account on this phone".
+
+## The delete screen says what is deleted (2026-12-02)
+
+The in-app delete screen listed a "scan history" no build of the app writes, and left out map pins, the pack board record, scan answers with their pictures, the 18+ confirmation and the Apple link. It now lists what the erase code removes, and what stays: registered dogs, the last scans' 24 h records, an open report. The step texts follow. The `scans` step itself is kept, in case such documents exist. The profile page and the comments now say "a neighbor", like the policy, the pack board and the stored attribution. Tests: the list, no scan history anywhere, and the screen and each step at 320 px with text at 200%.
+
+The rules fixture test (`5a39d89`, branch `test/pick-contract`) needs `tools/fixtures/app_writes.json`, which only PR #56 has. It goes on the round branch once both are in.
