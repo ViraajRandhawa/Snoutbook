@@ -282,6 +282,15 @@ service cloud.firestore {
                       && 'crop' in request.resource.data
                       && validPhotoCrop(request.resource.data);
 
+        // Account deletion (ADR-0043): whoever uploaded a photo may take
+        // their own id off it, and nothing else. No rule reads uploadedBy
+        // to grant anything, so an empty one grants nobody anything.
+        allow update: if signedIn()
+                      && resource.data.uploadedBy == request.auth.uid
+                      && request.resource.data.uploadedBy == ''
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['uploadedBy']);
+
         // Registrant may remove a photo (retake from the profile's edit mode).
         allow delete: if signedIn()
                       && get(/databases/$(database)/documents/dogs/$(dogId))

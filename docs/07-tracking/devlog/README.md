@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-02 | 002 | [What a deleted account leaves behind](2026-12-02-002-account-leftovers.md) | ADR-0043: `uploadedBy` and reports after an account deletion, policy draft 13. |
 | 2026-12-02 | 001 | [Pages and the contract fixture](2026-12-02-001-pages-and-contract-fixture.md) | Support and delete-account drafts, policy 7.9 against the app's final note, the app's writes as a rules fixture. |
 | 2026-12-01 | 003 | [The teaching choice stays on the phone](2026-12-01-003-teaching-choice-per-phone.md) | Policy draft 4.1(b) and 7.9 checked against the app's switch: the choice does not follow the account. |
 | 2026-12-01 | 002 | [Teaching on by default](2026-12-01-002-teaching-on-by-default.md) | The owner's ruling in the policy draft and ADR-0042; docs that said the 25 November policy was not live. |

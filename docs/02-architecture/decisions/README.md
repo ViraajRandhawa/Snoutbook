@@ -50,5 +50,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0040](ADR-0040-answers-without-opt-in.md) | A "yes" without the opt-in teaches only if it was approved and learned before a fixed cutoff; its crop goes on approval; the expiry job is its own Modal app; supersedes ADR-0036 § 4 for plain answers and ADR-0039's last paragraph | Accepted |
 | [ADR-0041](ADR-0041-cutoff-set-before-deploy.md) | The teaching cutoff is set just before the deploy; a deploy with it unset or in the future is refused; supersedes ADR-0040 § 2 in part | Accepted |
 | [ADR-0042](ADR-0042-teaching-on-by-default.md) | The teaching switch starts on, with an opt-out that covers later picks only; supersedes ADR-0039's "off by default"; `trainingOk` and the rules are unchanged | Accepted |
+| [ADR-0043](ADR-0043-account-leftovers.md) | After an account deletion the upkeep job clears `uploadedBy` on its photos and its ids in settled reports; reports go after 358 days | Accepted |
 
-Next available number: **ADR-0043**.
+Next available number: **ADR-0044**.

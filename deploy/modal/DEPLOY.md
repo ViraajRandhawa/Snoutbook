@@ -97,6 +97,14 @@ firebase_admin.initialize_app(options={'projectId': 'pawid-app-dev2'}); \
 run(firestore.client(), dry_run=False)"
 ```
 
+## Account leftovers
+
+`account_leftovers` runs with the upkeep job (ADR-0043): `uploadedBy` on the photos of deleted
+accounts, reports past the policy's year, ids in settled reports. It only counts until
+`ACCOUNT_LEFTOVERS_LIVE = True`. Deploy, read the counts after the next run with
+`modal app logs snoutbook-upkeep`, flip it in a reviewed commit, then publish policy 13. Any
+number of "never settled" reports is worth a look before flipping: those would be deleted open.
+
 ## Report alerts
 
 `report_alerts` runs every 30 minutes. It finds `reports/` from the last 3 days that have
