@@ -36,3 +36,19 @@
 - Q-006 wording and the retention promise (Vortex).
 - The "Your data" paragraph in Settings and the privacy page (§ 5.3, § 5.4) need Vortex's wording before this build ships.
 - `ADR-0038` and the rules are on the service branch; the two must merge together.
+
+## Review fixes (2026-12-01)
+
+From Snoutbook 10's review of PR #55 and the findings of the #56 review that were the app's:
+
+- A pins read that fails, or an answer without `areaScores`, is told apart from an empty area: the scan's candidates are offered, and with none the page says the dogs here couldn't be checked. An empty `areaScores` list still means nobody lives around (API contract).
+- The dogs are chosen by value and shown in an order drawn from the scan's and the dogs' ids, so neither a tie at 0 m nor the slot of the dog from elsewhere tells the guess. The area line on the cards went for the same reason.
+- A pick whose reply was lost: on a refusal the stored answer is read. The same pick goes on to the meet; another one is named.
+- Which dogs are read by id no longer depends on the exact place. The service's rows are read first and repeated exactly as the receipt has them.
+- One pick per double tap; the first-pick note and the Add dog prefill belong to an account; a dog that is gone is said to be gone and drops out; a slow meet never holds up a saved pick; a fix vaguer than 100 m sets no pin.
+- Dogs with no `registeredBy` are never offered (the rules refuse a pick of one).
+- In-app text no longer says a plain "yes" teaches Snoutbook (the result after a yes, the first confirmation note, Learned photos). The Settings paragraph waits for Vortex.
+- Account deletion also deletes `pendingMeets/{uid}`; until the rules of PR #56 are live, a refusal there is passed over.
+- The tour's `adb` calls no longer eat the log they are fed from, and a picture asked for and missing fails the tour.
+
+Left alone: `metDogsProvider` reads up to 300 meets in no order, because ordering them needs a `meets` index that doesn't exist; someone with more than 300 may lose a small nudge in the ranking.
