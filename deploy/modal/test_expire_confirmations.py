@@ -239,6 +239,18 @@ def test_a_plain_yes_from_after_the_cutoff_loses_its_crop_once():
     assert again.crops_removed == 0
 
 
+def test_the_guard_does_not_stop_the_expiry_job():
+    here = pathlib.Path(__file__).resolve().parent
+    names = {}
+    for name in ("snoutbook_ai.py", "snoutbook_upkeep.py"):
+        source = (here / name).read_text()
+        found = re.search(r'(?:^APP_NAME = |modal\.App\()"([a-z-]+)"', source, re.M)
+        assert found is not None
+        names[name] = found.group(1)
+    assert names["snoutbook_ai.py"] != names["snoutbook_upkeep.py"]
+    assert "def expire_confirmations" not in (here / "snoutbook_ai.py").read_text()
+
+
 def test_the_cutoff_is_the_services():
     source = pathlib.Path(__file__).resolve().parents[2] / "ai-service/app/pipeline/confirmations.py"
     line = re.search(r"^PLAIN_ANSWERS_CUTOFF = dt\.datetime\((.+), tzinfo=dt\.UTC\)$",

@@ -1,4 +1,4 @@
-"""Daily upkeep of scan confirmations (ADR-0036 § 5). A Modal cron in
+"""Upkeep of scan confirmations (ADR-0036 § 5). A Modal cron in
 ``snoutbook_upkeep.py``, an app of its own so that it keeps running after the
 spend guard stops the scanner.
 

@@ -18,7 +18,8 @@ the card must not be charged. Three locks:
    It fails closed: a summary it still can't read after five tries in the same run (at most
    630 s) counts as over the line. If
    the stop itself fails, the run fails, so Modal emails the owner. Once stopped, the app
-   stays stopped (the guard goes with it) until someone redeploys. The guard uses the
+   stays stopped (the guard goes with it) until someone redeploys. `snoutbook-upkeep` is not
+   stopped: it deletes what the privacy policy says is deleted, for under a cent a month. The guard uses the
    Python SDK with a client built from the `snoutbook-guard` token
    (`modal.Client.from_credentials`), not the `modal` CLI: inside a container the CLI
    ignores `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` and acts as the container, which can't
@@ -41,8 +42,16 @@ confirmation learning switches are inputs of the run.
 By hand, from the repo root:
 
 ```bash
-modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_ai.py
+modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_upkeep.py \
+  && modal deploy deploy/modal/snoutbook_ai.py
 ```
+
+**Once, for the first deploy with [ADR-0040](../../docs/02-architecture/decisions/ADR-0040-answers-without-opt-in.md):**
+set `PLAIN_ANSWERS_CUTOFF` in `ai-service/app/pipeline/confirmations.py` and in
+`deploy/modal/expire_confirmations.py` (a test keeps them equal) to the hour in which both
+berry and Modal will run the new code, or a little later. Too early drops photos learned
+in between from search; a little late is harmless, because the new code adds none. Set it
+once and never move it.
 
 The image is built from `ai-service/` (CPU torch, the same pinned requirements, weights
 baked in).
@@ -69,6 +78,20 @@ Secrets (already created; `--force` to replace):
   otherwise the guard fails closed and stops the app within the hour.
 - `snoutbook-resend`: `RESEND_API_KEY` (send-only, domain snoutbook.in), `MAIL_FROM`
   (noreply@snoutbook.in), `REPORTS_TO` (reports@snoutbook.in), for `report_alerts`.
+
+## If upkeep stops
+
+`snoutbook-upkeep` deletes scan receipts every six hours; the privacy policy says about a
+day. Modal emails the owner when a run fails. If it cannot run (the workspace's spend limit,
+a stopped app), run it by hand every day until it does, with a Firestore key for the project
+in `GOOGLE_APPLICATION_CREDENTIALS`, from `deploy/modal`:
+
+```bash
+python -c "import firebase_admin; from firebase_admin import firestore; \
+from expire_confirmations import expire_confirmations as run; \
+firebase_admin.initialize_app(options={'projectId': 'pawid-app-dev2'}); \
+run(firestore.client(), dry_run=False)"
+```
 
 ## Report alerts
 

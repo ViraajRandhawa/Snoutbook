@@ -19,11 +19,8 @@ service can stop"):
 - `report_alerts` runs every 30 minutes on an eighth of a core: one email to
   reports@ listing new reports (F-016), through Resend. It stays a dry run
   until REPORT_ALERTS_LIVE is True, which needs the domain verified in Resend.
-- `expire_confirmations` runs daily on a quarter core: a pending "yes" nobody
-  reviewed in 30 days is auto-rejected (crop removed), and a "yes" whose dog
-  lost its owner is deleted (ADR-0036). It also deletes scanReceipts an hour
-  past their expireAt: the TTL fallback while billing is disabled. It stays a
-  dry run until EXPIRE_CONFIRMATIONS_LIVE is True.
+The expiry of scan receipts and confirmations is not here: it must go on after the
+guard stops this app, so it is an app of its own (snoutbook_upkeep.py, ADR-0040).
 """
 
 from __future__ import annotations
@@ -44,8 +41,6 @@ PURGE_LIVE = False
 RECOUNT_LIVE = False
 # Off until snoutbook.in is verified in Resend; a dry run logs the subject it would send.
 REPORT_ALERTS_LIVE = True
-# Off until the first dry run's summary has been read in the Modal logs (ADR-0036).
-EXPIRE_CONFIRMATIONS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
@@ -142,7 +137,6 @@ purge_image = (
     .add_local_file(str(HERE / "recount_scores.py"), "/root/recount_scores.py")
     .add_local_file(str(SERVICE / "app" / "admin" / "scoreboard.py"), "/root/scoreboard.py")
     .add_local_file(str(HERE / "report_alerts.py"), "/root/report_alerts.py")
-    .add_local_file(str(HERE / "expire_confirmations.py"), "/root/expire_confirmations.py")
     .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
 )
 
@@ -271,23 +265,6 @@ def recount_scores():
     from recount_scores import recount_scores as run
 
     _run_firestore_job(run, dry_run=not RECOUNT_LIVE)
-
-
-@app.function(
-    image=purge_image,
-    secrets=[modal.Secret.from_name("snoutbook-firebase")],
-    # 03:30 in India, after the purge and the recount.
-    schedule=modal.Cron("0 22 * * *"),
-    cpu=0.25,
-    memory=512,
-    timeout=600,
-    retries=0,
-)
-def expire_confirmations():
-    """Auto-reject stale pending confirmations, drop orphaned ones (ADR-0036)."""
-    from expire_confirmations import expire_confirmations as run
-
-    _run_firestore_job(run, dry_run=not EXPIRE_CONFIRMATIONS_LIVE)
 
 
 @app.function(
