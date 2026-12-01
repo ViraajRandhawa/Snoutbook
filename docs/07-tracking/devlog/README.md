@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-01 | 001 | [Pick the dog, service side, and the teaching cutoff](2026-12-01-001-pick-service-and-cutoff.md) | Round 6 service, rules and spend guard, the 2026-12-01 rulings, and a deploy that refuses an unset teaching cutoff (ADR-0041) |
 | 2026-11-27 | 003 | [What App Store 1.0 still needs](2026-11-27-003-app-store-1-0.md) | Audit of this version against App Store review, listing and privacy answers, two app fixes (precise-location declaration, BUG-040), and the owner's steps. |
 | 2026-11-27 | 002 | [A deploy workflow that checks the guard first](2026-11-27-002-modal-deploy-workflow.md) | A hand-started GitHub Actions deploy of snoutbook-ai to Modal that refuses to deploy unless the guard token can read billing. |
 | 2026-11-27 | 001 | [The spend guard that never checked](2026-11-27-001-spend-guard.md) | Why Modal's `spend_guard` failed every hour without stopping anything, and the fix: an explicit client from the guard's token, fail closed on any read error (BUG-043). |

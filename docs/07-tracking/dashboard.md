@@ -4,7 +4,7 @@
 > **Class:** Derived (updated only via session-end protocol; pointers/status only) · **Status:** Active
 > **Up:** [Index](../INDEX.md) · **Related:** [Roadmap](../05-planning/roadmap.md) · [Session Workflow](../00-meta/session-workflow.md)
 
-*Last session: [2026-11-27-003](devlog/2026-11-27-003-app-store-1-0.md)*
+*Last session: [2026-12-01-001](devlog/2026-12-01-001-pick-service-and-cutoff.md)*
 
 > **Start here (2026-11-27) — iOS 1.0 is audited for the App Store; what's left is one decision and the owner's console steps.**
 >
