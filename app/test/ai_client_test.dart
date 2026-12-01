@@ -55,6 +55,7 @@ Future<ScanResult> _analyze(
 void main() {
   _packBoardTests();
   _confirmationTests();
+  _pickTests();
 
   test('high band asserts a match', () async {
     final result = await _analyze(
@@ -422,6 +423,99 @@ void _confirmationTests() {
         final r = await _analyze(withTicket(extra), known: [_dog('b')]);
         expect(r.confirmation, isNull, reason: '$extra');
       }
+    });
+  });
+}
+
+void _pickTests() {
+  String body(Map<String, Object?> match, {bool model = true}) => jsonEncode({
+    'detection': {'found': true},
+    'match': {'band': 'low', 'candidates': <Object>[], ...match},
+    'pipelineVersion': 'test',
+    if (model) 'modelId': 'm1',
+  });
+
+  group('the pick (ADR-0038)', () {
+    test('asks for it', () async {
+      String? sent;
+      final ai = AiClient(
+        MockClient((r) async {
+          sent = r.body;
+          return http.Response(body({}), 200);
+        }),
+        const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+        _StubAuthRepository(),
+      );
+      await ai.identify(photo: Uint8List(0), candidates: const []);
+      expect(sent, matches(RegExp(r'name="pick"\r\n\r\n1')));
+    });
+
+    test('reads the area, the guess and the candidates', () async {
+      final offer = (await _analyze(
+        body({
+          'areaScores': [
+            {'dogId': 'a', 'score': 0.4, 'breedAgreement': 0.2},
+            {'dogId': 'b'},
+            {'score': 0.9},
+          ],
+          'top': {'dogId': 'a', 'score': 0.4},
+          'candidates': [
+            {'dogId': 'gone', 'score': 0.5},
+            {'dogId': 'a', 'score': 0.4},
+          ],
+        }),
+        known: [_dog('a')],
+      )).offer!;
+      expect(offer.area, {
+        'a': (score: 0.4, breedAgreement: 0.2),
+        'b': (score: null, breedAgreement: null),
+      });
+      expect((offer.topDogId, offer.topScore, offer.modelId), ('a', 0.4, 'm1'));
+      expect(offer.candidates.single.dog.id, 'a');
+      expect(offer.candidates.single.rank, 1, reason: 'the service\'s rank');
+      expect(offer.ticket, isNull);
+    });
+
+    test('nobody near and no guess is still a round', () async {
+      final offer = (await _analyze(body({'areaScores': <Object>[]}))).offer!;
+      expect(offer.area, isEmpty);
+      expect(offer.areaKnown, isTrue);
+      expect(offer.areaTruncated, isFalse);
+      expect(offer.topDogId, isNull);
+    });
+
+    test('no area list is not an empty one', () async {
+      expect((await _analyze(body({}))).offer!.areaKnown, isFalse);
+    });
+
+    test('an area with more dogs than the list holds is known to be cut',
+        () async {
+      final offer = (await _analyze(
+              body({'areaScores': <Object>[], 'areaTruncated': true})))
+          .offer!;
+      expect(offer.areaTruncated, isTrue);
+    });
+
+    test('keeps the rows of dogs this phone does not hold', () async {
+      final offer = (await _analyze(
+        body({
+          'candidates': [
+            {'dogId': 'unknown', 'score': 0.5, 'breedAgreement': 0.3},
+            {'dogId': 'a', 'score': 0.4},
+          ],
+        }),
+        known: [_dog('a')],
+      )).offer!;
+      expect(offer.rows, {
+        'unknown': (score: 0.5, rank: 0, breedAgreement: 0.3),
+        'a': (score: 0.4, rank: 1, breedAgreement: null),
+      });
+      expect(offer.rowOf('unknown')!.rank, 0);
+      expect(offer.candidates.map((c) => c.dog.id), ['a']);
+    });
+
+    test('a service that knows no picks keeps today\'s result', () async {
+      expect((await _analyze(body({}, model: false))).offer, isNull);
     });
   });
 }

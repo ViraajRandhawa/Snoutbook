@@ -9,11 +9,13 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/dog_crop.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/application/scan_controller.dart';
 
 /// The scan flow's half of ADR-0025: the phone answers a photo with no usable
@@ -44,7 +46,7 @@ class _Dogs implements DogRepository {
 
 class _NoLocation implements LocationService {
   @override
-  Future<String?> currentGeohash() async => null;
+  Future<ScanPlace?> currentPlace() async => null;
 }
 
 /// A phone that knows where it is, and counts how often it was asked.
@@ -52,14 +54,20 @@ class _Here implements LocationService {
   int asked = 0;
 
   @override
-  Future<String?> currentGeohash() async {
+  Future<ScanPlace?> currentPlace() async {
     asked++;
-    return 'tdr1y';
+    return ScanPlace.ofCell('tdr1y');
   }
 }
 
+class _Exact implements LocationService {
+  @override
+  Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
+}
+
 class _Harness {
-  _Harness(DogCheck check, {ScanUpload? crop, LocationService? location})
+  _Harness(DogCheck check,
+      {ScanUpload? crop, LocationService? location, bool picks = false})
       : vision = FakeDogVision(check) {
     container = ProviderContainer(
       overrides: [
@@ -70,6 +78,10 @@ class _Harness {
         }),
         locationServiceProvider.overrideWithValue(location ?? _NoLocation()),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
+        pickRoundProvider.overrideWithValue((offer, place, known) async {
+          rounds.add(place);
+          return PickRound(offer: offer, options: const [], place: place);
+        }),
         aiClientProvider.overrideWithValue(
           AiClient(
             MockClient((request) async {
@@ -79,6 +91,7 @@ class _Harness {
                   'detection': {'found': true},
                   'match': {'band': 'low', 'candidates': <Object>[]},
                   'pipelineVersion': 'test',
+                  if (picks) 'modelId': 'm1',
                 }),
                 200,
               );
@@ -94,25 +107,28 @@ class _Harness {
   final FakeDogVision vision;
   late final ProviderContainer container;
   final List<String> sent = [];
+  final List<ScanPlace?> rounds = [];
   final List<ScanCropRequest> cropRequests = [];
 
   Future<ScanResult?> scan({bool forceServer = false}) async {
     await container
         .read(scanControllerProvider.notifier)
-        .analyze(_photo, geohash: 'tdr1', forceServer: forceServer);
+        .analyze(_photo, place: ScanPlace.ofCell('tdr1v'), forceServer: forceServer);
     return container.read(scanControllerProvider).value;
   }
 
   /// A scan sent to the server, located the way the screen locates it.
   Future<ScanResult?> scanAt({
-    String? geohash,
+    ScanPlace? place,
     bool askLocation = true,
     ScanSource source = ScanSource.camera,
+    Future<ScanPlace?> Function()? askPlace,
   }) async {
     await container.read(scanControllerProvider.notifier).analyze(
           _photo,
-          geohash: geohash,
+          place: place,
           askLocation: askLocation,
+          askPlace: askPlace,
           source: source,
           forceServer: true,
         );
@@ -208,7 +224,7 @@ void main() {
       final here = _Here();
       final h = _Harness(const DogCheck(verdict: DogVerdict.noDog), location: here);
       addTearDown(h.container.dispose);
-      await h.scanAt(geohash: 'ttnfv', askLocation: false);
+      await h.scanAt(place: ScanPlace.ofCell('ttnfv'), askLocation: false);
       expect(here.asked, 0);
       expect(h.sent.single, contains('ttnfv'));
       expect(h.sent.single, isNot(contains('tdr1y')));
@@ -253,6 +269,52 @@ void main() {
     });
   });
 
+  group('where the dog was (ADR-0038)', () {
+    const check = DogCheck(verdict: DogVerdict.noDog);
+
+    test('asked when nothing else says, and only the area is sent', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      final result = await h.scanAt(
+          askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      expect(h.sent.single, contains('tdr1v'));
+      expect(h.sent.single, isNot(contains('tdr1v9')));
+      expect(h.rounds.single?.isExact, isTrue);
+      expect(result?.round, isNotNull);
+    });
+
+    test('not asked when the phone knows', () async {
+      final h = _Harness(check, location: _Exact(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => fail('asked'));
+      expect(h.sent.single, isNot(contains('tdr1v9')));
+      expect(h.rounds.single?.isExact, isTrue);
+    });
+
+    test('not asked about a photo the phone turned down', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      await h.container.read(scanControllerProvider.notifier).analyze(_photo,
+          askPlace: () async => fail('asked'));
+      expect(h.sent, isEmpty);
+    });
+
+    test('skipped: the scan goes without a place', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      final result = await h.scanAt(askPlace: () async => null);
+      expect(h.sent.single, isNot(contains('geohash')));
+      expect(result?.round, isNotNull);
+    });
+
+    test('a service that knows no picks makes no round', () async {
+      final h = _Harness(check);
+      addTearDown(h.container.dispose);
+      expect((await h.scanAt())?.round, isNull);
+      expect(h.rounds, isEmpty);
+    });
+  });
+
   test('an answer that lands after a reset (Scan tapped again) is dropped',
       () async {
     final h = _Harness(const DogCheck(verdict: DogVerdict.noDog));
@@ -260,7 +322,7 @@ void main() {
     final sub = h.container.listen(scanControllerProvider, (_, _) {});
     addTearDown(sub.close);
     final notifier = h.container.read(scanControllerProvider.notifier);
-    final late = notifier.analyze(_photo, geohash: 'tdr1');
+    final late = notifier.analyze(_photo, place: ScanPlace.ofCell('tdr1v'));
     notifier.reset();
     await late;
     final state = h.container.read(scanControllerProvider);

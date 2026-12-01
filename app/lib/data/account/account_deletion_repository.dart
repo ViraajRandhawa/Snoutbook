@@ -189,6 +189,14 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
       await d.reference.delete();
     }
     await _db.collection('confirmQuota').doc(uid).delete();
+    // The note of a meet waiting for its pick (ADR-0038). The service clears
+    // it within a day anyway, so rules that don't know it yet must not keep an
+    // account from being deleted.
+    try {
+      await _db.collection('pendingMeets').doc(uid).delete();
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
   }
 
   Future<void> _deleteProfile(String uid) async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/breeds/breed_knowledge.dart';
+import 'package:pawid/data/breeds/breed_labels.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/features/dog_profile/presentation/breed_knowledge_block.dart';
 
@@ -82,6 +83,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Indie (Indian Pariah Dog)'), findsOneWidget);
+    expect(find.textContaining('Looks mostly'), findsNothing);
+  });
+
+  test('an unsure guess never reads as a breed', () {
+    expect(breedGuessText('indie'), 'Looks mostly Indie (Indian Pariah)');
+    for (final label in ['mixed', null, 'from_a_newer_build']) {
+      expect(breedGuessText(label), 'Looks mixed, or hard to tell');
+    }
+  });
+
+  testWidgets('an unsure estimate heads its block plainly', (tester) async {
+    await tester.pumpWidget(_app(_dog(
+      estimate: const BreedEstimate(
+        top: [BreedGuess(label: 'mixed', confidence: 0.3)],
+        indieOrMix: true,
+        modelId: 'm',
+      ),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Looks mixed, or hard to tell'), findsOneWidget);
     expect(find.textContaining('Looks mostly'), findsNothing);
   });
 

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
@@ -316,6 +316,15 @@ class _DogMapViewState extends State<DogMapView> {
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null || !mounted) return;
+    try {
+      await _addLayers(c);
+    } on PlatformException {
+      // The map was closed while its layers were being added.
+      if (mounted) rethrow;
+    }
+  }
+
+  Future<void> _addLayers(MapLibreMapController c) async {
     final t = context.snout;
     _styleReady = false;
     _imageBytes.clear();

@@ -12,11 +12,14 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/core/images/key_frame.dart';
+import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
@@ -30,6 +33,8 @@ import 'package:pawid/features/register/application/register_wizard_controller.d
 import 'package:pawid/features/register/presentation/register_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
+
+import 'fakes/fake_confirmation_repository.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -76,7 +81,7 @@ class _NoLocation implements LocationService {
   const _NoLocation();
 
   @override
-  Future<String?> currentGeohash() async => null;
+  Future<ScanPlace?> currentPlace() async => null;
 }
 
 class _FakeDogRepository implements DogRepository {
@@ -369,10 +374,13 @@ void main() {
   group('registering twice', () {
     late ProviderContainer container;
     late _FakeDogRepository repo;
+    late FakeConfirmationRepository confirmations;
 
     setUp(() async {
       repo = _FakeDogRepository();
+      confirmations = FakeConfirmationRepository();
       container = ProviderContainer(overrides: [
+        confirmationRepositoryProvider.overrideWithValue(confirmations),
         aiClientProvider.overrideWithValue(_offlineAiClient()),
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
@@ -416,6 +424,86 @@ void main() {
       expect(after.name, '');
       expect(after.bodyPhotos, isEmpty);
       expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('a scan that was none of them starts the form and is linked once',
+        () async {
+      final photo = _fakePhoto(3);
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: photo,
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      final started = container.read(registerWizardProvider);
+      expect(started.bodyPhotos.single, same(photo));
+      expect(started.homeCell, 'tdr1v9qp');
+      expect(started.homeSource, HomeSource.here);
+
+      container.read(registerWizardProvider.notifier)
+        ..next()
+        ..setName('Fofo')
+        ..setKind(DogKind.street)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9qp',
+            source: HomeSource.here,
+            ready: true)
+        ..next();
+      final id = await container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+      expect(confirmations.linked, [('scan1', id)]);
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      // The next dog has nothing to do with that scan.
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, hasLength(1));
+    });
+
+    test('a scan belongs to the person who made it', () async {
+      final auth = container.read(authControllerProvider.notifier);
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      await auth.signOut();
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+      expect(container.read(registerWizardProvider).homeCell, isNull);
+    });
+
+    test('the same scan again still starts a fresh form', () async {
+      final photo = _fakePhoto(3);
+      AddDogPrefill prefill() => AddDogPrefill(photo: photo, scanId: 'scan1');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      container.read(registerWizardProvider.notifier).setName('Fofo');
+      expect(container.read(registerWizardProvider).name, 'Fofo');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      final again = container.read(registerWizardProvider);
+      expect(again.name, '');
+      expect(again.bodyPhotos.single, same(photo));
+    });
+
+    test('a scan whose photo was taken out of the form is not linked',
+        () async {
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: null,
+        source: null,
+        scanId: 'scan1',
+      ));
+      container.read(registerWizardProvider.notifier).removeBodyPhoto(0);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, isEmpty);
     });
 
     test('the same draft saved twice is one dog', () async {
@@ -929,6 +1017,52 @@ void main() {
       expect(state().bodyPhotos, isEmpty);
       expect(state().name, isEmpty);
       expect(state().step, WizardStep.photos);
+    });
+  });
+
+  // Android can stop the app while the camera is open (low-RAM phones);
+  // image_picker hands the photo back on the next start.
+  group('a camera photo Android took away', () {
+    ProviderContainer containerWith(Future<Uint8List?> Function() reader) {
+      final c = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        lostPhotoReaderProvider.overrideWithValue(reader),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('comes back before the wizard opens: the wizard starts with it',
+        () async {
+      final photo = _fakePhoto(3);
+      final c = containerWith(() async => photo);
+      c.listen(lostPhotoProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(lostPhotoProvider), same(photo));
+
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+      expect(c.read(lostPhotoProvider), isNull, reason: 'taken once');
+    });
+
+    test('comes back while the wizard is open: it is added', () async {
+      final photo = _fakePhoto(4);
+      final arrives = Completer<Uint8List?>();
+      final c = containerWith(() => arrives.future);
+      c.listen(registerWizardProvider, (_, _) {});
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      arrives.complete(photo);
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+    });
+
+    test('nothing to recover: the wizard starts empty', () async {
+      final c = containerWith(() async => null);
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
     });
   });
 }

@@ -1,0 +1,403 @@
+// A walk through the main screens on an Android emulator, for looking at
+// (android-emulator.yml). Nothing here touches Firebase data: every
+// repository is a fake, so the run neither reads nor writes dev2, and the
+// screens show the same dogs every time. The platform side is real: camera,
+// location, maps, the system bars, the keyboard, dark mode, the back button.
+//
+// The pictures are taken by the runner with `adb screencap`, so they show
+// what a phone shows (status and navigation bars, platform views such as the
+// map and the camera), not only Flutter's own layer. The test prints
+// `TOUR:SHOT <name>` and waits; the runner script sees the line and takes the
+// picture. `TOUR:NIGHT on|off` and `TOUR:BACK` ask the runner to switch dark
+// mode or press the system back button.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:pawid/core/env/app_env.dart';
+import 'package:pawid/core/images/key_frame.dart';
+import 'package:pawid/core/location/geohash.dart';
+import 'package:pawid/core/router/app_router.dart';
+import 'package:pawid/core/theme/font_licenses.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
+import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
+import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
+import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/scan/presentation/ask_place.dart';
+import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:pawid/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../test/fakes/fake_board_repository.dart';
+import '../test/fakes/fake_comments_repository.dart';
+import '../test/fakes/fake_confirmation_repository.dart';
+
+const _me = AppUser(uid: 'tour-user', displayName: 'Asha');
+
+// Around Indiranagar, Bengaluru; the runner puts the emulator's GPS here too.
+const _lat = 12.9716, _lon = 77.6412;
+
+Dog _dog(String id, String name, DogKind kind, double dLat, double dLon,
+        {String sex = 'female', String? breed}) =>
+    Dog(
+      id: id,
+      name: name,
+      status: 'active',
+      sex: sex,
+      ageBand: 'adult',
+      earNotch: kind == DogKind.street ? 'yes' : 'no',
+      collar: kind == DogKind.pet ? 'yes' : 'no',
+      temperamentTags: const [],
+      registeredBy: _me.uid,
+      areaLabel: 'Indiranagar',
+      city: 'Bengaluru',
+      homeSource: 'area',
+      approxGeohash: encodeGeohash(_lat + dLat, _lon + dLon, precision: 5),
+      kind: kind,
+      breedLabel: breed,
+      createdAt: DateTime.now().subtract(const Duration(days: 9)),
+    );
+
+// Where each dog's pin sits, as offsets from the tour's spot.
+const _spots = {
+  'tour-bruno': (0.002, -0.003),
+  'tour-laddu': (-0.004, 0.002),
+  'tour-coco': (0.001, 0.004),
+};
+
+final _dogs = [
+  _dog('tour-bruno', 'Bruno', DogKind.street, 0.002, -0.003, sex: 'male'),
+  _dog('tour-laddu', 'Laddu', DogKind.street, -0.004, 0.002),
+  _dog('tour-coco', 'Coco', DogKind.pet, 0.001, 0.004, breed: 'Indie'),
+];
+
+class _Dogs implements DogRepository {
+  @override
+  Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
+  @override
+  Future<Dog?> getDog(String id) async =>
+      _dogs.where((d) => d.id == id).firstOrNull;
+  @override
+  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
+  @override
+  Future<String> registerDog(DogDraft draft,
+          {required String registeredBy, PhotoSaved? onPhotoSaved}) =>
+      throw UnsupportedError('the tour never registers');
+  @override
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {}
+  @override
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {}
+  @override
+  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy}) async {}
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {}
+  @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {}
+  @override
+  Future<void> archiveDog(String dogId) async {}
+  @override
+  Future<void> restoreDog(String dogId) async {}
+  @override
+  Future<bool> deleteDog(String dogId) async => false;
+}
+
+class _Pins implements MapPinRepository {
+  final _pins = [
+    for (final d in _dogs)
+      MapPin(
+        dogId: d.id,
+        cell: encodeGeohash(
+            _lat + _spots[d.id]!.$1, _lon + _spots[d.id]!.$2,
+            precision: d.kind!.pinPrecision),
+        kind: d.kind!,
+        name: d.name,
+        seenAt: DateTime.now().subtract(const Duration(days: 2)),
+      ),
+  ];
+
+  @override
+  Future<List<MapPin>> pinsIn(String prefix) async =>
+      [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
+  @override
+  Stream<MapPin?> watchPin(String dogId) =>
+      Stream.value(_pins.where((p) => p.dogId == dogId).firstOrNull);
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('the tour never writes pins');
+}
+
+class _Users implements UserRepository {
+  @override
+  Future<void> ensureProfile(AppUser user) async {}
+  @override
+  Future<String?> displayNameOf(String uid) async => _me.displayName;
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
+}
+
+class _Age implements AgeConfirmationRepository {
+  _Age(this.confirmed);
+  final bool confirmed;
+  @override
+  Future<bool> hasConfirmed(String uid) async => confirmed;
+  @override
+  Future<void> confirm(String uid) async {}
+}
+
+Widget _app({AppUser? user, bool adult = true, String? policyDate}) => ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        authRepositoryProvider
+            .overrideWithValue(FakeAuthRepository(initialUser: user)),
+        dogRepositoryProvider.overrideWithValue(_Dogs()),
+        mapPinRepositoryProvider.overrideWithValue(_Pins()),
+        userRepositoryProvider.overrideWithValue(_Users()),
+        ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
+        if (policyDate != null)
+          policyDateProvider.overrideWithValue(policyDate),
+        boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      ],
+      child: const PawIdApp(),
+    );
+
+// A 1x1 PNG: the fake dogs have no photo, and the pick screen only needs one
+// to hang its header on.
+final _photo = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+final _round = PickRound(
+  offer: PickOffer(
+    area: const {
+      'tour-bruno': (score: 0.8, breedAgreement: null),
+      'tour-laddu': (score: 0.5, breedAgreement: null),
+    },
+    candidates: const [],
+    modelId: 'tour',
+    topDogId: 'tour-bruno',
+    topScore: 0.8,
+    ticket: ConfirmationTicket(
+      scanId: 'tour',
+      crop: _photo,
+      breedTop3: const [],
+      pipelineVersion: 'tour',
+    ),
+  ),
+  options: _dogs,
+  topName: 'Bruno',
+);
+
+/// The pick screen on its own: the tour has no AI service to scan with.
+Widget _pick({Widget? page, bool dark = false}) => ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        authRepositoryProvider
+            .overrideWithValue(FakeAuthRepository(initialUser: _me)),
+        // Sign-in waits for the profile write, so it must not be the real one.
+        userRepositoryProvider.overrideWithValue(_Users()),
+        mapPinRepositoryProvider.overrideWithValue(_Pins()),
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: dark ? buildDarkTheme() : buildLightTheme(),
+        // As in PawIdApp: scaffolds are transparent over the paper.
+        builder: (context, child) =>
+            NotebookPaper(child: child ?? const SizedBox.shrink()),
+        home: page ??
+            Scaffold(
+              body: SafeArea(
+                child: ScanResultView(
+                  photo: _photo,
+                  result: ScanResult(
+                      outcome: ScanOutcome.noMatch, round: _round),
+                  onReset: () {},
+                ),
+              ),
+            ),
+      ),
+    );
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    configureNotebookFonts();
+    // Some providers build Firebase objects even when nothing reads data.
+    await Firebase.initializeApp(
+        options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
+  });
+
+  testWidgets('android tour', (tester) async {
+    // Real time passes in an integration test; pumpAndSettle would wait
+    // forever on the camera preview and spinners, so pump for a while.
+    Future<void> wait(int ms) async {
+      final end = DateTime.now().add(Duration(milliseconds: ms));
+      while (DateTime.now().isBefore(end)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // Pumps until [done], or gives up after [ms].
+    Future<bool> until(bool Function() done, {int ms = 20000}) async {
+      final end = DateTime.now().add(Duration(milliseconds: ms));
+      while (!done() && DateTime.now().isBefore(end)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return done();
+    }
+
+    // Asks the runner script and waits for its answer, a file it leaves in the
+    // app's cache once the thing is done. It can be seconds behind the app; a
+    // fixed wait took pictures of the wrong page or of a half-done change.
+    Future<void> ask(String what) async {
+      final answer = File('/data/data/com.pawid.pawid/cache/'
+          'tour-${what.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_')}');
+      if (answer.existsSync()) answer.deleteSync();
+      // ignore: avoid_print
+      print('TOUR:$what');
+      if (!await until(answer.existsSync)) {
+        // ignore: avoid_print
+        print('TOUR:INFO no answer to $what');
+      }
+    }
+
+    Future<void> shot(String name, {int settle = 2500}) async {
+      await wait(settle);
+      await ask('SHOT $name');
+    }
+
+    Future<void> night(bool on) async {
+      await ask('NIGHT ${on ? 'on' : 'off'}');
+      final want = on ? Brightness.dark : Brightness.light;
+      // The whole app switches, not only the phone's setting.
+      expect(
+          await until(() =>
+              Theme.of(tester.element(find.byType(Scaffold).first))
+                  .brightness ==
+              want),
+          isTrue,
+          reason: 'the app did not follow the phone to $want');
+      // The status bar's icons change after the page does.
+      await wait(3000);
+    }
+
+    GoRouter router() =>
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
+            .read(routerProvider);
+
+    // Signed out.
+    await tester.pumpWidget(_app());
+    await shot('01-signin', settle: 4000);
+    final field = find.byType(TextField);
+    if (field.evaluate().isNotEmpty) {
+      await tester.tap(field.first);
+      await shot('02-signin-keyboard');
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    router().go('/signup');
+    await shot('03-signup');
+
+    // Signed in, age not confirmed yet.
+    await tester.pumpWidget(_app(user: _me, adult: false));
+    await shot('04-age-gate', settle: 4000);
+
+    // Signed in, adult.
+    await tester.pumpWidget(_app(user: _me));
+    await shot('05-scan', settle: 5000);
+    await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
+    await shot('05b-policy-notice', settle: 5000);
+    await tester.tap(find.text('Our Privacy Policy has changed'));
+    await shot('05c-policy-notice-open');
+    await tester.pumpWidget(_app(user: _me));
+    await wait(3000);
+    for (final (path, name) in [
+      ('/map', '06-map'),
+      ('/my-dogs', '07-my-dogs'),
+      ('/register', '08-register'),
+      ('/settings', '09-settings'),
+    ]) {
+      router().go(path);
+      await shot(name, settle: path == '/map' ? 8000 : 3000);
+    }
+
+    router().go('/my-dogs');
+    await wait(1500);
+    unawaited(router().push('/dog/tour-bruno'));
+    await shot('10-dog-profile', settle: 4000);
+    await ask('BACK');
+    expect(await until(() => find.byType(DogProfileScreen).evaluate().isEmpty),
+        isTrue,
+        reason: 'Back did not close the dog page');
+    await shot('11-after-back');
+
+    await night(true);
+    await shot('12-dark-my-dogs');
+    router().go('/scan');
+    await shot('13-dark-scan', settle: 4000);
+    router().go('/map');
+    await shot('14-dark-map', settle: 8000);
+    router().go('/settings');
+    await shot('15-dark-settings');
+    unawaited(router().push('/dog/tour-laddu'));
+    await shot('16-dark-dog-profile', settle: 4000);
+    await night(false);
+
+    // Pick the dog (ADR-0038), past its first-time note.
+    await (await SharedPreferences.getInstance())
+        .setBool(pickNoteSeenKey(_me.uid), true);
+    Finder option(String name) => find.byWidgetPredicate((w) =>
+        w is Semantics && (w.properties.label ?? '').startsWith(name));
+    await tester.pumpWidget(_pick());
+    await shot('17-pick', settle: 3000);
+    await tester.tap(option('Laddu'));
+    await shot('18-pick-chosen');
+    await tester.tap(find.textContaining('It’s Laddu'));
+    await shot('19-pick-reveal', settle: 3000);
+    await tester.pumpWidget(_pick());
+    await wait(1500);
+    await tester.ensureVisible(option('None of these'));
+    await wait(500);
+    await tester.tap(option('None of these'));
+    await wait(500);
+    await tester.tap(find.textContaining('It’s none of these'));
+    await shot('20-pick-none', settle: 3000);
+    await tester.pumpWidget(_pick(page: const AskPlaceScreen()));
+    await shot('21-ask-place', settle: 8000);
+    await tester.pumpWidget(_pick(dark: true));
+    await shot('22-dark-pick', settle: 3000);
+  });
+}

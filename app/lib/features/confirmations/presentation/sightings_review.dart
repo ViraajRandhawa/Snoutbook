@@ -123,7 +123,7 @@ class _SightingCardState extends ConsumerState<SightingCard> {
     setState(() => _busy = true);
     try {
       await ref.read(confirmationRepositoryProvider).review(
-            id: widget.item.id,
+            item: widget.item,
             uid: me.uid,
             approve: approve,
           );
@@ -182,6 +182,7 @@ class _SightingCardState extends ConsumerState<SightingCard> {
             [
               if (score != null) 'Match $score%',
               BreedAgreement.of(item.breedAgreement).label,
+              if (item.trainingOk) 'May teach Snoutbook',
             ].join(' · '),
             style: text.bodySmall?.copyWith(color: t.inkMuted),
           ),
@@ -272,7 +273,7 @@ class LearnedPhotosSection extends ConsumerWidget {
               style: text.labelSmall?.copyWith(color: t.inkMuted)),
           const SizedBox(height: 6),
           Text(
-            'Your confirmed scans that help Snoutbook recognise ${dog.name}.',
+            'Photos from your scans that Snoutbook keeps for ${dog.name}.',
             style: text.bodySmall?.copyWith(color: t.inkMuted),
           ),
           const SizedBox(height: AppSpace.s),

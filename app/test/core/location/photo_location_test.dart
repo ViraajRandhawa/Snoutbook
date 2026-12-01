@@ -38,7 +38,7 @@ void main() {
       lonRef: 'E',
       lon: _deg(77.5933),
     );
-    expect(photoGeohash(bytes), 'tdr1v');
+    expect(photoPlace(bytes)?.geohash, 'tdr1v');
   });
 
   test('south and west references flip the sign', () {
@@ -54,25 +54,26 @@ void main() {
       lonRef: 'W',
       lon: _deg(74.0445),
     );
-    expect(photoGeohash(sydney), 'r3gx2');
-    expect(photoGeohash(newYork), 'dr5r7');
+    expect(photoPlace(sydney)?.geohash, 'r3gx2');
+    expect(photoPlace(newYork)?.geohash, 'dr5r7');
   });
 
   test('only a five-character cell leaves, never the coordinate', () {
-    final cell = photoGeohash(
+    final place = photoPlace(
       _photo(latRef: 'N', lat: _deg(12.97), lonRef: 'E', lon: _deg(77.5933)),
     );
-    expect(cell, hasLength(5));
+    expect(place?.geohash, hasLength(5));
+    expect('$place', isNot(contains('12.9')));
   });
 
   test('a photo without GPS gives no location', () {
-    expect(photoGeohash(_photo()), isNull);
-    expect(photoGeohash(_photo(latRef: 'N', lat: _deg(12.97))), isNull);
+    expect(photoPlace(_photo()), isNull);
+    expect(photoPlace(_photo(latRef: 'N', lat: _deg(12.97))), isNull);
   });
 
   test('a camera that had no fix (0, 0) gives no location', () {
     final bytes = _photo(latRef: 'N', lat: _deg(0), lonRef: 'E', lon: _deg(0));
-    expect(photoGeohash(bytes), isNull);
+    expect(photoPlace(bytes), isNull);
   });
 
   test('out-of-range or broken values give no location, never an error', () {
@@ -88,10 +89,10 @@ void main() {
       lonRef: 'E',
       lon: _deg(77),
     );
-    expect(photoGeohash(tooFar), isNull);
-    expect(photoGeohash(zeroDenominator), isNull);
-    expect(photoGeohash(Uint8List.fromList([1, 2, 3, 4])), isNull);
-    expect(photoGeohash(Uint8List(0)), isNull);
+    expect(photoPlace(tooFar), isNull);
+    expect(photoPlace(zeroDenominator), isNull);
+    expect(photoPlace(Uint8List.fromList([1, 2, 3, 4])), isNull);
+    expect(photoPlace(Uint8List(0)), isNull);
   });
 
   test('the cell is read before normalization, which still strips the GPS', () {
@@ -101,9 +102,9 @@ void main() {
       lonRef: 'E',
       lon: _deg(77.5933),
     );
-    expect(photoGeohash(original), 'tdr1v');
+    expect(photoPlace(original)?.geohash, 'tdr1v');
     final uploaded = normalizeImage(original);
-    expect(photoGeohash(uploaded), isNull);
+    expect(photoPlace(uploaded), isNull);
     expect(img.decodeJpg(uploaded)!.exif.gpsIfd.data, isEmpty);
   });
 }

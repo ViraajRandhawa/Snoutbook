@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/key_frame.dart';
+import '../../../core/images/lost_photo.dart';
 import '../../../core/location/geohash.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
+import '../../auth/application/auth_controller.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
 /// the real `/v1/analyze` call behind it — the wizard already has the call
@@ -266,7 +268,35 @@ class WizardState {
 /// therefore resets this provider itself after a successful register.
 class RegisterWizardController extends Notifier<WizardState> {
   @override
-  WizardState build() => WizardState(draftId: newDogId());
+  WizardState build() {
+    // A camera photo Android took away by stopping the app comes back here.
+    // Whether it arrives before or after the wizard opens.
+    void takeLost() {
+      final lost = ref.read(lostPhotoProvider.notifier).take();
+      if (lost != null) addBodyPhoto(lost);
+    }
+
+    ref.listen(lostPhotoProvider, (_, photo) {
+      if (photo != null) takeLost();
+    });
+    if (ref.read(lostPhotoProvider) != null) {
+      Future.microtask(() {
+        if (ref.mounted) takeLost();
+      });
+    }
+
+    final prefill = ref.watch(addDogPrefillProvider);
+    if (prefill == null) return WizardState(draftId: newDogId());
+    Future.microtask(() {
+      if (ref.mounted) unawaited(_check(prefill.photo));
+    });
+    return WizardState(
+      draftId: newDogId(),
+      bodyPhotos: [prefill.photo],
+      homeCell: prefill.cell,
+      homeSource: prefill.cell == null ? null : prefill.source,
+    );
+  }
 
   void next() {
     if (!state.canProceed) return;
@@ -426,6 +456,52 @@ final registerWizardProvider =
     NotifierProvider.autoDispose<RegisterWizardController, WizardState>(
         RegisterWizardController.new);
 
+/// What a scan that was none of the dogs on file starts Add dog with: its
+/// photo, where the dog was seen, and the scan to link to the new dog
+/// (ADR-0038). Setting it starts a fresh draft, also when nothing in it
+/// differs from the last one: each is only equal to itself.
+class AddDogPrefill {
+  const AddDogPrefill({
+    required this.photo,
+    this.cell,
+    this.source,
+    this.scanId,
+  });
+
+  final Uint8List photo;
+  final String? cell;
+  final String? source;
+  final String? scanId;
+}
+
+class AddDogPrefillNotifier extends Notifier<AddDogPrefill?> {
+  String? _uid;
+  AddDogPrefill? _value;
+
+  /// Belongs to the person who scanned: gone when they sign out, and never
+  /// the next person's.
+  @override
+  AddDogPrefill? build() {
+    final (loading, uid) = ref.watch(
+        authControllerProvider.select((a) => (a.isLoading, a.value?.uid)));
+    // While signing in or out nobody has left yet.
+    if (!loading) {
+      if (_uid != null && uid != _uid) _value = null;
+      _uid = uid;
+    }
+    return _value;
+  }
+
+  void set(AddDogPrefill? value) => state = _value = value;
+}
+
+final addDogPrefillProvider =
+    NotifierProvider<AddDogPrefillNotifier, AddDogPrefill?>(
+        AddDogPrefillNotifier.new);
+
 /// Add dog's tab reset (round 5): back to the first step, empty, with a new
 /// draft id. The same reset [RegisterController] does after a register.
-void resetAddDog(WidgetRef ref) => ref.invalidate(registerWizardProvider);
+void resetAddDog(WidgetRef ref) {
+  ref.read(addDogPrefillProvider.notifier).set(null);
+  ref.invalidate(registerWizardProvider);
+}
