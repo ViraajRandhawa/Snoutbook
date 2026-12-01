@@ -49,5 +49,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0039](ADR-0039-teaching-opt-in.md) | A pick is learned or used as a label only with the person's own `trainingOk: true` (off by default, fixed at create); without it the approval must remove the crop; supersedes parts of ADR-0036/0038 | Accepted |
 | [ADR-0040](ADR-0040-answers-without-opt-in.md) | A "yes" without the opt-in teaches only if it was approved and learned before a fixed cutoff; its crop goes on approval; the expiry job is its own Modal app; supersedes ADR-0036 § 4 for plain answers and ADR-0039's last paragraph | Accepted |
 | [ADR-0041](ADR-0041-cutoff-set-before-deploy.md) | The teaching cutoff is set just before the deploy; a deploy with it unset or in the future is refused; supersedes ADR-0040 § 2 in part | Accepted |
+| [ADR-0042](ADR-0042-teaching-on-by-default.md) | The teaching switch starts on, with an opt-out that covers later picks only; supersedes ADR-0039's "off by default"; `trainingOk` and the rules are unchanged | Accepted |
 
-Next available number: **ADR-0041**.
+Next available number: **ADR-0043**.

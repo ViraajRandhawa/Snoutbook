@@ -25,7 +25,7 @@ Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on 
 | Debug or placeholder content | ✅ None found | The admin review screen shows only for an admin claim |
 | Scan shows the wrong dog past 200 dogs | ✅ Fixed in this PR | [BUG-040](../../07-tracking/bugs.md), flagged "before the first public release" |
 | Listing copy, App Privacy, age rating | ✅ Written | [listing-copy.md](listing-copy.md) (Apple section), [data-declarations.md](data-declarations.md) (Apple labels, age rating) |
-| Public pages | ✅ Live | `https://www.snoutbook.in` with `/privacy`, `/terms`, `/support`, `/delete-account` (Vercel `snoutbook-site`, production READY from `build/round5`) |
+| Public pages | ✅ Live | `https://www.snoutbook.in` with `/privacy`, `/terms`, `/support`, `/delete-account` (Vercel `snoutbook-site`, production READY from `build/round5`; since 2026-12-01 with the privacy policy of 25 November 2026) |
 | Screenshots | ❌ Needed | The August set shows screens that no longer exist. See [Screenshots](#screenshots) |
 
 ## Decisions
