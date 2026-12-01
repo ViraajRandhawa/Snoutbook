@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+import subprocess
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -116,6 +118,10 @@ image = (
 )
 
 HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
+
+# A by-hand `modal deploy` is refused while the ADR-0040 cutoff is unset.
+if modal.is_local() and sys.argv[1:2] == ["deploy"]:
+    subprocess.run([sys.executable, str(HERE / "check_cutoff.py")], check=True)
 
 # Every container re-imports this file, and the import reads models.env
 # (MODELS above), so every image must carry it, not just the ML one. The guard

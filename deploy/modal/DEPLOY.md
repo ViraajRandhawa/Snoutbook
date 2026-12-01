@@ -48,10 +48,14 @@ modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_upk
 
 **Once, for the first deploy with [ADR-0040](../../docs/02-architecture/decisions/ADR-0040-answers-without-opt-in.md):**
 set `PLAIN_ANSWERS_CUTOFF` in `ai-service/app/pipeline/confirmations.py` and in
-`deploy/modal/expire_confirmations.py` (a test keeps them equal) to the hour in which both
-berry and Modal will run the new code, or a little later. Too early drops photos learned
-in between from search; a little late is harmless, because the new code adds none. Set it
-once and never move it.
+`deploy/modal/expire_confirmations.py` (a test keeps them equal) to the current time (UTC),
+commit, and deploy that one commit to berry and Modal straight away
+([ADR-0041](../../docs/02-architecture/decisions/ADR-0041-cutoff-set-before-deploy.md)).
+Approve no answer until both run it: what an old scanner learns in between leaves search
+(nothing is deleted). Run `ai-service/scripts/count_answers.py` before and after. Set it
+once and never move it. `deploy/modal/check_cutoff.py` refuses a deploy while it is the
+placeholder or in the future; it runs in the workflow, in `modal deploy` and in berry's
+`install.sh`.
 
 The image is built from `ai-service/` (CPU torch, the same pinned requirements, weights
 baked in).

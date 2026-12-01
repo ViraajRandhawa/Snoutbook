@@ -36,9 +36,9 @@ _JPEG_QUALITIES = (85, 75, 65, 50, 35)
 
 # Answers without the opt-in stopped teaching here (ADR-0040): one approved and
 # learned before this moment stays in the gallery, none is added after it. SET AT
-# DEPLOY to a moment just after both backends run this code (deploy/modal/DEPLOY.md);
-# until then a date in the future keeps every photo already learned. The daily job
-# repeats it (expire_confirmations.py; a test keeps the two equal).
+# DEPLOY to a moment just before both backends get this code (deploy/modal/DEPLOY.md);
+# deploy/modal/check_cutoff.py refuses a deploy before that. The expiry job repeats it
+# (expire_confirmations.py; a test keeps the two equal).
 PLAIN_ANSWERS_CUTOFF = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
 
 

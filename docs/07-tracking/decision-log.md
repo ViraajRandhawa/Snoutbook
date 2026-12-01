@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-01 | The teaching cutoff is set just before the deploy, and a deploy with it unset or in the future is refused (General) | [ADR-0041](../02-architecture/decisions/ADR-0041-cutoff-set-before-deploy.md) |
 | 2026-12-01 | **Answers without the opt-in stop teaching** (Vortex). What was approved and learned before a cutoff set at deploy stays; nothing already learned is undone. Approval removes the crop of any answer without the opt-in. Scan-receipt expiry runs in its own Modal app, outside the spend guard's stop | [ADR-0040](../02-architecture/decisions/ADR-0040-answers-without-opt-in.md) |
 | 2026-12-01 | The August copy of the public pages in `store-submission/site/` is a link to www.snoutbook.in; the source is `site/` (Vortex) | here |
 | 2026-11-30 | **A pick teaches Snoutbook only with the person's opt-in** (off by default, on the pick screen; Vortex). `trainingOk: true` or absent, fixed at create; without it nothing is learned and the approval removes the crop | [ADR-0039](../02-architecture/decisions/ADR-0039-teaching-opt-in.md) |

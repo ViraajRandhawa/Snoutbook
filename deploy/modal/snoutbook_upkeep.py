@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+import subprocess
+import sys
 
 import modal
 
@@ -22,6 +24,10 @@ EXPIRE_CONFIRMATIONS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+# A by-hand `modal deploy` is refused while the ADR-0040 cutoff is unset.
+if modal.is_local() and sys.argv[1:2] == ["deploy"]:
+    subprocess.run([sys.executable, str(HERE / "check_cutoff.py")], check=True)
 
 image = (
     modal.Image.debian_slim(python_version="3.11")

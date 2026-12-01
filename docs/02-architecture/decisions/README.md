@@ -48,5 +48,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0038](ADR-0038-pick-the-dog.md) | A `pick=1` scan returns the dogs of its 9 geohash-5 cells (`areaScores`, cap 200, no floor, no breed gate) and the person's pick or "none" is stored, always for review; supersedes parts of ADR-0020/0029/0035/0036 for such scans | Accepted |
 | [ADR-0039](ADR-0039-teaching-opt-in.md) | A pick is learned or used as a label only with the person's own `trainingOk: true` (off by default, fixed at create); without it the approval must remove the crop; supersedes parts of ADR-0036/0038 | Accepted |
 | [ADR-0040](ADR-0040-answers-without-opt-in.md) | A "yes" without the opt-in teaches only if it was approved and learned before a fixed cutoff; its crop goes on approval; the expiry job is its own Modal app; supersedes ADR-0036 § 4 for plain answers and ADR-0039's last paragraph | Accepted |
+| [ADR-0041](ADR-0041-cutoff-set-before-deploy.md) | The teaching cutoff is set just before the deploy; a deploy with it unset or in the future is refused; supersedes ADR-0040 § 2 in part | Accepted |
 
 Next available number: **ADR-0041**.
