@@ -69,6 +69,15 @@ The existing "Your data" paragraph there says the crop "helps us know them" once
 
 > We never keep your exact location. A scan sends only a rough 5 km area, which isn't stored. To check your pick, a record of the dogs the scan offered is kept for 24 hours and deleted within about a day after that. It shows roughly where you scanned, and no other user sees it. The scan photo isn't kept unless you pick a dog: then the part with the dog is kept until the pick is checked, and stays to teach Snoutbook only if you turn that on below (Privacy Policy, sections 5 and 7).
 
+## Notice that the policy changed (in the app, clause 19.1)
+
+Shown once per account and phone, above the bottom menu, to anyone who didn't accept the new policy in this build. Off until `kPolicyDate` (`app/lib/features/shell/application/policy_notice.dart`) is set to the policy's "Last updated" date on release day; a dispatched build without it fails. Text is a draft for Vortex:
+
+> **Our Privacy Policy has changed**
+> When you pick a dog after a scan, the part of the photo with the dog is kept until the pick is checked, for up to 30 days. A record of the scan is kept for 24 hours and deleted within about a day after that.
+> Your picks don’t teach Snoutbook unless you turn that on. If you do, a checked photo is kept to teach it.
+> [Read the Privacy Policy] [OK]
+
 ## iOS location string (Info.plist)
 
 Two sentences of the current string do not hold: a scan "uses only a rough area of about 5 km" (the phone reads its exact fix to choose the dogs and sends the rough area), and "Your own location and where you've been are never saved" (the 24 h record above, clause 5.3). Draft:

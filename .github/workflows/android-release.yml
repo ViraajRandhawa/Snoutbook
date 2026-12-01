@@ -99,6 +99,10 @@ jobs:
           } > android/key.properties
           echo "SIGNED_WITH=upload" >> "$GITHUB_ENV"
 
+      - name: The Privacy Policy date is set (kPolicyDate)
+        if: github.event_name == 'workflow_dispatch'
+        run: flutter test --dart-define=STORE_BUILD=true test/features/shell/policy_date_test.dart
+
       - name: Build AAB + APK
         run: |
           set -euo pipefail

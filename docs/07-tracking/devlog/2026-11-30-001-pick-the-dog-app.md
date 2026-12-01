@@ -52,3 +52,7 @@ From Snoutbook 10's review of PR #55 and the findings of the #56 review that wer
 - The tour's `adb` calls no longer eat the log they are fed from, and a picture asked for and missing fails the tour.
 
 Left alone: `metDogsProvider` reads up to 300 meets in no order, because ordering them needs a `meets` index that doesn't exist; someone with more than 300 may lose a small nudge in the ranking.
+
+## Notice of a changed policy (2026-12-01)
+
+Clause 19.1 promises that material changes are notified in the app and nothing did. A card above the bottom menu now tells each signed-in account once per phone (`policySeen.<uid>` older than `kPolicyDate`); accepting at the age gate counts as told. `kPolicyDate` is a placeholder until release day: with it the card is off, and `policy_date_test.dart` refuses a dispatched iOS or Android build. The text is a draft and Vortex may drop the whole commit. The answer is kept on the phone only, so someone who accepted in this build is told once more after reinstalling.

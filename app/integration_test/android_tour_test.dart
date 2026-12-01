@@ -42,6 +42,7 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,7 +171,7 @@ class _Age implements AgeConfirmationRepository {
   Future<void> confirm(String uid) async {}
 }
 
-Widget _app({AppUser? user, bool adult = true}) => ProviderScope(
+Widget _app({AppUser? user, bool adult = true, String? policyDate}) => ProviderScope(
       key: UniqueKey(),
       overrides: [
         authRepositoryProvider
@@ -179,6 +180,8 @@ Widget _app({AppUser? user, bool adult = true}) => ProviderScope(
         mapPinRepositoryProvider.overrideWithValue(_Pins()),
         userRepositoryProvider.overrideWithValue(_Users()),
         ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
+        if (policyDate != null)
+          policyDateProvider.overrideWithValue(policyDate),
         boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
         confirmationRepositoryProvider
             .overrideWithValue(FakeConfirmationRepository()),
@@ -300,6 +303,10 @@ void main() {
     // Signed in, adult.
     await tester.pumpWidget(_app(user: _me));
     await shot('05-scan', settle: 5000);
+    await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
+    await shot('05b-policy-notice', settle: 5000);
+    await tester.pumpWidget(_app(user: _me));
+    await wait(3000);
     for (final (path, name) in [
       ('/map', '06-map'),
       ('/my-dogs', '07-my-dogs'),
