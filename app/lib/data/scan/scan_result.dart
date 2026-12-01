@@ -201,6 +201,16 @@ class PickRound {
   /// Where the dog was seen, to start Add Dog at. Never sent.
   final ScanPlace? place;
 
+  /// Whether nobody on file can be said to live here. Not so while the service
+  /// named a dog that isn't offered: its pin may have run out, or the match may
+  /// be too weak to show.
+  bool get nobodyHere =>
+      complete &&
+      options.isEmpty &&
+      offer.area.isEmpty &&
+      offer.rows.isEmpty &&
+      offer.candidates.isEmpty;
+
   /// The same round offering [options].
   PickRound withOptions(List<Dog> options) => PickRound(
         offer: offer,

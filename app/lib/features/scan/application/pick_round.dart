@@ -34,7 +34,8 @@ const _readTimeout = Duration(seconds: 8);
 ///
 /// When the dogs here could not all be read, the scan's own candidates are
 /// offered as if there were no place, and the round is not [PickRound.complete]:
-/// a failed read must never look like "no dogs here".
+/// a failed read must never look like "no dogs here", and neither may dogs the
+/// service named that can't be offered: [PickRound.nobodyHere].
 final pickRoundProvider = Provider<PickRoundBuilder>((ref) {
   return (offer, place, known) async {
     final repo = ref.read(dogRepositoryProvider);

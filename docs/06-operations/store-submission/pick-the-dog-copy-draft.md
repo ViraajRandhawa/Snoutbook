@@ -37,7 +37,7 @@ Replace "Treat a match as a strong hint, not proof.":
 
 Replace step 3 and 4:
 
-> 3. Snoutbook shows up to six dogs that live near where the photo was taken, plus "None of these". Pick one and it shows which dog Snoutbook guessed. Because the dogs added so far are in India, a reviewer elsewhere will usually see "No dogs on file here" or only a few dogs. That is the designed outcome.
+> 3. Snoutbook shows up to six dogs that live near where the photo was taken, plus "None of these". Pick one and it shows which dog Snoutbook guessed. Because the dogs added so far are in India, a reviewer elsewhere will usually see "No dogs on file here", "No dogs we can show here" or only a few dogs. That is the designed outcome.
 > 4. "None of these" opens Add dog with the photo filled in. "Add dog" also works from anywhere.
 > If the phone has no location, the app asks where the dog was; this can be skipped.
 

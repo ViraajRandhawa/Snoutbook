@@ -561,7 +561,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     final t = context.snout;
     final theme = Theme.of(context);
     final picked = _answer == _none;
-    final unchecked = !picked && !_round.complete;
+    final unsure = !picked && !_round.nobodyHere;
     final name = _round.topName;
     return _Reveal(
       builder: (context, beat) => ListView(
@@ -582,8 +582,8 @@ class _PickViewState extends ConsumerState<_PickView> {
                 child: Text(
                   picked
                       ? 'A dog we don’t know yet'
-                      : unchecked
-                          ? 'We couldn’t check the dogs here'
+                      : unsure
+                          ? 'No dogs we can show here'
                           : 'No dogs on file here',
                   style: theme.textTheme.headlineMedium,
                 ),
@@ -607,9 +607,10 @@ class _PickViewState extends ConsumerState<_PickView> {
                 const SizedBox(height: AppSpace.xs),
               ],
               Text(
-                unchecked
-                    ? 'This dog may already be on Snoutbook. Scan again, or '
-                        'register them if you’re sure they’re new.'
+                unsure
+                    ? 'Some dogs may be registered around here that we can’t '
+                        'show. Scan again, or register this dog if you’re '
+                        'sure they’re new.'
                     : 'Register this dog so they’re recognised next time. '
                         'Your photo is already added.',
                 style:

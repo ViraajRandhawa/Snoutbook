@@ -50,13 +50,16 @@ PickRound _round({
   bool ticket = true,
   ScanPlace? place,
   bool complete = true,
+  Map<String, VisualScore> area = const {
+    'b': (score: 0.83, breedAgreement: null),
+    's': (score: 0.41, breedAgreement: null),
+  },
+  Map<String, OfferRow> rows = const {},
 }) =>
     PickRound(
       offer: PickOffer(
-        area: const {
-          'b': (score: 0.83, breedAgreement: null),
-          's': (score: 0.41, breedAgreement: null),
-        },
+        area: area,
+        rows: rows,
         candidates: const [],
         modelId: 'm1',
         topDogId: top,
@@ -320,10 +323,26 @@ void main() {
   testWidgets('dogs that could not be read do not look like no dogs',
       (tester) async {
     await show(tester, _round(options: const [], complete: false));
-    expect(find.text('We couldn’t check the dogs here'), findsOneWidget);
+    expect(find.text('No dogs we can show here'), findsOneWidget);
     expect(find.text('No dogs on file here'), findsNothing);
-    expect(find.textContaining('may already be on Snoutbook'), findsOneWidget);
+    expect(find.textContaining('that we can’t show'), findsOneWidget);
   });
+
+  for (final (what, area, rows) in <(String, Map<String, VisualScore>,
+      Map<String, OfferRow>)>[
+    ('a dog of the area', const {'b': (score: null, breedAgreement: null)}, const {}),
+    ('a row', const {}, const {'b': (score: 0.6, rank: 0, breedAgreement: null)}),
+  ]) {
+    testWidgets('$what that is not offered does not look like no dogs',
+        (tester) async {
+      await show(tester, _round(options: const [], area: area, rows: rows));
+      expect(find.text('No dogs we can show here'), findsOneWidget);
+      expect(find.text('No dogs on file here'), findsNothing);
+      await tester.tap(find.text('Register this dog'));
+      await tester.pumpAndSettle();
+      expect(find.text('register page'), findsOneWidget);
+    });
+  }
 
   testWidgets('a fix vaguer than a street sets no pin', (tester) async {
     await show(
@@ -461,7 +480,7 @@ void main() {
 
   testWidgets('nobody near: straight to adding the dog, recorded as none',
       (tester) async {
-    await show(tester, _round(options: const [], top: null));
+    await show(tester, _round(options: const [], top: null, area: const {}));
     expect(find.text('No dogs on file here'), findsOneWidget);
     expect(find.text('Which dog is this?'), findsNothing);
     expect(repo.picks, isEmpty, reason: 'only on the tap');

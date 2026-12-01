@@ -51,7 +51,7 @@ From Snoutbook 10's review of PR #55 and the findings of the #56 review that wer
 - Account deletion also deletes `pendingMeets/{uid}`; until the rules of PR #56 are live, a refusal there is passed over.
 - The tour's `adb` calls no longer eat the log they are fed from, and a picture asked for and missing fails the tour.
 
-Left alone: `metDogsProvider` reads up to 300 meets in no order, because ordering them needs a `meets` index that doesn't exist; someone with more than 300 may lose a small nudge in the ranking.
+`metDogsProvider` reads the newest 300 meets; the `meets` (`uid`, `at`) index it needs is on PR #56 and deploys before this build.
 
 ## Notice of a changed policy (2026-12-01)
 
@@ -60,3 +60,7 @@ Clause 19.1 promises that material changes are notified in the app and nothing d
 ## Tour timing and dark My dogs (2026-12-01)
 
 The tour's `12-dark-my-dogs` showed nearly black menu dots and status icons. Not the app: four runs caught four moments of the switch from light to dark (still light, dots dark, dots white with dark status icons), because the runner can be seconds behind the app, and the app only waited a fixed time. Now the runner answers each request (a file in the app's cache) and the app waits for the answer, then for the page or the theme to have changed; Back not closing the dog page fails the tour. A widget test switches the theme while a page is open and checks the dots and the status icons.
+
+## Dogs that can't be offered (2026-12-01)
+
+Snoutbook 10's re-read of `3ec23e2`: a round can be complete and still empty while the service named dogs (an area dog whose pin ran out after 28 days, an outside candidate below the high band). It then said "No dogs on file here". Those dogs are still not offered (round 6, point 2), but `PickRound.nobodyHere` is true only when the service named nobody, and otherwise the page says "No dogs we can show here", with Register.

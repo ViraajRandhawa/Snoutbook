@@ -29,12 +29,13 @@ Dog _dog(String id, {String owner = 'alice', String status = 'active'}) => Dog(
       registeredBy: owner,
     );
 
-MapPin _pin(String id, {double north = 0}) => MapPin(
+MapPin _pin(String id, {double north = 0, DateTime? expireAt}) => MapPin(
       dogId: id,
       cell: encodeGeohash(_lat + north / 111195, _lon, precision: kPinPrecision),
       kind: DogKind.street,
       name: id,
       seenAt: DateTime.now(),
+      expireAt: expireAt,
     );
 
 /// All pins are in the scan's own cell; [broken] reads fail, all or only the
@@ -171,6 +172,32 @@ void main() {
     final round = await build(_offer());
     expect(round.options, isEmpty);
     expect(round.complete, isTrue);
+    expect(round.nobodyHere, isTrue);
+  });
+
+  test('an area dog whose pin ran out is not offered, nor "no dogs here"',
+      () async {
+    final round = await build(
+      _offer(area: ['a']),
+      pins: _Pins([
+        _pin('a', expireAt: DateTime.now().subtract(const Duration(days: 1))),
+      ]),
+      known: [_dog('a')],
+    );
+    expect(round.options, isEmpty);
+    expect(round.complete, isTrue);
+    expect(round.nobodyHere, isFalse);
+  });
+
+  test('a weak candidate from elsewhere is not offered, nor "no dogs here"',
+      () async {
+    final round = await build(
+      _offer(rows: ['seen'], candidates: [_dog('seen')], band: ScanBand.mid),
+      known: [_dog('seen')],
+    );
+    expect(round.options, isEmpty);
+    expect(round.complete, isTrue);
+    expect(round.nobodyHere, isFalse);
   });
 
   test('a cut area list is not complete', () async {
