@@ -213,11 +213,24 @@ class MeetRequest(BaseModel):
     dog_id: str = Field(alias="dogId", min_length=1, max_length=128)
 
 
+class DogTally(BaseModel):
+    """What a counted quiz pick did on the dog board (ADR-0044): how many other
+    people picked this dog this week, and whether nobody else had."""
+
+    model_config = _CAMEL
+
+    week_pickers: int = Field(alias="weekPickers")
+    first_this_week: bool = Field(alias="firstThisWeek")
+
+
 class MeetResponse(BaseModel):
     """``meet`` is null when nothing was earned (not offered, expired, your own
-    dog, or met before): one answer, so it says nothing about why."""
+    dog, or met before): one answer, so it says nothing about why. ``dog`` is null
+    when the pick counted nothing on the dog board (the same reasons, or counted
+    today already); only a pick=2 scan's pick counts there."""
 
     meet: MeetSlip | None
+    dog: DogTally | None = None
 
 
 class BoardMeRequest(BaseModel):

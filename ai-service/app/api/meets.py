@@ -39,6 +39,7 @@ from app.api.schemas import (
     AnalyzeResponse,
     BoardMeRequest,
     BoardMeResponse,
+    DogTally,
     MeetRequest,
     MeetResponse,
     MeetSlip,
@@ -125,12 +126,29 @@ async def confirm_meet(
         return MeetResponse(meet=None)
     if offer.scan_id is None:
         return MeetResponse(meet=_slip(board.record_meet(uid, body.dog_id, owner)))
+    if board.area_picked(uid, body.dog_id, offer.scan_id):
+        return _area_pick(board, uid, body.dog_id, owner, offer.scan_id)
     if not board.picked(uid, body.dog_id, offer.scan_id, NEAR_COPY):
         return MeetResponse(meet=None)
     meet = board.record_meet(uid, body.dog_id, owner, offer.scan_id)
     if meet is not None:
         board.close_offer(uid)  # one meet per scan, whatever is picked next
     return MeetResponse(meet=_slip(meet))
+
+
+def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) -> MeetResponse:
+    """A pick on a pick=2 scan (ADR-0044): no score to check, the person chose
+    from the dogs around. It is a meet (once per person per dog) and one count on
+    the dog board (once per person per dog per day). One scan counts once."""
+    meet = board.record_meet(uid, dog_id, owner, scan_id)
+    tally = board.record_dog_scan(uid, dog_id)
+    board.close_offer(uid)
+    dog = (
+        None
+        if tally is None
+        else DogTally(weekPickers=tally.week_pickers, firstThisWeek=tally.first_this_week)
+    )
+    return MeetResponse(meet=_slip(meet), dog=dog)
 
 
 @router.put("/board/me", response_model=BoardMeResponse)

@@ -29,6 +29,12 @@ Records:
   (a pick scan, ADR-0038) ``dogIds`` is empty (the dogs around would place the
   person), only the dog of that scan's stored pick counts, and the meet keeps the
   ``scanId`` so a pick that is later rejected takes it back.
+- ``dogScores/{dogId}``: ``{scans, weekKey, weekScans, name, kind, updatedAt}``,
+  the dog board (ADR-0044): how many people picked the dog in a quiz, at most
+  once per person per day (India time). No place: the app builds its area board
+  from the map pins it already reads.
+- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
+  [uid] counted for [dogId]; the once-a-day guard and "others this week".
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
   weekAdded, showName, name?, addDay, addDayCount, updatedAt}``. ``name`` is
   there only while the person has chosen to show it; otherwise the board says
@@ -68,6 +74,15 @@ MET_YOUR_DOG = 3
 ADDS_PER_DAY = 20
 # "Could this be…?" has to be answered while the scan is fresh.
 OFFER_TTL = dt.timedelta(minutes=10)
+
+
+@dataclass(frozen=True)
+class DogScan:
+    """What one counted pick did for the dog board: how many other people picked
+    the same dog this week, and whether nobody else had."""
+
+    week_pickers: int
+    first_this_week: bool
 
 
 @dataclass(frozen=True)
@@ -234,6 +249,70 @@ def picked(db: Any, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
             and isinstance(doc.get("pick"), dict)
         )
     )
+
+
+def area_picked(db: Any, uid: str, dog_id: str, scan_id: str) -> bool:
+    """Whether [uid]'s stored pick of this scan is [dog_id] on a pick=2 scan
+    (ADR-0044): the pick carries no model, so there is no score to check. 1 read."""
+    doc = _data(db.collection("scanConfirmations").document(scan_id)) or {}
+    pick = doc.get("pick")
+    return (
+        isinstance(pick, dict)
+        and pick.get("modelId") is None
+        and (doc.get("scan") or {}).get("score") is None
+        and doc.get("confirmerUid") == uid
+        and doc.get("dogId") == dog_id
+        and doc.get("answer") == "yes"
+    )
+
+
+def record_dog_scan(
+    db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
+) -> DogScan | None:
+    """Count [uid]'s pick of [dog_id] on the dog board (ADR-0044), or None when it
+    counts nothing: not an active dog, their own dog, or counted today already.
+
+    The caller has checked the pick. 3 reads (+1 per other picker this week) and
+    2 writes. Like the people board, two racing picks of one dog can lose one
+    increment; nothing recounts all-time dog scans, so it stays lost (rare, and
+    worth one point on a popularity list)."""
+    now = now or dt.datetime.now(dt.UTC)
+    dog = _data(db.collection("dogs").document(dog_id))
+    if not dog or dog.get("status", "active") != "active" or dog.get("archivedAt") is not None:
+        return None
+    if not uid or dog.get("registeredBy") == uid:
+        return None
+    day, week = day_key(now), week_key(now)
+    mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
+    if (_data(mark) or {}).get("day") == day:
+        return None
+    this_week = (
+        db.collection("dogScanDays")
+        .where(filter=FieldFilter("dogId", "==", dog_id))
+        .where(filter=FieldFilter("week", "==", week))
+        .select(["uid"])
+    )
+    others = sum(1 for snap in this_week.stream() if (snap.to_dict() or {}).get("uid") != uid)
+
+    ref = db.collection("dogScores").document(dog_id)
+    score = _data(ref) or {}
+    same_week = score.get("weekKey") == week
+    name, kind = dog.get("name"), dog.get("kind")
+    batch = db.batch()
+    batch.set(mark, {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now})
+    batch.set(
+        ref,
+        {
+            "scans": int(score.get("scans") or 0) + 1,
+            "weekKey": week,
+            "weekScans": (int(score.get("weekScans") or 0) if same_week else 0) + 1,
+            "name": name if isinstance(name, str) else "",
+            "kind": kind if kind in ("street", "pet") else "street",
+            "updatedAt": now,
+        },
+    )
+    batch.commit()
+    return DogScan(week_pickers=others, first_this_week=others == 0)
 
 
 def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> Offer | None:

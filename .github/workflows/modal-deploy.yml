@@ -70,7 +70,7 @@ jobs:
 
       - name: Modal job tests
         working-directory: deploy/modal
-        run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py
+        run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_dog_board.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py
 
       - name: The ADR-0040 cutoff is set
         run: python deploy/modal/check_cutoff.py

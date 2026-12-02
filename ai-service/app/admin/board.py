@@ -8,13 +8,16 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.admin.scoreboard import (
+    DogScan,
     Meet,
     Offer,
+    area_picked,
     close_offer,
     find_offer,
     offer,
     picked,
     record_add,
+    record_dog_scan,
     record_meet,
     set_show_name,
 )
@@ -30,6 +33,10 @@ class Board(Protocol):
     def find_offer(self, uid: str, dog_id: str) -> Offer | None: ...
 
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool: ...
+
+    def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool: ...
+
+    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None: ...
 
     def close_offer(self, uid: str) -> None: ...
 
@@ -62,6 +69,12 @@ class FirestoreBoard:
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
         return picked(self._db, uid, dog_id, scan_id, below)
 
+    def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
+        return area_picked(self._db, uid, dog_id, scan_id)
+
+    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None:
+        return record_dog_scan(self._db, uid, dog_id)
+
     def close_offer(self, uid: str) -> None:
         close_offer(self._db, uid)
 
@@ -83,6 +96,11 @@ class RecordingBoard:
     # uid -> the pick scan its offer belongs to; scanId -> (uid, dogId, score) picked.
     offer_scans: dict[str, str] = field(default_factory=dict)
     picks: dict[str, tuple[str, str, float | None]] = field(default_factory=dict)
+    # Area picks (ADR-0044): scanId -> (uid, dogId); dog board counts as (uid, dogId).
+    area_picks: dict[str, tuple[str, str]] = field(default_factory=dict)
+    dog_scans: list[tuple[str, str]] = field(default_factory=list)
+    # dogId -> its registrant, for the "not your own dog" check of the dog board.
+    dog_owners: dict[str, str] = field(default_factory=dict)
 
     def record_meet(
         self, uid: str, dog_id: str, owner_uid: str | None, scan_id: str | None = None
@@ -113,6 +131,17 @@ class RecordingBoard:
             and pick[2] is not None
             and pick[2] < below
         )
+
+    def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
+        return self.area_picks.get(scan_id) == (uid, dog_id)
+
+    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None:
+        """Once per person per dog (the tests' "day" never ends)."""
+        if self.dog_owners.get(dog_id) == uid or (uid, dog_id) in self.dog_scans:
+            return None
+        others = len({u for u, d in self.dog_scans if d == dog_id})
+        self.dog_scans.append((uid, dog_id))
+        return DogScan(week_pickers=others, first_this_week=others == 0)
 
     def close_offer(self, uid: str) -> None:
         self.offers.pop(uid, None)

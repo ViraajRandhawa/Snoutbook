@@ -125,3 +125,82 @@ def test_a_gallery_area_scan_offers_nothing() -> None:
     board = RecordingBoard()
     scan(client(AreaPipeline(), board), source="gallery", pick="2")
     assert board.offers == {}
+
+
+# --- meets and the dog board ----------------------------------------------------------
+
+
+def area_client(board: RecordingBoard) -> Any:
+    c = client(AreaPipeline(), board)
+    scan(c, source="camera", pick="2")
+    return c
+
+
+def confirm(c: Any, dog_id: str) -> dict[str, Any]:
+    return c.post("/v1/meets", json={"dogId": dog_id}).json()
+
+
+def test_an_area_pick_is_a_meet_and_a_count_on_the_dog_board() -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    body = confirm(c, "d1")
+    assert body["meet"]["points"] == 15
+    assert body["dog"] == {"weekPickers": 0, "firstThisWeek": True}
+    assert board.dog_scans == [(ME, "d1")]
+    assert board.offers == {}  # one scan counts once
+
+
+def test_a_dog_met_before_still_counts_on_the_dog_board() -> None:
+    board = RecordingBoard()
+    board.meets.append((ME, "d1", "owner-uid"))
+    board.dog_scans.append(("someone", "d1"))
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    body = confirm(c, "d1")
+    assert body["meet"] is None
+    assert body["dog"] == {"weekPickers": 1, "firstThisWeek": False}
+
+
+def test_a_second_count_the_same_day_counts_nothing() -> None:
+    board = RecordingBoard()
+    board.dog_scans.append((ME, "d1"))
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    assert confirm(c, "d1")["dog"] is None
+
+
+@pytest.mark.parametrize(
+    "stored", [None, ("someone-else", "d1"), (ME, "d2")], ids=["none", "theirs", "other-dog"]
+)
+def test_without_your_stored_pick_of_that_dog_nothing_counts(stored: Any) -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    if stored:
+        board.area_picks["a1"] = stored
+    assert confirm(c, "d1") == {"meet": None, "dog": None}
+    assert board.dog_scans == [] and board.meets == []
+
+
+def test_your_own_dog_counts_nothing() -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "mine")
+    assert confirm(c, "mine") == {"meet": None, "dog": None}
+
+
+def test_a_gallery_area_pick_counts_nothing() -> None:
+    board = RecordingBoard()
+    c = client(AreaPipeline(), board)
+    scan(c, source="gallery", pick="2")
+    board.area_picks["a1"] = (ME, "d1")
+    assert confirm(c, "d1") == {"meet": None, "dog": None}
+
+
+def test_a_scored_pick_never_counts_on_the_dog_board() -> None:
+    board = RecordingBoard()
+    c = client(PickPipeline(), board)
+    scan(c, source="camera", pick="1")
+    board.picks["s1"] = (ME, "d1", 0.82)
+    body = confirm(c, "d1")
+    assert body["meet"]["points"] == 15 and body["dog"] is None

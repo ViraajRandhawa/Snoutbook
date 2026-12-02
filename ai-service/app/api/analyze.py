@@ -6,7 +6,8 @@ stored by the service) + optional ``source`` (camera | gallery), which decides
 whether a confident match can be a meet on the pack board (``app/api/meets.py``,
 ADR-0031) + optional ``pick``: ``1`` the area's dogs with their scores (ADR-0038),
 ``2`` no ranking at all, only the checked crop and a receipt (ADR-0044).
-``response_model_exclude_none`` drops the breed block when the breed stage failed — an omitted estimate, never a faked one.
+``response_model_exclude_none`` drops the breed block when the breed stage
+failed — an omitted estimate, never a faked one.
 """
 
 from __future__ import annotations
