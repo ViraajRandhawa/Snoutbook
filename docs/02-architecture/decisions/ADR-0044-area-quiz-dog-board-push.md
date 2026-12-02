@@ -15,7 +15,7 @@ The owner, 2026-12-02: the AI shouldn't really be used right now. People should 
 3. **A pick is a meet and a dog-board count.** `POST /v1/meets` after a `pick=2` scan needs the caller's stored "yes" for that dog on that scan, and no score check. It records the meet (once per person per dog, [ADR-0031](ADR-0031-pack-board.md)), and the count `dogScores/{dogId}` gets at most once per person per dog per India day. Nothing counts for the picker's own dog or for an archived or inactive dog. The answer adds `dog: {weekPickers, firstThisWeek}` (people other than the caller this week), from `dogScanDays`.
 4. **The dog board holds no place.** `dogScores` is `{scans, weekKey, weekScans, name, kind}`. The app builds its area tab from the map pins it already reads, so a pet with its pin off shows by name only. Clients can read it and never write it. The daily recount keeps name and kind current, deletes the scores of archived and gone dogs, deletes scan days after 8 days and push limits after 2. A deleted account's scan days are therefore gone within 8 days.
 5. **Every name shows.** `scores/{uid}.name` is always written: the display name, else the pseudonym the app derives from the uid (one algorithm, tested on both sides). The first write after this build replaces `showName` with `hadHiddenName: true` where the name had been hidden, so the app can tell that person once. `PUT /v1/board/me` refreshes the name and ignores an old build's `showName`.
-6. **Pushes go out over FCM HTTP v1 from the AI service.** It uses the Admin SDK and the service account it already holds: no Cloud Functions, no new billing.
+6. **Pushes go out over FCM HTTP v1 from the AI service.** It uses the Admin SDK and the service accounts it already holds, plus one IAM role (see Consequences): no Cloud Functions, no new billing.
    - `nearNew_<gh5>`: once, when a dog's first checked photo makes it searchable.
    - `nearSeen_<gh5>`: after a counted pick, at most once a day per topic.
    - Dog scanned, sent to the owner's own tokens: after a counted pick, at most once a day per dog, only if their `dogScanned` switch is on.
@@ -28,6 +28,7 @@ The owner, 2026-12-02: the AI shouldn't really be used right now. People should 
 ## Consequences
 
 - The AI still runs the dog detector on every scan (the crop gate). Embedding happens only offline, for training.
+- **Sending needs one more IAM role.** Both AI service accounts hold only `roles/datastore.user` ([ADR-0032](ADR-0032-ai-service-on-berry.md)), so every push fails with 403 (logged, harmless) until General has `Firebase Cloud Messaging API Admin` added to both.
 - iOS gets no token until the owner uploads an APNs key to Firebase and the app gets the Push capability (`review/apns-setup.md`). Android works without it.
 - FCM topics are open to any install of the app, so anyone can follow any cell. A topic only names dogs whose pins every signed-in user can already see.
 - Two picks racing can both send a limited push, or both be "first this week". Both are rare and harmless.
