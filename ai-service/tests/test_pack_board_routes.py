@@ -210,14 +210,14 @@ def test_an_add_failure_never_fails_indexing() -> None:
     assert response.json()["indexed"] is True
 
 
-def test_the_name_switch() -> None:
+def test_the_board_name_is_refreshed_and_never_hidden() -> None:
     board = RecordingBoard()
     c = client(FakePipeline(), board)
-    response = c.put("/v1/board/me", json={"showName": True})
-    assert response.status_code == 200
-    assert response.json() == {"showName": True}
-    assert board.show_name == {ME: True}
-    assert c.put("/v1/board/me", json={}).status_code == 400
+    for body in ({"showName": False}, {"showName": True}, {}, None):  # old builds, new app
+        response = c.put("/v1/board/me", json=body)
+        assert response.status_code == 200
+        assert response.json() == {"showName": True}
+    assert board.renamed == [ME] * 4
 
 
 def test_stub_mode_serves_the_board_routes() -> None:

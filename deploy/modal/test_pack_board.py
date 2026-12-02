@@ -17,7 +17,8 @@ from scoreboard import (
     picked,
     record_add,
     record_meet,
-    set_show_name,
+    pseudonym,
+    refresh_name,
     week_key,
 )
 from test_purge_deleted import AlreadyExists, FakeDB
@@ -55,7 +56,7 @@ def test_the_first_person_to_meet_a_dog_gets_15_and_the_owner_3() -> None:
     assert meet is not None and meet.points == 15 and meet.first
     a = score(db, "u-a")
     assert (a["points"], a["met"], a["weekPoints"], a["weekMet"]) == (15, 1, 15, 1)
-    assert a["showName"] is False and "name" not in a
+    assert a["name"] == pseudonym("u-a") and "showName" not in a
     owner = score(db, "u-owner")
     assert (owner["points"], owner["met"], owner["weekPoints"]) == (3, 0, 3)
     assert db.docs["meets/u-a_d1"]["first"] is True
@@ -226,20 +227,41 @@ def test_deleting_a_dog_takes_the_none_linked_to_it() -> None:
 # --- names --------------------------------------------------------------------
 
 
-def test_a_name_shows_only_once_chosen() -> None:
+def test_the_pseudonym_is_the_apps() -> None:
+    # Same vectors as the app's pseudonymFor test (app_user.dart, FNV-1a, UTF-16).
+    assert pseudonym("u1") == "Happy Buddy"
+    assert pseudonym("me") == "Snug Visitor"
+    assert pseudonym("Xy9QpL2mN0aBcDeFgHiJkLmNoP12") == "Lucky Companion"
+    assert pseudonym("\u00e9\u2713") == "Brave Companion"
+
+
+def test_a_name_always_shows_and_follows_a_rename() -> None:
     db = FakeDB()
     db.put("users/u-a", displayName="  Asha ")
     record_meet(db, "u-a", "d1", "u-owner", now=NOW)
-    assert "name" not in score(db, "u-a")
-    set_show_name(db, "u-a", True, now=NOW)
     assert score(db, "u-a")["name"] == "Asha"
+    assert score(db, "u-owner")["name"] == pseudonym("u-owner")  # no users doc
+    db.docs["users/u-a"]["displayName"] = "Asha R"
+    refresh_name(db, "u-a", now=NOW)
+    assert score(db, "u-a")["name"] == "Asha R"
     assert score(db, "u-a")["points"] == 15
-    set_show_name(db, "u-a", False, now=NOW)
-    assert "name" not in score(db, "u-a")
-    assert score(db, "u-a")["showName"] is False
 
 
-# --- delete -------------------------------------------------------------------
+@pytest.mark.parametrize("show", [False, None, "yes"])
+def test_someone_who_had_hidden_their_name_is_marked_once(show: object) -> None:
+    db = FakeDB()
+    db.put("users/u-a", displayName="Asha")
+    db.put("scores/u-a", points=5, showName=show, weekKey=week_key(NOW))
+    record_add(db, "u-a", "d9", now=NOW)
+    s = score(db, "u-a")
+    assert "showName" not in s and s["hadHiddenName"] is True and s["name"] == "Asha"
+
+
+def test_someone_who_showed_their_name_is_not_marked() -> None:
+    db = FakeDB()
+    db.put("scores/u-a", points=5, showName=True, name="Asha", weekKey=week_key(NOW))
+    refresh_name(db, "u-a", now=NOW)
+    assert "showName" not in score(db, "u-a") and "hadHiddenName" not in score(db, "u-a")
 
 
 def test_deleting_a_dog_takes_its_meets_and_add_with_it() -> None:
@@ -259,6 +281,8 @@ def test_deleting_a_dog_takes_its_meets_and_add_with_it() -> None:
 
 
 def _played(db: FakeDB) -> None:
+    for uid in ("u-a", "u-b", "u-owner"):
+        db.put(f"users/{uid}", displayName=uid.upper())
     for d in ("d1", "d2", "d3"):
         _dog(db, d)
     for d in ("d1", "d2", "d3"):
@@ -266,8 +290,6 @@ def _played(db: FakeDB) -> None:
     record_meet(db, "u-a", "d1", "u-owner", now=NOW)
     record_meet(db, "u-a", "d2", "u-owner", now=NOW)
     record_meet(db, "u-b", "d1", "u-owner", now=NOW)
-    for uid in ("u-a", "u-b", "u-owner"):
-        db.put(f"users/{uid}", displayName=uid.upper())
 
 
 def test_a_recount_of_untouched_records_changes_nothing() -> None:
@@ -315,15 +337,18 @@ def test_last_weeks_records_count_all_time_but_not_this_week() -> None:
     assert (a["points"], a["weekPoints"], a["weekKey"]) == (30, 0, week_key(later))
 
 
-def test_names_follow_the_users_choice_and_their_current_name() -> None:
+def test_the_recount_names_everyone_and_marks_the_hidden() -> None:
     db = FakeDB()
     _played(db)
-    set_show_name(db, "u-a", True, now=NOW)
+    for uid in ("u-a", "u-b"):
+        db.docs[f"scores/{uid}"].pop("name", None)
+    db.docs["scores/u-a"]["showName"] = True
+    db.docs["scores/u-b"]["showName"] = False
     db.docs["users/u-a"]["displayName"] = "Asha"
-    db.docs["scores/u-b"]["name"] = "stale, never chosen"
     recount_scores(db, now=NOW, dry_run=False)
-    assert score(db, "u-a")["name"] == "Asha"
-    assert "name" not in score(db, "u-b")
+    a, b = score(db, "u-a"), score(db, "u-b")
+    assert a["name"] == "Asha" and "hadHiddenName" not in a and "showName" not in a
+    assert b["name"] and b["hadHiddenName"] is True and "showName" not in b
 
 
 def test_a_lost_increment_is_put_right() -> None:

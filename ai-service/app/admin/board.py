@@ -19,7 +19,7 @@ from app.admin.scoreboard import (
     record_add,
     record_dog_scan,
     record_meet,
-    set_show_name,
+    refresh_name,
 )
 
 
@@ -42,7 +42,7 @@ class Board(Protocol):
 
     def record_add(self, uid: str, dog_id: str) -> int | None: ...
 
-    def set_show_name(self, uid: str, show: bool) -> None: ...
+    def refresh_name(self, uid: str) -> None: ...
 
 
 class FirestoreBoard:
@@ -81,8 +81,8 @@ class FirestoreBoard:
     def record_add(self, uid: str, dog_id: str) -> int | None:
         return record_add(self._db, uid, dog_id)
 
-    def set_show_name(self, uid: str, show: bool) -> None:
-        set_show_name(self._db, uid, show)
+    def refresh_name(self, uid: str) -> None:
+        refresh_name(self._db, uid)
 
 
 @dataclass
@@ -92,7 +92,7 @@ class RecordingBoard:
     meets: list[tuple[str, str, str | None]] = field(default_factory=list)
     offers: dict[str, list[str]] = field(default_factory=dict)
     adds: list[tuple[str, str]] = field(default_factory=list)
-    show_name: dict[str, bool] = field(default_factory=dict)
+    renamed: list[str] = field(default_factory=list)
     # uid -> the pick scan its offer belongs to; scanId -> (uid, dogId, score) picked.
     offer_scans: dict[str, str] = field(default_factory=dict)
     picks: dict[str, tuple[str, str, float | None]] = field(default_factory=dict)
@@ -153,5 +153,5 @@ class RecordingBoard:
         self.adds.append((uid, dog_id))
         return 10
 
-    def set_show_name(self, uid: str, show: bool) -> None:
-        self.show_name[uid] = show
+    def refresh_name(self, uid: str) -> None:
+        self.renamed.append(uid)

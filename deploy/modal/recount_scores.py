@@ -30,7 +30,16 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
-from scoreboard import ADD, FIRST_MEET, MEET, MET_YOUR_DOG, FieldFilter, week_key
+from scoreboard import (
+    ADD,
+    FIRST_MEET,
+    MEET,
+    MET_YOUR_DOG,
+    FieldFilter,
+    board_name,
+    named,
+    week_key,
+)
 
 BATCH_SIZE = 400
 NUMBERS = ("points", "met", "added", "weekPoints", "weekMet", "weekAdded")
@@ -129,13 +138,10 @@ def recount_scores(
         after = {k: v for k, v in before.items() if k not in NUMBERS}
         after.update({k: int(totals[uid][k]) for k in NUMBERS})
         after["weekKey"] = week_key(now)
-        after.setdefault("showName", False)
-        user = (user_snap.to_dict() or {}) if user_snap and user_snap.exists else {}
-        name = user.get("displayName")
-        if after["showName"] and isinstance(name, str) and name.strip():
-            after["name"] = name.strip()
-        else:
-            after.pop("name", None)
+        if user_snap is None:  # a score made by this recount: read the name now
+            user_snap = db.collection("users").document(uid).get()
+        user = (user_snap.to_dict() or {}) if user_snap.exists else {}
+        after = named(after, board_name(uid, user))  # ADR-0044: always a name
         if {k: v for k, v in after.items() if k != "updatedAt"} != {
             k: v for k, v in before.items() if k != "updatedAt"
         }:

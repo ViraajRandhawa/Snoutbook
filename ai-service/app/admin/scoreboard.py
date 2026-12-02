@@ -36,12 +36,14 @@ Records:
 - ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
   [uid] counted for [dogId]; the once-a-day guard and "others this week".
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
-  weekAdded, showName, name?, addDay, addDayCount, updatedAt}``. ``name`` is
-  there only while the person has chosen to show it; otherwise the board says
-  "a neighbor".
+  weekAdded, name, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
+  is always there since round 7 (ADR-0044): the person's display name, else the
+  same pseudonym the app derives from the uid. ``hadHiddenName`` marks someone
+  who had kept their name off the board before (the old ``showName`` flag, which
+  the first write after round 7 removes) so the app can tell them once.
 
-It never reads or logs photos, notes or places: only ids, counts and, for a
-person who opted in, their display name.
+It never reads or logs photos, notes or places: only ids, counts and display
+names.
 
 Standalone on purpose, like ``dog_purge.py``: no ``app`` imports, so the Modal
 image carries it as a single file and the tests run it on an in-memory fake.
@@ -109,6 +111,47 @@ def day_key(now: dt.datetime) -> str:
     return now.astimezone(IST).date().isoformat()
 
 
+_ADJECTIVES = (
+    "Sunny", "Cosy", "Kind", "Happy", "Gentle", "Brave", "Merry", "Snug",
+    "Warm", "Cheery", "Quiet", "Sleepy", "Lucky", "Breezy", "Toasty", "Jolly",
+)  # fmt: skip
+_NOUNS = (
+    "Neighbour", "Friend", "Pal", "Buddy", "Walker", "Sidekick", "Human",
+    "Companion", "Wanderer", "Regular", "Visitor", "Local",
+)  # fmt: skip
+
+
+def pseudonym(uid: str) -> str:
+    """The app's ``pseudonymFor`` (app/lib/data/auth/app_user.dart), exactly:
+    FNV-1a over the uid's UTF-16 code units. Same uid, same name on both sides."""
+    h = 0x811C9DC5
+    units = uid.encode("utf-16-le")
+    for i in range(0, len(units), 2):
+        h = ((h ^ int.from_bytes(units[i : i + 2], "little")) * 0x01000193) & 0xFFFFFFFF
+    return f"{_ADJECTIVES[h % len(_ADJECTIVES)]} {_NOUNS[(h // len(_ADJECTIVES)) % len(_NOUNS)]}"
+
+
+def board_name(uid: str, user: dict[str, Any] | None) -> str:
+    """How [uid] shows on the board (ADR-0044): their display name, else their
+    pseudonym. Never hidden."""
+    name = (user or {}).get("displayName")
+    return name.strip() if isinstance(name, str) and name.strip() else pseudonym(uid)
+
+
+def named(score: dict[str, Any], name: str) -> dict[str, Any]:
+    """[score] with [name], and the old hidden-name flag turned into
+    ``hadHiddenName`` (anything but ``showName: true`` was hidden)."""
+    s = dict(score)
+    if "showName" in s and s.pop("showName") is not True:
+        s["hadHiddenName"] = True
+    s["name"] = name
+    return s
+
+
+def _name_of(db: Any, uid: str) -> str:
+    return board_name(uid, _data(db.collection("users").document(uid)))
+
+
 def bumped(
     score: dict[str, Any] | None,
     now: dt.datetime,
@@ -116,17 +159,20 @@ def bumped(
     points: int = 0,
     met: int = 0,
     added: int = 0,
+    name: str | None = None,
 ) -> dict[str, Any]:
-    """[score] with these added, its week started again if it is a new one."""
+    """[score] with these added, its week started again if it is a new one, and
+    [name] on it when given."""
     s = dict(score or {})
     week = week_key(now)
     if s.get("weekKey") != week:
         s.update(weekKey=week, weekPoints=0, weekMet=0, weekAdded=0)
-    for name, n in (("points", points), ("met", met), ("added", added)):
-        s[name] = int(s.get(name) or 0) + n
-        week_name = "week" + name.capitalize()
+    for key, n in (("points", points), ("met", met), ("added", added)):
+        s[key] = int(s.get(key) or 0) + n
+        week_name = "week" + key.capitalize()
         s[week_name] = int(s.get(week_name) or 0) + n
-    s.setdefault("showName", False)
+    if name is not None:
+        s = named(s, name)
     s["updatedAt"] = now
     return s
 
@@ -148,8 +194,8 @@ def record_meet(
     """A first meet of [dog_id] by [uid], or None if they had met it already.
 
     The caller has checked the rest (a confident camera match on an active dog
-    that isn't theirs). 4 reads and 3 writes: the meet, their score, the
-    owner's score.
+    that isn't theirs). 6 reads (2 for names) and 3 writes: the meet, their
+    score, the owner's score.
     """
     now = now or dt.datetime.now(dt.UTC)
     if not uid or uid == owner_uid:
@@ -167,10 +213,13 @@ def record_meet(
         record["scanId"] = scan_id
     batch.create(meet, record)
     mine = db.collection("scores").document(uid)
-    batch.set(mine, bumped(_data(mine), now, points=points, met=1))
+    batch.set(mine, bumped(_data(mine), now, points=points, met=1, name=_name_of(db, uid)))
     if owner_uid:
         theirs = db.collection("scores").document(owner_uid)
-        batch.set(theirs, bumped(_data(theirs), now, points=MET_YOUR_DOG))
+        batch.set(
+            theirs,
+            bumped(_data(theirs), now, points=MET_YOUR_DOG, name=_name_of(db, owner_uid)),
+        )
     batch.commit()
     return Meet(dog_id=dog_id, points=points, first=first)
 
@@ -200,7 +249,9 @@ def record_add(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
             "counted": counted,
         },
     )
-    new = bumped(score, now, points=ADD if counted else 0, added=1 if counted else 0)
+    new = bumped(
+        score, now, points=ADD if counted else 0, added=1 if counted else 0, name=_name_of(db, uid)
+    )
     new.update(addDay=today, addDayCount=count + 1)
     batch.set(mine, new)
     batch.commit()
@@ -329,17 +380,12 @@ def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
     return Offer(scan_id=scan_id)
 
 
-def set_show_name(db: Any, uid: str, show: bool, *, now: dt.datetime | None = None) -> None:
-    """Show or hide [uid]'s display name on the board. Hidden is the default."""
+def refresh_name(db: Any, uid: str, *, now: dt.datetime | None = None) -> None:
+    """Copy [uid]'s current display name onto their score (PUT /v1/board/me after
+    a rename). Since round 7 a name always shows (ADR-0044); nothing to choose."""
     now = now or dt.datetime.now(dt.UTC)
     ref = db.collection("scores").document(uid)
-    score = bumped(_data(ref), now)
-    score["showName"] = show
-    name = (_data(db.collection("users").document(uid)) or {}).get("displayName")
-    if show and isinstance(name, str) and name.strip():
-        score["name"] = name.strip()
-    else:
-        score.pop("name", None)
+    score = bumped(_data(ref), now, name=_name_of(db, uid))
     batch = db.batch()
     batch.set(ref, score)
     batch.commit()

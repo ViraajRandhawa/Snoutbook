@@ -234,11 +234,12 @@ class MeetResponse(BaseModel):
 
 
 class BoardMeRequest(BaseModel):
-    """PUT /v1/board/me body."""
+    """PUT /v1/board/me body. Ignored since ADR-0044 (names always show); an old
+    build still sends ``showName``."""
 
     model_config = _CAMEL
 
-    show_name: bool = Field(alias="showName")
+    show_name: bool | None = Field(default=None, alias="showName")
 
 
 class BoardMeResponse(BaseModel):

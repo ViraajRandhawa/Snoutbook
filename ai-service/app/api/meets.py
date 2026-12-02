@@ -152,8 +152,11 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
 
 
 @router.put("/board/me", response_model=BoardMeResponse)
-async def show_my_name(body: BoardMeRequest, board: BoardDep, uid: AuthedUid) -> BoardMeResponse:
-    """Show or hide the caller's display name on the board (hidden by default:
-    listed as "a neighbor")."""
-    board.set_show_name(uid, body.show_name)
-    return BoardMeResponse(showName=body.show_name)
+async def refresh_my_name(
+    board: BoardDep, uid: AuthedUid, body: BoardMeRequest | None = None
+) -> BoardMeResponse:
+    """Copy the caller's current display name onto the board (after a rename).
+    Since round 7 everyone shows by name (ADR-0044): an old build's ``showName``
+    is accepted and ignored, and the answer is always ``showName: true``."""
+    board.refresh_name(uid)
+    return BoardMeResponse(showName=True)
