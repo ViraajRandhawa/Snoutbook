@@ -13,6 +13,7 @@ import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/pack_board_section.dart';
 import '../../confirmations/presentation/sightings_review.dart';
+import '../../notifications/presentation/push_settings.dart';
 import '../../scan/presentation/training_choice_switch.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
@@ -117,6 +118,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: AppSpace.m),
+          if (user != null) ...[
+            const _Section(
+              title: 'Notifications',
+              child: PushSettingsSection(),
+            ),
+            const SizedBox(height: AppSpace.m),
+          ],
           _Section(
             title: 'Your data',
             child: Column(

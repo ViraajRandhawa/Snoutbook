@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
+import '../../notifications/application/push_service.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
 /// states cannot be forgotten (ADR-0016 / Screens). All of F-002's entry
@@ -47,6 +48,16 @@ class AuthController extends AsyncNotifier<AppUser?> {
       ref.read(authRepositoryProvider).sendPasswordReset(email);
 
   Future<void> signOut() async {
+    // While still signed in: the token comes off `pushTokens/{uid}` and the
+    // topics go. A failure here never blocks signing out.
+    final uid = state.value?.uid;
+    if (uid != null) {
+      try {
+        await ref.read(pushServiceProvider).signOut(uid);
+      } on Object {
+        // Push is best effort.
+      }
+    }
     state = const AsyncLoading<AppUser?>();
     state = await AsyncValue.guard<AppUser?>(() async {
       await ref.read(authRepositoryProvider).signOut();

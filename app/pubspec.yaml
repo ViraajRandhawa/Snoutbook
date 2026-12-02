@@ -44,6 +44,8 @@ dependencies:
   firebase_auth: ">=5.3.0 <6.0.0"
   cloud_firestore: ">=5.4.0 <6.0.0"
   firebase_storage: ">=12.3.0 <13.0.0"
+  # Round 7 notifications (FCM topics + pushTokens/{uid}); same generation.
+  firebase_messaging: ">=15.1.0 <16.0.0"
   image_picker: ^1.2.3
   # Live viewfinder for the scan screen's nose-alignment overlay. Sanctioned in
   # docs/04-engineering/dependencies.md ("image_picker alone can't"); image_picker

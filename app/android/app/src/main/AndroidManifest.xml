@@ -17,6 +17,8 @@
          docs/06-operations/store-submission/release-signing.md after any plugin
          bump, since a new plugin can reintroduce it silently. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <!-- Round 7 notifications; asked only after the person says yes in the app. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Snoutbook"
         android:name="${applicationName}"
@@ -48,6 +50,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- A message the server sends without a channel lands in "Dogs near you"
+             (MainActivity creates both channels). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nearby" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/images/lost_photo.dart';
 import '../../my_dogs/application/home_fixup.dart';
+import '../../notifications/application/push_service.dart';
 import '../application/tab_reset.dart';
 
 import 'name_notice_card.dart';
@@ -68,6 +69,14 @@ class MainShell extends ConsumerWidget {
     ref.watch(homeFixupProvider);
     // A camera photo that came back after Android stopped the app goes to
     // Register, where it was taken.
+    // Push follows the signed-in person's choices; a tapped notification
+    // opens its dog.
+    ref.watch(pushSyncProvider);
+    ref.listen(pushTapProvider, (_, tap) {
+      if (tap case AsyncData(:final value)) {
+        GoRouter.of(context).push('/dog/${value.dogId}');
+      }
+    });
     ref.listen(lostPhotoProvider, (_, photo) {
       if (photo != null) GoRouter.of(context).go('/register');
     });

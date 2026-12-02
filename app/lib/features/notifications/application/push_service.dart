@@ -1,0 +1,237 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/location/geohash.dart';
+import '../../../data/push/push_repository.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../map/data/map_location.dart';
+import '../../scan/application/pick_round.dart' show cellsAround;
+
+/// The three kinds of notification, each its own switch in Settings:
+/// a dog added near you, a dog seen near you, and your own dog scanned.
+typedef PushKinds = ({bool nearNew, bool nearSeen, bool dogScanned});
+
+const PushKinds kPushOff = (nearNew: false, nearSeen: false, dogScanned: false);
+const PushKinds kPushAll = (nearNew: true, nearSeen: true, dogScanned: true);
+
+extension PushKindsX on PushKinds {
+  bool get any => nearNew || nearSeen || dogScanned;
+}
+
+/// The geohash-5 cell the phone is in, or null when it may not say.
+typedef CellReader = Future<String?> Function();
+
+/// Keeps FCM in step with the person's choices (round 7):
+/// - the near kinds are topics, `nearNew_<gh5>` and `nearSeen_<gh5>`, one per
+///   cell of the nine around the phone, re-subscribed when the cell changes;
+/// - "your dog was scanned" is `pushTokens/{uid}.dogScanned`, beside this
+///   install's token, which the service reads.
+/// Choices live on the phone, per account. Signing out or turning everything
+/// off unsubscribes every topic and deletes the token.
+class PushService {
+  PushService(this._repo, this._cell);
+
+  final PushRepository? _repo;
+  final CellReader _cell;
+
+  /// How long an unchanged token write stays fresh before it's written again,
+  /// so a token the service pruned comes back.
+  static const _rewriteAfter = Duration(days: 7);
+
+  static String _kindKey(String uid, String kind) => 'push.$uid.$kind';
+  static String _askedKey(String uid) => 'push.$uid.asked';
+  static String _savedKey(String uid) => 'push.$uid.saved';
+  static const _topicsKey = 'push.topics';
+  static const _tokenKey = 'push.token';
+
+  /// Whether this phone can use push at all (Firebase is set up).
+  bool get available => _repo != null;
+
+  Future<PushKinds> kinds(String uid) async {
+    final p = await SharedPreferences.getInstance();
+    bool on(String kind) => p.getBool(_kindKey(uid, kind)) == true;
+    return (
+      nearNew: on('nearNew'),
+      nearSeen: on('nearSeen'),
+      dogScanned: on('dogScanned'),
+    );
+  }
+
+  /// Whether the opt-in card has been answered for [uid] on this phone.
+  Future<bool> asked(String uid) async =>
+      (await SharedPreferences.getInstance()).getBool(_askedKey(uid)) == true;
+
+  Future<void> markAsked(String uid) async =>
+      (await SharedPreferences.getInstance()).setBool(_askedKey(uid), true);
+
+  /// Saves [next] and applies it. False, and nothing saved, when a kind was
+  /// turned on and the phone refused permission.
+  Future<bool> choose(String uid, PushKinds next) async {
+    final repo = _repo;
+    if (repo == null) return false;
+    if (next.any && !await repo.allowed() && !await repo.requestPermission()) {
+      return false;
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kindKey(uid, 'nearNew'), next.nearNew);
+    await p.setBool(_kindKey(uid, 'nearSeen'), next.nearSeen);
+    await p.setBool(_kindKey(uid, 'dogScanned'), next.dogScanned);
+    await p.setBool(_askedKey(uid), true);
+    await sync(uid);
+    return true;
+  }
+
+  /// Makes FCM and `pushTokens/{uid}` match [uid]'s choices and where the
+  /// phone is now. Safe to run often: it writes only what changed.
+  Future<void> sync(String uid) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final k = await kinds(uid);
+    if (!k.any) {
+      await _clear(uid: uid);
+      return;
+    }
+    if (!await repo.allowed()) return;
+    final p = await SharedPreferences.getInstance();
+
+    final token = await repo.token();
+    if (token != null) {
+      final old = p.getString(_tokenKey);
+      if (old != null && old != token) await _try(() => repo.removeToken(uid, old));
+      final sig = '$token|${k.dogScanned}';
+      final saved = p.getString(_savedKey(uid))?.split('@');
+      final fresh = saved != null &&
+          saved.length == 2 &&
+          saved[0] == sig &&
+          DateTime.now()
+                  .difference(DateTime.fromMillisecondsSinceEpoch(
+                      int.tryParse(saved[1]) ?? 0))
+                  .compareTo(_rewriteAfter) <
+              0;
+      if (!fresh) {
+        await repo.saveToken(uid, token, dogScanned: k.dogScanned);
+        await p.setString(_tokenKey, token);
+        await p.setString(
+            _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
+      }
+    }
+
+    final had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
+    final cell = await _cell();
+    final Set<String> want;
+    if (cell == null) {
+      // Not knowing where the phone is now isn't a move: keep the cells it
+      // has, minus any kind turned off.
+      want = {
+        for (final t in had)
+          if ((k.nearNew && t.startsWith('nearNew_')) ||
+              (k.nearSeen && t.startsWith('nearSeen_')))
+            t,
+      };
+    } else {
+      want = {
+        for (final c in cellsAround(cell)) ...[
+          if (k.nearNew) 'nearNew_$c',
+          if (k.nearSeen) 'nearSeen_$c',
+        ],
+      };
+    }
+    final now = {...had};
+    for (final t in had.difference(want)) {
+      if (await _try(() => repo.unsubscribe(t))) now.remove(t);
+    }
+    for (final t in want.difference(had)) {
+      if (await _try(() => repo.subscribe(t))) now.add(t);
+    }
+    if (now.length != had.length || !now.containsAll(had)) {
+      await p.setStringList(_topicsKey, now.toList()..sort());
+    }
+  }
+
+  /// Before signing out, while the account may still write its token doc.
+  Future<void> signOut(String uid) => _clear(uid: uid);
+
+  /// After the account's data is gone (its token doc with it).
+  Future<void> forget() => _clear();
+
+  /// Unsubscribes every topic, takes the token off [uid]'s doc when given,
+  /// and deletes it. The choices stay, for the next sign-in on this phone.
+  Future<void> _clear({String? uid}) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final p = await SharedPreferences.getInstance();
+    final topics = p.getStringList(_topicsKey) ?? const <String>[];
+    final token = p.getString(_tokenKey);
+    if (topics.isEmpty && token == null) return;
+    for (final t in topics) {
+      await _try(() => repo.unsubscribe(t));
+    }
+    if (uid != null && token != null) {
+      await _try(() => repo.removeToken(uid, token));
+      await p.remove(_savedKey(uid));
+    }
+    await _try(repo.deleteToken);
+    await p.remove(_topicsKey);
+    await p.remove(_tokenKey);
+  }
+
+  static Future<bool> _try(Future<void> Function() step) async {
+    try {
+      await step();
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+}
+
+final pushServiceProvider = Provider<PushService>((ref) {
+  return PushService(ref.watch(pushRepositoryProvider), () async {
+    final location = ref.read(mapLocationProvider);
+    if (await location.access(ask: false) != MapAccess.granted) return null;
+    final here = await location.roughPosition();
+    if (here == null) return null;
+    return encodeGeohash(here.lat, here.lon, precision: 5);
+  });
+});
+
+final pushKindsProvider =
+    FutureProvider.autoDispose.family<PushKinds, String>((ref, uid) {
+  return ref.watch(pushServiceProvider).kinds(uid);
+});
+
+/// True once the opt-in card is answered, or when push isn't available.
+final pushAskedProvider =
+    FutureProvider.autoDispose.family<bool, String>((ref, uid) async {
+  final push = ref.watch(pushServiceProvider);
+  if (!push.available) return true;
+  return push.asked(uid);
+});
+
+/// Brings push in step for whoever is signed in. Watched by the shell, so it
+/// runs when the app opens; invalidated when the phone's position is read
+/// again, which is how a new cell gets its topics.
+final pushSyncProvider = FutureProvider<void>((ref) async {
+  final push = ref.watch(pushServiceProvider);
+  if (!push.available) return;
+  final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
+  if (uid == null) return;
+  await push.sync(uid);
+});
+
+/// One tapped notification: the dog it is about. [n] tells two taps on the
+/// same dog apart.
+typedef PushTap = ({String dogId, int n});
+
+/// Each notification tapped, in order; the shell opens `/dog/<dogId>`.
+final pushTapProvider = StreamProvider<PushTap>((ref) {
+  final repo = ref.watch(pushRepositoryProvider);
+  if (repo == null) return const Stream<PushTap>.empty();
+  var n = 0;
+  return repo.taps().expand((data) => [
+        if (data['dogId'] case final String id when id.isNotEmpty)
+          (dogId: id, n: n++),
+      ]);
+});

@@ -13,6 +13,8 @@ import '../../board/application/area_dogs.dart';
 import '../../map/application/dog_walk.dart' show WalkPoint;
 import '../../map/application/my_position.dart';
 import '../../map/data/map_location.dart';
+import '../../notifications/application/push_service.dart';
+import '../../notifications/presentation/push_settings.dart';
 import '../../scan/application/pick_ranking.dart' show metresToGeohash;
 
 /// One dog on the list: its pin, and how far its pin is from the phone.
@@ -60,6 +62,10 @@ class NearYouScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final position = ref.watch(myPositionProvider);
+    // A fresh position may be a new cell: its topics follow.
+    ref.listen(myPositionProvider, (_, next) {
+      if (next.hasValue) ref.invalidate(pushSyncProvider);
+    });
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dogs near you'),
@@ -72,12 +78,19 @@ class NearYouScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: position.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => _NoLocation(onAllow: () => _allow(ref)),
-        data: (here) => here == null
-            ? _NoLocation(onAllow: () => _allow(ref))
-            : _List(here: here, now: (now ?? DateTime.now)()),
+      body: Column(
+        children: [
+          const PushOptInCard(),
+          Expanded(
+            child: position.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => _NoLocation(onAllow: () => _allow(ref)),
+              data: (here) => here == null
+                  ? _NoLocation(onAllow: () => _allow(ref))
+                  : _List(here: here, now: (now ?? DateTime.now)()),
+            ),
+          ),
+        ],
       ),
     );
   }
