@@ -264,6 +264,9 @@ class Settings(BaseSettings):
     # distance itself, so every dog it may show has to be in the receipt. This
     # only keeps one receipt well under Firestore's 1 MiB in a crowded city.
     area_pick_cap: int = 3000
+    # Push notifications (ADR-0044): FCM HTTP v1 with the Firebase service
+    # account. Off sends nothing; the app's switches stay as they are.
+    push_enabled: bool = True
     confirmation_crop_long_side: int = 512
     confirmation_crop_max_bytes: int = 140_000
     # LEARN_CONFIRMATIONS=off: no learned photo is loaded or embedded; matching

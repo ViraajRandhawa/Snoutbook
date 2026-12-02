@@ -17,9 +17,9 @@ request body.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 
-from app.api.meets import BoardDep, add_after_index
+from app.api.meets import BoardDep, NotifierDep, add_after_index
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import NotFound
@@ -45,6 +45,8 @@ async def index_photo(
     body: IndexRequest,
     pipeline: PipelineDep,
     board: BoardDep,
+    notifier: NotifierDep,
+    background: BackgroundTasks,
     guard: GuardDep,
     uid: AuthedUid,
 ) -> IndexResponse:
@@ -58,8 +60,9 @@ async def index_photo(
     def index() -> IndexResponse:
         result = pipeline.index_photo(dog_id, photo_id)
         # A dog counts as added once it has a checked photo in search (ADR-0031).
-        if result.indexed:
-            add_after_index(board, uid, dog_id)
+        # The first one is also "new dog nearby" for its pin's cell (ADR-0044).
+        if result.indexed and add_after_index(board, uid, dog_id):
+            background.add_task(notifier.dog_added, dog_id)
         return result
 
     return await guard.run(index)

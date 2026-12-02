@@ -204,3 +204,25 @@ def test_a_scored_pick_never_counts_on_the_dog_board() -> None:
     board.picks["s1"] = (ME, "d1", 0.82)
     body = confirm(c, "d1")
     assert body["meet"]["points"] == 15 and body["dog"] is None
+
+
+# --- pushes (ADR-0044) ----------------------------------------------------------
+
+
+def test_a_counted_pick_sends_the_pick_pushes_once() -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    confirm(c, "d1")
+    assert c.app.state.notifier.picked == ["d1"]
+    scan(c, source="camera", pick="2")
+    confirm(c, "d1")  # the same day: no count, so no push
+    assert c.app.state.notifier.picked == ["d1"]
+
+
+def test_a_pick_that_counts_nothing_pushes_nothing() -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "mine")
+    confirm(c, "mine")
+    assert c.app.state.notifier.picked == []

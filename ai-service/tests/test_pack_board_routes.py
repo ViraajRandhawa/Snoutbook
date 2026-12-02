@@ -199,6 +199,7 @@ def test_a_dogs_first_checked_photo_counts_the_add_once() -> None:
     c.post("/v1/dogs/new/photos/p1/index", json=body)
     c.post("/v1/dogs/new/photos/p2/index", json=body)
     assert board.adds == [(ME, "new")]
+    assert c.app.state.notifier.added == ["new"]  # "new dog nearby", once (ADR-0044)
 
 
 def test_an_add_failure_never_fails_indexing() -> None:
@@ -208,6 +209,7 @@ def test_an_add_failure_never_fails_indexing() -> None:
     response = c.post("/v1/dogs/new/photos/p1/index", json={"storagePath": "x"})
     assert response.status_code == 200
     assert response.json()["indexed"] is True
+    assert c.app.state.notifier.added == []
 
 
 def test_the_board_name_is_refreshed_and_never_hidden() -> None:

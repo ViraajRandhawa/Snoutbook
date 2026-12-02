@@ -32,9 +32,10 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
 from app.admin.board import Board
+from app.admin.notifier import NoNotifier, Notifier
 from app.api.schemas import (
     AnalyzeResponse,
     BoardMeRequest,
@@ -61,6 +62,14 @@ def get_board(request: Request) -> Board:
 
 
 BoardDep = Annotated[Board, Depends(get_board)]
+
+
+def get_notifier(request: Request) -> Notifier:
+    """The process-wide push sender (main.py); none means pushes are off."""
+    return getattr(request.app.state, "notifier", None) or NoNotifier()
+
+
+NotifierDep = Annotated[Notifier, Depends(get_notifier)]
 
 
 def _slip(meet: object) -> MeetSlip | None:
@@ -102,17 +111,24 @@ def offer_pick(board: Board, uid: str, result: AnalyzeResponse, source: str | No
         logger.warning("pack board: pick not offered", exc_info=True)
 
 
-def add_after_index(board: Board, uid: str, dog_id: str) -> None:
-    """A dog's checked photo is in search: count the add once. Never raises."""
+def add_after_index(board: Board, uid: str, dog_id: str) -> bool:
+    """A dog's checked photo is in search: count the add once. True the first
+    time (the "new dog nearby" push goes then, ADR-0044). Never raises."""
     try:
-        board.record_add(uid, dog_id)
+        return board.record_add(uid, dog_id) is not None
     except Exception:  # noqa: BLE001 — indexing succeeded whatever the board does
         logger.warning("pack board: add not recorded", exc_info=True)
+        return False
 
 
 @router.post("/meets", response_model=MeetResponse)
 async def confirm_meet(
-    body: MeetRequest, pipeline: PipelineDep, board: BoardDep, uid: AuthedUid
+    body: MeetRequest,
+    pipeline: PipelineDep,
+    board: BoardDep,
+    notifier: NotifierDep,
+    background: BackgroundTasks,
+    uid: AuthedUid,
 ) -> MeetResponse:
     """Confirm a dog: "Yes, that's them" on a "Could this be…?" result, or a stored
     pick (ADR-0038). Only a dog that scan offered, within ten minutes, and never your
@@ -127,7 +143,10 @@ async def confirm_meet(
     if offer.scan_id is None:
         return MeetResponse(meet=_slip(board.record_meet(uid, body.dog_id, owner)))
     if board.area_picked(uid, body.dog_id, offer.scan_id):
-        return _area_pick(board, uid, body.dog_id, owner, offer.scan_id)
+        response = _area_pick(board, uid, body.dog_id, owner, offer.scan_id)
+        if response.dog is not None:  # counted: "spotted near you" + the owner's push
+            background.add_task(notifier.dog_picked, body.dog_id)
+        return response
     if not board.picked(uid, body.dog_id, offer.scan_id, NEAR_COPY):
         return MeetResponse(meet=None)
     meet = board.record_meet(uid, body.dog_id, owner, offer.scan_id)
