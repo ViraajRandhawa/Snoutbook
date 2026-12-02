@@ -497,12 +497,14 @@ class AiClient {
     );
   }
 
-  /// Show or hide the caller's name on the pack board (`PUT /v1/board/me`).
-  Future<void> setShowName(bool show, {int warmupAttempt = 0}) async {
-    final response = await _sendJson('PUT', '/v1/board/me', {'showName': show});
+  /// Copies the caller's display name onto their pack-board score again
+  /// (`PUT /v1/board/me`; the service ignores the body). Called after the
+  /// name changes in Settings.
+  Future<void> refreshBoardName({int warmupAttempt = 0}) async {
+    final response = await _sendJson('PUT', '/v1/board/me', const {});
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return setShowName(show, warmupAttempt: warmupAttempt + 1);
+      return refreshBoardName(warmupAttempt: warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Name setting failed (${response.statusCode})');

@@ -22,8 +22,8 @@ class Score {
     this.weekPoints = 0,
     this.weekMet = 0,
     this.weekAdded = 0,
-    this.showName = false,
     this.name,
+    this.hadHiddenName = false,
   });
 
   factory Score.fromMap(Map<String, dynamic> d) {
@@ -37,8 +37,8 @@ class Score {
       weekPoints: n('weekPoints'),
       weekMet: n('weekMet'),
       weekAdded: n('weekAdded'),
-      showName: d['showName'] == true,
       name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      hadHiddenName: d['hadHiddenName'] == true,
     );
   }
 
@@ -49,10 +49,13 @@ class Score {
   final int weekPoints;
   final int weekMet;
   final int weekAdded;
-  final bool showName;
-
-  /// Present only while its person has chosen to show it.
+  /// The person's display name (their pseudonym if they never set one).
+  /// Everyone's shows since round 7.
   final String? name;
+
+  /// Set by the round 7 migration on the scores of people who had hidden
+  /// their name: the app tells them, once, that it now shows.
+  final bool hadHiddenName;
 
   int value(BoardPeriod period, BoardMetric metric, String currentWeek) {
     if (period == BoardPeriod.week && weekKey != currentWeek) return 0;
@@ -74,9 +77,8 @@ class BoardRow {
   final Score score;
 }
 
-/// How a person who hasn't chosen to show their name appears. The same words
-/// account deletion leaves on a dog (`AccountDeletionRepository`).
-const hiddenName = 'a neighbor';
+/// A score written before its name was (the service fills names in).
+const unnamedPlayer = 'Someone';
 
 class Level {
   const Level(this.number, this.name, this.from);

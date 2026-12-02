@@ -6,6 +6,7 @@ import '../../../core/images/lost_photo.dart';
 import '../../my_dogs/application/home_fixup.dart';
 import '../application/tab_reset.dart';
 
+import 'name_notice_card.dart';
 import 'policy_notice_card.dart';
 import 'shell_menu.dart';
 
@@ -81,6 +82,9 @@ class MainShell extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const PolicyNoticeCard(),
+            NameNoticeCard(
+              onOpenSettings: () => navigationShell.goBranch(ShellTab.you),
+            ),
             ShellMenu(
               currentIndex: index,
               onSelect: (i) {

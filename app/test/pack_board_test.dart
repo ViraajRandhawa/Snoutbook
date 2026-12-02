@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,7 +33,6 @@ Score _s({
       weekPoints: weekPoints ?? points,
       weekMet: met,
       weekAdded: added,
-      showName: name != null,
       name: name,
     );
 
@@ -116,9 +113,11 @@ void main() {
     });
 
     test('a score reads its name only when there is one', () {
-      final s = Score.fromMap({'points': 5, 'showName': true, 'name': '  '});
+      final s = Score.fromMap({'points': 5, 'name': '  '});
       expect(s.name, isNull);
       expect(s.points, 5);
+      expect(s.hadHiddenName, isFalse);
+      expect(Score.fromMap({'hadHiddenName': true}).hadHiddenName, isTrue);
     });
   });
 
@@ -133,7 +132,7 @@ void main() {
       expect(find.text('23 dogs met · 6 added · 88 to Ranger'), findsOneWidget);
     });
 
-    testWidgets('this week by points is the default, names hidden by default',
+    testWidgets('this week by points is the default, a score without a name',
         (tester) async {
       await tester.pumpWidget(_app(_board));
       await tester.pumpAndSettle();
@@ -143,7 +142,8 @@ void main() {
       expect(find.text('TOP DOG'), findsOneWidget);
       expect(find.text('You'), findsOneWidget);
       expect(find.text('74 PTS'), findsOneWidget);
-      expect(find.text('a neighbor'), findsOneWidget);
+      expect(find.text('Someone'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing); // no hide-my-name option
       // Last written weeks ago: not on this week's board.
       expect(find.text('900 PTS'), findsNothing);
       expect(
@@ -175,29 +175,6 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('the name switch asks the service', (tester) async {
-      final sent = <String>[];
-      final client = MockClient((r) async {
-        sent.add('${r.method} ${r.url.path} ${r.body}');
-        return http.Response(jsonEncode({'showName': true}), 200);
-      });
-      await tester.pumpWidget(_app(_board, client: client));
-      await tester.pumpAndSettle();
-      expect(find.text('Off: you’re listed as “a neighbor”'), findsOneWidget);
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      expect(sent, ['PUT /v1/board/me {"showName":true}']);
-      expect(find.text('On: others see your name'), findsOneWidget);
-    });
-
-    testWidgets('a failed name switch goes back and says so', (tester) async {
-      await tester.pumpWidget(_app(_board));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      expect(find.text('We couldn’t change that. Try again.'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    });
 
     testWidgets('fits at 1.5x text', (tester) async {
       tester.view

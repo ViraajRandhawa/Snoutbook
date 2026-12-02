@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
-import '../../../data/ai_client/ai_client.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
 
@@ -29,8 +28,6 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
   BoardPeriod _period = BoardPeriod.week;
   BoardMetric _metric = BoardMetric.points;
   late Future<List<BoardRow>> _rows;
-  bool? _showName; // what the person just chose, until their score says so
-  bool _savingName = false;
 
   String get _week => weekKeyOf((widget.now ?? DateTime.now)());
 
@@ -52,25 +49,6 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
     });
   }
 
-  Future<void> _setShowName(bool show) async {
-    setState(() {
-      _showName = show;
-      _savingName = true;
-    });
-    try {
-      await ref.read(aiClientProvider).setShowName(show);
-      if (mounted) _choose(); // the board now carries (or drops) the name
-    } on Exception {
-      if (!mounted) return;
-      setState(() => _showName = !show);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('We couldn’t change that. Try again.')),
-      );
-    } finally {
-      if (mounted) setState(() => _savingName = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
@@ -82,16 +60,10 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _OwnCard(score: score),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Show my name on the pack board'),
-          subtitle: Text(
-            (_showName ?? score.showName)
-                ? 'On: others see your name'
-                : 'Off: you’re listed as “$hiddenName”',
-          ),
-          value: _showName ?? score.showName,
-          onChanged: _savingName ? null : _setShowName,
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'Everyone on the board shows by the name in Settings.',
+          style: text.bodySmall?.copyWith(color: t.inkMuted),
         ),
         const SizedBox(height: AppSpace.m),
         Text('THE PACK BOARD', style: text.labelSmall?.copyWith(color: t.inkMuted)),
@@ -165,7 +137,7 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
                     rank: i + 1,
                     name: rows[i].uid == widget.uid
                         ? 'You'
-                        : (rows[i].score.name ?? hiddenName),
+                        : (rows[i].score.name ?? unnamedPlayer),
                     you: rows[i].uid == widget.uid,
                     value: rows[i].score.value(_period, _metric, week),
                     unit: switch (_metric) {

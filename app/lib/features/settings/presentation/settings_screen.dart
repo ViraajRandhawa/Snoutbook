@@ -7,6 +7,7 @@ import '../../../core/env/app_env.dart';
 import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/ai_client/ai_client.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -246,6 +247,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(authRepositoryProvider).updateDisplayName(name);
     await ref.read(userRepositoryProvider).updateDisplayName(uid, name);
     ref.invalidate(authControllerProvider);
+    // The pack board shows this name: have the service copy it over. If that
+    // fails, the next score the service writes carries it anyway.
+    ref.read(aiClientProvider).refreshBoardName().ignore();
   }
 }
 
