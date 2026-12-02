@@ -365,7 +365,7 @@ void _packBoardTests() {
       expect(await ai(none).confirmMeet('a'), isNull);
       final down = MockClient((_) async => http.Response('', 500));
       expect(() => ai(down).confirmMeet('a'), throwsA(isA<AiClientException>()));
-      expect(() => ai(down).setShowName(true), throwsA(isA<AiClientException>()));
+      expect(() => ai(down).refreshBoardName(), throwsA(isA<AiClientException>()));
     });
   });
 }

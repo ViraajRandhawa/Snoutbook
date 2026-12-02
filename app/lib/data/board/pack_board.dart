@@ -22,8 +22,8 @@ class Score {
     this.weekPoints = 0,
     this.weekMet = 0,
     this.weekAdded = 0,
-    this.showName = false,
     this.name,
+    this.hadHiddenName = false,
   });
 
   factory Score.fromMap(Map<String, dynamic> d) {
@@ -37,8 +37,8 @@ class Score {
       weekPoints: n('weekPoints'),
       weekMet: n('weekMet'),
       weekAdded: n('weekAdded'),
-      showName: d['showName'] == true,
       name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      hadHiddenName: d['hadHiddenName'] == true,
     );
   }
 
@@ -49,10 +49,13 @@ class Score {
   final int weekPoints;
   final int weekMet;
   final int weekAdded;
-  final bool showName;
-
-  /// Present only while its person has chosen to show it.
+  /// The person's display name (their pseudonym if they never set one).
+  /// Everyone's shows since round 7.
   final String? name;
+
+  /// Set by the round 7 migration on the scores of people who had hidden
+  /// their name: the app tells them, once, that it now shows.
+  final bool hadHiddenName;
 
   int value(BoardPeriod period, BoardMetric metric, String currentWeek) {
     if (period == BoardPeriod.week && weekKey != currentWeek) return 0;
@@ -67,6 +70,60 @@ class Score {
   }
 }
 
+/// One dog on the dog board (round 7, `dogScores/{dogId}`): how many people
+/// scanned it, counted once per person per dog per day. Written only by the
+/// service; it carries no place.
+class DogScore {
+  const DogScore({
+    required this.dogId,
+    this.name,
+    this.scans = 0,
+    this.weekKey,
+    this.weekScans = 0,
+  });
+
+  factory DogScore.fromMap(String dogId, Map<String, dynamic> d) {
+    int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+    final name = d['name'];
+    return DogScore(
+      dogId: dogId,
+      name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      scans: n('scans'),
+      weekKey: d['weekKey'] as String?,
+      weekScans: n('weekScans'),
+    );
+  }
+
+  final String dogId;
+  final String? name;
+  final int scans;
+  final String? weekKey;
+  final int weekScans;
+
+  int value(BoardPeriod period, String currentWeek) => switch (period) {
+        BoardPeriod.allTime => scans,
+        BoardPeriod.week => weekKey == currentWeek ? weekScans : 0,
+      };
+}
+
+/// The dogs of [scores] that score in [period], most scanned first, at most
+/// [limit]: how an area's dogs, read by id, are put in order on the phone.
+List<DogScore> rankDogs(
+  Iterable<DogScore> scores,
+  BoardPeriod period,
+  String week, {
+  int limit = 50,
+}) =>
+    ([
+      for (final s in scores)
+        if (s.value(period, week) > 0) s,
+    ]..sort((a, b) {
+            final by = b.value(period, week).compareTo(a.value(period, week));
+            return by != 0 ? by : a.dogId.compareTo(b.dogId);
+          }))
+        .take(limit)
+        .toList();
+
 class BoardRow {
   const BoardRow({required this.uid, required this.score});
 
@@ -74,9 +131,8 @@ class BoardRow {
   final Score score;
 }
 
-/// How a person who hasn't chosen to show their name appears. The same words
-/// account deletion leaves on a dog (`AccountDeletionRepository`).
-const hiddenName = 'a neighbor';
+/// A score written before its name was (the service fills names in).
+const unnamedPlayer = 'Someone';
 
 class Level {
   const Level(this.number, this.name, this.from);

@@ -315,6 +315,18 @@ void main() {
       await wait(3000);
     }
 
+    // Scrolls the page in view down a screen at a time, a shot after each:
+    // the switches sit below the fold. The same steps run on the base branch
+    // for the round 7 PR's before shots.
+    Future<void> scrollShots(String name, int times) async {
+      for (var i = 1; i <= times; i++) {
+        final page = find.byType(Scrollable).hitTestable();
+        if (page.evaluate().isEmpty) return;
+        await tester.drag(page.first, const Offset(0, -450));
+        await shot('$name-$i', settle: 1500);
+      }
+    }
+
     GoRouter router() =>
         ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
             .read(routerProvider);
@@ -352,12 +364,14 @@ void main() {
     ]) {
       router().go(path);
       await shot(name, settle: path == '/map' ? 8000 : 3000);
+      if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
 
     router().go('/my-dogs');
     await wait(1500);
     unawaited(router().push('/dog/tour-bruno'));
     await shot('10-dog-profile', settle: 4000);
+    await scrollShots('10-dog-profile-scroll', 3);
     await ask('BACK');
     expect(await until(() => find.byType(DogProfileScreen).evaluate().isEmpty),
         isTrue,

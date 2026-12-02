@@ -5,7 +5,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import 'main_shell.dart' show ShellTab;
 
-/// The bottom menu under every main screen, left to right: Map · My dogs ·
+/// The bottom menu under every main screen, left to right: Near you · My dogs ·
 /// SCAN · Add dog · You (owner, 2026-11-16; Map and My dogs swapped 2026-11-21). Scan sits in the centre in a slightly
 /// bigger circle raised a little above the bar. Full width, raised, a 1.5 pt
 /// ink rule on top, a mono uppercase label under each icon; the active tab's
@@ -29,7 +29,7 @@ class ShellMenu extends StatelessWidget {
   static const scanDiameter = 52.0;
 
   static final _items = <({int branch, IconData icon, String label})>[
-    (branch: ShellTab.map, icon: PhosphorIcons.mapTrifold(), label: 'Map'),
+    (branch: ShellTab.map, icon: PhosphorIcons.mapTrifold(), label: 'Near you'),
     (branch: ShellTab.myDogs, icon: PhosphorIcons.dog(), label: 'My dogs'),
     (branch: ShellTab.scan, icon: PhosphorIcons.scan(), label: 'Scan'),
     (branch: ShellTab.addDog, icon: PhosphorIcons.plusCircle(), label: 'Add dog'),

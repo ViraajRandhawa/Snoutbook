@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,6 +24,7 @@ import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
 import '../application/pick_note_seen.dart';
+import '../application/area_round.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
@@ -52,10 +54,18 @@ class ScanResultView extends StatelessWidget {
     required this.onReset,
     this.rejectedAction,
     this.onConfirmMeet,
+    this.onConfirmPick,
+    this.onChoosePlace,
   });
 
   final Uint8List photo;
   final ScanResult result;
+
+  /// A saved pick, counted (round 7). Null for a gallery photo.
+  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+
+  /// Scan again at a spot put on the map.
+  final VoidCallback? onChoosePlace;
   final VoidCallback onReset;
   final Widget? rejectedAction;
 
@@ -104,7 +114,8 @@ class ScanResultView extends StatelessWidget {
         photo: photo,
         round: round,
         onReset: onReset,
-        onConfirmMeet: onConfirmMeet,
+        onConfirmPick: onConfirmPick,
+        onChoosePlace: onChoosePlace,
       );
     }
     // From here on: an answer from a service that doesn't know `pick=1`.

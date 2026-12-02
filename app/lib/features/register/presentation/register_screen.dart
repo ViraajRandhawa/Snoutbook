@@ -745,6 +745,12 @@ class _DetailsStep extends ConsumerWidget {
             ),
           ),
         ]),
+        // Round 7: its own card next to where the dog lives, not a line on
+        // the summary.
+        if (wizard.kind != null)
+          _Section(label: 'On the map', children: [
+            _MapSwitch(kind: wizard.kind!, value: wizard.onMap),
+          ]),
         _Section(label: 'What they’re like', children: [
         ChoiceField(
           label: 'Sex',
@@ -904,13 +910,11 @@ class _ConfirmStep extends ConsumerWidget {
             ('Temperament', Text(wizard.temperamentTags.join(', '))),
           if (wizard.homeCell != null)
             ('Lives in', Text(placeText(wizard.areaLabel, wizard.city))),
+          if (wizard.kind != null)
+            ('On the map', Text(wizard.onMap ? 'Shown' : 'Hidden')),
           if (wizard.notes.trim().isNotEmpty)
             ('Notes', Text(wizard.notes.trim())),
         ]),
-        if (wizard.kind != null) ...[
-          const SizedBox(height: AppSpace.s),
-          _MapSwitch(kind: wizard.kind!, value: wizard.onMap),
-        ],
         const SizedBox(height: AppSpace.m),
         Text(
           'Anyone using Snoutbook can see this profile.',
@@ -925,7 +929,7 @@ class _ConfirmStep extends ConsumerWidget {
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 }
 
-/// The confirm step's "Show on the map" switch. On by default for a street
+/// The details step's "Show on the map" switch. On by default for a street
 /// dog; a pet stays off unless its owner turns it on through the warning
 /// sheet (ADR-0023 § 5). Nothing is placed until Register.
 class _MapSwitch extends ConsumerWidget {
@@ -937,12 +941,10 @@ class _MapSwitch extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(registerWizardProvider.notifier);
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Show on the map'),
-      subtitle: Text(mapShareHint(kind)),
-      isThreeLine: true,
+    return MapShowToggle(
+      kind: kind,
       value: value,
+      switchKey: const Key('register-map-switch'),
       onChanged: (on) async {
         if (on && kind == DogKind.pet && !await confirmPetOnMap(context)) {
           return;

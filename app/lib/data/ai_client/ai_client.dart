@@ -224,6 +224,72 @@ class AiClient {
     );
   }
 
+  /// The label-only scan of round 7 (`pick=2`): no ranking, no scores, no
+  /// guess. The service keeps the crop under a receipt so a pick can teach
+  /// Snoutbook later; the person never sees anything it computes. Returns the
+  /// ticket, or null when the service wrote none (refused the photo, is down,
+  /// or is too slow). Never throws: a pick without a ticket is still a pick.
+  Future<ConfirmationTicket?> labelTicket({
+    required Uint8List photo,
+    String? geohash,
+    String? clientDetection,
+    ScanSource source = ScanSource.camera,
+    bool forceRefreshToken = false,
+    int warmupAttempt = 0,
+  }) async {
+    if (_envConfig.aiBaseUrl.isEmpty) return null;
+    try {
+      final token =
+          await _authRepository.idToken(forceRefresh: forceRefreshToken);
+      if (token == null) return null;
+      final request = http.MultipartRequest(
+          'POST', Uri.parse('${_envConfig.aiBaseUrl}/v1/analyze'))
+        ..headers['Authorization'] = 'Bearer $token'
+        ..files.add(
+            http.MultipartFile.fromBytes('image', photo, filename: 'scan.jpg'))
+        ..fields['source'] = source.name
+        ..fields['pick'] = '2';
+      // Only ever the ~4.9 km cell: the service gets nothing finer.
+      if (geohash != null && geohash.length >= 5) {
+        request.fields['geohash'] = geohash.substring(0, 5);
+      }
+      if (clientDetection != null) {
+        request.fields['clientDetection'] = clientDetection;
+      }
+      final response =
+          await http.Response.fromStream(await _httpClient.send(request));
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        return body is Map<String, dynamic> ? _ticket(body) : null;
+      }
+      if (response.statusCode == 503 &&
+          warmupAttempt < _warmupBackoffs.length) {
+        await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+        return labelTicket(
+          photo: photo,
+          geohash: geohash,
+          clientDetection: clientDetection,
+          source: source,
+          forceRefreshToken: forceRefreshToken,
+          warmupAttempt: warmupAttempt + 1,
+        );
+      }
+      if (response.statusCode == 401 && !forceRefreshToken) {
+        return labelTicket(
+          photo: photo,
+          geohash: geohash,
+          clientDetection: clientDetection,
+          source: source,
+          forceRefreshToken: true,
+          warmupAttempt: warmupAttempt,
+        );
+      }
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
   _AiError? _tryParseError(String body) {
     try {
       final decoded = jsonDecode(body) as Map<String, dynamic>;
@@ -412,12 +478,33 @@ class AiClient {
     return MeetSlip.fromJson(body['meet']);
   }
 
-  /// Show or hide the caller's name on the pack board (`PUT /v1/board/me`).
-  Future<void> setShowName(bool show, {int warmupAttempt = 0}) async {
-    final response = await _sendJson('PUT', '/v1/board/me', {'showName': show});
+  /// A saved pick of round 7 (`POST /v1/meets`): its meet, if any, and how
+  /// many other people picked the dog this week. Throws [AiClientException]
+  /// when the service can't be reached.
+  Future<PickAnswer> confirmPick(String dogId, {int warmupAttempt = 0}) async {
+    final response = await _sendJson('POST', '/v1/meets', {'dogId': dogId});
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return setShowName(show, warmupAttempt: warmupAttempt + 1);
+      return confirmPick(dogId, warmupAttempt: warmupAttempt + 1);
+    }
+    if (response.statusCode != 200) {
+      throw AiClientException('Pick failed (${response.statusCode})');
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      meet: MeetSlip.fromJson(body['meet']),
+      dog: DogWeek.fromJson(body['dog']),
+    );
+  }
+
+  /// Copies the caller's display name onto their pack-board score again
+  /// (`PUT /v1/board/me`; the service ignores the body). Called after the
+  /// name changes in Settings.
+  Future<void> refreshBoardName({int warmupAttempt = 0}) async {
+    final response = await _sendJson('PUT', '/v1/board/me', const {});
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return refreshBoardName(warmupAttempt: warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Name setting failed (${response.statusCode})');

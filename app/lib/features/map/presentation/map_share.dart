@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/toggle_row.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../core/widgets/spring_sheet.dart';
 
@@ -11,6 +12,50 @@ String kindLabel(DogKind kind) =>
     kind == DogKind.street ? 'Street dog' : 'Pet';
 
 /// The line under a "Show on the map" switch.
+/// "Show on the map" (round 7): the one map switch, on register and on the
+/// dog's page. A full-width [ToggleRow] with what it means under it.
+class MapShowToggle extends StatelessWidget {
+  const MapShowToggle({
+    super.key,
+    required this.kind,
+    required this.value,
+    required this.onChanged,
+    this.busy = false,
+    this.switchKey,
+  });
+
+  final DogKind kind;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool busy;
+  final Key? switchKey;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ToggleRow(
+            label: 'Show on the map',
+            value: value,
+            onChanged: onChanged,
+            onText: 'Shown on the map',
+            offText: 'Hidden from the map',
+            busy: busy,
+            switchKey: switchKey,
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            mapShareHint(kind),
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: context.snout.inkMuted, height: 1.4),
+          ),
+        ],
+      );
+}
+
 String mapShareHint(DogKind kind) => switch (kind) {
       DogKind.street => 'The pin marks the spot you choose. Others see a '
           '200 m circle around it.',

@@ -449,7 +449,8 @@ Map<String, Object?> pickCreate({
       },
       'topDogId': top,
       'topScore': top == null ? null : offer.topScore,
-      'modelId': offer.modelId,
+      // Area picks (round 7) ran no model: null, as the receipt says.
+      'modelId': offer.modelId.isEmpty ? null : offer.modelId,
       'appVersion': kAppVersion,
     },
     'createdAt': createdAt,
@@ -501,7 +502,10 @@ const kTallyPicks = 200;
 
 /// One of a person's own picks, as far as the tally needs it.
 class PickRecord {
-  const PickRecord({this.dogId, this.topDogId});
+  const PickRecord({this.dogId, this.topDogId, this.at});
+
+  /// When it was made; null while the server time isn't back yet.
+  final DateTime? at;
 
   /// Null for "none of these".
   final String? dogId;
@@ -513,9 +517,11 @@ class PickRecord {
   static PickRecord? fromMap(Map<String, dynamic> data) {
     final pick = data['pick'];
     if (pick is! Map) return null;
+    final at = data['createdAt'];
     return PickRecord(
       dogId: data['dogId'] as String?,
       topDogId: pick['topDogId'] as String?,
+      at: at is Timestamp ? at.toDate() : null,
     );
   }
 }
@@ -545,6 +551,45 @@ class PickTally {
   /// The latest picks in a row where both named the same dog.
   final int streak;
 }
+
+/// Your picks, counted by people alone (round 7): how many dogs you have
+/// named, and on how many days in a row up to today (or yesterday, so the
+/// streak lives until the day is over) you named one. "None of these" is
+/// never counted against you, and nothing compares you with the AI.
+class PickStreak {
+  const PickStreak({this.picks = 0, this.days = 0, this.more = false});
+
+  /// [picks] newest first, at most [kTallyPicks]; [now] for "today".
+  factory PickStreak.of(Iterable<PickRecord> picks, DateTime now,
+      {bool more = false}) {
+    var count = 0;
+    final days = <int>{};
+    for (final p in picks) {
+      if (p.dogId == null) continue;
+      count++;
+      days.add(indiaDay(p.at ?? now));
+    }
+    final today = indiaDay(now);
+    var day = days.contains(today) ? today : today - 1;
+    var streak = 0;
+    while (days.contains(day)) {
+      streak++;
+      day--;
+    }
+    return PickStreak(picks: count, days: streak, more: more);
+  }
+
+  final int picks;
+  final int days;
+
+  /// [picks] stopped at the read's limit: there are more.
+  final bool more;
+}
+
+/// Days since the epoch in India time, the day the board's counts use.
+int indiaDay(DateTime t) =>
+    t.toUtc().add(const Duration(hours: 5, minutes: 30)).millisecondsSinceEpoch ~/
+    Duration.millisecondsPerDay;
 
 /// Days since the epoch, UTC: the `confirmQuota.day` the rules compute.
 int utcDay(DateTime now) =>

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/account/account_deletion_repository.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../notifications/application/push_service.dart';
 
 /// Where a deletion attempt currently stands (F014-T2).
 sealed class DeletionState {
@@ -58,6 +59,13 @@ class AccountDeletionController extends Notifier<DeletionState> {
             onProgress: (step) => state = DeletionRunning(step),
           );
       state = const DeletionDone();
+      // `pushTokens/{uid}` went with the data; the phone's topics and token
+      // go now.
+      try {
+        await ref.read(pushServiceProvider).forget();
+      } on Object {
+        // Push is best effort.
+      }
       // Drop the auth state so the router's redirect returns to sign-in.
       await ref.read(authControllerProvider.notifier).signOut();
     } on AuthFailure catch (e) {

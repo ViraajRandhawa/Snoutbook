@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
@@ -363,7 +364,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Widget build(BuildContext context) {
     ref.onTabReset(ShellTab.map, _onTabReset);
     return Scaffold(
-      appBar: AppBar(title: const Text('Map')),
+      appBar: AppBar(
+        title: const Text('Map'),
+        actions: [
+          // Round 7: the list of dogs near you is this tab's first screen.
+          TextButton.icon(
+            key: const Key('map-open-list'),
+            onPressed: () => context.go('/near'),
+            icon: const Icon(Icons.format_list_bulleted),
+            label: const Text('List'),
+          ),
+        ],
+      ),
       body: switch (_access) {
         null => const _MapSkeleton(),
         MapAccess.granted => _start == null ? const _MapSkeleton() : _map(),

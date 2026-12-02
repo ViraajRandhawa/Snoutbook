@@ -185,9 +185,28 @@ class PickRound {
     this.topName,
     this.place,
     this.complete = true,
+    this.ticketLater,
   });
 
   final PickOffer offer;
+
+  /// Round 7: the label ticket, still on its way while the person chooses.
+  /// Null on a round-6 answer, where [PickOffer.ticket] came with the offer.
+  final Future<ConfirmationTicket?>? ticketLater;
+
+  /// The ticket to save a pick under, waiting at most [wait] for one that is
+  /// still on its way. Null: the pick can't be kept as a label.
+  Future<ConfirmationTicket?> ticket(
+      {Duration wait = const Duration(seconds: 20)}) async {
+    if (offer.ticket case final t?) return t;
+    final later = ticketLater;
+    if (later == null) return null;
+    try {
+      return await later.timeout(wait);
+    } on Object {
+      return null;
+    }
+  }
   final List<Dog> options;
 
   /// Whether the dogs here could really be checked. When not, no options does
@@ -218,6 +237,7 @@ class PickRound {
         topName: topName,
         place: place,
         complete: complete,
+        ticketLater: ticketLater,
       );
 }
 
@@ -239,6 +259,31 @@ class ConfirmationTicket {
   final List<Map<String, Object?>> breedTop3;
   final String pipelineVersion;
 }
+
+/// What other people did with the same dog this week (round 7), from the
+/// `dog` block of `POST /v1/meets`: counted by people, never by the AI.
+class DogWeek {
+  const DogWeek({required this.weekPickers, required this.firstThisWeek});
+
+  /// Other people who picked this dog this week, the caller left out.
+  final int weekPickers;
+
+  /// Nobody else picked this dog this week before the caller.
+  final bool firstThisWeek;
+
+  static DogWeek? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final n = raw['weekPickers'];
+    if (n is! num) return null;
+    return DogWeek(
+      weekPickers: n.toInt().clamp(0, 1 << 30),
+      firstThisWeek: raw['firstThisWeek'] == true,
+    );
+  }
+}
+
+/// The answer to a saved pick: its meet, if it earned one, and the dog's week.
+typedef PickAnswer = ({MeetSlip? meet, DogWeek? dog});
 
 /// A meet the service recorded: [points] it earned and whether this person is
 /// the first ever to meet the dog.

@@ -18,11 +18,11 @@ Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
 }
 
 void main() {
-  testWidgets('left to right: Map, My dogs, Scan, Add dog, You',
+  testWidgets('left to right: Near you, My dogs, Scan, Add dog, You',
       (tester) async {
     await _pump(tester, current: ShellTab.scan);
     final xs = [
-      for (final l in ['MAP', 'MY DOGS', 'SCAN', 'ADD DOG', 'YOU'])
+      for (final l in ['NEAR YOU', 'MY DOGS', 'SCAN', 'ADD DOG', 'YOU'])
         tester.getCenter(find.text(l)).dx,
     ];
     for (var i = 1; i < xs.length; i++) {
@@ -36,7 +36,7 @@ void main() {
   testWidgets('each slot selects its own branch, not its position',
       (tester) async {
     final taps = await _pump(tester, current: ShellTab.scan);
-    for (final l in ['MAP', 'MY DOGS', 'SCAN', 'ADD DOG', 'YOU']) {
+    for (final l in ['NEAR YOU', 'MY DOGS', 'SCAN', 'ADD DOG', 'YOU']) {
       await tester.tap(find.text(l));
     }
     expect(taps, [
@@ -56,7 +56,7 @@ void main() {
         .where((s) => s.properties.selected == true)
         .map((s) => s.properties.label)
         .toList();
-    expect(selected, ['Map']);
+    expect(selected, ['Near you']);
   });
 
   testWidgets('Scan is a bigger circle raised above the bar, still a full '
