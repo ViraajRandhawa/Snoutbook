@@ -41,8 +41,9 @@ abstract class PushRepository {
   Stream<Map<String, Object?>> taps();
 }
 
-/// `pushTokens/{uid}`: `{tokens: {<token>: {platform, at}}, dogScanned,
-/// updatedAt}`. Owner writes only; the service reads it.
+/// `pushTokens/{uid}` holds
+/// `{tokens: {<token>: {platform, at}}, dogScanned, updatedAt}`.
+/// Owner writes only; the service reads it.
 class FirebasePushRepository implements PushRepository {
   FirebasePushRepository(this._messaging, this._db);
 
