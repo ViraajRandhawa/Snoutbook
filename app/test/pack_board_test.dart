@@ -9,6 +9,7 @@ import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/board/pack_board.dart';
+import 'package:pawid/features/board/application/area_dogs.dart';
 import 'package:pawid/features/board/presentation/pack_board_section.dart';
 
 import 'fakes/fake_board_repository.dart';
@@ -49,10 +50,12 @@ Widget _app(
   FakeBoardRepository board, {
   http.Client? client,
   double textScale = 1.0,
+  List<String>? areaIds,
 }) =>
     ProviderScope(
       overrides: [
         boardRepositoryProvider.overrideWithValue(board),
+        areaDogIdsProvider.overrideWith((_) async => areaIds),
         aiClientProvider.overrideWithValue(AiClient(
           client ?? MockClient((_) async => throw Exception('no network')),
           const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
@@ -185,6 +188,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('TRACKER'), findsOneWidget);
+    });
+  });
+
+  group('the dog board (round 7)', () {
+    const thisWeek = _week;
+    final dogs = [
+      const DogScore(dogId: 'bruno', name: 'Bruno', scans: 40, weekKey: thisWeek, weekScans: 3),
+      const DogScore(dogId: 'kalu', name: 'Kalu', scans: 90, weekKey: '2026-W01', weekScans: 9),
+      const DogScore(dogId: 'moti', name: 'Moti', scans: 12, weekKey: thisWeek, weekScans: 5),
+    ];
+
+    test('ranks by the period, an old week reads as nothing', () {
+      expect([for (final d in rankDogs(dogs, BoardPeriod.week, thisWeek)) d.dogId],
+          ['moti', 'bruno']);
+      expect([for (final d in rankDogs(dogs, BoardPeriod.allTime, thisWeek)) d.dogId],
+          ['kalu', 'bruno', 'moti']);
+      expect(DogScore.fromMap('x', {'scans': 2, 'name': ' '}).name, isNull);
+    });
+
+    testWidgets('Dogs, near you: only the area’s dogs, by name and scans',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await tester.pumpWidget(_app(board, areaIds: ['bruno', 'kalu']));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dogs'));
+      await tester.pumpAndSettle();
+      expect(board.dogQueries.single, (BoardPeriod.week, thisWeek, ['bruno', 'kalu']));
+      expect(find.text('Bruno'), findsOneWidget);
+      expect(find.text('3 SCANS'), findsOneWidget);
+      expect(find.text('Moti'), findsNothing);
+      expect(find.text('Kalu'), findsNothing); // its week is over
+
+      await tester.tap(find.text('EVERYWHERE'));
+      await tester.pumpAndSettle();
+      expect(board.dogQueries.last, (BoardPeriod.week, thisWeek, null));
+      expect(find.text('Moti'), findsOneWidget);
+
+      await tester.tap(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
+      expect(find.text('90 SCANS'), findsOneWidget);
+    });
+
+    testWidgets('near you without a location says how to get one',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await tester.pumpWidget(_app(board));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dogs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Turn on location'), findsOneWidget);
+      expect(board.dogQueries, isEmpty);
     });
   });
 }

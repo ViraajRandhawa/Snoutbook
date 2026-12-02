@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
+import '../application/area_dogs.dart';
+
+/// Which board: people's points, or the most scanned dogs (round 7).
+enum BoardTab { people, dogs }
+
+/// Where the dog board counts from.
+enum DogScope { area, everywhere }
 
 /// The pack board on the You tab (ADR-0031, design A, Vortex's pick
 /// 2026-11-21): your own field record with its level, then the board, "this
-/// week" first.
+/// week" first. Round 7 adds a Dogs tab: the most scanned dogs, near you or
+/// everywhere; a dog shows by its name only, never a place.
 ///
 /// Reads: the person's own score (one document, live) and one board of at
 /// most [boardSize] scores each time it opens or its tab changes.
@@ -27,7 +36,13 @@ class PackBoardSection extends ConsumerStatefulWidget {
 class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
   BoardPeriod _period = BoardPeriod.week;
   BoardMetric _metric = BoardMetric.points;
+  BoardTab _tab = BoardTab.people;
+  DogScope _scope = DogScope.area;
   late Future<List<BoardRow>> _rows;
+  Future<List<DogScore>>? _dogs;
+
+  /// Near you was asked for but the phone's area isn't known.
+  bool _noArea = false;
 
   String get _week => weekKeyOf((widget.now ?? DateTime.now)());
 
@@ -38,13 +53,36 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
   }
 
   void _load() {
-    _rows = ref.read(boardRepositoryProvider).top(_period, _metric, week: _week);
+    final board = ref.read(boardRepositoryProvider);
+    if (_tab == BoardTab.people) {
+      _rows = board.top(_period, _metric, week: _week);
+      return;
+    }
+    final period = _period;
+    final week = _week;
+    if (_scope == DogScope.everywhere) {
+      _noArea = false;
+      _dogs = board.topDogs(period, week: week);
+      return;
+    }
+    _dogs = ref.read(areaDogIdsProvider.future).then((ids) {
+      if (mounted) setState(() => _noArea = ids == null);
+      if (ids == null || ids.isEmpty) return const <DogScore>[];
+      return board.topDogs(period, week: week, ids: ids);
+    });
   }
 
-  void _choose({BoardPeriod? period, BoardMetric? metric}) {
+  void _choose({
+    BoardPeriod? period,
+    BoardMetric? metric,
+    BoardTab? tab,
+    DogScope? scope,
+  }) {
     setState(() {
       _period = period ?? _period;
       _metric = metric ?? _metric;
+      _tab = tab ?? _tab;
+      _scope = scope ?? _scope;
       _load();
     });
   }
@@ -68,6 +106,17 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
         const SizedBox(height: AppSpace.m),
         Text('THE PACK BOARD', style: text.labelSmall?.copyWith(color: t.inkMuted)),
         const SizedBox(height: AppSpace.s),
+        SegmentedButton<BoardTab>(
+          key: const Key('board-tabs'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: BoardTab.people, label: Text('People')),
+            ButtonSegment(value: BoardTab.dogs, label: Text('Dogs')),
+          ],
+          selected: {_tab},
+          onSelectionChanged: (s) => _choose(tab: s.first),
+        ),
+        const SizedBox(height: AppSpace.s),
         Wrap(
           spacing: AppSpace.s,
           runSpacing: AppSpace.xs,
@@ -83,81 +132,155 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
               ),
           ],
         ),
-        const SizedBox(height: AppSpace.xs),
-        Wrap(
-          spacing: AppSpace.s,
-          runSpacing: AppSpace.xs,
-          children: [
-            for (final (m, label) in const [
-              (BoardMetric.points, 'POINTS'),
-              (BoardMetric.met, 'DOGS MET'),
-              (BoardMetric.added, 'DOGS ADDED'),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: _metric == m,
-                onSelected: (_) => _choose(metric: m),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpace.s),
-        FutureBuilder<List<BoardRow>>(
-          future: _rows,
-          builder: (context, snap) {
-            if (snap.hasError) {
-              return Text(
-                'We couldn’t load the board. Check your connection.',
-                style: text.bodyMedium?.copyWith(color: t.inkMuted),
+        if (_tab == BoardTab.people) ...[
+          const SizedBox(height: AppSpace.xs),
+          Wrap(
+            spacing: AppSpace.s,
+            runSpacing: AppSpace.xs,
+            children: [
+              for (final (m, label) in const [
+                (BoardMetric.points, 'POINTS'),
+                (BoardMetric.met, 'DOGS MET'),
+                (BoardMetric.added, 'DOGS ADDED'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _metric == m,
+                  onSelected: (_) => _choose(metric: m),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.s),
+          FutureBuilder<List<BoardRow>>(
+            future: _rows,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Text(
+                  'We couldn’t load the board. Check your connection.',
+                  style: text.bodyMedium?.copyWith(color: t.inkMuted),
+                );
+              }
+              if (!snap.hasData) {
+                return const Padding(
+                  padding: EdgeInsets.all(AppSpace.m),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              final rows = [
+                for (final r in snap.data!)
+                  if (r.score.value(_period, _metric, week) > 0) r,
+              ];
+              if (rows.isEmpty) {
+                return Text(
+                  _period == BoardPeriod.week
+                      ? 'Nobody’s on the board yet this week. Scan a dog someone '
+                          'else added to get on it.'
+                      : 'Nobody’s on the board yet. Scan a dog someone else '
+                          'added to get on it.',
+                  style: text.bodyMedium?.copyWith(color: t.inkMuted),
+                );
+              }
+              return Column(
+                children: [
+                  for (var i = 0; i < rows.length; i++)
+                    _BoardLine(
+                      rank: i + 1,
+                      name: rows[i].uid == widget.uid
+                          ? 'You'
+                          : (rows[i].score.name ?? unnamedPlayer),
+                      you: rows[i].uid == widget.uid,
+                      value: rows[i].score.value(_period, _metric, week),
+                      unit: switch (_metric) {
+                        BoardMetric.points => 'PTS',
+                        BoardMetric.met => 'MET',
+                        BoardMetric.added => 'ADDED',
+                      },
+                    ),
+                ],
               );
-            }
-            if (!snap.hasData) {
-              return const Padding(
-                padding: EdgeInsets.all(AppSpace.m),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            final rows = [
-              for (final r in snap.data!)
-                if (r.score.value(_period, _metric, week) > 0) r,
-            ];
-            if (rows.isEmpty) {
-              return Text(
-                _period == BoardPeriod.week
-                    ? 'Nobody’s on the board yet this week. Scan a dog someone '
-                        'else added to get on it.'
-                    : 'Nobody’s on the board yet. Scan a dog someone else '
-                        'added to get on it.',
-                style: text.bodyMedium?.copyWith(color: t.inkMuted),
-              );
-            }
-            return Column(
-              children: [
-                for (var i = 0; i < rows.length; i++)
-                  _BoardLine(
-                    rank: i + 1,
-                    name: rows[i].uid == widget.uid
-                        ? 'You'
-                        : (rows[i].score.name ?? unnamedPlayer),
-                    you: rows[i].uid == widget.uid,
-                    value: rows[i].score.value(_period, _metric, week),
-                    unit: switch (_metric) {
-                      BoardMetric.points => 'PTS',
-                      BoardMetric.met => 'MET',
-                      BoardMetric.added => 'ADDED',
-                    },
-                  ),
-              ],
-            );
-          },
-        ),
+            },
+          ),
+        ] else ...[
+          const SizedBox(height: AppSpace.xs),
+          Wrap(
+            spacing: AppSpace.s,
+            runSpacing: AppSpace.xs,
+            children: [
+              for (final (sc, label) in const [
+                (DogScope.area, 'NEAR YOU'),
+                (DogScope.everywhere, 'EVERYWHERE'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _scope == sc,
+                  onSelected: (_) => _choose(scope: sc),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.s),
+          _dogBoard(context, week),
+        ],
         const SizedBox(height: AppSpace.s),
         Text(
-          _period == BoardPeriod.week
-              ? 'Resets Monday. Only dogs that are still on Snoutbook count.'
-              : 'Only dogs that are still on Snoutbook count.',
+          switch ((_tab, _period)) {
+            (BoardTab.dogs, BoardPeriod.week) =>
+              'Resets Monday. Each person counts once a day per dog.',
+            (BoardTab.dogs, _) => 'Each person counts once a day per dog.',
+            (_, BoardPeriod.week) =>
+              'Resets Monday. Only dogs that are still on Snoutbook count.',
+            _ => 'Only dogs that are still on Snoutbook count.',
+          },
           style: text.bodySmall?.copyWith(color: t.inkMuted),
         ),
       ],
+    );
+  }
+
+  Widget _dogBoard(BuildContext context, String week) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final muted = text.bodyMedium?.copyWith(color: t.inkMuted);
+    return FutureBuilder<List<DogScore>>(
+      future: _dogs,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Text('We couldn’t load the board. Check your connection.',
+              style: muted);
+        }
+        if (!snap.hasData) {
+          return const Padding(
+            padding: EdgeInsets.all(AppSpace.m),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final dogs = snap.data!;
+        if (dogs.isEmpty) {
+          return Text(
+            _scope == DogScope.area && _noArea
+                ? 'Turn on location to see the dogs near you, or choose '
+                    'Everywhere.'
+                : _period == BoardPeriod.week
+                    ? 'No dog has been scanned here yet this week.'
+                    : 'No dog has been scanned here yet.',
+            style: muted,
+          );
+        }
+        return Column(
+          children: [
+            for (var i = 0; i < dogs.length; i++)
+              InkWell(
+                onTap: () => context.push('/dog/${dogs[i].dogId}'),
+                child: _BoardLine(
+                  rank: i + 1,
+                  name: dogs[i].name ?? 'A dog',
+                  you: false,
+                  value: dogs[i].value(_period, week),
+                  unit: 'SCANS',
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

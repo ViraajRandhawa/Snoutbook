@@ -70,6 +70,60 @@ class Score {
   }
 }
 
+/// One dog on the dog board (round 7, `dogScores/{dogId}`): how many people
+/// scanned it, counted once per person per dog per day. Written only by the
+/// service; it carries no place.
+class DogScore {
+  const DogScore({
+    required this.dogId,
+    this.name,
+    this.scans = 0,
+    this.weekKey,
+    this.weekScans = 0,
+  });
+
+  factory DogScore.fromMap(String dogId, Map<String, dynamic> d) {
+    int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+    final name = d['name'];
+    return DogScore(
+      dogId: dogId,
+      name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      scans: n('scans'),
+      weekKey: d['weekKey'] as String?,
+      weekScans: n('weekScans'),
+    );
+  }
+
+  final String dogId;
+  final String? name;
+  final int scans;
+  final String? weekKey;
+  final int weekScans;
+
+  int value(BoardPeriod period, String currentWeek) => switch (period) {
+        BoardPeriod.allTime => scans,
+        BoardPeriod.week => weekKey == currentWeek ? weekScans : 0,
+      };
+}
+
+/// The dogs of [scores] that score in [period], most scanned first, at most
+/// [limit]: how an area's dogs, read by id, are put in order on the phone.
+List<DogScore> rankDogs(
+  Iterable<DogScore> scores,
+  BoardPeriod period,
+  String week, {
+  int limit = 50,
+}) =>
+    ([
+      for (final s in scores)
+        if (s.value(period, week) > 0) s,
+    ]..sort((a, b) {
+            final by = b.value(period, week).compareTo(a.value(period, week));
+            return by != 0 ? by : a.dogId.compareTo(b.dogId);
+          }))
+        .take(limit)
+        .toList();
+
 class BoardRow {
   const BoardRow({required this.uid, required this.score});
 
