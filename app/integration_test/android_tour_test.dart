@@ -372,10 +372,24 @@ void main() {
     unawaited(router().push('/dog/tour-bruno'));
     await shot('10-dog-profile', settle: 4000);
     await scrollShots('10-dog-profile-scroll', 3);
+    // Back only once the dog page is on top and its push has finished; the
+    // runner first closes any system dialog that would take the Back.
+    expect(
+        await until(() {
+          final page = find.byType(DogProfileScreen);
+          if (page.evaluate().isEmpty) return false;
+          final route = ModalRoute.of(tester.element(page.first));
+          return route != null &&
+              route.isCurrent &&
+              route.animation?.status == AnimationStatus.completed;
+        }),
+        isTrue,
+        reason: 'the dog page was not on top before Back');
     await ask('BACK');
     expect(await until(() => find.byType(DogProfileScreen).evaluate().isEmpty),
         isTrue,
-        reason: 'Back did not close the dog page');
+        reason: 'Back did not close the dog page (see "tour: BACK to" in '
+            'the job log for the window it went to)');
     await shot('11-after-back');
 
     await night(true);
