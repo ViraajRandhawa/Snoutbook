@@ -21,8 +21,9 @@ import modal
 
 # A dry run logs what it would do. Live since ADR-0036's first dry run was read.
 EXPIRE_CONFIRMATIONS_LIVE = True
-# Off until its first dry run has been read (ADR-0043, DEPLOY.md).
-ACCOUNT_LEFTOVERS_LIVE = False
+# Live since its first dry run was read on 2026-12-02 (ADR-0043, DEPLOY.md): 0 photos,
+# 0 reports past 358 days (0 never settled), 0 settled reports to clear.
+ACCOUNT_LEFTOVERS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 HERE = pathlib.Path(__file__).resolve().parent

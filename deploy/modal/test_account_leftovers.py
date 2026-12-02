@@ -270,8 +270,8 @@ def test_the_log_has_counts_only():
     assert len(lines) == 1 and not re.search(r"u-|words|s1", lines[0])
 
 
-def test_the_upkeep_app_carries_it_and_starts_as_a_dry_run():
+def test_the_upkeep_app_carries_it_and_is_live_after_its_dry_run():
     source = (pathlib.Path(__file__).resolve().parent / "snoutbook_upkeep.py").read_text()
     assert '"/root/account_leftovers.py"' in source
-    assert "ACCOUNT_LEFTOVERS_LIVE = False" in source
+    assert "ACCOUNT_LEFTOVERS_LIVE = True" in source
     assert "(account_leftovers, not ACCOUNT_LEFTOVERS_LIVE)" in source
