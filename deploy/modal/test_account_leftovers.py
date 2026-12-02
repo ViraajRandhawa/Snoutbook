@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import datetime as dt
 import pathlib
 import re
 from typing import Any
@@ -275,3 +274,25 @@ def test_the_upkeep_app_carries_it_and_is_live_after_its_dry_run():
     assert '"/root/account_leftovers.py"' in source
     assert "ACCOUNT_LEFTOVERS_LIVE = True" in source
     assert "(account_leftovers, not ACCOUNT_LEFTOVERS_LIVE)" in source
+
+
+# --- push tokens (ADR-0044) ---------------------------------------------------
+
+
+def _tokens(db: DB, uid: str, age: float) -> None:
+    db.put(f"pushTokens/{uid}", tokens={"t": {"platform": "ios"}}, dogScanned=True,
+           updatedAt=NOW - age * DAY)
+
+
+def test_a_gone_accounts_push_tokens_go_after_a_day():
+    db = _db()
+    _tokens(db, "u-here", 5)  # still has an account
+    _tokens(db, "u-gone", 5)
+    _tokens(db, "u-new", 0.5)  # no users doc yet: a new account, perhaps
+    dry = account_leftovers(db, now=NOW, log=lambda _: None)
+    assert dry.push_tokens_deleted == 1 and "pushTokens/u-gone" in db.docs
+    run = _run(db)
+    assert run.push_tokens_deleted == 1
+    assert sorted(p for p in db.docs if p.startswith("pushTokens/")) == [
+        "pushTokens/u-here", "pushTokens/u-new"]
+    assert _run(db).push_tokens_deleted == 0

@@ -317,6 +317,20 @@ def area_picked(db: Any, uid: str, dog_id: str, scan_id: str) -> bool:
     )
 
 
+def dog_board_fields(dog: dict[str, Any]) -> dict[str, str]:
+    """What the dog board shows of a dog: its name and street or pet."""
+    name, kind = dog.get("name"), dog.get("kind")
+    return {
+        "name": name if isinstance(name, str) else "",
+        "kind": kind if kind in ("street", "pet") else "street",
+    }
+
+
+def dog_on_board(dog: dict[str, Any] | None) -> bool:
+    """An active dog that isn't archived: the only kind the dog board counts."""
+    return bool(dog) and dog.get("status", "active") == "active" and dog.get("archivedAt") is None
+
+
 def record_dog_scan(
     db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
 ) -> DogScan | None:
@@ -329,9 +343,7 @@ def record_dog_scan(
     worth one point on a popularity list)."""
     now = now or dt.datetime.now(dt.UTC)
     dog = _data(db.collection("dogs").document(dog_id))
-    if not dog or dog.get("status", "active") != "active" or dog.get("archivedAt") is not None:
-        return None
-    if not uid or dog.get("registeredBy") == uid:
+    if not dog_on_board(dog) or not uid or dog.get("registeredBy") == uid:
         return None
     day, week = day_key(now), week_key(now)
     mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
@@ -348,7 +360,6 @@ def record_dog_scan(
     ref = db.collection("dogScores").document(dog_id)
     score = _data(ref) or {}
     same_week = score.get("weekKey") == week
-    name, kind = dog.get("name"), dog.get("kind")
     batch = db.batch()
     batch.set(mark, {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now})
     batch.set(
@@ -357,8 +368,7 @@ def record_dog_scan(
             "scans": int(score.get("scans") or 0) + 1,
             "weekKey": week,
             "weekScans": (int(score.get("weekScans") or 0) if same_week else 0) + 1,
-            "name": name if isinstance(name, str) else "",
-            "kind": kind if kind in ("street", "pet") else "street",
+            **dog_board_fields(dog),
             "updatedAt": now,
         },
     )

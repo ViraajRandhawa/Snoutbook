@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from recount_scores import recount_scores
 from scoreboard import area_picked, picked, record_dog_scan
 from test_pack_board import NOW, _dog
 from test_purge_deleted import FakeDB
@@ -86,3 +87,67 @@ def test_a_pet_is_listed_as_a_pet_by_name_only() -> None:
     assert set(db.docs["dogScores/p1"]) == {"scans", "weekKey", "weekScans", "name", "kind",
                                             "updatedAt"}
     assert db.docs["dogScores/p1"]["kind"] == "pet"
+
+
+# --- nightly upkeep (recount_scores) -------------------------------------------
+
+
+def _board(db: FakeDB) -> None:
+    """Three counted dogs, two pickers, and old and new scan days and limits."""
+    for dog in ("d1", "d2", "d3"):
+        _dog(db, dog)
+    for uid in ("u-a", "u-b"):
+        record_dog_scan(db, uid, "d1", now=NOW)
+    record_dog_scan(db, "u-a", "d2", now=NOW)
+    record_dog_scan(db, "u-a", "d3", now=NOW - 9 * DAY)
+    db.put("pushLimits/nearSeen_tdr1w", day="x", at=NOW - 3 * DAY)
+    db.put("pushLimits/dogScanned_d1", day="y", at=NOW - DAY)
+
+
+def test_the_upkeep_of_an_untouched_dog_board_writes_nothing_but_old_days() -> None:
+    db = FakeDB()
+    _board(db)
+    scores = {p: d for p, d in db.docs.items() if p.startswith("dogScores/")}
+    report = recount_scores(db, now=NOW, dry_run=False)
+    assert (report.dogs, report.dogs_changed, report.dogs_deleted) == (3, 0, 0)
+    assert {p: d for p, d in db.docs.items() if p.startswith("dogScores/")} == scores
+    # Days older than a week and limits older than two days go; the rest stay.
+    assert (report.scan_days_pruned, report.push_limits_pruned) == (1, 1)
+    assert sorted(p for p in db.docs if p.startswith(("dogScanDays/", "pushLimits/"))) == [
+        "dogScanDays/d1_u-a", "dogScanDays/d1_u-b", "dogScanDays/d2_u-a",
+        "pushLimits/dogScanned_d1",
+    ]
+    # Tomorrow's pick still sees this week's other picker.
+    assert record_dog_scan(db, "u-a", "d1", now=NOW + DAY).week_pickers == 1
+
+
+def test_a_dog_score_follows_its_name_and_kind_and_keeps_its_counts() -> None:
+    db = FakeDB()
+    _board(db)
+    db.docs["dogs/d1"] |= {"name": "Moti Jr.", "kind": "pet"}
+    report = recount_scores(db, now=NOW + DAY, dry_run=False)
+    assert report.dogs_changed == 1
+    d1 = db.docs["dogScores/d1"]
+    assert (d1["name"], d1["kind"], d1["scans"], d1["weekScans"]) == ("Moti Jr.", "pet", 2, 2)
+    assert recount_scores(db, now=NOW + DAY, dry_run=False).dogs_changed == 0
+
+
+def test_archived_and_gone_dogs_leave_the_dog_board() -> None:
+    db = FakeDB()
+    _board(db)
+    db.docs["dogs/d1"]["archivedAt"] = NOW
+    db.docs["dogs/d2"]["status"] = "deleted"
+    del db.docs["dogs/d3"]
+    report = recount_scores(db, now=NOW, dry_run=False)
+    assert report.dogs_deleted == 3
+    assert not [p for p in db.docs if p.startswith("dogScores/")]
+
+
+def test_a_dry_run_upkeep_counts_and_writes_nothing() -> None:
+    db = FakeDB()
+    _board(db)
+    db.docs["dogs/d2"]["name"] = "Kaju"
+    before = {p: dict(d) for p, d in db.docs.items()}
+    report = recount_scores(db, now=NOW, dry_run=True)
+    assert (report.dogs_changed, report.scan_days_pruned, report.push_limits_pruned) == (1, 1, 1)
+    assert db.docs == before
