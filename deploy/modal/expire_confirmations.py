@@ -65,7 +65,7 @@ BATCH_SIZE = 400
 # Receipts, and offers, deleted per run: each has this much of its own.
 MAX_EXPIRED = 4000
 # A copy of app.pipeline.confirmations.PLAIN_ANSWERS_CUTOFF (a test keeps them equal).
-PLAIN_ANSWERS_CUTOFF = dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+PLAIN_ANSWERS_CUTOFF = dt.datetime(2026, 12, 2, 3, 41, tzinfo=dt.timezone.utc)
 # An offer is good for ten minutes (scoreboard.OFFER_TTL).
 OFFER_GRACE = dt.timedelta(hours=1)
 YES_FIELDS = [

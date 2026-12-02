@@ -39,7 +39,7 @@ _JPEG_QUALITIES = (85, 75, 65, 50, 35)
 # DEPLOY to a moment just before both backends get this code (deploy/modal/DEPLOY.md);
 # deploy/modal/check_cutoff.py refuses a deploy before that. The expiry job repeats it
 # (expire_confirmations.py; a test keeps the two equal).
-PLAIN_ANSWERS_CUTOFF = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
+PLAIN_ANSWERS_CUTOFF = dt.datetime(2026, 12, 2, 3, 41, tzinfo=dt.UTC)
 
 
 def learned_key(conf_id: str) -> str:
