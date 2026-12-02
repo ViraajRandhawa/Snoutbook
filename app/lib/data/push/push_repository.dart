@@ -43,7 +43,8 @@ abstract class PushRepository {
 
 /// `pushTokens/{uid}` holds
 /// `{tokens: {<token>: {platform, at}}, dogScanned, updatedAt}`.
-/// Owner writes only; the service reads it.
+/// Owner writes only; the service reads it. The rules want `updatedAt` set
+/// to the server time on every write and at most 10 tokens.
 class FirebasePushRepository implements PushRepository {
   FirebasePushRepository(this._messaging, this._db);
 
@@ -89,11 +90,33 @@ class FirebasePushRepository implements PushRepository {
   @override
   Future<void> deleteToken() => _messaging.deleteToken();
 
+  /// The rules allow at most this many tokens on the doc.
+  static const _maxTokens = 10;
+
   @override
   Future<void> saveToken(String uid, String token,
-      {required bool dogScanned}) {
+      {required bool dogScanned}) async {
+    // A reinstall leaves its old token behind; past the rules' cap every
+    // write would be refused, so the oldest go in the same write.
+    final drop = <String>[];
+    try {
+      final have = (await _doc(uid).get()).data()?['tokens'];
+      if (have is Map<String, dynamic> &&
+          have.length >= _maxTokens &&
+          !have.containsKey(token)) {
+        int at(Object? v) => v is Map<String, dynamic> && v['at'] is Timestamp
+            ? (v['at'] as Timestamp).millisecondsSinceEpoch
+            : 0;
+        final oldest = have.keys.toList()
+          ..sort((x, y) => at(have[x]).compareTo(at(have[y])));
+        drop.addAll(oldest.take(have.length - (_maxTokens - 1)));
+      }
+    } on FirebaseException {
+      // No doc yet, or offline: nothing to drop.
+    }
     return _doc(uid).set(<String, Object?>{
       'tokens': <String, Object?>{
+        for (final old in drop) old: FieldValue.delete(),
         token: <String, Object?>{
           'platform': defaultTargetPlatform == TargetPlatform.iOS
               ? 'ios'
