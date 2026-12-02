@@ -214,7 +214,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Dogs'));
       await tester.pumpAndSettle();
-      expect(board.dogQueries.single, (BoardPeriod.week, thisWeek, ['bruno', 'kalu']));
+      // A record holding a List compares the List by identity: check each part.
+      final (period, week, ids) = board.dogQueries.single;
+      expect((period, week), (BoardPeriod.week, thisWeek));
+      expect(ids, ['bruno', 'kalu']);
       expect(find.text('Bruno'), findsOneWidget);
       expect(find.text('3 SCANS'), findsOneWidget);
       expect(find.text('Moti'), findsNothing);

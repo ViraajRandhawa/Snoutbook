@@ -45,6 +45,9 @@ Dog _dog(String id, String name, {String status = 'active'}) => Dog(
 final _bruno = _dog('b', 'Bruno');
 final _sheru = _dog('s', 'Sheru');
 
+/// A phone fix exact enough to show the area's dogs (round 7).
+const _here = ScanPlace(lat: 12.97, lon: 77.59, accuracyMetres: 20, fromPhone: true);
+
 PickRound _round({
   List<Dog>? options,
   String? top = 'b',
@@ -357,7 +360,7 @@ void main() {
 
   testWidgets('dogs that could not be read do not look like no dogs',
       (tester) async {
-    await show(tester, _round(options: const [], complete: false));
+    await show(tester, _round(options: const [], complete: false, place: _here));
     expect(find.text('No dogs we can show here'), findsOneWidget);
     expect(find.text('No dogs on file here'), findsNothing);
     expect(find.textContaining('that we can’t show'), findsOneWidget);
@@ -370,7 +373,8 @@ void main() {
   ]) {
     testWidgets('$what that is not offered does not look like no dogs',
         (tester) async {
-      await show(tester, _round(options: const [], area: area, rows: rows));
+      await show(
+          tester, _round(options: const [], area: area, rows: rows, place: _here));
       expect(find.text('No dogs we can show here'), findsOneWidget);
       expect(find.text('No dogs on file here'), findsNothing);
       await tester.tap(find.text('Register this dog'));
@@ -508,7 +512,7 @@ void main() {
           {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): false});
       await show(tester, _round());
       await pick(tester, 'Bruno', 'It’s Bruno');
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(tester.widget<Switch>(find.byType(Switch).last).value, isFalse);
       await tester.tap(find.text('Yes, it’s Bruno'));
       await tester.pumpAndSettle();
       expect(repo.trainingOks, [false]);
@@ -569,7 +573,8 @@ void main() {
 
   testWidgets('nobody near: straight to adding the dog, recorded as none',
       (tester) async {
-    await show(tester, _round(options: const [], top: null, area: const {}));
+    await show(tester,
+        _round(options: const [], top: null, area: const {}, place: _here));
     expect(find.text('No dogs on file here'), findsOneWidget);
     expect(find.text('Which dog is this?'), findsNothing);
     expect(repo.picks, isEmpty, reason: 'only on the tap');
@@ -700,7 +705,7 @@ void main() {
       expect(repo.picks, isEmpty);
       expect(find.textContaining('unless you turn that off here'),
           findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(tester.widget<Switch>(find.byType(Switch).last).value, isTrue);
       await tester.tap(find.text('Yes, it’s Bruno'));
       await tester.pumpAndSettle();
       expect(repo.trainingOks, [true]);
@@ -711,7 +716,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await show(tester, _round());
       await pick(tester, 'Bruno', 'It’s Bruno');
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(Switch).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Yes, it’s Bruno'));
       await tester.pumpAndSettle();
