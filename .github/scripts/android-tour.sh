@@ -23,31 +23,33 @@ adb emu geo fix 77.6412 12.9716 || true   # longitude first
   echo "tour: permissions granted"
 ) &
 
-# The window that has input focus, e.g. `com.pawid.pawid/com.pawid.pawid.MainActivity`
-# or `Application Not Responding: com.google.android.apps.messaging`.
+# The focused window, for the log (`dumpsys window` also lists displays
+# whose focus is null, so take the first real one).
 focus() {
-  adb shell dumpsys window </dev/null 2>/dev/null | grep -m1 'mCurrentFocus=' |
-    sed 's/.*Window{[^ ]* [^ ]* //; s/}.*//; s/\r//'
+  adb shell dumpsys window </dev/null 2>/dev/null |
+    grep -m1 -oE 'mCurrentFocus=Window\{[^}]*\}' || echo "unknown"
+}
+
+# A system "isn't responding" or crash dialog, if one is on screen, e.g.
+# `Window{fcc5477 u0 Application Not Responding: com.google.android.apps.messaging}`.
+system_dialog() {
+  adb shell dumpsys window windows </dev/null 2>/dev/null |
+    grep -m1 -oE 'Window\{[^}]*(Application Not Responding|Application Error)[^}]*\}'
 }
 
 # The slow emulator often shows another app's "isn't responding" or crash
 # dialog over ours. It covers the pictures and takes a Back meant for the app:
 # #63's tour failed "Back did not close the dog page" because its Back closed
-# "Messages isn't responding". Back on such a dialog means Wait. Then wait (up
-# to 10 s) for the app to have focus again.
+# "Messages isn't responding". Back on such a dialog means Wait.
 clear_dialogs() {
-  local f
-  for _ in $(seq 20); do
-    f=$(focus)
-    case "$f" in
-      *"$PKG"*) return 0 ;;
-      *"Application Not Responding"*|*"Application Error"*|*"isn't responding"*|*"has stopped"*)
-        echo "tour: closing a system dialog: $f"
-        adb shell input keyevent 4 </dev/null ;;
-    esac
-    sleep 0.5
+  local d
+  for _ in $(seq 10); do
+    d=$(system_dialog) || return 0
+    [ -n "$d" ] || return 0
+    echo "tour: closing a system dialog: $d"
+    adb shell input keyevent 4 </dev/null
+    sleep 1
   done
-  echo "tour: the app does not have focus ($(focus))"
 }
 
 # Tells the app that what it asked for is done (it waits for this file).
