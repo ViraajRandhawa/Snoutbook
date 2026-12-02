@@ -58,7 +58,9 @@ jobs:
       # The four source dirs, not the app root: the root also scans vendored
       # build output (dashboard 2026-08-01, "7,557 issues").
       - run: flutter analyze lib test integration_test test_driver
-      - run: flutter test
+      # A dispatched run makes a build for people: the Privacy Policy date must
+      # be set (kPolicyDate, test/features/shell/policy_date_test.dart).
+      - run: flutter test --dart-define=STORE_BUILD=${{ github.event_name == 'workflow_dispatch' }}
 
   testflight:
     name: build, sign, upload

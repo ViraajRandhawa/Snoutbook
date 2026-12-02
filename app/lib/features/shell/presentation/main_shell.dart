@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/images/lost_photo.dart';
 import '../../my_dogs/application/home_fixup.dart';
 import '../application/tab_reset.dart';
 
+import 'policy_notice_card.dart';
 import 'shell_menu.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
@@ -63,6 +65,11 @@ class MainShell extends ConsumerWidget {
     // Starts the one-time fix-up of older dogs' places when the app opens
     // (round 3); My Dogs shows any it couldn't place.
     ref.watch(homeFixupProvider);
+    // A camera photo that came back after Android stopped the app goes to
+    // Register, where it was taken.
+    ref.listen(lostPhotoProvider, (_, photo) {
+      if (photo != null) GoRouter.of(context).go('/register');
+    });
     final index = navigationShell.currentIndex;
     return ShellTabScope(
       index: index,
@@ -70,15 +77,21 @@ class MainShell extends ConsumerWidget {
       cover: ModalRoute.of(context)?.secondaryAnimation,
       child: Scaffold(
         body: navigationShell,
-        bottomNavigationBar: ShellMenu(
-          currentIndex: index,
-          onSelect: (i) {
-            final again = i == index;
-            // Tapping the tab you are on returns it to its first screen,
-            // then tells that screen to return to its default state.
-            navigationShell.goBranch(i, initialLocation: again);
-            if (again) ref.read(tabResetProvider.notifier).reset(i);
-          },
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const PolicyNoticeCard(),
+            ShellMenu(
+              currentIndex: index,
+              onSelect: (i) {
+                final again = i == index;
+                // Tapping the tab you are on returns it to its first screen,
+                // then tells that screen to return to its default state.
+                navigationShell.goBranch(i, initialLocation: again);
+                if (again) ref.read(tabResetProvider.notifier).reset(i);
+              },
+            ),
+          ],
         ),
       ),
     );

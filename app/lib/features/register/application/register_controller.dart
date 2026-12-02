@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -44,7 +45,7 @@ class RegisterController extends AsyncNotifier<void> {
           !_tried.add(draftId) &&
           await dogs.getDog(draftId) != null) {
         state = const AsyncData<void>(null);
-        ref.invalidate(registerWizardProvider);
+        _finish(draft, draftId);
         return draftId;
       }
 
@@ -58,8 +59,7 @@ class RegisterController extends AsyncNotifier<void> {
             progress.set((saved: saved, total: total)),
       );
       state = const AsyncData<void>(null);
-      // The next dog starts from an empty form with a new id.
-      ref.invalidate(registerWizardProvider);
+      _finish(draft, id);
       return id;
     } catch (error, stack) {
       state = AsyncError<void>(error, stack);
@@ -67,6 +67,23 @@ class RegisterController extends AsyncNotifier<void> {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Links the scan this draft came from to the new dog, best effort, and
+  /// starts the next dog from an empty form with a new id.
+  void _finish(DogDraft draft, String dogId) {
+    final prefill = ref.read(addDogPrefillProvider);
+    final scanId = prefill?.scanId;
+    // Only while the scan's photo is still one of this dog's.
+    if (scanId != null &&
+        draft.bodyPhotos.any((p) => identical(p, prefill!.photo))) {
+      ref
+          .read(confirmationRepositoryProvider)
+          .linkNewDog(scanId: scanId, dogId: dogId)
+          .ignore();
+    }
+    ref.read(addDogPrefillProvider.notifier).set(null);
+    ref.invalidate(registerWizardProvider);
   }
 }
 

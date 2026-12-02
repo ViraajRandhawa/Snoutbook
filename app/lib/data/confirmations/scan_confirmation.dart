@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/env/app_version.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../scan/scan_result.dart';
@@ -24,6 +25,8 @@ class ScanConfirmation {
     this.score,
     this.breedAgreement,
     this.createdAt,
+    this.isPick = false,
+    this.trainingOk = false,
   });
 
   final String id;
@@ -33,6 +36,17 @@ class ScanConfirmation {
   final double? score;
   final double? breedAgreement;
   final DateTime? createdAt;
+
+  /// Whether the person who picked let the photo teach Snoutbook. Missing, as
+  /// in every document from before the opt-in, means no.
+  final bool trainingOk;
+
+  /// Whether this came from the pick screen (ADR-0038).
+  final bool isPick;
+
+  /// Whether the photo may teach Snoutbook once approved: no photo without the
+  /// opt-in does, whatever kind of answer it came with (ADR-0040).
+  bool get mayTeach => trainingOk;
 
   static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
@@ -49,9 +63,14 @@ class ScanConfirmation {
       score: (scan['score'] as num?)?.toDouble(),
       breedAgreement: (scan['breedAgreement'] as num?)?.toDouble(),
       createdAt: created is Timestamp ? created.toDate() : null,
+      isPick: data.containsKey('pick'),
+      trainingOk: parseTrainingOk(data),
     );
   }
 }
+
+/// Only a stored `true` counts as the opt-in.
+bool parseTrainingOk(Map<String, dynamic> data) => data['trainingOk'] == true;
 
 enum ConfirmationStatus {
   approved,
@@ -98,6 +117,24 @@ abstract class ConfirmationRepository {
     double? breedAgreement,
   });
 
+  /// Records the dog picked from [round], or with [dog] null that it was none
+  /// of them (ADR-0038). [trainingOk] is whether the person lets the photo
+  /// teach Snoutbook. Throws like [answer], or [QuotaUsedUp], or
+  /// [AlreadyPicked]; a pick that was already saved just as it is now succeeds.
+  Future<void> pick({
+    required String uid,
+    required Dog? dog,
+    required PickRound round,
+    required ConfirmationTicket ticket,
+    bool trainingOk = false,
+  });
+
+  /// Says which dog a "none of these" scan was registered as, once.
+  Future<void> linkNewDog({required String scanId, required String dogId});
+
+  /// [uid]'s latest picks, newest first.
+  Future<List<PickRecord>> myPicks(String uid);
+
   /// Every pending "yes" confirmation, newest first. Admin only.
   Stream<List<ScanConfirmation>> watchToReview();
 
@@ -107,9 +144,9 @@ abstract class ConfirmationRepository {
     required String uid,
   });
 
-  /// Approves or rejects a pending confirmation. A rejection drops the crop.
+  /// Approves or rejects a pending confirmation, see [reviewUpdate].
   Future<void> review({
-    required String id,
+    required ScanConfirmation item,
     required String uid,
     required bool approve,
   });
@@ -157,10 +194,18 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
       await doc.set(data);
       return;
     }
-    // Someone else's dog: the pending create and the day's quota go together,
-    // and the rules check each against the other (ADR-0036 §3).
+    await _createPending(doc, data, uid);
+  }
+
+  /// The pending create and the day's quota go together, and the rules check
+  /// each against the other (ADR-0036 §3).
+  Future<void> _createPending(
+    DocumentReference<Map<String, dynamic>> doc,
+    Map<String, Object?> data,
+    String uid,
+  ) {
     final quotaRef = _db.collection('confirmQuota').doc(uid);
-    await _db.runTransaction((tx) async {
+    return _db.runTransaction((tx) async {
       final quota = await tx.get(quotaRef);
       tx.set(doc, data);
       tx.set(
@@ -168,10 +213,52 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
         quotaUpdate(
           old: quota.data(),
           today: utcDay(DateTime.now()),
-          scanId: ticket.scanId,
+          scanId: doc.id,
         ),
       );
     });
+  }
+
+  @override
+  Future<void> pick({
+    required String uid,
+    required Dog? dog,
+    required PickRound round,
+    required ConfirmationTicket ticket,
+    bool trainingOk = false,
+  }) {
+    final doc = _col.doc(ticket.scanId);
+    final data = pickCreate(
+      uid: uid,
+      dog: dog,
+      round: round,
+      ticket: ticket,
+      trainingOk: trainingOk,
+      createdAt: FieldValue.serverTimestamp(),
+    );
+    return settlePick(
+      data: data,
+      write: () =>
+          dog == null ? doc.set(data) : _createPending(doc, data, uid),
+      readStored: () async =>
+          (await doc.get(const GetOptions(source: Source.server))).data(),
+    );
+  }
+
+  @override
+  Future<void> linkNewDog({required String scanId, required String dogId}) =>
+      _col.doc(scanId).update({'newDogId': dogId});
+
+  @override
+  Future<List<PickRecord>> myPicks(String uid) async {
+    final snap = await _col
+        .where('confirmerUid', isEqualTo: uid)
+        .orderBy('createdAt', descending: true)
+        .limit(kTallyPicks)
+        .get();
+    return [
+      for (final doc in snap.docs) ?PickRecord.fromMap(doc.data()),
+    ];
   }
 
   @override
@@ -188,20 +275,26 @@ class FirestoreConfirmationRepository implements ConfirmationRepository {
   }) =>
       learnedQuery(_db, dogId: dogId, uid: uid)
           .snapshots()
-          .map((s) => s.docs.map(ScanConfirmation.fromDoc).toList());
+          .map((s) => s.docs
+              .map(ScanConfirmation.fromDoc)
+              // Photos kept from before the opt-in stay listed, so their
+              // owner can still remove them.
+              .where((c) => c.mayTeach || c.crop != null)
+              .toList());
 
   @override
   Future<void> review({
-    required String id,
+    required ScanConfirmation item,
     required String uid,
     required bool approve,
   }) =>
-      _col.doc(id).update({
-        'status': approve ? 'approved' : 'rejected',
-        'reviewedBy': uid,
-        'reviewedAt': FieldValue.serverTimestamp(),
-        if (!approve) 'crop': FieldValue.delete(),
-      });
+      _col.doc(item.id).update(reviewUpdate(
+        item: item,
+        uid: uid,
+        approve: approve,
+        reviewedAt: FieldValue.serverTimestamp(),
+        deleted: FieldValue.delete(),
+      ));
 
   @override
   Future<void> remove(String id) => _col.doc(id).delete();
@@ -263,6 +356,23 @@ Query<Map<String, dynamic>> learnedQuery(
         .where('answer', isEqualTo: 'yes')
         .where('status', isEqualTo: 'approved');
 
+/// The write that settles [item]. A photo that will not teach Snoutbook has
+/// served its purpose, so its crop goes with it: on a rejection, and on
+/// approving an answer without the opt-in (ADR-0040; the rules insist).
+Map<String, Object?> reviewUpdate({
+  required ScanConfirmation item,
+  required String uid,
+  required bool approve,
+  required Object reviewedAt,
+  required Object deleted,
+}) =>
+    {
+      'status': approve ? 'approved' : 'rejected',
+      'reviewedBy': uid,
+      'reviewedAt': reviewedAt,
+      if (!approve || !item.mayTeach) 'crop': deleted,
+    };
+
 /// The create a confirmation writes. `scan` must equal the service's receipt,
 /// so every value is the response's own (ADR-0036 §3).
 Map<String, Object?> confirmationCreate({
@@ -293,6 +403,147 @@ Map<String, Object?> confirmationCreate({
     },
     'createdAt': createdAt,
   };
+}
+
+/// The create a pick writes (ADR-0038). Like [confirmationCreate], `scan` is
+/// the receipt's own values: the candidate row's if the dog has one, else the
+/// area's, and nothing for "none". Counts only: no id of a dog that was merely
+/// shown is stored.
+Map<String, Object?> pickCreate({
+  required String uid,
+  required Dog? dog,
+  required PickRound round,
+  required ConfirmationTicket ticket,
+  required Object createdAt,
+  bool trainingOk = false,
+}) {
+  final offer = round.offer;
+  final row = dog == null ? null : offer.rowOf(dog.id);
+  final area = dog == null ? null : offer.area[dog.id];
+  // A "top" the app can't name both halves of is no guess at all.
+  final top = offer.topScore == null ? null : offer.topDogId;
+  return {
+    'confirmerUid': uid,
+    if (dog != null) ...{
+      'dogId': dog.id,
+      'ownerUid': dog.registeredBy,
+      'crop': Blob(ticket.crop),
+      // True or absent: "none" keeps no photo to teach with.
+      if (trainingOk) 'trainingOk': true,
+    },
+    'answer': dog == null ? 'none' : 'yes',
+    'status': dog == null ? 'approved' : 'pending',
+    'scan': {
+      'scanId': ticket.scanId,
+      'score': row != null ? row.score : area?.score,
+      'rank': row?.rank,
+      'breedAgreement': row != null ? row.breedAgreement : area?.breedAgreement,
+      'breedTop3': ticket.breedTop3,
+      'pipelineVersion': ticket.pipelineVersion,
+    },
+    'pick': {
+      'shownCount': round.options.length,
+      if (dog != null) ...{
+        'pickedIndex': round.options.indexWhere((d) => d.id == dog.id),
+        'topShown': top != null && round.options.any((d) => d.id == top),
+      },
+      'topDogId': top,
+      'topScore': top == null ? null : offer.topScore,
+      'modelId': offer.modelId,
+      'appVersion': kAppVersion,
+    },
+    'createdAt': createdAt,
+  };
+}
+
+/// Runs the [write] of a pick. A create whose reply got lost is refused when it
+/// is tried again, because the document is there: then what [readStored] finds
+/// decides. The same pick counts as saved; another one is [AlreadyPicked].
+Future<void> settlePick({
+  required Map<String, Object?> data,
+  required Future<void> Function() write,
+  required Future<Map<String, dynamic>?> Function() readStored,
+}) async {
+  try {
+    await write();
+  } on Object catch (e) {
+    final refused =
+        e is FirebaseException && e.code == 'permission-denied';
+    if (!refused && e is! QuotaUsedUp) rethrow;
+    Map<String, dynamic>? stored;
+    try {
+      stored = await readStored();
+    } on Object {
+      // Nothing there (the rules refuse that read too), or no connection.
+    }
+    if (stored == null) rethrow;
+    final taught = parseTrainingOk(stored);
+    final same = stored['answer'] == data['answer'] &&
+        stored['dogId'] == data['dogId'];
+    if (!same || taught != (data['trainingOk'] == true)) {
+      throw AlreadyPicked(
+          dogId: stored['dogId'] as String?, trainingOk: taught);
+    }
+  }
+}
+
+/// This scan is already saved, not as it was just picked: with [dogId] (null
+/// for "none of these") and the teaching choice as [trainingOk].
+class AlreadyPicked implements Exception {
+  const AlreadyPicked({required this.dogId, required this.trainingOk});
+
+  final String? dogId;
+  final bool trainingOk;
+}
+
+/// How many of a person's latest picks the tally looks at.
+const kTallyPicks = 200;
+
+/// One of a person's own picks, as far as the tally needs it.
+class PickRecord {
+  const PickRecord({this.dogId, this.topDogId});
+
+  /// Null for "none of these".
+  final String? dogId;
+
+  /// Snoutbook's guess, or null when it had none.
+  final String? topDogId;
+
+  /// Null for a confirmation from before picks.
+  static PickRecord? fromMap(Map<String, dynamic> data) {
+    final pick = data['pick'];
+    if (pick is! Map) return null;
+    return PickRecord(
+      dogId: data['dogId'] as String?,
+      topDogId: pick['topDogId'] as String?,
+    );
+  }
+}
+
+/// You against Snoutbook. Only picks where both named a dog count: a "none of
+/// these" never breaks a streak, so nobody is nudged into naming a wrong dog.
+class PickTally {
+  const PickTally({this.same = 0, this.total = 0, this.streak = 0});
+
+  /// [picks] newest first.
+  factory PickTally.of(Iterable<PickRecord> picks) {
+    var same = 0, total = 0, streak = 0;
+    for (final p in picks) {
+      if (p.dogId == null || p.topDogId == null) continue;
+      if (p.dogId == p.topDogId) {
+        if (streak == total) streak++;
+        same++;
+      }
+      total++;
+    }
+    return PickTally(same: same, total: total, streak: streak);
+  }
+
+  final int same;
+  final int total;
+
+  /// The latest picks in a row where both named the same dog.
+  final int streak;
 }
 
 /// Days since the epoch, UTC: the `confirmQuota.day` the rules compute.

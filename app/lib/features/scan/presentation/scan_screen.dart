@@ -4,21 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/images/image_pipeline.dart';
+import '../../../core/location/scan_place.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../application/scan_controller.dart';
+import 'ask_place.dart';
 import 'scan_camera_view.dart';
 import 'scan_result_view.dart';
 import 'scan_wait.dart';
 
 /// How a scan's photo is located and where it came from (ADR-0029, ADR-0031).
-typedef _Where = ({String? geohash, bool askLocation, ScanSource source});
+typedef _Where = ({ScanPlace? place, bool askLocation, ScanSource source});
 
 const _Where _camera =
-    (geohash: null, askLocation: true, source: ScanSource.camera);
+    (place: null, askLocation: true, source: ScanSource.camera);
 
 /// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
 /// photo is scanned — the product's reason to exist.
@@ -49,7 +51,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
 
   /// How the shown photo is located: a camera shot asks the phone, a gallery
-  /// photo brings its own EXIF cell or none (ADR-0029). Kept so "Check it
+  /// photo brings its own EXIF place or none (ADR-0029). Kept so "Check it
   /// anyway" re-sends the same thing.
   _Where _where = _camera;
   AppLifecycleListener? _lifecycle;
@@ -93,11 +95,16 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     });
     await ref.read(scanControllerProvider.notifier).analyze(
           bytes,
-          geohash: where.geohash,
+          place: where.place,
           askLocation: where.askLocation,
+          askPlace: _askPlace,
           source: where.source,
         );
   }
+
+  /// Neither the phone nor the photo says where the dog was.
+  Future<ScanPlace?> _askPlace() async =>
+      mounted ? askScanPlace(context) : null;
 
   /// The phone said "no dog" but the person disagrees: ask the AI service.
   Future<void> _checkAnyway() async {
@@ -107,8 +114,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         .read(scanControllerProvider.notifier)
         .analyze(
           photo,
-          geohash: _where.geohash,
+          place: _where.place,
           askLocation: _where.askLocation,
+          askPlace: _askPlace,
           source: _where.source,
           forceServer: true,
         );
@@ -122,12 +130,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // that function in production — every capture flow produces identical
     // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
     // to how the dog was registered. The gallery pick also reads the photo's own
-    // EXIF cell first and never asks where the phone is now (ADR-0029).
+    // EXIF place first and never asks where the phone is now (ADR-0029).
     final picked = await ref.read(scanGalleryPickProvider)();
     if (picked == null) return;
     await _scan(
       picked.bytes,
-      (geohash: picked.geohash, askLocation: false, source: ScanSource.gallery),
+      (place: picked.place, askLocation: false, source: ScanSource.gallery),
     );
   }
 

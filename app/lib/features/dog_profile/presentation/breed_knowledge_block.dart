@@ -46,6 +46,10 @@ class BreedKnowledgeBlock extends ConsumerWidget {
           // street-dog advice reads as a specific claim about this dog.
           generic: !base.hasOwnEntry(breed.label),
           labelName: breedDisplayName(breed.label),
+          guessText: breed.label == kMixedBreedLabel ||
+                  !isKnownBreedLabel(breed.label)
+              ? breedGuessText(breed.label)
+              : null,
         );
       },
     );
@@ -58,12 +62,16 @@ class _Block extends StatefulWidget {
     required this.confirmed,
     required this.generic,
     required this.labelName,
+    this.guessText,
   });
 
   final BreedKnowledge entry;
   final bool confirmed;
   final bool generic;
   final String labelName;
+
+  /// The unconfirmed heading when the label is no breed to look like.
+  final String? guessText;
 
   @override
   State<_Block> createState() => _BlockState();
@@ -83,7 +91,9 @@ class _BlockState extends State<_Block> {
     // label we have no guide for must not find their dog headed "Mixed or
     // unknown" — that would be the app overruling them in their own words.
     final name = widget.generic ? widget.labelName : entry.name;
-    final heading = widget.confirmed ? name : 'Looks mostly $name';
+    final heading = widget.confirmed
+        ? name
+        : widget.guessText ?? 'Looks mostly $name';
 
     // A ledger-style section: a 1 pt ink rule on top, no fill. The dog's own
     // facts above it are the only accent on the screen.

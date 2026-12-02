@@ -34,7 +34,7 @@ As anyone who encounters a dog's profile, I want to see at a glance who this dog
 - [x] **F006-T3** — `avoid` caution banner precedence (first element after the name row) *(S)* — done 2026-07-17
 - [x] **F006-T4** — Registrant controls: edit sheet (shared `ChoiceField` widgets with F-003), add photos (F-004 pipeline), nose re-capture nudge (F-005); invisible to non-registrants — and denied by rules regardless *(M)* — done 2026-07-17
 - [x] **F006-T5** — States: loading, designed not-found/error fallback, archived badge, image `errorBuilder` placeholders *(S)* — done 2026-07-17
-- [x] **F006-T6** — Tests: identity-line permutation units; registrant vs. visitor renders; avoid banner; “a neighbour” attribution; not-found state *(M)* — done 2026-07-17
+- [x] **F006-T6** — Tests: identity-line permutation units; registrant vs. visitor renders; avoid banner; “a neighbor” attribution; not-found state *(M)* — done 2026-07-17
 
 ## Acceptance criteria
 
@@ -42,7 +42,7 @@ As anyone who encounters a dog's profile, I want to see at a glance who this dog
 - [x] AC2: `avoid`-tagged dog → caution banner is the most prominent element after the name — widget-tested 2026-07-17.
 - [x] AC3: Bad-id routes land on the designed not-found state, not an error screen — widget-tested 2026-07-17 (archived dogs stay reachable with a badge, per data-model).
 - [ ] AC4: Edits persist and re-render live; added photos appear in the gallery.
-- [x] AC5: Dog with `registeredBy` removed shows “Registered by a neighbour” — widget-tested 2026-07-17.
+- [x] AC5: Dog with `registeredBy` removed shows “Registered by a neighbor” (the policy’s and the stored spelling, 2026-12-02) — widget-tested 2026-07-17.
 
 ## Definition of Done
 

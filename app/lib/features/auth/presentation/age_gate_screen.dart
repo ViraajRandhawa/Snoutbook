@@ -6,6 +6,7 @@ import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/users/age_confirmation_repository.dart';
+import '../../shell/application/policy_notice.dart';
 import '../application/auth_controller.dart';
 
 /// "I'm 18 or older", asked once per account after sign-in, before anything
@@ -31,6 +32,11 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
     setState(() => _busy = true);
     try {
       await ref.read(ageConfirmationRepositoryProvider).confirm(uid);
+      // Continuing accepts the policy as it is now, so there is no change to
+      // tell this person of. A screen that has gone has nothing to hold it.
+      if (!mounted) return;
+      await ref.read(policyNoticeProvider.notifier).seen(uid);
+      if (!mounted) return;
       // The router listens to this and moves on to the app.
       ref.invalidate(ageConfirmedProvider(uid));
     } catch (e) {

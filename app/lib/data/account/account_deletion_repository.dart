@@ -15,7 +15,8 @@ import '../dogs/dog_repository.dart' show firestoreProvider, storageProvider;
 /// orphan data that only a maintainer could clear. Every earlier step is
 /// idempotent, so an interrupted run converges when repeated (F014-AC3).
 enum DeletionStep {
-  /// Scan history + scan photos. Private to the scanner, so it simply goes.
+  /// `scans` documents and their photos. No build of the app writes them, so
+  /// the screen doesn't list them; any that exist still go.
   scans,
 
   /// Dogs the user registered are de-attributed, not deleted — they are
@@ -35,10 +36,10 @@ enum DeletionStep {
 extension DeletionStepCopy on DeletionStep {
   /// What the progress UI says while this step runs.
   String get label => switch (this) {
-        DeletionStep.scans => 'Deleting your scan history…',
-        DeletionStep.dogs => 'Removing your name from dogs you registered…',
+        DeletionStep.scans => 'Deleting your data…',
+        DeletionStep.dogs => 'Removing your map pins, and your name from your dogs…',
         DeletionStep.comments => 'Deleting your comments…',
-        DeletionStep.profile => 'Deleting your profile…',
+        DeletionStep.profile => 'Deleting your profile, points and scan answers…',
         DeletionStep.authRecord => 'Closing your account…',
       };
 }
@@ -189,6 +190,14 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
       await d.reference.delete();
     }
     await _db.collection('confirmQuota').doc(uid).delete();
+    // The note of a meet waiting for its pick (ADR-0038). The service clears
+    // it within a day anyway, so rules that don't know it yet must not keep an
+    // account from being deleted.
+    try {
+      await _db.collection('pendingMeets').doc(uid).delete();
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
   }
 
   Future<void> _deleteProfile(String uid) async {

@@ -147,6 +147,9 @@ class AiClient {
     // gallery photo shows the dog but earns nothing. An absent field counts as
     // camera, so the app always says which it is.
     request.fields['source'] = source.name;
+    // The person picks the dog (ADR-0038): also send every dog of the area,
+    // and record no meet before the pick. Old services ignore the field.
+    request.fields['pick'] = '1';
 
     final http.StreamedResponse streamed;
     try {
@@ -491,6 +494,7 @@ class AiClient {
     final rawCandidates = match['candidates'] as List<dynamic>? ?? const [];
 
     final byId = {for (final dog in candidates) dog.id: dog};
+    final offer = _offer(body, match, band, rawCandidates, byId);
 
     // Walk the candidates in rank order and take the best one this device can
     // actually render. Only the top candidate used to be considered, so a dog
@@ -512,6 +516,7 @@ class AiClient {
           : (band == ScanBand.high ? ScanBand.mid : band);
       final meet = MeetSlip.fromJson(body['meet']);
       return ScanResult(
+        offer: offer,
         rank: i,
         breedAgreement: (candidate['breedAgreement'] as num?)?.toDouble(),
         confirmation: _ticket(body),
@@ -547,9 +552,68 @@ class AiClient {
     // Nobody to show — but for one of two very different reasons, and the UI
     // needs to tell them apart (BUG-016).
     return ScanResult(
+      offer: offer,
       outcome: ScanOutcome.noMatch,
       band: band,
       serviceHadCandidates: rawCandidates.isNotEmpty,
+    );
+  }
+
+  /// The pick part of the answer (ADR-0038), or null from a service that
+  /// doesn't know `pick=1` (it sends no `modelId`).
+  PickOffer? _offer(
+    Map<String, dynamic> body,
+    Map<String, dynamic> match,
+    ScanBand band,
+    List<dynamic> rawCandidates,
+    Map<String, Dog> byId,
+  ) {
+    final modelId = body['modelId'];
+    if (modelId is! String || modelId.isEmpty) return null;
+    final area = match['areaScores'];
+    final top = match['top'];
+    return PickOffer(
+      area: {
+        if (area is List)
+          for (final e in area)
+            if (e is Map<String, dynamic>)
+              if (e['dogId'] case final String id)
+                id: (
+                  score: (e['score'] as num?)?.toDouble(),
+                  breedAgreement: (e['breedAgreement'] as num?)?.toDouble(),
+                ),
+      },
+      areaKnown: area is List,
+      areaTruncated: match['areaTruncated'] == true,
+      rows: {
+        for (final (i, e) in rawCandidates.indexed)
+          if (e is Map<String, dynamic>)
+            if (e['dogId'] case final String id)
+              id: (
+                score: (e['score'] as num?)?.toDouble(),
+                rank: i,
+                breedAgreement: (e['breedAgreement'] as num?)?.toDouble(),
+              ),
+      },
+      candidates: [
+        for (final (i, e) in rawCandidates.indexed)
+          if (e is Map<String, dynamic>)
+            if (byId[e['dogId']] case final dog?)
+              ScanCandidate(
+                dog: dog,
+                score: (e['score'] as num?)?.toDouble(),
+                nearby: e['nearby'] as bool?,
+                rank: i,
+                breedAgreement: (e['breedAgreement'] as num?)?.toDouble(),
+              ),
+      ],
+      band: band,
+      topDogId: top is Map<String, dynamic> ? top['dogId'] as String? : null,
+      topScore: top is Map<String, dynamic>
+          ? (top['score'] as num?)?.toDouble()
+          : null,
+      modelId: modelId,
+      ticket: _ticket(body),
     );
   }
 

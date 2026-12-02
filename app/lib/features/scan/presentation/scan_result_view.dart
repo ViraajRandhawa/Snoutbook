@@ -1,21 +1,34 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/location/geohash.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../data/breeds/breed_labels.dart';
+import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
+import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../register/application/register_wizard_controller.dart';
+import '../application/pick_note_seen.dart';
+import '../application/pick_ranking.dart';
+import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
+import 'training_choice_switch.dart';
+
+part 'pick_view.dart';
 
 /// A scan's answer, in design C ("the big reveal", Vortex's pick 2026-11-16):
 /// your photo across the top, the dog we think it is popping up over its
@@ -85,6 +98,16 @@ class ScanResultView extends StatelessWidget {
         extraAction: rejectedAction,
       );
     }
+    if (result.round case final round?) {
+      return _PickView(
+        key: ObjectKey(round),
+        photo: photo,
+        round: round,
+        onReset: onReset,
+        onConfirmMeet: onConfirmMeet,
+      );
+    }
+    // From here on: an answer from a service that doesn't know `pick=1`.
     if (result.outcome == ScanOutcome.noMatch || dog == null) {
       // Two different situations, two different messages (BUG-016). Telling
       // someone "we don't know this one" when the gallery is full and their
@@ -890,7 +913,7 @@ class _DogFacts extends StatelessWidget {
           if (dog.breed case final breed?)
             breed.confirmed
                 ? breedDisplayName(breed.label)
-                : 'Looks mostly ${breedDisplayName(breed.label)}',
+                : breedGuessText(breed.label),
           // Only when the service positively confirmed it: a null `nearby`
           // means nobody knew, and silence is the honest rendering (ADR-0008).
           if (candidate.nearby == true) 'Usually seen around here',

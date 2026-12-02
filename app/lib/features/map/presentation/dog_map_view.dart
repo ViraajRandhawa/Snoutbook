@@ -10,6 +10,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/map/map_pin.dart';
 import '../application/dog_walk.dart';
+import 'map_calls.dart';
 import 'map_style.dart';
 import 'pin_images.dart';
 
@@ -124,25 +125,41 @@ class _DogMapViewState extends State<DogMapView> {
     if (old.props.recentre != widget.props.recentre) unawaited(_recentre());
   }
 
-  Future<void> _recentre() async {
+  /// Whether [c] is the map on screen. Asked after every wait: the map can be
+  /// closed while a call to it is on its way.
+  bool _isOpen(MapLibreMapController c) =>
+      mounted && identical(c, _controller) && !c.isDisposed;
+
+  /// Every call to the map goes through here.
+  Future<void> _calls(
+    Future<void> Function(MapLibreMapController c) calls,
+  ) async {
     final c = _controller;
-    if (c == null) return;
+    if (c == null || !_isOpen(c)) return;
+    await runMapCalls(() => _isOpen(c), () => calls(c));
+  }
+
+  Future<void> _moveTo(CameraUpdate to) => _calls((c) async {
+        await c.animateCamera(to);
+      });
+
+  Future<void> _recentre() {
     final start = widget.props.start;
-    await c.animateCamera(CameraUpdate.newLatLngZoom(
+    return _moveTo(CameraUpdate.newLatLngZoom(
         _me ?? LatLng(start.lat, start.lon), widget.props.startZoom));
   }
 
-  Future<void> _zoomBy(double by) async {
-    await _controller?.animateCamera(CameraUpdate.zoomBy(by));
-  }
+  Future<void> _zoomBy(double by) => _moveTo(CameraUpdate.zoomBy(by));
 
   /// Hands the map the walk and brings all of it into view.
-  Future<void> _syncWalk() async {
-    final c = _controller;
-    if (c == null || !_styleReady) return;
+  Future<void> _syncWalk() => _calls(_drawWalk);
+
+  Future<void> _drawWalk(MapLibreMapController c) async {
+    if (!_styleReady) return;
     await c.setGeoJsonSource(_walkSource, _walkFeatures());
+    if (!_isOpen(c)) return;
     final walk = widget.props.walk;
-    if (walk == null || !mounted) return;
+    if (walk == null) return;
     final path = walk.path;
     final lats = path.map((p) => p.lat);
     final lons = path.map((p) => p.lon);
@@ -196,9 +213,10 @@ class _DogMapViewState extends State<DogMapView> {
 
   /// Draws the pins that have no image yet, adds them to the map, then hands
   /// the map the pins. A newer call wins over one still drawing.
-  Future<void> _syncPins() async {
-    final c = _controller;
-    if (c == null || !_styleReady) return;
+  Future<void> _syncPins() => _calls(_drawPins);
+
+  Future<void> _drawPins(MapLibreMapController c) async {
+    if (!_styleReady) return;
     final sync = ++_sync;
     final t = context.snout;
     final ratio = MediaQuery.devicePixelRatioOf(context);
@@ -226,12 +244,13 @@ class _DogMapViewState extends State<DogMapView> {
         ringWidth: pet ? 4 : 2,
         pixelRatio: ratio,
       );
-      if (!mounted || sync != _sync) return;
+      if (!_isOpen(c) || sync != _sync) return;
       _imageBytes[id] = bytes;
       await c.addImage('dog-$id', bytes);
+      if (!_isOpen(c) || sync != _sync) return;
     }
-    if (!mounted || sync != _sync) return;
     await c.setGeoJsonSource(_source, _features());
+    if (!_isOpen(c) || sync != _sync) return;
     await c.setGeoJsonSource(_areaSource, _areaFeatures());
   }
 
@@ -301,40 +320,40 @@ class _DogMapViewState extends State<DogMapView> {
     String layerId,
     Annotation? annotation,
   ) {
+    if (!mounted) return;
     if (layerId == _pinLayer && id.isNotEmpty) {
       widget.props.onPinTap(id);
     } else if (_clusterLayers.contains(layerId)) {
-      final c = _controller;
-      final zoom = c?.cameraPosition?.zoom ?? widget.props.startZoom;
-      unawaited(c?.animateCamera(
-          CameraUpdate.newLatLngZoom(at, math.min(zoom + 2, 18))));
+      final zoom = _controller?.cameraPosition?.zoom ?? widget.props.startZoom;
+      unawaited(
+          _moveTo(CameraUpdate.newLatLngZoom(at, math.min(zoom + 2, 18))));
     }
   }
 
   // Runs again after every style change (light/dark), which drops our layers
   // and images.
-  Future<void> _onStyleLoaded() async {
-    final c = _controller;
-    if (c == null || !mounted) return;
+  Future<void> _onStyleLoaded() => _calls(_addLayers);
+
+  Future<void> _addLayers(MapLibreMapController c) async {
     final t = context.snout;
     _styleReady = false;
     _imageBytes.clear();
     // The walk goes under the pins: a dotted ink line with paw stamps along
     // it, facing the way you walk.
-    await c.addImage(
-      'paw',
-      await renderPawStamp(
-        color: t.ink,
-        pixelRatio: MediaQuery.devicePixelRatioOf(context),
-      ),
+    final paw = await renderPawStamp(
+      color: t.ink,
+      pixelRatio: MediaQuery.devicePixelRatioOf(context),
     );
-    if (!mounted) return;
+    if (!_isOpen(c)) return;
+    await c.addImage('paw', paw);
+    if (!_isOpen(c)) return;
     // Under everything: "around here", 200 m round each pin. Faint, so a
     // street full of dogs stays readable; stronger for the open one.
     await c.addSource(
       _areaSource,
       GeojsonSourceProperties(data: _areaFeatures()),
     );
+    if (!_isOpen(c)) return;
     await c.addFillLayer(
       _areaSource,
       'pin-area-fill',
@@ -345,6 +364,7 @@ class _DogMapViewState extends State<DogMapView> {
       minzoom: 13.5,
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addLineLayer(
       _areaSource,
       'pin-area-line',
@@ -358,10 +378,12 @@ class _DogMapViewState extends State<DogMapView> {
       minzoom: 13.5,
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addSource(
       _walkSource,
       GeojsonSourceProperties(data: _walkFeatures()),
     );
+    if (!_isOpen(c)) return;
     await c.addLineLayer(
       _walkSource,
       'walk-trail',
@@ -376,6 +398,7 @@ class _DogMapViewState extends State<DogMapView> {
       filter: ['==', ['geometry-type'], 'LineString'],
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addSymbolLayer(
       _walkSource,
       'walk-paws',
@@ -392,6 +415,7 @@ class _DogMapViewState extends State<DogMapView> {
       filter: ['==', ['geometry-type'], 'LineString'],
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addSource(
       _source,
       GeojsonSourceProperties(
@@ -405,6 +429,7 @@ class _DogMapViewState extends State<DogMapView> {
         promoteId: 'dogId',
       ),
     );
+    if (!_isOpen(c)) return;
     const anchor = 'bottom';
     // The count sits on the frame's top right: the frame's centre is
     // kPinHeight - 23 above the tip.
@@ -424,6 +449,7 @@ class _DogMapViewState extends State<DogMapView> {
       ),
       filter: ['has', 'point_count'],
     );
+    if (!_isOpen(c)) return;
     await c.addCircleLayer(
       _source,
       'cluster-count',
@@ -437,6 +463,7 @@ class _DogMapViewState extends State<DogMapView> {
       ),
       filter: ['has', 'point_count'],
     );
+    if (!_isOpen(c)) return;
     await c.addSymbolLayer(
       _source,
       'cluster-count-text',
@@ -453,6 +480,7 @@ class _DogMapViewState extends State<DogMapView> {
       filter: ['has', 'point_count'],
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addSymbolLayer(
       _source,
       _pinLayer,
@@ -473,6 +501,7 @@ class _DogMapViewState extends State<DogMapView> {
       ),
       filter: ['!', ['has', 'point_count']],
     );
+    if (!_isOpen(c)) return;
     await c.addSymbolLayer(
       _source,
       'pins-name',
@@ -491,6 +520,7 @@ class _DogMapViewState extends State<DogMapView> {
       minzoom: 15,
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     // Each stop's number on its pin's top left, in highlighter.
     const stopBadge = [-15.0, -(kPinHeight - 23) - 14];
     await c.addCircleLayer(
@@ -507,6 +537,7 @@ class _DogMapViewState extends State<DogMapView> {
       filter: ['==', ['geometry-type'], 'Point'],
       enableInteraction: false,
     );
+    if (!_isOpen(c)) return;
     await c.addSymbolLayer(
       _walkSource,
       'walk-stop-n',
@@ -523,19 +554,20 @@ class _DogMapViewState extends State<DogMapView> {
       filter: ['==', ['geometry-type'], 'Point'],
       enableInteraction: false,
     );
-    if (!mounted) return;
+    if (!_isOpen(c)) return;
     _styleReady = true;
     widget.props.onReady();
     await _syncPins();
     await _reportViewport();
   }
 
-  Future<void> _reportViewport() async {
-    final c = _controller;
-    if (c == null || !_styleReady) return;
+  Future<void> _reportViewport() => _calls(_readViewport);
+
+  Future<void> _readViewport(MapLibreMapController c) async {
+    if (!_styleReady) return;
     final region = await c.getVisibleRegion();
+    if (!_isOpen(c)) return;
     final zoom = c.cameraPosition?.zoom ?? widget.props.startZoom;
-    if (!mounted) return;
     widget.props.onIdle((
       south: region.southwest.latitude,
       west: region.southwest.longitude,
@@ -547,10 +579,9 @@ class _DogMapViewState extends State<DogMapView> {
 
   Future<void> _backToMe() async {
     final me = _me;
-    final c = _controller;
-    if (me == null || c == null) return;
-    final zoom = math.max(c.cameraPosition?.zoom ?? 15, 15.0);
-    await c.animateCamera(CameraUpdate.newLatLngZoom(me, zoom));
+    if (me == null) return;
+    final zoom = math.max(_controller?.cameraPosition?.zoom ?? 15, 15.0);
+    await _moveTo(CameraUpdate.newLatLngZoom(me, zoom));
   }
 
   @override
@@ -568,6 +599,10 @@ class _DogMapViewState extends State<DogMapView> {
           onMapCreated: _onMapCreated,
           onStyleLoadedCallback: _onStyleLoaded,
           onCameraIdle: _reportViewport,
+          // Everything drawn is in our own layers. The plugin's unused
+          // annotation layers would be added in calls it doesn't guard, which
+          // fail uncaught when the map is closed meanwhile.
+          annotationOrder: const [],
           trackCameraPosition: true,
           // Drawn by MapLibre from the device; never stored, sent or logged.
           myLocationEnabled: true,

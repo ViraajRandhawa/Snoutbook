@@ -14,6 +14,7 @@ import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
+import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -121,6 +122,7 @@ ProviderScope _app(
   UserRepository? users,
   AgeConfirmationRepository? age,
   LinkOpener? opener,
+  String? policyDate,
 }) {
   return ProviderScope(
     overrides: [
@@ -135,6 +137,7 @@ ProviderScope _app(
         age ?? _FakeAgeRepository(),
       ),
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
+      if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider
           .overrideWithValue(FakeConfirmationRepository()),
@@ -218,6 +221,48 @@ void main() {
       expect(find.text('ADD DOG'), findsOneWidget);
     });
 
+    testWidgets('someone who accepts at the gate is not told of a change', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+          policyDate: '2026-12-05',
+        ),
+      );
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(find.text('ADD DOG'), findsOneWidget);
+      expect(find.text('Our Privacy Policy has changed'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(policySeenKey('u1')), '2026-12-05');
+    });
+
+    testWidgets('an account from before is told once, over the menu', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: me), policyDate: '2026-12-05'),
+      );
+      expect(find.text('Our Privacy Policy has changed'), findsOneWidget);
+
+      // Nothing is blocked while it shows.
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      expect(find.text('Our Privacy Policy has changed'), findsNothing);
+      expect(find.text('ADD DOG'), findsOneWidget);
+    });
+
     testWidgets('the gate links the terms and the privacy policy', (
       tester,
     ) async {
@@ -273,6 +318,20 @@ void main() {
       );
       await tester.pump();
     }
+
+    testWidgets('teaching is said to be off for one account on one phone', (
+      tester,
+    ) async {
+      await pumpApp(tester, _app(FakeAuthRepository(initialUser: me)));
+      await openSettings(tester);
+      expect(
+        find.textContaining(
+          'stays to teach Snoutbook unless you turn that off below, for this '
+          'account on this phone (Privacy Policy, sections 5 and 7).',
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('each row opens its page or mail', (tester) async {
       final opened = <Uri>[];

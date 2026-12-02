@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import '../location/photo_location.dart';
+import '../location/scan_place.dart';
 import 'image_capture.dart';
 import 'key_frame.dart';
 
@@ -76,17 +77,17 @@ final imageCaptureProvider = Provider<Future<Uint8List?> Function(ImageSource)>(
   (ref) => captureAndPrepare,
 );
 
-/// A gallery photo picked to scan, upload-ready, with the cell it was taken in.
-typedef ScanPhoto = ({Uint8List bytes, String? geohash});
+/// A gallery photo picked to scan, upload-ready, with where it was taken.
+typedef ScanPhoto = ({Uint8List bytes, ScanPlace? place});
 
 /// Picks a photo to scan from the library (ADR-0029): the same privacy-safe
-/// bytes as [captureAndPrepare], plus [photoGeohash] read from the original
+/// bytes as [captureAndPrepare], plus [photoPlace] read from the original
 /// first, the only moment the GPS is on the phone in reach.
 Future<ScanPhoto?> pickScanPhoto() async {
   final raw = await captureImage(ImageSource.gallery);
   if (raw == null) return null;
-  final cell = photoGeohash(raw);
-  return (bytes: await compute(normalizeImage, raw), geohash: cell);
+  final place = photoPlace(raw);
+  return (bytes: await compute(normalizeImage, raw), place: place);
 }
 
 /// The scan screen's gallery pick, injectable for widget tests (BUG-024).

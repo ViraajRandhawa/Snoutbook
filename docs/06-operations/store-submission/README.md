@@ -18,6 +18,7 @@ Assembled 2026-07-31. The [Release Checklist](../release-checklist.md) decides w
 | [owner-tasks.md](owner-tasks.md) | **What needs *you*** — the browser sessions, payments and decisions no session can do, each with the reason |
 | [prod-setup.md](prod-setup.md) | The production environment: what exists, the commands that built it, how to re-verify |
 | [listing-copy.md](listing-copy.md) | Names, descriptions, keywords, review notes, screenshot specs — every field within its character limit |
+| [pick-the-dog-copy-draft.md](pick-the-dog-copy-draft.md) | Draft wording for picks (listing, review notes, privacy, first-pick note); not live, waits on Q-006 |
 | [privacy-policy.md](privacy-policy.md) | Pointer: the policy and terms are `site/privacy.html` / `site/terms.html`, live at snoutbook.in. Both stores require the policy URL before submission |
 | [data-declarations.md](data-declarations.md) | Play Data Safety, Apple Privacy Nutrition Labels, content rating, permissions, export compliance |
 | [release-signing.md](release-signing.md) | Keystore location, signed-build commands, signature verification, iOS certificate situation |

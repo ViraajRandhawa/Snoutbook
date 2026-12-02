@@ -160,7 +160,7 @@ class _CommentTile extends ConsumerWidget {
   /// False while signed out: there is nobody to act as.
   final bool canAct;
 
-  String get _name => comment.authorName ?? 'A neighbour';
+  String get _name => comment.authorName ?? 'A neighbor';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

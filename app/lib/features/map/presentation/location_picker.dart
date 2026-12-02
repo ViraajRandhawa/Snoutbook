@@ -123,6 +123,7 @@ class LocationPicker extends ConsumerStatefulWidget {
     required this.kind,
     required this.onChanged,
     this.dogName,
+    this.verb = 'lives',
     this.initialAreaLabel = '',
     this.initialCity = '',
     this.initialCell,
@@ -137,6 +138,9 @@ class LocationPicker extends ConsumerStatefulWidget {
 
   /// For the hints ("where Fofo lives"); "the dog" if null or empty.
   final String? dogName;
+
+  /// What the dog does at the place: "where Fofo [verb]".
+  final String verb;
 
   final String initialAreaLabel;
   final String initialCity;
@@ -406,7 +410,7 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       PickStatus.searching => 'Looking for that place…',
       PickStatus.notFound =>
         'We couldn’t find that place. Move the map to put the pin where '
-            '$_name lives.',
+            '$_name ${widget.verb}.',
       PickStatus.found when !hasCity =>
         'Found it. Add the city too, so we know it’s the right one.',
       PickStatus.found => 'Found it. Move the map if the pin is off.',
@@ -416,10 +420,10 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
         'Pinned where you are. Move the map if the pin is off.',
       PickStatus.placed => 'Pin placed. Move the map to change it.',
       PickStatus.empty when _pinMode && zoomedOut =>
-        'Zoom in and move the map to where $_name lives.',
-      PickStatus.empty when _pinMode => 'Move the map to where $_name lives.',
+        'Zoom in and move the map to where $_name ${widget.verb}.',
+      PickStatus.empty when _pinMode => 'Move the map to where $_name ${widget.verb}.',
       PickStatus.empty when hasArea && !hasCity => 'Add the city too.',
-      PickStatus.empty => 'Type the area and city where $_name lives.',
+      PickStatus.empty => 'Type the area and city where $_name ${widget.verb}.',
     };
   }
 
@@ -524,7 +528,7 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
                     Positioned.fill(
                       child: Semantics(
                         label:
-                            'Map. Move it to put the pin where $_name lives.',
+                            'Map. Move it to put the pin where $_name ${widget.verb}.',
                         child: Builder(builder: (context) {
                           final props = PickerMapProps(
                             start: _start,
