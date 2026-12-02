@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from app.api.schemas import Quality
 from app.config import Settings
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord
+from app.pipeline.confirmations import ConfirmationRecord, learned_stamp, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 from app.search.sync import DogChange, PhotoChange, SyncStats
 
@@ -200,6 +200,16 @@ class FirebaseAdminStore:
         for snap in query.stream():
             yield snap.id, dog_meta_from_doc(snap.to_dict() or {})
 
+    def _pet_pins(self) -> Any:  # noqa: ANN401 — SDK Query
+        from google.cloud.firestore_v1 import FieldFilter
+
+        return self._db.collection("mapPins").where(filter=FieldFilter("kind", "==", "pet"))
+
+    def iter_pinned_pets(self) -> Iterable[str]:
+        """Pets whose "Show on map" is on (ADR-0038): ids only, no place."""
+        for snap in self._pet_pins().select(["kind"]).stream():
+            yield snap.id
+
     # -- scan confirmations (ADR-0036) ----------------------------------------
 
     def write_scan_receipt(
@@ -230,9 +240,10 @@ class FirebaseAdminStore:
         )
 
     def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
-        """Every approved "yes", without its crop (a rebuild fetches the few
-        it needs)."""
-        for snap in self._approved_yes().select(["dogId", "createdAt", "learned"]).stream():
+        """Every approved "yes" that may be learned, without its crop (a rebuild
+        fetches the few it needs)."""
+        fields = ["dogId", "createdAt", "reviewedAt", "learned", "pick", "trainingOk"]
+        for snap in self._approved_yes().select(fields).stream():
             record = _confirmation_record(snap.id, snap.to_dict() or {}, with_crop=False)
             if record is not None:
                 yield record
@@ -252,25 +263,34 @@ class FirebaseAdminStore:
         self, conf_id: str, learned: dict[str, Any]
     ) -> dict[str, Any] | None:
         """Write ``learned`` unless this model already has one: first writer
-        wins, a later one gets the stored value. None when the document is gone
-        or no longer an approved yes."""
+        wins, a later one gets the stored value. None when the document is gone,
+        no longer an approved yes, or may not be learned (ADR-0039/0040)."""
         from google.cloud import firestore as gcf
 
         ref = self._db.collection("scanConfirmations").document(conf_id)
-        stamp = "addedAt" if "vector" in learned else "at"
+        fields = [
+            "status",
+            "answer",
+            "createdAt",
+            "reviewedAt",
+            "learned",
+            "pick",
+            "trainingOk",
+        ]
 
         @gcf.transactional
         def run(transaction: Any) -> dict[str, Any] | None:  # noqa: ANN401
-            snap = ref.get(field_paths=["status", "answer", "learned"], transaction=transaction)
+            snap = ref.get(field_paths=fields, transaction=transaction)
             data = snap.to_dict() or {} if snap.exists else None
             if data is None or data.get("status") != "approved" or data.get("answer") != "yes":
+                return None
+            if not may_learn(data):
                 return None
             current = data.get("learned")
             if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
                 return current
-            transaction.update(
-                ref, {"learned": {**learned, stamp: self._firestore.SERVER_TIMESTAMP}}
-            )
+            stamp = learned_stamp(data, learned, self._firestore.SERVER_TIMESTAMP)
+            transaction.update(ref, {"learned": {**learned, **stamp}})
             return learned
 
         return run(self._db.transaction())
@@ -283,6 +303,7 @@ class FirebaseAdminStore:
         on_dogs: Callable[[list[DogChange]], None],
         stats: SyncStats | None = None,
         on_confirmations: Callable[[list[ConfirmationRecord]], None] | None = None,
+        on_pinned_pets: Callable[[set[str]], None] | None = None,
     ) -> _FirestoreWatch:
         """Listen to the active model's photo embeddings and to the dog documents
         (ADR-0032), calling back with plain change records.
@@ -313,10 +334,22 @@ class FirebaseAdminStore:
                     )
                 )
             )
+        # Pets with their pin on (ADR-0038). Every snapshot hands over the whole
+        # set, so even an empty first one says "loaded".
+        if on_pinned_pets is not None:
+            watches.append(self._pet_pins().on_snapshot(_pins_callback(on_pinned_pets, stats)))
         return _FirestoreWatch(*watches)
 
 
-_META_FIELDS = ("status", "archivedAt", "approxLocation", "breedLabel", "breedEstimate")
+_META_FIELDS = (
+    "status",
+    "archivedAt",
+    "approxLocation",
+    "breedLabel",
+    "breedEstimate",
+    "kind",
+    "registeredBy",
+)
 
 
 def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
@@ -333,7 +366,13 @@ def dog_meta_from_doc(data: dict[str, Any]) -> DogMeta:
         geohash=geohash if isinstance(geohash, str) and geohash else None,
         active=(status is None or status == "active") and data.get("archivedAt") is None,
         indie_or_mix=not data.get("breedLabel") and bool(estimate.get("indieOrMix")),
+        kind=_text(data.get("kind")),
+        registrant=_text(data.get("registeredBy")),
     )
+
+
+def _text(value: Any) -> str | None:  # noqa: ANN401 — a field of any type
+    return value if isinstance(value, str) and value else None
 
 
 def _breed_signal(dog: dict[str, Any]) -> list[BreedGuess]:
@@ -406,7 +445,7 @@ def _confirmation_record(
     conf_id: str, data: dict[str, Any], *, with_crop: bool
 ) -> ConfirmationRecord | None:
     dog_id = data.get("dogId")
-    if not isinstance(dog_id, str) or not dog_id:
+    if not isinstance(dog_id, str) or not dog_id or not may_learn(data):
         return None
     created = data.get("createdAt")
     learned = data.get("learned")
@@ -427,6 +466,26 @@ def _confirmation_change(change: Any) -> ConfirmationRecord:  # noqa: ANN401 —
         return ConfirmationRecord(doc.id, str(data.get("dogId", "")), 0.0, removed=True)
     record = _confirmation_record(doc.id, data, with_crop=True)
     return record or ConfirmationRecord(doc.id, "", 0.0, removed=True)
+
+
+def _pins_callback(
+    apply: Callable[[set[str]], None], stats: SyncStats | None
+) -> Callable[[Any, Any, Any], None]:
+    first = True
+
+    def callback(docs: Any, changes: Any, read_time: Any) -> None:  # noqa: ANN401 — SDK types
+        nonlocal first
+        try:
+            apply({doc.id for doc in docs})
+            if stats is not None:
+                if first:
+                    stats.record_initial_snapshot()
+                stats.record_snapshot(len(changes))
+            first = False
+        except Exception:  # an exception here would end the listener silently
+            logger.exception("pin listener callback failed")
+
+    return callback
 
 
 def _snapshot_callback(

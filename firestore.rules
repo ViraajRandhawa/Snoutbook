@@ -282,6 +282,15 @@ service cloud.firestore {
                       && 'crop' in request.resource.data
                       && validPhotoCrop(request.resource.data);
 
+        // Account deletion (ADR-0043): whoever uploaded a photo may take
+        // their own id off it, and nothing else. No rule reads uploadedBy
+        // to grant anything, so an empty one grants nobody anything.
+        allow update: if signedIn()
+                      && resource.data.uploadedBy == request.auth.uid
+                      && request.resource.data.uploadedBy == ''
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['uploadedBy']);
+
         // Registrant may remove a photo (retake from the profile's edit mode).
         allow delete: if signedIn()
                       && get(/databases/$(database)/documents/dogs/$(dogId))
@@ -581,8 +590,10 @@ service cloud.firestore {
       allow create, update: if false;
     }
     // "Could this be…?" offers: the service's own memory, nobody reads them.
+    // Account deletion (F-014) clears the person's own.
     match /pendingMeets/{uid} {
-      allow read, write: if false;
+      allow read, create, update: if false;
+      allow delete: if signedIn() && uid == request.auth.uid;
     }
 
     // --- Scan confirmations (ADR-0036) ---------------------------------
@@ -648,6 +659,8 @@ service cloud.firestore {
                && d.confirmerUid == request.auth.uid
                && r.uid == request.auth.uid
                && request.time < r.expireAt
+               // A pick scan (ADR-0038) is answered with a pick, not with this.
+               && !('area' in r)
                && d.dogId in r.rows
                && owner is string && owner.size() > 0
                && d.ownerUid == owner
@@ -663,8 +676,102 @@ service cloud.firestore {
                              : d.status == 'pending' && quotaTaken()));
       }
 
+      // A pick (ADR-0038): the answer to a pick=1 scan, which the service gave a
+      // receipt with the area's dogs (`area`), its own guess and its model. Counts
+      // only: which dogs were shown is never stored, it would place the person.
+      function pickKeys(answer) {
+        return answer == 'yes'
+          ? ['shownCount', 'pickedIndex', 'topShown', 'topDogId', 'topScore',
+             'modelId', 'appVersion']
+          : ['shownCount', 'topDogId', 'topScore', 'modelId', 'appVersion'];
+      }
+      function validPick(p, answer, r) {
+        return p is map
+               && p.keys().hasOnly(pickKeys(answer))
+               && p.keys().hasAll(pickKeys(answer))
+               && p.shownCount is int
+               && p.shownCount >= 0 && p.shownCount <= 7
+               && p.topDogId == r.topDogId
+               && p.topScore == r.topScore
+               && p.modelId == r.modelId
+               && p.appVersion is string && p.appVersion.size() <= 32;
+      }
+      // The scan block with the row's numbers; for a none they are null.
+      function pickScanOk(d, r, row) {
+        return d.scan is map
+               && d.scan.keys().hasOnly(['scanId', 'score', 'rank', 'breedAgreement',
+                                         'breedTop3', 'pipelineVersion'])
+               && d.scan.keys().hasAll(['scanId', 'score', 'rank', 'breedAgreement',
+                                        'breedTop3', 'pipelineVersion'])
+               && d.scan.scanId == confId
+               && d.scan.score == row.get('score', null)
+               && d.scan.rank == row.get('rank', null)
+               && d.scan.breedAgreement == row.get('breedAgreement', null)
+               && d.scan.breedTop3 == r.breedTop3
+               && d.scan.pipelineVersion == r.pipelineVersion;
+      }
+      function pickReceiptOk(d, r) {
+        return d.confirmerUid == request.auth.uid
+               && r.uid == request.auth.uid
+               && request.time < r.expireAt
+               && 'area' in r
+               && d.createdAt == request.time;
+      }
+      // Every picked dog waits for the admin, the person's own dog too.
+      function validYesPick(d, r, owner) {
+        return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
+                                 'crop', 'scan', 'pick', 'trainingOk', 'createdAt'])
+               // ADR-0039: the person's own opt-in to teaching, true or absent.
+               && (!('trainingOk' in d) || d.trainingOk == true)
+               && pickReceiptOk(d, r)
+               && (d.dogId in r.rows || d.dogId in r.area)
+               && owner is string && owner.size() > 0
+               && d.ownerUid == owner
+               && validPick(d.pick, 'yes', r)
+               && d.pick.shownCount >= 1
+               && d.pick.pickedIndex is int
+               && d.pick.pickedIndex >= 0
+               && d.pick.pickedIndex < d.pick.shownCount
+               && d.pick.topShown is bool
+               && pickScanOk(d, r, d.dogId in r.rows ? r.rows[d.dogId] : r.area[d.dogId])
+               && d.crop is bytes
+               && d.crop.size() <= 150000
+               // The photo of this scan. Checked now: the receipt is gone within a
+               // day or so, and the review can come later.
+               && hashing.sha256(d.crop).toHexString().lower() == r.cropSha256
+               && d.status == 'pending'
+               && quotaTaken();
+      }
+      // "None of these" names no dog and carries no photo; nobody reviews it.
+      function validNonePick(d, r) {
+        return d.keys().hasOnly(['confirmerUid', 'answer', 'status', 'scan', 'pick',
+                                 'createdAt'])
+               && pickReceiptOk(d, r)
+               && validPick(d.pick, 'none', r)
+               && pickScanOk(d, r, {})
+               && d.status == 'approved';
+      }
+      // After a none the person may register the dog: their own none is linked to
+      // their own new dog once, within a day.
+      function validNewDog() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.answer == 'none'
+               && before.confirmerUid == request.auth.uid
+               && !('newDogId' in before)
+               && after.diff(before).affectedKeys().hasOnly(['newDogId'])
+               && request.time < before.createdAt + duration.value(24, 'h')
+               && after.newDogId is string
+               && after.newDogId.size() > 0 && after.newDogId.size() <= 128
+               && exists(dogPath(after.newDogId))
+               && get(dogPath(after.newDogId)).data.get('registeredBy', '')
+                    == request.auth.uid;
+      }
+
       // pending -> approved | rejected, nothing else. A rejection removes the
-      // crop in the same write; an approval keeps it as it was.
+      // crop in the same write, and so does the approval of any answer without
+      // the opt-in (ADR-0039, ADR-0040: its crop was kept only to be checked).
+      // With the opt-in an approval keeps it as it was.
       function validReview() {
         let before = resource.data;
         let after = request.resource.data;
@@ -675,7 +782,7 @@ service cloud.firestore {
                && after.reviewedAt == request.time
                && after.diff(before).affectedKeys()
                     .hasOnly(['status', 'reviewedBy', 'reviewedAt', 'crop'])
-               && (after.status == 'rejected'
+               && (after.status == 'rejected' || before.get('trainingOk', false) != true
                      ? !('crop' in after)
                      : after.get('crop', null) == before.get('crop', null));
       }
@@ -683,6 +790,22 @@ service cloud.firestore {
       allow read: if signedIn()
                   && (resource.data.confirmerUid == request.auth.uid || isAdmin());
       allow create: if signedIn()
+                    && request.resource.data.get('answer', '') == 'none'
+                    && exists(receiptPath())
+                    && validNonePick(request.resource.data, get(receiptPath()).data);
+      allow create: if signedIn()
+                    && 'pick' in request.resource.data
+                    && request.resource.data.get('answer', '') == 'yes'
+                    && request.resource.data.dogId is string
+                    && request.resource.data.dogId.size() <= 128
+                    && exists(receiptPath())
+                    && exists(dogPath(request.resource.data.dogId))
+                    && validYesPick(
+                         request.resource.data,
+                         get(receiptPath()).data,
+                         get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
+      allow create: if signedIn()
+                    && !('pick' in request.resource.data)
                     && request.resource.data.dogId is string
                     && request.resource.data.dogId.size() <= 128
                     && exists(receiptPath())
@@ -691,7 +814,7 @@ service cloud.firestore {
                          request.resource.data,
                          get(receiptPath()).data,
                          get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
-      allow update: if signedIn() && validReview();
+      allow update: if signedIn() && (validReview() || validNewDog());
       // The confirmer (an owner removes their own learned photos) or the admin.
       allow delete: if signedIn()
                     && (resource.data.confirmerUid == request.auth.uid || isAdmin());

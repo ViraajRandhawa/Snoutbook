@@ -110,7 +110,7 @@ street dog,stray,community dog,rescue,animal,dog scan,neighbourhood,indie,pariah
 | Content rights | "No, it does not contain, show, or access third-party content" is **wrong**: map tiles come from OpenFreeMap/OpenStreetMap. Answer **Yes**, and that the app has the rights (ODbL attribution is shown on the map) |
 | Sign-in required | **No.** Every feature works after "Continue without an account" |
 
-`www.snoutbook.in` is the host Vercel serves (the bare domain redirects to it with a 308), so the URLs above are written with `www`. The site is deployed from `build/round5` and was READY on 2026-11-27.
+`www.snoutbook.in` is the host Vercel serves (the bare domain redirects to it with a 308), so the URLs above are written with `www`. The site is deployed from `build/round5` and was READY on 2026-12-01 at 14:36, with the privacy policy of 25 November 2026.
 
 ### App Review notes (App Review Information → Notes)
 

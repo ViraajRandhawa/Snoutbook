@@ -18,6 +18,11 @@ A ``mid`` camera scan ("Could this be…?") earns nothing by itself; the dogs it
 showed are remembered for ten minutes, and ``POST /v1/meets`` with one of them
 is the person saying "yes, that's them".
 
+A scan sent with ``pick=1`` (ADR-0038) never earns one by itself. The dogs the
+scan's id is remembered the same ten minutes (not its dogs: which dogs are around
+says where the person is), and ``POST /v1/meets`` counts only when that scan's pick
+is stored, names that dog and scored below a near copy. One meet per scan.
+
 A failure of any of this never fails the scan: the scan's answer is the
 product, the points are a bonus.
 """
@@ -85,6 +90,17 @@ def meet_after_scan(
     return None
 
 
+def offer_pick(board: Board, uid: str, result: AnalyzeResponse, source: str | None) -> None:
+    """Remember that this pick=1 scan may earn a meet. Never raises. No receipt, no
+    pick, so no points (ADR-0038)."""
+    if source == "gallery" or result.confirmation is None:
+        return
+    try:
+        board.offer(uid, [], result.confirmation.scan_id)
+    except Exception:  # noqa: BLE001 — the scan answers whatever the board does
+        logger.warning("pack board: pick not offered", exc_info=True)
+
+
 def add_after_index(board: Board, uid: str, dog_id: str) -> None:
     """A dog's checked photo is in search: count the add once. Never raises."""
     try:
@@ -97,15 +113,24 @@ def add_after_index(board: Board, uid: str, dog_id: str) -> None:
 async def confirm_meet(
     body: MeetRequest, pipeline: PipelineDep, board: BoardDep, uid: AuthedUid
 ) -> MeetResponse:
-    """ "Yes, that's them" on a "Could this be…?" result. Only a dog that scan
-    offered, within ten minutes, and never your own; anything else is simply no
-    meet (200 with ``meet: null``), the same answer as "met before"."""
-    if not board.was_offered(uid, body.dog_id):
+    """Confirm a dog: "Yes, that's them" on a "Could this be…?" result, or a stored
+    pick (ADR-0038). Only a dog that scan offered, within ten minutes, and never your
+    own; anything else is simply no meet (200 with ``meet: null``), the same answer
+    as "met before"."""
+    offer = board.find_offer(uid, body.dog_id)
+    if offer is None:
         return MeetResponse(meet=None)
     owner = pipeline.dog_registrant(body.dog_id)
     if owner is None or owner == uid:
         return MeetResponse(meet=None)
-    return MeetResponse(meet=_slip(board.record_meet(uid, body.dog_id, owner)))
+    if offer.scan_id is None:
+        return MeetResponse(meet=_slip(board.record_meet(uid, body.dog_id, owner)))
+    if not board.picked(uid, body.dog_id, offer.scan_id, NEAR_COPY):
+        return MeetResponse(meet=None)
+    meet = board.record_meet(uid, body.dog_id, owner, offer.scan_id)
+    if meet is not None:
+        board.close_offer(uid)  # one meet per scan, whatever is picked next
+    return MeetResponse(meet=_slip(meet))
 
 
 @router.put("/board/me", response_model=BoardMeResponse)

@@ -17,6 +17,7 @@ load=$(cut -d' ' -f1 /proc/loadavg)
 awk -v l="$load" 'BEGIN{exit !(l < 8)}' || { echo "load $load >= 8, not now" >&2; exit 1; }
 
 if [ "$BUILD" = 1 ]; then
+  python3 "$REPO/deploy/modal/check_cutoff.py"  # ADR-0040: no image with the cutoff unset
   sha=$(git -C "$REPO" rev-parse --short HEAD)
   [ -z "$(git -C "$REPO" status --porcelain ai-service)" ] || { echo "ai-service has uncommitted changes" >&2; exit 1; }
   proxy=()

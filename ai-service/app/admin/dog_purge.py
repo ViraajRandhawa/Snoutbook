@@ -13,7 +13,8 @@ Through the Admin SDK it deletes:
 - its pack-board records, ``meets`` of it and ``adds/{dogId}`` (ADR-0031); the
   points they earned fall away at the nightly recount,
 - every ``scanConfirmations`` of it, crops and learned vectors with them
-  (ADR-0036); the service's listener drops the learned photos,
+  (ADR-0036); the service's listener drops the learned photos. A "none of these"
+  that was linked to this dog (``newDogId``, ADR-0038) goes too,
 - and last the dog document itself.
 
 Reports are the exception (kept from ADR-0027). A comment with an *open* report
@@ -147,9 +148,25 @@ def erase_dog(
     board += (
         db.collection("scanConfirmations").where(filter=FieldFilter("dogId", "==", dog_id)).stream()
     )
+    board += (
+        db.collection("scanConfirmations")
+        .where(filter=FieldFilter("newDogId", "==", dog_id))
+        .stream()
+    )
     for b in board:
         writes.append(("delete", b.reference, None))
         outcome.deleted[b.reference.parent.id] += 1
+
+    # Other people's picks of other dogs stay, but their guess may have named this one.
+    gone = {b.reference.id for b in board}
+    for snap_ in (
+        db.collection("scanConfirmations")
+        .where(filter=FieldFilter("pick.topDogId", "==", dog_id))
+        .stream()
+    ):
+        if snap_.reference.id not in gone:
+            writes.append(("update", snap_.reference, {"pick.topDogId": None}))
+            outcome.deleted["pickGuesses"] += 1
 
     held, dog_reported = open_reports(db, dog_id)
     if dog_reported:

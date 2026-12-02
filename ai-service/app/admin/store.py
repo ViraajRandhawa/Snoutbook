@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from app.api.schemas import Quality
 from app.errors import NotFound
-from app.pipeline.confirmations import ConfirmationRecord
+from app.pipeline.confirmations import ConfirmationRecord, learned_stamp, may_learn
 from app.pipeline.ranking import BreedGuess, DogMeta
 
 
@@ -80,6 +80,12 @@ class InMemoryAdminStore:
     receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
     confirmations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+    # Pets whose pin is on (ADR-0038).
+    pinned_pets: set[str] = field(default_factory=set)
+
+    def iter_pinned_pets(self) -> Iterable[str]:
+        return list(self.pinned_pets)
+
     def write_scan_receipt(
         self, scan_id: str, receipt: dict[str, Any], *, timeout: float, ttl_hours: int
     ) -> None:
@@ -92,6 +98,8 @@ class InMemoryAdminStore:
 
     def iter_learned_confirmations(self) -> Iterable[ConfirmationRecord]:
         for conf_id, doc in self._approved_yes():
+            if not may_learn(doc):
+                continue
             yield ConfirmationRecord(
                 conf_id, doc["dogId"], float(doc.get("createdAt", 0.0)), doc.get("learned")
             )
@@ -108,10 +116,14 @@ class InMemoryAdminStore:
         doc = self.confirmations.get(conf_id)
         if doc is None or doc.get("status") != "approved" or doc.get("answer") != "yes":
             return None
+        if not may_learn(doc):
+            return None
         current = doc.get("learned")
         if isinstance(current, dict) and current.get("modelId") == learned.get("modelId"):
             return current
-        doc["learned"] = dict(learned)
+        # No server clock here, so no new stamp; a plain answer keeps its old one.
+        kept = {} if doc.get("trainingOk") is True else learned_stamp(doc, learned, None)
+        doc["learned"] = {**learned, **kept}
         return doc["learned"]
 
     def get_dog_registrant(self, dog_id: str) -> str | None:

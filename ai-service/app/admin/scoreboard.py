@@ -24,8 +24,11 @@ Records:
   request fail instead of counting twice.
 - ``adds/{dogId}``: ``{uid, dogId, at, week, day, counted}``. ``counted`` is false
   past the day's cap, so the cap survives a recount.
-- ``pendingMeets/{uid}``: ``{dogIds, at}``, the dogs a "Could this be…?" scan
-  offered; confirming one of them within 10 minutes is a meet.
+- ``pendingMeets/{uid}``: ``{dogIds, at, scanId?}``, the dogs a "Could this be…?"
+  scan offered; confirming one of them within 10 minutes is a meet. With ``scanId``
+  (a pick scan, ADR-0038) ``dogIds`` is empty (the dogs around would place the
+  person), only the dog of that scan's stored pick counts, and the meet keeps the
+  ``scanId`` so a pick that is later rejected takes it back.
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
   weekAdded, showName, name?, addDay, addDayCount, updatedAt}``. ``name`` is
   there only while the person has chosen to show it; otherwise the board says
@@ -74,6 +77,13 @@ class Meet:
     first: bool
 
 
+@dataclass(frozen=True)
+class Offer:
+    """Dogs a scan offered; ``scan_id`` only when the scan asks for a pick."""
+
+    scan_id: str | None = None
+
+
 def week_key(now: dt.datetime) -> str:
     """ISO week in India time, e.g. ``2026-W47``. Sorts as text."""
     iso = now.astimezone(IST).isocalendar()
@@ -112,7 +122,13 @@ def _data(ref: Any) -> dict[str, Any] | None:
 
 
 def record_meet(
-    db: Any, uid: str, dog_id: str, owner_uid: str | None, *, now: dt.datetime | None = None
+    db: Any,
+    uid: str,
+    dog_id: str,
+    owner_uid: str | None,
+    *,
+    scan_id: str | None = None,
+    now: dt.datetime | None = None,
 ) -> Meet | None:
     """A first meet of [dog_id] by [uid], or None if they had met it already.
 
@@ -131,9 +147,10 @@ def record_meet(
     points = MEET + (FIRST_MEET if first else 0)
 
     batch = db.batch()
-    batch.create(
-        meet, {"uid": uid, "dogId": dog_id, "at": now, "week": week_key(now), "first": first}
-    )
+    record = {"uid": uid, "dogId": dog_id, "at": now, "week": week_key(now), "first": first}
+    if scan_id is not None:
+        record["scanId"] = scan_id
+    batch.create(meet, record)
     mine = db.collection("scores").document(uid)
     batch.set(mine, bumped(_data(mine), now, points=points, met=1))
     if owner_uid:
@@ -175,23 +192,62 @@ def record_add(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
     return ADD if counted else 0
 
 
-def offer(db: Any, uid: str, dog_ids: list[str], *, now: dt.datetime | None = None) -> None:
-    """Remember the dogs a "Could this be…?" scan showed [uid]. 1 write."""
+def offer(
+    db: Any,
+    uid: str,
+    dog_ids: list[str],
+    scan_id: str | None = None,
+    *,
+    now: dt.datetime | None = None,
+) -> None:
+    """Remember the dogs a "Could this be…?" or pick scan offered [uid]. 1 write."""
     now = now or dt.datetime.now(dt.UTC)
+    pending: dict[str, Any] = {"dogIds": dog_ids, "at": now}
+    if scan_id is not None:
+        pending["scanId"] = scan_id
     batch = db.batch()
-    batch.set(db.collection("pendingMeets").document(uid), {"dogIds": dog_ids, "at": now})
+    batch.set(db.collection("pendingMeets").document(uid), pending)
     batch.commit()
 
 
-def was_offered(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> bool:
-    """Whether [dog_id] was among the dogs [uid]'s last such scan offered, and
-    that scan was less than ten minutes ago."""
+def close_offer(db: Any, uid: str) -> None:
+    """The offer is used up. 1 delete."""
+    batch = db.batch()
+    batch.delete(db.collection("pendingMeets").document(uid))
+    batch.commit()
+
+
+def picked(db: Any, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
+    """Whether [uid]'s stored pick of this scan is [dog_id], with a score under
+    [below] (ADR-0038). The rules let one be created only with the numbers of the
+    scan's own receipt, so the score is the service's. A dog without a score has no
+    photo in search and earns nothing. 1 read."""
+    doc = _data(db.collection("scanConfirmations").document(scan_id)) or {}
+    score = (doc.get("scan") or {}).get("score")
+    return (
+        isinstance(score, int | float)
+        and score < below
+        and (
+            doc.get("confirmerUid") == uid
+            and doc.get("dogId") == dog_id
+            and doc.get("answer") == "yes"
+            and isinstance(doc.get("pick"), dict)
+        )
+    )
+
+
+def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> Offer | None:
+    """[uid]'s last offer, when it was less than ten minutes ago and [dog_id] was
+    in it (a pick scan's names no dog: the stored pick does)."""
     now = now or dt.datetime.now(dt.UTC)
     pending = _data(db.collection("pendingMeets").document(uid)) or {}
     at = pending.get("at")
     if not isinstance(at, dt.datetime) or now - at > OFFER_TTL or at > now:
-        return False
-    return dog_id in (pending.get("dogIds") or [])
+        return None
+    scan_id = pending.get("scanId")
+    if scan_id is None and dog_id not in (pending.get("dogIds") or []):
+        return None
+    return Offer(scan_id=scan_id)
 
 
 def set_show_name(db: Any, uid: str, show: bool, *, now: dt.datetime | None = None) -> None:

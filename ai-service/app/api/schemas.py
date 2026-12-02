@@ -89,11 +89,41 @@ class Candidate(BaseModel):
     breed_agreement: float | None = Field(default=None, alias="breedAgreement")
 
 
+class AreaScore(BaseModel):
+    """One active dog of the scan's area (ADR-0038), shown or not. ``score`` is
+    its best raw cosine, with no show floor and no breed gate; absent when the dog
+    has no photo in search. Says nothing about where the dog is."""
+
+    model_config = _CAMEL
+
+    dog_id: str = Field(alias="dogId")
+    score: float | None = None
+    breed_agreement: float | None = Field(default=None, alias="breedAgreement")
+
+
+class TopGuess(BaseModel):
+    """The service's own guess for a pick (ADR-0038): the first candidate, else
+    the best-scored dog of the area, however low."""
+
+    model_config = _CAMEL
+
+    dog_id: str = Field(alias="dogId")
+    score: float
+
+
 class Match(BaseModel):
     """Match block: the service-owned band and <=3 best-first candidates."""
 
+    model_config = _CAMEL
+
     band: str  # high | mid | low — the service owns this (ADR-0010)
     candidates: list[Candidate] = Field(default_factory=list)
+    # Only for a scan sent with ``pick=1`` (ADR-0038). areaScores is absent when
+    # the scan carried no usable geohash and [] when nobody lives around; it is
+    # sorted by dogId, so its order says nothing. areaTruncated is true or absent.
+    area_scores: list[AreaScore] | None = Field(default=None, alias="areaScores")
+    area_truncated: bool | None = Field(default=None, alias="areaTruncated")
+    top: TopGuess | None = None
 
 
 class MeetSlip(BaseModel):
@@ -127,10 +157,13 @@ class AnalyzeResponse(BaseModel):
     breed: Breed | None = None
     match: Match
     pipeline_version: str = Field(alias="pipelineVersion")
+    # The embedding model behind every score above (pick=1 scans, ADR-0038).
+    model_id: str | None = Field(default=None, alias="modelId")
     # Present only when this scan earned a meet on the pack board (ADR-0031).
     meet: MeetSlip | None = None
-    # Present only when there are candidates and the scan's receipt was written
-    # (ADR-0036): the app may then ask "Is this <dog>?".
+    # Present only when there is something to confirm (a candidate, or an area dog
+    # or "none of these" on a pick=1 scan) and the scan's receipt was written
+    # (ADR-0036, ADR-0038).
     confirmation: Confirmation | None = None
 
 

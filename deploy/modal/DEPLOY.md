@@ -15,9 +15,11 @@ the card must not be charged. Three locks:
    2026-11: $0.0473/core/h, $0.008/GiB/h), so $30 covers ~250 warm hours a month.
 2. **`spend_guard`** (same app, hourly) reads this month's workspace billing summary and
    stops `snoutbook-ai` once `metered_cost` reaches $20 or `billed_cost` is above zero.
-   It fails closed: a summary it can't read, for any reason, counts as over the line. If
+   It fails closed: a summary it still can't read after five tries in the same run (at most
+   630 s) counts as over the line. If
    the stop itself fails, the run fails, so Modal emails the owner. Once stopped, the app
-   stays stopped (the guard goes with it) until someone redeploys. The guard uses the
+   stays stopped (the guard goes with it) until someone redeploys. `snoutbook-upkeep` is not
+   stopped: it deletes what the privacy policy says is deleted, for under a cent a month. The guard uses the
    Python SDK with a client built from the `snoutbook-guard` token
    (`modal.Client.from_credentials`), not the `modal` CLI: inside a container the CLI
    ignores `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` and acts as the container, which can't
@@ -40,8 +42,20 @@ confirmation learning switches are inputs of the run.
 By hand, from the repo root:
 
 ```bash
-modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_ai.py
+modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_upkeep.py \
+  && modal deploy deploy/modal/snoutbook_ai.py
 ```
+
+**Once, for the first deploy with [ADR-0040](../../docs/02-architecture/decisions/ADR-0040-answers-without-opt-in.md):**
+set `PLAIN_ANSWERS_CUTOFF` in `ai-service/app/pipeline/confirmations.py` and in
+`deploy/modal/expire_confirmations.py` (a test keeps them equal) to the current time (UTC),
+commit, and deploy that one commit to berry and Modal straight away
+([ADR-0041](../../docs/02-architecture/decisions/ADR-0041-cutoff-set-before-deploy.md)).
+Approve no answer until both run it: what an old scanner learns in between leaves search
+(nothing is deleted). Run `ai-service/scripts/count_answers.py` before and after. Set it
+once and never move it. `deploy/modal/check_cutoff.py` refuses a deploy while it is the
+placeholder or in the future; it runs in the workflow, in `modal deploy` and in berry's
+`install.sh`.
 
 The image is built from `ai-service/` (CPU torch, the same pinned requirements, weights
 baked in).
@@ -68,6 +82,28 @@ Secrets (already created; `--force` to replace):
   otherwise the guard fails closed and stops the app within the hour.
 - `snoutbook-resend`: `RESEND_API_KEY` (send-only, domain snoutbook.in), `MAIL_FROM`
   (noreply@snoutbook.in), `REPORTS_TO` (reports@snoutbook.in), for `report_alerts`.
+
+## If upkeep stops
+
+`snoutbook-upkeep` deletes scan receipts every six hours; the privacy policy says about a
+day. Modal emails the owner when a run fails. If it cannot run (the workspace's spend limit,
+a stopped app), run it by hand every day until it does, with a Firestore key for the project
+in `GOOGLE_APPLICATION_CREDENTIALS`, from `deploy/modal`:
+
+```bash
+python -c "import firebase_admin; from firebase_admin import firestore; \
+from expire_confirmations import expire_confirmations as run; \
+firebase_admin.initialize_app(options={'projectId': 'pawid-app-dev2'}); \
+run(firestore.client(), dry_run=False)"
+```
+
+## Account leftovers
+
+`account_leftovers` runs with the upkeep job (ADR-0043): `uploadedBy` on the photos of deleted
+accounts, reports past the policy's year, ids in settled reports. It only counts until
+`ACCOUNT_LEFTOVERS_LIVE = True`. Deploy, read the counts after the next run with
+`modal app logs snoutbook-upkeep`, flip it in a reviewed commit, then publish policy 13. Any
+number of "never settled" reports is worth a look before flipping: those would be deleted open.
 
 ## Report alerts
 

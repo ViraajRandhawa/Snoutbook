@@ -44,7 +44,9 @@ class WatchingStore(InMemoryAdminStore):
         on_dogs: Any,
         stats: Any,
         on_confirmations: Any = None,
+        on_pinned_pets: Any = None,
     ) -> FakeWatch:
+        self.on_pinned_pets = on_pinned_pets
         watch = FakeWatch()
         self.watches.append(watch)
         return watch

@@ -308,6 +308,13 @@ def test_soft_signals_still_decide_the_order() -> None:
     assert ranked[0].score == 0.78
 
 
+def test_a_dog_stored_indie_agrees_with_a_scan_that_reads_mixed() -> None:
+    assert breed_agreement([BreedGuess("mixed", 0.7)], [BreedGuess("indie", 0.9)]) == (
+        pytest.approx(0.7)
+    )
+    assert breed_agreement([BreedGuess("mixed", 0.7)], [BreedGuess("pug", 0.9)]) == 0.0
+
+
 def test_breed_signal_is_bounded_by_the_scan_s_own_confidence() -> None:
     """A registrant-confirmed label arrives at confidence 1.0, but agreement takes
     the `min` of the two sides — so an unsure scan still yields an unsure signal,

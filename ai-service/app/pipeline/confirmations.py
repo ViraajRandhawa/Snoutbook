@@ -7,6 +7,7 @@ the store owns Firestore; this module is the shared vocabulary between them.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import secrets
 import string
@@ -21,7 +22,7 @@ from app.pipeline.breed_labels import INDIE_LABEL, MIXED_LABEL
 if TYPE_CHECKING:
     from PIL.Image import Image
 
-    from app.api.schemas import Candidate
+    from app.api.schemas import AreaScore, Candidate
     from app.pipeline.ranking import BreedGuess, DogMeta
 
 # Gallery key of a learned photo: beside the registration photos' own ids, so
@@ -33,8 +34,58 @@ _OPEN = frozenset({INDIE_LABEL, MIXED_LABEL})
 _JPEG_QUALITIES = (85, 75, 65, 50, 35)
 
 
+# Answers without the opt-in stopped teaching here (ADR-0040): one approved and
+# learned before this moment stays in the gallery, none is added after it. SET AT
+# DEPLOY to a moment just before both backends get this code (deploy/modal/DEPLOY.md);
+# deploy/modal/check_cutoff.py refuses a deploy before that. The expiry job repeats it
+# (expire_confirmations.py; a test keeps the two equal).
+PLAIN_ANSWERS_CUTOFF = dt.datetime(2027, 1, 1, tzinfo=dt.UTC)
+
+
 def learned_key(conf_id: str) -> str:
     return LEARNED_PREFIX + conf_id
+
+
+def may_learn(data: dict[str, Any]) -> bool:
+    """Whether an approved "yes" may be a learned photo: with the person's own
+    opt-in (ADR-0039), or a plain "Is this <dog>?" answer that was approved and
+    learned before the cutoff (ADR-0040). Every reader uses this one test. Training
+    labels are stricter: ``trainingOk`` only."""
+    if data.get("trainingOk") is True:
+        return True
+    return "pick" not in data and _learned_before_cutoff(data)
+
+
+def _learned_before_cutoff(data: dict[str, Any]) -> bool:
+    """Server times only: ``reviewedAt`` (an owner's own yes has none, it was
+    approved when created) and ``learned.addedAt``. A time that isn't known doesn't
+    count against a photo already in the gallery."""
+    learned = data.get("learned")
+    if not isinstance(learned, dict) or not ("vector" in learned or "addedAt" in learned):
+        return False
+    approved = _seconds(data.get("reviewedAt"))
+    if approved is None:
+        approved = _seconds(data.get("createdAt"))
+    cutoff = PLAIN_ANSWERS_CUTOFF.timestamp()
+    times = (approved, _seconds(learned.get("addedAt")))
+    return all(t is None or t < cutoff for t in times)
+
+
+def _seconds(value: Any) -> float | None:  # noqa: ANN401 — a field of any type
+    if isinstance(value, dt.datetime):
+        return value.timestamp()
+    return float(value) if isinstance(value, int | float) else None
+
+
+def learned_stamp(data: dict[str, Any], learned: dict[str, Any], now: Any) -> dict[str, Any]:  # noqa: ANN401
+    """The time to write beside a new ``learned``: ``addedAt`` with a vector, ``at``
+    with a skip. A plain answer embedded again for a new model keeps the ``addedAt``
+    it had (or none): a new one would put it after the cutoff."""
+    if data.get("trainingOk") is True:
+        return {"addedAt" if "vector" in learned else "at": now}
+    current = data.get("learned")
+    added = current.get("addedAt") if isinstance(current, dict) else None
+    return {} if added is None else {"addedAt": added}
 
 
 def new_scan_id() -> str:
@@ -90,6 +141,12 @@ def receipt_rows(candidates: list[Candidate]) -> dict[str, dict[str, Any]]:
         c.dog_id: {"score": c.score, "rank": rank, "breedAgreement": c.breed_agreement}
         for rank, c in enumerate(candidates)
     }
+
+
+def receipt_area(area: list[AreaScore]) -> dict[str, dict[str, Any]]:
+    """Exactly the area rows a pick=1 response returns (ADR-0038); null where the
+    response leaves a number out."""
+    return {a.dog_id: {"score": a.score, "breedAgreement": a.breed_agreement} for a in area}
 
 
 def pack_vector(vector: Any) -> bytes:  # noqa: ANN401 — list or ndarray

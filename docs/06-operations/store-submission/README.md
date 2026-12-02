@@ -14,7 +14,7 @@ Assembled 2026-07-31. The [Release Checklist](../release-checklist.md) decides w
 | [app-store-1.0.md](app-store-1.0.md) | **iOS 1.0, now (2026-11-27)** — the review audit, the decisions, and the owner's steps in order. Start here for the App Store |
 | [app-store-runbook.md](app-store-runbook.md) | **The iOS sequence** — enrolment, signing, upload, TestFlight, review |
 | [testflight-ci.md](testflight-ci.md) | **iOS with no Mac** — API-created signing + GitHub macOS runner → TestFlight. Replaces runbook Phases 2.2 and 3 |
-| [site/](site/README.md) | The three public pages both stores require at a live URL — written, **not yet published** |
+| [site/](site/README.md) | Pointer: the public pages both stores require are live at <https://www.snoutbook.in> |
 | [owner-tasks.md](owner-tasks.md) | **What needs *you*** — the browser sessions, payments and decisions no session can do, each with the reason |
 | [prod-setup.md](prod-setup.md) | The production environment: what exists, the commands that built it, how to re-verify |
 | [listing-copy.md](listing-copy.md) | Names, descriptions, keywords, review notes, screenshot specs — every field within its character limit |

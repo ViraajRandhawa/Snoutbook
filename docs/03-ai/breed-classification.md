@@ -25,10 +25,10 @@ Per [ADR-0006](../02-architecture/decisions/ADR-0006-pretrained-models-only.md),
 raw class probs (120-way)
   → collapse to display space:  ~30 curated breedIds + "indie" + "mixed"
   → indie heuristic:
-      dingo/basenji/carolina-dog-family mass OR
-      flat distribution (top-1 < 0.35) OR
-      top-3 spanning ≥ 3 breed groups
+      dingo/basenji/carolina-dog-family mass
         ⇒ indieOrMix = true, label "indie" promoted to top
+      else flat distribution (top-1 < 0.35) OR top-3 spanning ≥ 3 breed groups
+        ⇒ indieOrMix = true, label "mixed" ("Mixed / unsure") promoted to top
   → output: top-3 {label, confidence} + indieOrMix flag
 ```
 

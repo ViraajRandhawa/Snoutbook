@@ -46,6 +46,7 @@ class Pipeline(Protocol):
         geohash: str | None,
         client_detection: ClientDetection | None = None,
         uid: str | None = None,
+        pick: bool = False,
     ) -> AnalyzeResponse: ...
 
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse: ...

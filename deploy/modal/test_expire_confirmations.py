@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import pathlib
+import re
 
-from expire_confirmations import DELETE_FIELD, PENDING_DAYS, RECEIPT_GRACE, expire_confirmations
+import pytest
+
+from expire_confirmations import (
+    DELETE_FIELD,
+    PENDING_DAYS,
+    PLAIN_ANSWERS_CUTOFF,
+    RECEIPT_GRACE,
+    YES_FIELDS,
+    expire_confirmations,
+)
 from test_purge_deleted import NOW, FakeCollection, FakeDB
 
 DAY = dt.timedelta(days=1)
@@ -63,7 +74,7 @@ def test_a_yes_whose_dog_lost_its_owner_is_deleted():
     assert left == ["a-no", "keep"]
 
 
-def test_the_orphan_scan_reads_two_fields_never_the_crops(monkeypatch):
+def test_the_scan_of_the_yeses_never_reads_the_crops(monkeypatch):
     selected: list[list[str]] = []
     original = FakeCollection.select
 
@@ -77,7 +88,8 @@ def test_the_orphan_scan_reads_two_fields_never_the_crops(monkeypatch):
     _conf(db, "keep", status="approved")
     _conf(db, "orphan", dog="gone-owner", status="approved")
     run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
-    assert selected == [["dogId", "ownerUid"], ["expireAt"]]  # receipts: no uid, no scores
+    assert selected == [["expireAt"], ["at"], YES_FIELDS]  # receipts: no uid, no scores
+    assert "crop" not in YES_FIELDS
     assert run.orphans_deleted == 1
     assert "scanConfirmations/keep" in db.docs
 
@@ -149,22 +161,100 @@ def test_dry_run_keeps_receipts_and_counts_them():
     assert "u-scanner" not in lines[-1]
 
 
-def test_receipts_share_the_runs_cap():
+def test_a_backlog_of_confirmations_never_holds_receipts_back():
     db = _db()
     db.put("dogs/gone-owner", status="active")
-    _conf(db, "orphan", dog="gone-owner", status="approved")
+    for i in range(3):
+        _conf(db, f"o{i}", dog="gone-owner", status="approved")
+        _receipt(db, f"r{i}", expires_in=-2 * DAY)
+    run = expire_confirmations(db, now=NOW, dry_run=False, max_docs=1, log=_quiet)
+    assert (run.orphans_deleted, run.receipts_deleted, run.more_remain) == (1, 3, True)
+    assert _receipts(db) == []
+
+
+def test_receipts_go_even_when_the_confirmations_step_fails(monkeypatch):
+    original = FakeCollection.stream
+
+    def stream(self):
+        if self.id == "scanConfirmations":
+            raise RuntimeError("missing index")
+        return original(self)
+
+    monkeypatch.setattr(FakeCollection, "stream", stream)
+    db = _db()
+    _receipt(db, "old", expires_in=-2 * DAY)
+    with pytest.raises(RuntimeError):
+        expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
+    assert "scanReceipts/old" not in db.docs
+
+
+def test_receipts_have_a_cap_of_their_own(monkeypatch):
+    monkeypatch.setattr("expire_confirmations.MAX_EXPIRED", 2)
+    db = _db()
     for i in range(3):
         _receipt(db, f"r{i}", expires_in=-2 * DAY)
-    run = expire_confirmations(db, now=NOW, dry_run=False, max_docs=2, log=_quiet)
-    assert (run.orphans_deleted, run.receipts_deleted, run.more_remain) == (1, 1, True)
-    assert len(_receipts(db)) == 2
+    run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
+    assert run.receipts_deleted == 2 and run.more_remain
 
 
-def test_a_full_run_leaves_receipts_for_tomorrow():
+def test_offers_older_than_an_hour_are_deleted():
     db = _db()
-    db.put("dogs/gone-owner", status="active")
-    _conf(db, "o1", dog="gone-owner", status="approved")
-    _receipt(db, "old", expires_in=-2 * DAY)
-    run = expire_confirmations(db, now=NOW, dry_run=False, max_docs=1, log=_quiet)
-    assert (run.orphans_deleted, run.receipts_deleted, run.more_remain) == (1, 0, True)
-    assert _receipts(db) == ["old"]
+    db.put("pendingMeets/u-old", dogIds=["d"], at=NOW - dt.timedelta(minutes=61), scanId="s")
+    db.put("pendingMeets/u-new", dogIds=["d"], at=NOW - dt.timedelta(minutes=9))
+    dry = expire_confirmations(db, now=NOW, dry_run=True, log=_quiet)
+    assert dry.offers_deleted == 1 and "pendingMeets/u-old" in db.docs
+    run = expire_confirmations(db, now=NOW, dry_run=False, log=_quiet)
+    assert run.offers_deleted == 1
+    assert "pendingMeets/u-old" not in db.docs and "pendingMeets/u-new" in db.docs
+
+
+# --- crops that teach nothing (ADR-0040) ------------------------------------
+
+
+def _at(db: FakeDB, conf_id: str, created: dt.datetime, **extra: object) -> None:
+    _conf(db, conf_id, status="approved")
+    db.docs[f"scanConfirmations/{conf_id}"].update(createdAt=created, **extra)
+
+
+def test_a_plain_yes_from_after_the_cutoff_loses_its_crop_once():
+    after = PLAIN_ANSWERS_CUTOFF + DAY
+    now = after + DAY
+    db = _db()
+    _at(db, "owner-yes", after)
+    _at(db, "at-cutoff", PLAIN_ANSWERS_CUTOFF)
+    _at(db, "before", PLAIN_ANSWERS_CUTOFF - dt.timedelta(seconds=1))
+    _at(db, "learned", after, learned={"vector": b"v", "modelId": "m"})
+    _at(db, "opted-in", after, pick={"shownCount": 1}, trainingOk=True)
+    _conf(db, "waiting")
+    db.docs["scanConfirmations/waiting"]["createdAt"] = after
+    run = expire_confirmations(db, now=now, dry_run=False, log=_quiet)
+    assert (run.crops_removed, run.rejected, run.orphans_deleted) == (2, 0, 0)
+    for conf_id in ("owner-yes", "at-cutoff"):
+        doc = db.docs[f"scanConfirmations/{conf_id}"]
+        assert doc["crop"] is DELETE_FIELD and doc["cropRemovedAt"] == now
+        assert doc["status"] == "approved"
+    for conf_id in ("before", "learned", "opted-in", "waiting"):
+        assert db.docs[f"scanConfirmations/{conf_id}"]["crop"] == b"jpeg"
+    again = expire_confirmations(db, now=now + DAY, dry_run=False, log=_quiet)
+    assert again.crops_removed == 0
+
+
+def test_the_guard_does_not_stop_the_expiry_job():
+    here = pathlib.Path(__file__).resolve().parent
+    names = {}
+    for name in ("snoutbook_ai.py", "snoutbook_upkeep.py"):
+        source = (here / name).read_text()
+        found = re.search(r'(?:^APP_NAME = |modal\.App\()"([a-z-]+)"', source, re.M)
+        assert found is not None
+        names[name] = found.group(1)
+    assert names["snoutbook_ai.py"] != names["snoutbook_upkeep.py"]
+    assert "def expire_confirmations" not in (here / "snoutbook_ai.py").read_text()
+
+
+def test_the_cutoff_is_the_services():
+    source = pathlib.Path(__file__).resolve().parents[2] / "ai-service/app/pipeline/confirmations.py"
+    line = re.search(r"^PLAIN_ANSWERS_CUTOFF = dt\.datetime\((.+), tzinfo=dt\.UTC\)$",
+                     source.read_text(), re.M)
+    assert line is not None
+    parts = [int(p) for p in line.group(1).split(",")]
+    assert dt.datetime(*parts, tzinfo=dt.timezone.utc) == PLAIN_ANSWERS_CUTOFF

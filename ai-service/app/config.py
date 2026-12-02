@@ -255,6 +255,11 @@ class Settings(BaseSettings):
     # write slower than this is abandoned and the scan answers without asking.
     receipt_timeout_seconds: float = 1.5
     receipt_ttl_hours: int = 24
+
+    # --- Picks (ADR-0038) ---
+    # Most dogs of the 9-cell area a pick=1 scan returns and lets the person pick.
+    # Over it, the scan's own cell comes first and the rest is cut at random.
+    area_cap: int = 200
     confirmation_crop_long_side: int = 512
     confirmation_crop_max_bytes: int = 140_000
     # LEARN_CONFIRMATIONS=off: no learned photo is loaded or embedded; matching
