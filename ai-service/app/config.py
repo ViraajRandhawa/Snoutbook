@@ -260,6 +260,10 @@ class Settings(BaseSettings):
     # Most dogs of the 9-cell area a pick=1 scan returns and lets the person pick.
     # Over it, the scan's own cell comes first and the rest is cut at random.
     area_cap: int = 200
+    # A pick=2 scan (ADR-0044) is not cut at random: the app ranks the area by
+    # distance itself, so every dog it may show has to be in the receipt. This
+    # only keeps one receipt well under Firestore's 1 MiB in a crowded city.
+    area_pick_cap: int = 3000
     confirmation_crop_long_side: int = 512
     confirmation_crop_max_bytes: int = 140_000
     # LEARN_CONFIRMATIONS=off: no learned photo is loaded or embedded; matching

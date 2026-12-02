@@ -49,6 +49,17 @@ class Pipeline(Protocol):
         pick: bool = False,
     ) -> AnalyzeResponse: ...
 
+    def analyze_area(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+        uid: str | None = None,
+    ) -> AnalyzeResponse:
+        """A pick=2 scan (ADR-0044): the dog checked and cropped, its area's dogs
+        on the receipt, no breed, no match, no score."""
+        ...
+
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse: ...
 
     def index_photo(self, dog_id: str, photo_id: str) -> IndexResponse: ...

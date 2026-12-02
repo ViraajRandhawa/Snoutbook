@@ -155,7 +155,8 @@ class AnalyzeResponse(BaseModel):
 
     detection: Detection
     breed: Breed | None = None
-    match: Match
+    # Absent only on a pick=2 scan (ADR-0044): no visual ranking, no breed.
+    match: Match | None = None
     pipeline_version: str = Field(alias="pipelineVersion")
     # The embedding model behind every score above (pick=1 scans, ADR-0038).
     model_id: str | None = Field(default=None, alias="modelId")

@@ -4,8 +4,9 @@ Contract: docs/02-architecture/api-spec.md#post-v1analyze. Multipart ``image``
 (JPEG <= 4 MB) + optional ``geohash`` soft signal, discarded after ranking (never
 stored by the service) + optional ``source`` (camera | gallery), which decides
 whether a confident match can be a meet on the pack board (``app/api/meets.py``,
-ADR-0031). ``response_model_exclude_none`` drops the breed block when
-the breed stage failed — an omitted estimate, never a faked one.
+ADR-0031) + optional ``pick``: ``1`` the area's dogs with their scores (ADR-0038),
+``2`` no ranking at all, only the checked crop and a receipt (ADR-0044).
+``response_model_exclude_none`` drops the breed block when the breed stage failed — an omitted estimate, never a faked one.
 """
 
 from __future__ import annotations
@@ -48,6 +49,12 @@ async def analyze(
 
     def scan() -> AnalyzeResponse:
         # uid: the scan receipt a confirmation is checked against (ADR-0036).
+        if pick == "2":
+            # No visual ranking at all (ADR-0044): the app shows the area's dogs by
+            # distance; the scan only checks the photo and gives the pick a receipt.
+            result = pipeline.analyze_area(data, geohash, detection, uid=uid)
+            offer_pick(board, uid, result, source)
+            return result
         if pick == "1":
             # The person picks the dog (ADR-0038): the area's dogs come back, and
             # no meet is written now, which would give the answer away.
