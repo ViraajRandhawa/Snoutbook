@@ -112,8 +112,8 @@ class _PickViewState extends ConsumerState<_PickView> {
             trainingOk: trainingOk);
         _recorded = true;
         _scanId = ticket.scanId;
-      } on FirebaseException catch (e)
-          when !kAiMatching && e.code == 'permission-denied') {
+      } on FirebaseException catch (e) {
+        if (kAiMatching || e.code != 'permission-denied') rethrow;
         // The service's view of the area can be a few minutes behind the
         // phone's: a dog just added or moved isn't in the receipt yet. Still
         // the person's answer, only not kept.
