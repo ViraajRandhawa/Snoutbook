@@ -614,16 +614,19 @@ void main() {
       expect(tester.widget<FilledButton>(next).onPressed, isNull,
           reason: 'where the dog lives is required');
       await livesIn(tester);
+      // Round 7: the map switch is its own card on this step.
+      final mapSwitch = find.byKey(const Key('register-map-switch'));
+      await tester.ensureVisible(mapSwitch);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(mapSwitch).value, isTrue,
+          reason: 'a street dog goes on the map by default');
       await tester.tap(next);
       await tester.pumpAndSettle();
 
       // S-07d: everything captured is on the summary.
       expect(find.text('Indiranagar, Bengaluru'), findsOneWidget);
       expect(find.text('Laddu'), findsOneWidget);
-      expect(
-          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-          isTrue,
-          reason: 'a street dog goes on the map by default');
+      expect(find.text('Shown'), findsOneWidget); // On the map
       expect(find.textContaining('Nose print'), findsNothing);
       // Two quick taps in one frame register one dog.
       await tester.tap(find.text('Register'));
@@ -664,26 +667,29 @@ void main() {
       await tester.tap(find.text('Pet'));
       await tester.pumpAndSettle();
       await livesIn(tester);
-      await tester.tap(next);
+      final mapSwitch = find.byKey(const Key('register-map-switch'));
+      await tester.ensureVisible(mapSwitch);
       await tester.pumpAndSettle();
 
-      bool on() =>
-          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value;
+      bool on() => tester.widget<Switch>(mapSwitch).value;
       expect(on(), isFalse, reason: 'a pet is off by default');
 
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(mapSwitch);
       await tester.pumpAndSettle();
       expect(find.text('Put your pet on the map?'), findsOneWidget);
       await tester.tap(find.text('Keep it off'));
       await tester.pumpAndSettle();
       expect(on(), isFalse);
 
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(mapSwitch);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show the area'));
       await tester.pumpAndSettle();
       expect(on(), isTrue);
 
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Shown'), findsOneWidget); // On the map
       await tester.tap(find.text('Register'));
       await tester.pumpAndSettle();
       final draft = repo.registered.single;

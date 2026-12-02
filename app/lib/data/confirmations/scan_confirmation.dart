@@ -449,7 +449,8 @@ Map<String, Object?> pickCreate({
       },
       'topDogId': top,
       'topScore': top == null ? null : offer.topScore,
-      'modelId': offer.modelId,
+      // Area picks (round 7) ran no model: null, as the receipt says.
+      'modelId': offer.modelId.isEmpty ? null : offer.modelId,
       'appVersion': kAppVersion,
     },
     'createdAt': createdAt,

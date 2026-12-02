@@ -129,6 +129,7 @@ void main() {
     bool camera = true,
     double textScale = 1,
     Future<MeetSlip?>? meet,
+    DogWeek? week,
     Future<SharedPreferences> Function()? store,
   }) async {
     tester.view
@@ -143,11 +144,14 @@ void main() {
             photo: _photo,
             result: ScanResult(outcome: ScanOutcome.noMatch, round: round),
             onReset: () {},
-            onConfirmMeet: camera
+            // Round 7: a camera pick is counted through onConfirmPick.
+            onConfirmPick: camera
                 ? (id) async {
                     met.add(id);
-                    if (meet != null) return meet;
-                    return MeetSlip(dogId: id, points: 10, first: false);
+                    final slip = meet != null
+                        ? await meet
+                        : MeetSlip(dogId: id, points: 10, first: false);
+                    return (meet: slip, dog: week);
                   }
                 : null,
           ),
@@ -257,7 +261,7 @@ void main() {
     await show(tester, _round());
     await pick(tester, 'Bruno', 'It’s Bruno');
     expect(met, ['b']);
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(find.textContaining('This pick was already saved'), findsOneWidget);
   });
 
@@ -291,7 +295,7 @@ void main() {
     await tester.pump(kMeetTimeout + const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(repo.picks, hasLength(1));
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(find.byType(MeetSlipCard), findsNothing);
 
     meet.complete(const MeetSlip(dogId: 'b', points: 10, first: false));
@@ -309,7 +313,7 @@ void main() {
     await tester.pump(kMeetTimeout + const Duration(seconds: 1));
     meet.completeError(StateError('offline'));
     await tester.pumpAndSettle();
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
   });
 
   for (final (what, now) in [
@@ -391,32 +395,35 @@ void main() {
     expect(prefill.source, isNull);
   });
 
-  testWidgets('the same dog: saved, met, and the reveal agrees',
+  testWidgets('the pick: saved, counted, and told by people, not the AI',
       (tester) async {
-    await show(tester, _round());
+    await show(tester, _round(),
+        week: const DogWeek(weekPickers: 3, firstThisWeek: false));
     await pick(tester, 'Bruno', 'It’s Bruno');
     expect(repo.picks.single, (dogId: 'b', scanId: 'scan1'));
     expect(met, ['b']);
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
-    expect(find.text('Same dog as Snoutbook: 1 of 1'), findsOneWidget);
+    expect(find.text('3 others picked Bruno this week.'), findsOneWidget);
+    expect(find.text('1 dog named'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
   });
 
-  testWidgets('another dog: the reveal names the guess', (tester) async {
-    repo.history.add(const PickRecord(dogId: 'b', topDogId: 'b'));
-    await show(tester, _round());
+  testWidgets('first to spot this week', (tester) async {
+    await show(tester, _round(),
+        week: const DogWeek(weekPickers: 0, firstThisWeek: true));
     await pick(tester, 'Sheru', 'It’s Sheru');
-    expect(repo.picks.single.dogId, 's');
     expect(met, ['s']);
-    expect(find.text('Snoutbook guessed Bruno.'), findsOneWidget);
-    expect(find.text('Same dog as Snoutbook: 1 of 2'), findsOneWidget);
+    expect(find.text('You’re the first to spot Sheru this week.'),
+        findsOneWidget);
   });
 
-  testWidgets('a streak is shown from two', (tester) async {
-    repo.history.add(const PickRecord(dogId: 'b', topDogId: 'b'));
+  testWidgets('the tally counts picks, and days in a row', (tester) async {
+    repo.history.add(PickRecord(
+        dogId: 'b',
+        topDogId: 'b',
+        at: DateTime.now().subtract(const Duration(days: 1))));
     await show(tester, _round());
     await pick(tester, 'Bruno', 'It’s Bruno');
-    expect(find.text('Same dog as Snoutbook: 2 of 2 · 2 in a row'),
-        findsOneWidget);
+    expect(find.text('2 dogs named · 2 days in a row'), findsOneWidget);
   });
 
   testWidgets('a gallery photo is picked but not met', (tester) async {
@@ -432,7 +439,7 @@ void main() {
     await pick(tester, 'Bruno', 'It’s Bruno');
     expect(met, isEmpty);
     expect(find.textContaining('isn’t saved'), findsOneWidget);
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
   });
 
   testWidgets('a failed save stays, says so, and records no meet',
@@ -456,7 +463,7 @@ void main() {
     await pick(tester, 'Bruno', 'It’s Bruno');
     expect(repo.picks, isEmpty);
     expect(met, isEmpty);
-    expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+    expect(find.textContaining('Snoutbook guessed'), findsNothing);
   });
 
   testWidgets('the first pick explains itself; cancelling saves nothing',
@@ -536,7 +543,7 @@ void main() {
     await pick(tester, 'None of these', 'It’s none of these');
     expect(repo.picks.single, (dogId: null, scanId: 'scan1'));
     expect(met, isEmpty);
-    expect(find.text('Snoutbook’s closest was Bruno.'), findsOneWidget);
+    expect(find.textContaining('closest'), findsNothing); // no AI lines
 
     await tester.tap(find.text('Register this dog'));
     await tester.pumpAndSettle();
@@ -574,7 +581,7 @@ void main() {
 
   group('teaching Snoutbook', () {
     bool checked(WidgetTester tester) =>
-        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value!;
+        tester.widget<Switch>(find.byType(Switch)).value;
 
     Future<bool?> stored() async =>
         (await SharedPreferences.getInstance()).getBool(trainingChoiceKey('me'));
@@ -590,14 +597,14 @@ void main() {
     testWidgets('unticked: remembered, and the pick works the same',
         (tester) async {
       await show(tester, _round());
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(checked(tester), isFalse);
       await pick(tester, 'Bruno', 'It’s Bruno');
       expect(repo.trainingOks, [false]);
       expect(await stored(), isFalse);
       expect(met, ['b']);
-      expect(find.text('Snoutbook guessed Bruno too.'), findsOneWidget);
+      expect(find.textContaining('Snoutbook guessed'), findsNothing);
     });
 
     testWidgets('an "off" from last time stays off', (tester) async {
@@ -613,7 +620,7 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {pickNoteSeenKey('me'): true, trainingChoiceKey('me'): false});
       await show(tester, _round());
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       await pick(tester, 'Bruno', 'It’s Bruno');
       expect(repo.trainingOks, [true]);
@@ -660,7 +667,7 @@ void main() {
         (tester) async {
       await show(tester, _round(), store: () async => throw StateError('disk'));
       expect(checked(tester), isFalse);
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(checked(tester), isFalse);
       expect(find.text('Couldn’t save that. It stays off.'), findsOneWidget);
@@ -679,7 +686,7 @@ void main() {
         return SharedPreferences.getInstance();
       });
       broken = true;
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(checked(tester), isFalse);
       expect(find.textContaining('off until you close'), findsOneWidget);
@@ -704,7 +711,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       await show(tester, _round());
       await pick(tester, 'Bruno', 'It’s Bruno');
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Yes, it’s Bruno'));
       await tester.pumpAndSettle();
@@ -714,7 +721,7 @@ void main() {
 
     testWidgets('not offered when nothing would be kept', (tester) async {
       await show(tester, _round(ticket: false));
-      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.byType(Switch), findsNothing);
     });
 
     testWidgets('"none" never carries it', (tester) async {
@@ -739,7 +746,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
       expect(await stored(), isFalse);

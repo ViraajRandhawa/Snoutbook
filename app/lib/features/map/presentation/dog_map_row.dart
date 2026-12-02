@@ -111,13 +111,13 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         header,
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Show on the map'),
-          subtitle: Text(mapShareHint(kind)),
-          isThreeLine: true,
+        const SizedBox(height: 6),
+        MapShowToggle(
+          kind: kind,
           value: shown,
-          onChanged: _busy || loading ? null : _toggle,
+          busy: _busy || loading,
+          onChanged: _toggle,
+          switchKey: const Key('dog-map-switch'),
         ),
         if (shown)
           Align(
