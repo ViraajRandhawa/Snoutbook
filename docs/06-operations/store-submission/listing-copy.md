@@ -22,7 +22,7 @@ Snoutbook
 Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — 2,583 used
+**Full description** (≤ 4000 chars) — 2,880 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
@@ -32,7 +32,8 @@ Add a dog once (a few photos, a name, where they hang around) and that dog now e
 
 WHAT YOU CAN DO
 
-• Scan a dog. Take a photo, or pick one from your library, and Snoutbook looks for the closest dog already added. When it isn't sure, it asks "Is it Bruno?" and lets you compare before you say yes.
+• Scan a dog. Take a photo, or pick one from your library, and Snoutbook shows you the dogs that live nearby. You say which one it is. Then see whether Snoutbook guessed the same dog.
+• Play along. Your picks are counted against Snoutbook's own guesses, with a streak for the dogs you both name. Pick "none of these" and you can add the dog.
 • Add a dog. A short guided flow: photos, a name, a pin on the map, and a rough breed guess you can change.
 • Find dogs on the map, and plan a walk past the ones near you.
 • Read a dog's page: their name, who added them, a breed guess, and practical DOs and DON'Ts with their sources, so you can see where the advice came from.
@@ -43,15 +44,15 @@ HOW HONEST IT IS
 
 Recognising one street dog from a photo is genuinely hard, and we would rather tell you that than pretend otherwise.
 
-• Snoutbook shows how sure it is. A strong match and "here's the closest dog we know, but we're not sure" look different, and you always know which one you're looking at.
+• You decide, not the app. Snoutbook never shows how sure it is before you pick, so its guess can't sway you.
 • It only recognises dogs that somebody has already added. A dog nobody has added can't be recognised, by us or by anyone.
 • It works best on clear, close photos in daylight, and worse on dark, distant or cluttered ones.
 
-Treat a match as a strong hint, not proof.
+Snoutbook's guess is a guess. The person who met the dog has the last word.
 
 YOUR PRIVACY
 
-• Your own location and where you've been are never saved. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on.
+• Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on.
 • Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
 • No ads, no trackers, no analytics. We do not sell your data.
@@ -128,16 +129,25 @@ TRYING THE MAIN FEATURE
 1. Open the Scan tab (the centre button).
 2. Use the camera on any dog, or tap the gallery button and pick a clear,
    close photo of a dog.
-3. Snoutbook shows the closest dog already added. If it is not sure, it asks
-   "Is it ...?" so you can compare. Because the dogs added so far are in
-   India, a dog near you will usually come back as "the closest we know,
-   but we're not sure". That is the designed, honest outcome.
-4. "Add dog" lets you register a dog yourself, from anywhere.
+3. Snoutbook shows up to six dogs that live near where the photo was
+   taken, plus "None of these". Pick one and it shows which dog Snoutbook
+   guessed. Because the dogs added so far are in India, a reviewer
+   elsewhere will usually see "No dogs on file here", "No dogs we can show
+   here" or only a few dogs. That is the designed outcome.
+4. "None of these" opens Add dog with the photo filled in. "Add dog" also
+   works from anywhere.
+If the phone has no location, the app asks where the dog was; this can be
+skipped.
 
 LOCATION
-Optional. Used to show dogs near you on the map and to place a dog's pin.
+Optional. Used to show dogs near you on the map, to place a dog's pin, and
+to offer nearby dogs after a scan. The distance is worked out on the phone;
+the service receives a rough area of about 5 km, which is not stored. To
+check the answer, a record of the scan is kept for 24 hours and deleted
+within about a day after that. It lists dogs of the area, so it shows
+roughly where the scan was made. No user can see it.
 A pin is saved to within about 40 m of the spot the user picks for the dog;
-the user's own location and movements are never stored. Declining location
+the user's exact location is never stored. Declining location
 leaves every feature working; the map then opens on a default area.
 
 USER CONTENT
