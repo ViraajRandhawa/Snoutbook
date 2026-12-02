@@ -15,6 +15,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/features/scan/application/area_round.dart';
 import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/application/scan_controller.dart';
 
@@ -81,6 +82,19 @@ class _Harness {
         pickRoundProvider.overrideWithValue((offer, place, known) async {
           rounds.add(place);
           return PickRound(offer: offer, options: const [], place: place);
+        }),
+        // Round 7 (AI_MATCHING off): the round is the area's dogs and the
+        // photo goes up under a label ticket. Waiting for the ticket here is
+        // what puts the upload in [sent].
+        areaRoundProvider.overrideWithValue((place, known, ticketLater) async {
+          rounds.add(place);
+          await ticketLater;
+          return PickRound(
+            offer: const PickOffer(area: {}, candidates: [], modelId: ''),
+            options: const [],
+            place: place,
+            ticketLater: ticketLater,
+          );
         }),
         aiClientProvider.overrideWithValue(
           AiClient(
@@ -307,11 +321,11 @@ void main() {
       expect(result?.round, isNotNull);
     });
 
-    test('a service that knows no picks makes no round', () async {
+    test('the round does not depend on the service knowing picks', () async {
       final h = _Harness(check);
       addTearDown(h.container.dispose);
-      expect((await h.scanAt())?.round, isNull);
-      expect(h.rounds, isEmpty);
+      expect((await h.scanAt())?.round, isNotNull);
+      expect(h.rounds, hasLength(1));
     });
   });
 
