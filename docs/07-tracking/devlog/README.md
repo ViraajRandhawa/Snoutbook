@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-02 | 011 | [Round 7, the app's part](2026-12-02-011-r7-app.md) | Scan without AI, quiz from people, Dogs near you, notifications, dog board, names, toggles, copy pass (PR #61). |
 | 2026-12-02 | 005 | [Round 6 deployed](2026-12-02-005-round6-deploys.md) | Site, berry and Modal AI, dev2 rules and indexes, TestFlight dispatched: times, IDs and rollbacks. |
 | 2026-12-02 | 004 | [The last two location texts, and the approved listing](2026-12-02-004-location-texts.md) | The listing and the site say what the approved iOS location string says; the approved listing and App Review notes are in `listing-copy.md` |
 | 2026-12-02 | 003 | [Round 6 merged into build/round6](2026-12-02-003-round6-merged.md) | PR #55 and #56 merged with the contract fixture test; the approved iOS location string; draft markers gone. |
