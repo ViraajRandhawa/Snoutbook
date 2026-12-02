@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-02 | **Round 6 approved** (Vortex, 08:40): the app texts in `review/app-copy-final.md` and the 34 policy changes; teaching on by default with one switch; the teaching choice stays per phone for 1.0. Merged into `build/round6`. | [devlog](devlog/2026-12-02-003-round6-merged.md) |
 | 2026-12-02 | A deleted account's uid is cleared from its photos and from settled reports; open reports keep it; reports go after 358 days (General, for the owner's review) | [ADR-0043](../02-architecture/decisions/ADR-0043-account-leftovers.md) |
 | 2026-12-01 | **Teaching from picks is on by default, with an opt-out** on the pick screen and in Settings (Vortex: otherwise no data). Supersedes "off by default" of 2026-11-30; turning it off covers later picks only | [ADR-0042](../02-architecture/decisions/ADR-0042-teaching-on-by-default.md) |
 | 2026-12-01 | The teaching cutoff is set just before the deploy, and a deploy with it unset or in the future is refused (General) | [ADR-0041](../02-architecture/decisions/ADR-0041-cutoff-set-before-deploy.md) |
