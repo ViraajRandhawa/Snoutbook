@@ -1,21 +1,30 @@
 part of 'scan_result_view.dart';
 
-/// "Which dog is this?" (ADR-0038): the dogs near the scan, with nothing to say
-/// which one Snoutbook would choose, and "None of these". Picking one shows
-/// what Snoutbook guessed; picking none starts Add dog with this photo.
+/// "Which dog is this?" (ADR-0038, round 7): the dogs that live around the
+/// scan, nearest first, and "None of these". Picking one shows what other
+/// people did with that dog this week; picking none starts Add dog with this
+/// photo. Nothing the AI computes is shown ([kAiMatching] is off).
 class _PickView extends ConsumerStatefulWidget {
   const _PickView({
     super.key,
     required this.photo,
     required this.round,
     required this.onReset,
-    this.onConfirmMeet,
+    this.onConfirmPick,
+    this.onChoosePlace,
   });
 
   final Uint8List photo;
   final PickRound round;
   final VoidCallback onReset;
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+
+  /// Counts a saved pick (`POST /v1/meets`). Null for a gallery photo: it
+  /// counts nothing.
+  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+
+  /// Scans the photo again at a spot the person puts on the map: offered when
+  /// nobody knows where the dog was.
+  final VoidCallback? onChoosePlace;
 
   @override
   ConsumerState<_PickView> createState() => _PickViewState();
@@ -48,30 +57,47 @@ class _PickViewState extends ConsumerState<_PickView> {
   bool _recorded = false;
   bool _quotaUsed = false;
 
+  /// The pick was made but could not be kept: no receipt to keep it under,
+  /// or the server's view of the area didn't have the dog yet.
+  bool _notSaved = false;
+
+  /// The receipt the pick was saved under.
+  String? _scanId;
+
   /// The pick was saved on an earlier try, with the photo allowed to teach.
   bool _taughtBefore = false;
   MeetSlip? _meet;
   PickTally? _tally;
+  PickStreak? _streak;
+  DogWeek? _week;
 
   List<Dog> get _options => _round.options;
-  ConfirmationTicket? get _ticket => _round.offer.ticket;
+
+  /// Whether a pick here can be kept at all, before the ticket is in.
+  bool get _canKeep =>
+      _round.offer.ticket != null || _round.ticketLater != null;
 
   Future<void> _confirm() async {
     final selected = _selected;
     if (selected == null || _busy) return;
     if (selected == _none) return _confirmNone();
     final me = ref.read(currentUserProvider);
-    final ticket = _ticket;
     final dog = _options[selected];
-    if (me == null || ticket == null) {
-      // Nothing to record it under: show the answer, no points.
-      setState(() => _answer = selected);
-      return;
-    }
     setState(() {
       _busy = true;
       _problem = null;
     });
+    final ticket = await _round.ticket();
+    if (!mounted) return;
+    if (me == null || ticket == null) {
+      // Nothing to record it under: show the answer, no points.
+      setState(() {
+        _busy = false;
+        _notSaved = me != null && _canKeep;
+        _answer = selected;
+      });
+      return;
+    }
     try {
       if (!await _noteAccepted(me.uid, dog.name) || !mounted) return;
       // Read after the note, where it can be turned off.
@@ -85,6 +111,15 @@ class _PickViewState extends ConsumerState<_PickView> {
             ticket: ticket,
             trainingOk: trainingOk);
         _recorded = true;
+        _scanId = ticket.scanId;
+      } on FirebaseException catch (e)
+          when !kAiMatching && e.code == 'permission-denied') {
+        // The service's view of the area can be a few minutes behind the
+        // phone's: a dog just added or moved isn't in the receipt yet. Still
+        // the person's answer, only not kept.
+        await _checkStillThere(dog);
+        if (!_options.any((d) => d.id == dog.id)) return;
+        _notSaved = true;
       } on QuotaUsedUp {
         _quotaUsed = true;
       } on AlreadyPicked catch (e) {
@@ -94,13 +129,14 @@ class _PickViewState extends ConsumerState<_PickView> {
         }
         // The same dog, saved on an earlier try.
         _recorded = true;
+        _scanId = ticket.scanId;
         _taughtBefore = e.trainingOk;
       }
       if (_recorded && mounted) {
         await _confirmMeet(dog.id);
         await _loadTally(repo, me.uid);
       }
-      _answer = selected;
+      _answer = _options.indexWhere((d) => d.id == dog.id);
     } on Object {
       _problem = 'Couldn’t save that. Try again.';
       if (mounted) await _checkStillThere(dog);
@@ -123,27 +159,40 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The pick is saved by now: a meet that fails costs only the points, and
   /// one that takes long is shown when it comes.
   Future<void> _confirmMeet(String dogId) async {
-    final confirm = widget.onConfirmMeet;
+    final confirm = widget.onConfirmPick;
     if (confirm == null) return;
+    void take(PickAnswer a) {
+      _meet = a.meet;
+      _week = a.dog;
+    }
+
     try {
-      final meet = confirm(dogId);
+      final answer = confirm(dogId);
       try {
-        _meet = await meet.timeout(kMeetTimeout);
+        take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {
-        meet.then((slip) {
-          if (mounted) setState(() => _meet = slip);
+        answer.then((a) {
+          if (mounted) setState(() => take(a));
         }).ignore();
       }
     } on Object {
       _meet = null;
+      _week = null;
     }
   }
 
   Future<void> _loadTally(ConfirmationRepository repo, String uid) async {
     try {
-      _tally = PickTally.of(await repo.myPicks(uid).timeout(kMeetTimeout));
+      final picks = await repo.myPicks(uid).timeout(kMeetTimeout);
+      if (kAiMatching) {
+        _tally = PickTally.of(picks);
+      } else {
+        _streak = PickStreak.of(picks, DateTime.now(),
+            more: picks.length >= kTallyPicks);
+      }
     } on Object {
       _tally = null;
+      _streak = null;
     }
   }
 
@@ -185,17 +234,20 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// Best effort: a person with a new dog is never held up by the record.
   Future<void> _recordNone() async {
     final me = ref.read(currentUserProvider);
-    final ticket = _ticket;
-    if (me == null || ticket == null || _recorded) return;
+    if (me == null || _recorded) return;
+    final ticket = await _round.ticket(wait: _noneTimeout);
+    if (ticket == null) return;
     try {
       await ref
           .read(confirmationRepositoryProvider)
           .pick(uid: me.uid, dog: null, round: _round, ticket: ticket)
           .timeout(_noneTimeout);
       _recorded = true;
+      _scanId = ticket.scanId;
     } on TimeoutException {
       // Queued: it goes up, and the link after it, when there is a connection.
       _recorded = true;
+      _scanId = ticket.scanId;
     } on Object {
       _recorded = false;
     }
@@ -250,7 +302,7 @@ class _PickViewState extends ConsumerState<_PickView> {
           : fine.fromPhone
               ? HomeSource.here
               : HomeSource.pin,
-      scanId: _recorded ? _ticket?.scanId : null,
+      scanId: _recorded ? _scanId : null,
     ));
     context.go('/register');
   }
@@ -305,7 +357,8 @@ class _PickViewState extends ConsumerState<_PickView> {
                     ),
                     const SizedBox(height: AppSpace.xs),
                     Text(
-                      'Pick the one you saw. Then see what Snoutbook guessed.',
+                      'These dogs live around here, nearest first. Pick the '
+                      'one you saw.',
                       style: theme.textTheme.bodyMedium
                           ?.copyWith(color: t.inkMuted),
                     ),
@@ -363,18 +416,10 @@ class _PickViewState extends ConsumerState<_PickView> {
                         ?.copyWith(color: t.redPencil),
                   ),
                 ),
-              if (_ticket != null && ref.watch(currentUserProvider) != null)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  dense: true,
-                  title: Text(kTrainingChoiceLabel,
-                      style: theme.textTheme.bodySmall),
-                  value: ref.watch(trainingChoiceProvider) ?? false,
-                  onChanged: _busy
-                      ? null
-                      : (on) => changeTrainingChoice(context, ref, on ?? false),
-                ),
+              if (_canKeep && ref.watch(currentUserProvider) != null) ...[
+                const TrainingChoiceSwitch(),
+                const SizedBox(height: AppSpace.s),
+              ],
               FilledButton(
                 onPressed: selected == null || _busy ? null : _confirm,
                 child: Text(switch (selected) {
@@ -429,6 +474,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     final offer = _round.offer;
     final same = offer.topDogId == dog.id;
     final big = theme.textTheme.displayLarge;
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted);
     return _Reveal(
       builder: (context, beat) => ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.l),
@@ -459,16 +505,34 @@ class _PickViewState extends ConsumerState<_PickView> {
           _Body(
             beat: beat,
             children: [
-              Text(
-                switch ((offer.topDogId, _round.topName)) {
-                  (null, _) => 'Snoutbook had no guess.',
-                  _ when same => 'Snoutbook guessed ${dog.name} too.',
-                  (_, final name?) => 'Snoutbook guessed $name.',
-                  _ => 'Snoutbook guessed another dog.',
-                },
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(color: same ? t.greenInk : t.ink),
-              ),
+              if (kAiMatching)
+                Text(
+                  switch ((offer.topDogId, _round.topName)) {
+                    (null, _) => 'Snoutbook had no guess.',
+                    _ when same => 'Snoutbook guessed ${dog.name} too.',
+                    (_, final name?) => 'Snoutbook guessed $name.',
+                    _ => 'Snoutbook guessed another dog.',
+                  },
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(color: same ? t.greenInk : t.ink),
+                ),
+              if (!kAiMatching && _week != null)
+                Text(
+                  weekLine(dog.name, _week!),
+                  style: theme.textTheme.titleMedium,
+                ),
+              if (_streak case final streak? when streak.picks > 0) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(streakLine(streak), style: muted),
+              ],
+              if (_notSaved) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'We couldn’t keep this pick, so it doesn’t count. '
+                  'Try scanning again in a few minutes.',
+                  style: muted,
+                ),
+              ],
               if (_tally case final tally? when tally.total > 0) ...[
                 const SizedBox(height: AppSpace.xs),
                 Text(
@@ -546,6 +610,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     final picked = _answer == _none;
     final unsure = !picked && !_round.nobodyHere;
     final name = _round.topName;
+    final noPlace = !picked && !kAiMatching && _round.place?.isExact != true;
     return _Reveal(
       builder: (context, beat) => ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.l),
@@ -565,9 +630,11 @@ class _PickViewState extends ConsumerState<_PickView> {
                 child: Text(
                   picked
                       ? 'A dog we don’t know yet'
-                      : unsure
-                          ? 'No dogs we can show here'
-                          : 'No dogs on file here',
+                      : noPlace
+                          ? 'Where did you see this dog?'
+                          : unsure
+                              ? 'No dogs we can show here'
+                              : 'No dogs on file here',
                   style: theme.textTheme.headlineMedium,
                 ),
               ),
@@ -580,7 +647,7 @@ class _PickViewState extends ConsumerState<_PickView> {
                 ),
                 const SizedBox(height: AppSpace.xs),
               ],
-              if (picked) ...[
+              if (picked && kAiMatching) ...[
                 Text(
                   name == null
                       ? 'Snoutbook had no guess either.'
@@ -590,7 +657,10 @@ class _PickViewState extends ConsumerState<_PickView> {
                 const SizedBox(height: AppSpace.xs),
               ],
               Text(
-                unsure
+                noPlace
+                    ? 'We show the dogs that live where you saw this one. '
+                        'Turn on location, or put the spot on the map.'
+                    : unsure
                     ? 'Some dogs may be registered around here that we can’t '
                         'show. Scan again, or register this dog if you’re '
                         'sure they’re new.'
@@ -600,7 +670,17 @@ class _PickViewState extends ConsumerState<_PickView> {
                     theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted),
               ),
               const SizedBox(height: AppSpace.m),
-              FilledButton.icon(
+              if (noPlace && widget.onChoosePlace != null) ...[
+                FilledButton.icon(
+                  onPressed: _busy ? null : widget.onChoosePlace,
+                  icon: Icon(PhosphorIcons.mapPin()),
+                  label: const Text('Put the spot on the map'),
+                ),
+                const SizedBox(height: AppSpace.s),
+              ],
+              (noPlace && widget.onChoosePlace != null
+                  ? OutlinedButton.icon
+                  : FilledButton.icon)(
                 onPressed: _busy ? null : _addDog,
                 icon: Icon(PhosphorIcons.heart()),
                 label: const Text('Register this dog'),
@@ -696,4 +776,20 @@ class PickNote extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "3 others picked Bruno this week": counted by people, never the AI.
+String weekLine(String name, DogWeek week) => switch (week) {
+      DogWeek(firstThisWeek: true) => 'You’re the first to spot $name this week.',
+      DogWeek(weekPickers: 1) => '1 other person picked $name this week.',
+      DogWeek(weekPickers: final n) when n > 1 =>
+        '$n others picked $name this week.',
+      _ => 'You’re the first to spot $name this week.',
+    };
+
+/// "12 dogs named · 3 days in a row".
+String streakLine(PickStreak s) {
+  final picks = '${s.picks}${s.more ? '+' : ''} '
+      '${s.picks == 1 && !s.more ? 'dog' : 'dogs'} named';
+  return s.days > 1 ? '$picks · ${s.days} days in a row' : picks;
 }
