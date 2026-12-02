@@ -175,7 +175,7 @@ Shots for 1.0, in order, each a real screen of the release build with real dogs:
 |---|---|---|
 | 1 | A dog's page with a good photo, name and the breed card | Every neighbourhood dog, a page of their own |
 | 2 | Scan, camera open on a dog | Point, scan, find out who they are |
-| 3 | Scan result asking "Is it …?" with the compare view | When it isn't sure, it asks |
+| 3 | Scan result: the dogs registered nearby, with the one you saw picked | You pick the dog you saw |
 | 4 | The map with several community dog pins | Find the dogs near you |
 | 5 | The dog walk across a few pins | Plan a walk past them |
 | 6 | Add dog, mid-flow | Add a dog in a minute |
