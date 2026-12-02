@@ -664,8 +664,8 @@ class _PickViewState extends ConsumerState<_PickView> {
                     ? 'Some dogs may be registered around here that we can’t '
                         'show. Scan again, or register this dog if you’re '
                         'sure they’re new.'
-                    : 'Register this dog so they’re recognised next time. '
-                        'Your photo is already added.',
+                    : 'Register this dog so people nearby can name them '
+                        'next time. Your photo is already added.',
                 style:
                     theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted),
               ),

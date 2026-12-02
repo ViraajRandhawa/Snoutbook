@@ -295,7 +295,7 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _LedgerLine('GONE AT ONCE',
-                'The profile, photos, comments and map pin. Scans never match it again.'),
+                'The profile, photos, comments and map pin. Scans never offer it again.'),
             const _LedgerLine('NO UNDO',
                 'To hide a dog for now, archive it instead.'),
             const SizedBox(height: AppSpace.m),
