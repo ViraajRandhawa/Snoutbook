@@ -11,6 +11,7 @@ import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/confirmations/presentation/sightings_review.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
+import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
@@ -65,7 +66,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           state.matchedLocation == '/' ||
           state.matchedLocation == '/confirm-age' ||
           state.matchedLocation == '/home') {
-        return '/scan';
+        // Round 7: Dogs near you is the first screen after sign-in.
+        return '/near';
       }
       return null;
     },
@@ -76,8 +78,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/signup',
         builder: (context, state) => const CreateAccountScreen(),
       ),
-      // The old tile home is gone; its links land on the scanner.
-      GoRoute(path: '/home', redirect: (context, state) => '/scan'),
+      // The old tile home is gone; its links land on Dogs near you (round 7).
+      GoRoute(path: '/home', redirect: (context, state) => '/near'),
       // Branch order is the menu order: see [ShellTab].
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -93,6 +95,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           StatefulShellBranch(
             routes: [
+              // The branch opens on its first route: the list.
+              GoRoute(
+                path: '/near',
+                builder: (context, state) => const NearYouScreen(),
+              ),
               GoRoute(
                 path: '/map',
                 builder: (context, state) => const MapScreen(),

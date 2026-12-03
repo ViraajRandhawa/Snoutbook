@@ -16,9 +16,22 @@ abstract class BoardRepository {
     BoardMetric metric, {
     required String week,
   });
+
+  /// The most scanned dogs (round 7). [ids] null: everywhere. Otherwise only
+  /// those dogs (an area's, from its pins), at most [maxAreaDogs] of them,
+  /// read by id and put in order here.
+  Future<List<DogScore>> topDogs(
+    BoardPeriod period, {
+    required String week,
+    List<String>? ids,
+  });
 }
 
 const boardSize = 50;
+
+/// An area board reads at most this many dogs' counters, nearest first
+/// (10 queries of 30).
+const maxAreaDogs = 300;
 
 class FirestoreBoardRepository implements BoardRepository {
   FirestoreBoardRepository(this._db);
@@ -58,6 +71,41 @@ class FirestoreBoardRepository implements BoardRepository {
       for (final d in snap.docs)
         BoardRow(uid: d.id, score: Score.fromMap(d.data())),
     ];
+  }
+
+  @override
+  Future<List<DogScore>> topDogs(
+    BoardPeriod period, {
+    required String week,
+    List<String>? ids,
+  }) async {
+    final scores = _db.collection('dogScores');
+    if (ids == null) {
+      Query<Map<String, dynamic>> q = scores;
+      // Composite index (weekKey, weekScans) is in firestore.indexes.json.
+      if (period == BoardPeriod.week) {
+        q = q.where('weekKey', isEqualTo: week).orderBy('weekScans', descending: true);
+      } else {
+        q = q.orderBy('scans', descending: true);
+      }
+      final snap = await q.limit(boardSize).get();
+      return rankDogs(
+          [for (final d in snap.docs) DogScore.fromMap(d.id, d.data())],
+          period,
+          week);
+    }
+    final wanted = ids.take(maxAreaDogs).toList();
+    final snaps = await Future.wait([
+      for (var i = 0; i < wanted.length; i += 30)
+        scores
+            .where(FieldPath.documentId,
+                whereIn: wanted.sublist(i, (i + 30).clamp(0, wanted.length)))
+            .get(),
+    ]);
+    return rankDogs([
+      for (final snap in snaps)
+        for (final d in snap.docs) DogScore.fromMap(d.id, d.data()),
+    ], period, week);
   }
 }
 

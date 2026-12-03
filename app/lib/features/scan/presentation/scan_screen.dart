@@ -106,6 +106,20 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<ScanPlace?> _askPlace() async =>
       mounted ? askScanPlace(context) : null;
 
+  /// Nobody knew where the dog was: the person puts the spot on the map and
+  /// the photo is scanned again there.
+  Future<void> _choosePlace() async {
+    final photo = _photo;
+    if (photo == null) return;
+    final place = await _askPlace();
+    if (place == null || !mounted) return;
+    await _scan(photo, (
+      place: place,
+      askLocation: false,
+      source: _where.source,
+    ));
+  }
+
   /// The phone said "no dog" but the person disagrees: ask the AI service.
   Future<void> _checkAnyway() async {
     final photo = _photo;
@@ -179,6 +193,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                         onConfirmMeet: _where.source == ScanSource.camera
                             ? ref.read(aiClientProvider).confirmMeet
                             : null,
+                        onConfirmPick: _where.source == ScanSource.camera
+                            ? ref.read(aiClientProvider).confirmPick
+                            : null,
+                        onChoosePlace: _choosePlace,
                       ),
               ),
             ],
@@ -196,6 +214,8 @@ class _ScanBody extends StatelessWidget {
     required this.onReset,
     required this.onCheckAnyway,
     this.onConfirmMeet,
+    this.onConfirmPick,
+    this.onChoosePlace,
   });
 
   final Uint8List photo;
@@ -203,6 +223,8 @@ class _ScanBody extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onCheckAnyway;
   final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final VoidCallback? onChoosePlace;
 
   @override
   Widget build(BuildContext context) {
@@ -223,6 +245,8 @@ class _ScanBody extends StatelessWidget {
               result: result,
               onReset: onReset,
               onConfirmMeet: onConfirmMeet,
+              onConfirmPick: onConfirmPick,
+              onChoosePlace: onChoosePlace,
               // The phone's own check can miss a dog the service would find
               // (ADR-0025), so its "no" can be overruled.
               rejectedAction: result.checkedOnDevice

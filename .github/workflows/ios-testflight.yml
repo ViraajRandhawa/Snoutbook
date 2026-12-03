@@ -212,6 +212,10 @@ jobs:
           # button fails at runtime and App Review rejects under 4.8.
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.developer.applesignin" \
             || { echo "::error::Sign in with Apple entitlement missing from the signed app"; exit 1; }
+          # Push (round 7): FCM reaches iOS through APNs only with this entitlement,
+          # and the App Store profile must carry the same value.
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 "aps-environment" | grep -q "production" \
+            || { echo "::error::aps-environment=production missing from the signed app"; exit 1; }
           # Guards BUG-003: a missing Google redirect scheme is a native fatalError at sign-in.
           plutil -p "$plist" | grep -q "app-1-91690328901-ios-e8434abbe97757c6c4d42c" \
             || { echo "::error::prod Google sign-in URL scheme missing"; exit 1; }

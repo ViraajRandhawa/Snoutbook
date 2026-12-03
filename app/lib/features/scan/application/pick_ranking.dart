@@ -12,6 +12,10 @@ const kMaxPickOptions = 6;
 /// A dog whose pin is farther than this is not offered by location.
 const kPickRadiusMetres = 2000.0;
 
+/// Round 7 ([PickInputs.areaMode]): a dog anywhere in the nine ~4.9 km cells
+/// around the place may be offered, so distance is valued out to this far.
+const kAreaRadiusMetres = 15000.0;
+
 /// What an owner's own pet without a pin is ranked as: it has no place to
 /// measure, but it is theirs, and they are often the one scanning it.
 const _ownUnpinnedMetres = 250.0;
@@ -41,7 +45,15 @@ class PickInputs {
     this.accuracyMetres = 0,
     this.pins = const [],
     this.metAt = const {},
+    this.areaMode = false,
   });
+
+  /// Round 7, no AI: every dog of the area may be offered however far it is,
+  /// and the options are shown nearest first. The service's numbers (null
+  /// here anyway) play no part.
+  final bool areaMode;
+
+  double get radiusMetres => areaMode ? kAreaRadiusMetres : kPickRadiusMetres;
 
   /// The dogs this phone can show, by id. Anything missing is never offered.
   final Map<String, Dog> dogs;
@@ -88,9 +100,11 @@ List<Dog> rankPickOptions(PickInputs i) {
       if (!pin.isShownAt(i.now)) continue;
       pinned.add(pin.dogId);
       final metres = _metresToCell(pin.cell, here, i.accuracyMetres);
-      if (metres > kPickRadiusMetres) continue;
+      if (metres > i.radiusMetres) continue;
       final dog = _offerable(i, pin.dogId);
-      if (dog != null) ranked.add((dog: dog, value: _value(i, dog, metres)));
+      if (dog != null) {
+        ranked.add((dog: dog, value: _value(i, dog, metres, pin.seenAt)));
+      }
     }
     for (final id in i.areaScores.keys) {
       if (pinned.contains(id)) continue;
@@ -100,7 +114,7 @@ List<Dog> rankPickOptions(PickInputs i) {
       final area = dog.approxGeohash;
       if (area == null || area.isEmpty) continue;
       final metres = _metresToCell(area, here, i.accuracyMetres);
-      if (metres > kPickRadiusMetres) continue;
+      if (metres > i.radiusMetres) continue;
       ranked.add((
         dog: dog,
         value: _value(i, dog, math.max(_ownUnpinnedMetres, metres)),
@@ -110,6 +124,12 @@ List<Dog> rankPickOptions(PickInputs i) {
       final byValue = b.value.compareTo(a.value);
       return byValue != 0 ? byValue : a.dog.id.compareTo(b.dog.id);
     });
+  }
+
+  if (i.areaMode) {
+    // Nothing but distance and the person's own history put these in order,
+    // so the order may show: nearest first.
+    return [for (final r in ranked.take(kMaxPickOptions)) r.dog];
   }
 
   if (here == null) {
@@ -171,7 +191,12 @@ Dog? _offerable(PickInputs i, String id) {
 
 /// Distance to the nearest place the pin could mean: older pins are whole
 /// cells up to a kilometre wide, and a vague fix could be anywhere around it.
-double _metresToCell(String geohash, WalkPoint here, double accuracy) {
+double _metresToCell(String geohash, WalkPoint here, double accuracy) =>
+    metresToGeohash(geohash, here, accuracy);
+
+/// Metres from [here] to the nearest point of the cell [geohash], less
+/// [accuracy]: never below 0.
+double metresToGeohash(String geohash, WalkPoint here, [double accuracy = 0]) {
   final cell = decodeGeohash(geohash);
   final lat = here.lat.clamp(cell.south, cell.north);
   final lon = here.lon.clamp(cell.west, cell.east);
@@ -179,10 +204,10 @@ double _metresToCell(String geohash, WalkPoint here, double accuracy) {
   return math.max(0, metres - math.max(0, accuracy));
 }
 
-double _value(PickInputs i, Dog dog, double metres) {
+double _value(PickInputs i, Dog dog, double metres, [DateTime? seenAt]) {
   // 1 at the pin, 0.6 at 200 m, 0.2 at 1 km, 0 at the edge of the radius.
   final distance = 1 -
-      math.log(1 + metres / 50) / math.log(1 + kPickRadiusMetres / 50);
+      math.log(1 + metres / 50) / math.log(1 + i.radiusMetres / 50);
   var value = math.max(0.0, distance);
 
   final visual = i.areaScores[dog.id] ??
@@ -204,6 +229,10 @@ double _value(PickInputs i, Dog dog, double metres) {
   }
   if (met != null && i.now.difference(met) <= _recentMeet) {
     value += _recentWeight;
+  }
+  // Round 7: a pin placed or moved lately is a dog that is about.
+  if (i.areaMode && seenAt != null && i.now.difference(seenAt) <= _recentMeet) {
+    value += _recentWeight / 2;
   }
   return value;
 }

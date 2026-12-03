@@ -9,6 +9,7 @@ import '../../../core/location/scan_place.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
+import 'area_round.dart';
 import 'pick_round.dart';
 
 /// The scan flow's state machine: `idle → analyzing → result` expressed as an
@@ -80,6 +81,21 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
       final dogs = await repo.watchDogs().first;
+      if (!kAiMatching) {
+        // Round 7: the person picks from the dogs around; the service only
+        // keeps the crop under a receipt, so the pick can teach it later.
+        // Nothing it computes reaches the screen, and the round doesn't wait
+        // for it.
+        final ticket = ref.read(aiClientProvider).labelTicket(
+              photo: upload,
+              geohash: where?.geohash,
+              clientDetection: clientDetection,
+              source: source,
+            );
+        final round = await ref.read(areaRoundProvider)(where, dogs, ticket);
+        if (run != _run) return null;
+        return ScanResult(outcome: ScanOutcome.noMatch, round: round);
+      }
       final result = await ref.read(aiClientProvider).identify(
             photo: upload,
             candidates: dogs,

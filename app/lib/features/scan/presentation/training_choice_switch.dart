@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/toggle_row.dart';
 import '../application/training_choice.dart';
 
 /// What the choice is called everywhere, the Privacy Policy included.
@@ -18,23 +19,21 @@ Future<void> changeTrainingChoice(
   ));
 }
 
-/// The choice as a switch, in Settings and in the first-pick note.
+/// The choice as a switch: in Settings, on the pick screen, and in the
+/// first-pick note. It holds for this account on this phone, from now on.
 class TrainingChoiceSwitch extends ConsumerWidget {
   const TrainingChoiceSwitch({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final on = ref.watch(trainingChoiceProvider) ?? false;
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text(kTrainingChoiceLabel),
-      subtitle: Text(on
-          ? 'On for this account on this phone: photos you pick a dog for '
-              'from now on may be used'
-          : 'Off for this account on this phone: photos you pick a dog for '
-              'from now on are not used'),
+    return ToggleRow(
+      switchKey: const Key('training-choice'),
+      label: kTrainingChoiceLabel,
       value: on,
       onChanged: (on) => changeTrainingChoice(context, ref, on),
+      onText: 'On: photos you pick a dog for may teach it',
+      offText: 'Off: photos you pick a dog for are not used',
     );
   }
 }

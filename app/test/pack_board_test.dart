@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +9,7 @@ import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/board/pack_board.dart';
+import 'package:pawid/features/board/application/area_dogs.dart';
 import 'package:pawid/features/board/presentation/pack_board_section.dart';
 
 import 'fakes/fake_board_repository.dart';
@@ -35,7 +34,6 @@ Score _s({
       weekPoints: weekPoints ?? points,
       weekMet: met,
       weekAdded: added,
-      showName: name != null,
       name: name,
     );
 
@@ -52,10 +50,12 @@ Widget _app(
   FakeBoardRepository board, {
   http.Client? client,
   double textScale = 1.0,
+  List<String>? areaIds,
 }) =>
     ProviderScope(
       overrides: [
         boardRepositoryProvider.overrideWithValue(board),
+        areaDogIdsProvider.overrideWith((_) async => areaIds),
         aiClientProvider.overrideWithValue(AiClient(
           client ?? MockClient((_) async => throw Exception('no network')),
           const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
@@ -116,9 +116,11 @@ void main() {
     });
 
     test('a score reads its name only when there is one', () {
-      final s = Score.fromMap({'points': 5, 'showName': true, 'name': '  '});
+      final s = Score.fromMap({'points': 5, 'name': '  '});
       expect(s.name, isNull);
       expect(s.points, 5);
+      expect(s.hadHiddenName, isFalse);
+      expect(Score.fromMap({'hadHiddenName': true}).hadHiddenName, isTrue);
     });
   });
 
@@ -133,7 +135,7 @@ void main() {
       expect(find.text('23 dogs met · 6 added · 88 to Ranger'), findsOneWidget);
     });
 
-    testWidgets('this week by points is the default, names hidden by default',
+    testWidgets('this week by points is the default, a score without a name',
         (tester) async {
       await tester.pumpWidget(_app(_board));
       await tester.pumpAndSettle();
@@ -143,7 +145,8 @@ void main() {
       expect(find.text('TOP DOG'), findsOneWidget);
       expect(find.text('You'), findsOneWidget);
       expect(find.text('74 PTS'), findsOneWidget);
-      expect(find.text('a neighbor'), findsOneWidget);
+      expect(find.text('Someone'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing); // no hide-my-name option
       // Last written weeks ago: not on this week's board.
       expect(find.text('900 PTS'), findsNothing);
       expect(
@@ -175,29 +178,6 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('the name switch asks the service', (tester) async {
-      final sent = <String>[];
-      final client = MockClient((r) async {
-        sent.add('${r.method} ${r.url.path} ${r.body}');
-        return http.Response(jsonEncode({'showName': true}), 200);
-      });
-      await tester.pumpWidget(_app(_board, client: client));
-      await tester.pumpAndSettle();
-      expect(find.text('Off: you’re listed as “a neighbor”'), findsOneWidget);
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      expect(sent, ['PUT /v1/board/me {"showName":true}']);
-      expect(find.text('On: others see your name'), findsOneWidget);
-    });
-
-    testWidgets('a failed name switch goes back and says so', (tester) async {
-      await tester.pumpWidget(_app(_board));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      expect(find.text('We couldn’t change that. Try again.'), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    });
 
     testWidgets('fits at 1.5x text', (tester) async {
       tester.view
@@ -208,6 +188,60 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('TRACKER'), findsOneWidget);
+    });
+  });
+
+  group('the dog board (round 7)', () {
+    const thisWeek = _week;
+    final dogs = [
+      const DogScore(dogId: 'bruno', name: 'Bruno', scans: 40, weekKey: thisWeek, weekScans: 3),
+      const DogScore(dogId: 'kalu', name: 'Kalu', scans: 90, weekKey: '2026-W01', weekScans: 9),
+      const DogScore(dogId: 'moti', name: 'Moti', scans: 12, weekKey: thisWeek, weekScans: 5),
+    ];
+
+    test('ranks by the period, an old week reads as nothing', () {
+      expect([for (final d in rankDogs(dogs, BoardPeriod.week, thisWeek)) d.dogId],
+          ['moti', 'bruno']);
+      expect([for (final d in rankDogs(dogs, BoardPeriod.allTime, thisWeek)) d.dogId],
+          ['kalu', 'bruno', 'moti']);
+      expect(DogScore.fromMap('x', {'scans': 2, 'name': ' '}).name, isNull);
+    });
+
+    testWidgets('Dogs, near you: only the area’s dogs, by name and scans',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await tester.pumpWidget(_app(board, areaIds: ['bruno', 'kalu']));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dogs'));
+      await tester.pumpAndSettle();
+      // A record holding a List compares the List by identity: check each part.
+      final (period, week, ids) = board.dogQueries.single;
+      expect((period, week), (BoardPeriod.week, thisWeek));
+      expect(ids, ['bruno', 'kalu']);
+      expect(find.text('Bruno'), findsOneWidget);
+      expect(find.text('3 SCANS'), findsOneWidget);
+      expect(find.text('Moti'), findsNothing);
+      expect(find.text('Kalu'), findsNothing); // its week is over
+
+      await tester.tap(find.text('EVERYWHERE'));
+      await tester.pumpAndSettle();
+      expect(board.dogQueries.last, (BoardPeriod.week, thisWeek, null));
+      expect(find.text('Moti'), findsOneWidget);
+
+      await tester.tap(find.text('ALL TIME'));
+      await tester.pumpAndSettle();
+      expect(find.text('90 SCANS'), findsOneWidget);
+    });
+
+    testWidgets('near you without a location says how to get one',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await tester.pumpWidget(_app(board));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dogs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Turn on location'), findsOneWidget);
+      expect(board.dogQueries, isEmpty);
     });
   });
 }

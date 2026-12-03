@@ -47,7 +47,7 @@ class CheckHomeList extends ConsumerWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('Check where ${dog.name} lives',
+                    child: Text(dog.name,
                         style: theme.textTheme.bodyLarge
                             ?.copyWith(fontWeight: FontWeight.w600)),
                   ),

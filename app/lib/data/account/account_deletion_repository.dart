@@ -234,6 +234,8 @@ class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
     }
     // The 18+ confirmation (age_confirmation_repository.dart).
     await user.collection('private').doc('consent').delete();
+    // Push tokens and the "your dog was scanned" choice (round 7).
+    await _db.collection('pushTokens').doc(uid).delete();
     await user.delete();
   }
 

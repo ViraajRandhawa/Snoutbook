@@ -171,7 +171,7 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('signed-in user lands on the scanner, with the menu', (
+  testWidgets('signed-in user lands on Near you, with the menu', (
     tester,
   ) async {
     await pumpApp(
@@ -184,8 +184,9 @@ void main() {
     );
     await settle(tester);
 
-    // "Scan" is both the scanner's title and its menu label.
-    expect(find.text('Scan'), findsWidgets);
+    // Round 7: the home is Near you; Scan is the raised circle in the menu.
+    expect(find.text('NEAR YOU'), findsWidgets);
+    expect(find.text('SCAN'), findsOneWidget);
     expect(find.text('MY DOGS'), findsOneWidget);
     expect(find.text('ADD DOG'), findsOneWidget);
     expect(find.text('YOU'), findsOneWidget);
