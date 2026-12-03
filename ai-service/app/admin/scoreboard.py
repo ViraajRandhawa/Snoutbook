@@ -29,13 +29,21 @@ Records:
   (a pick scan, ADR-0038) ``dogIds`` is empty (the dogs around would place the
   person), only the dog of that scan's stored pick counts, and the meet keeps the
   ``scanId`` so a pick that is later rejected takes it back.
+- ``dogScores/{dogId}``: ``{scans, weekKey, weekScans, name, kind, updatedAt}``,
+  the dog board (ADR-0044): how many people picked the dog in a quiz, at most
+  once per person per day (India time). No place: the app builds its area board
+  from the map pins it already reads.
+- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
+  [uid] counted for [dogId]; the once-a-day guard and "others this week".
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
-  weekAdded, showName, name?, addDay, addDayCount, updatedAt}``. ``name`` is
-  there only while the person has chosen to show it; otherwise the board says
-  "a neighbor".
+  weekAdded, name, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
+  is always there since round 7 (ADR-0044): the person's display name, else the
+  same pseudonym the app derives from the uid. ``hadHiddenName`` marks someone
+  who had kept their name off the board before (the old ``showName`` flag, which
+  the first write after round 7 removes) so the app can tell them once.
 
-It never reads or logs photos, notes or places: only ids, counts and, for a
-person who opted in, their display name.
+It never reads or logs photos, notes or places: only ids, counts and display
+names.
 
 Standalone on purpose, like ``dog_purge.py``: no ``app`` imports, so the Modal
 image carries it as a single file and the tests run it on an in-memory fake.
@@ -71,6 +79,15 @@ OFFER_TTL = dt.timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
+class DogScan:
+    """What one counted pick did for the dog board: how many other people picked
+    the same dog this week, and whether nobody else had."""
+
+    week_pickers: int
+    first_this_week: bool
+
+
+@dataclass(frozen=True)
 class Meet:
     dog_id: str
     points: int
@@ -94,6 +111,47 @@ def day_key(now: dt.datetime) -> str:
     return now.astimezone(IST).date().isoformat()
 
 
+_ADJECTIVES = (
+    "Sunny", "Cosy", "Kind", "Happy", "Gentle", "Brave", "Merry", "Snug",
+    "Warm", "Cheery", "Quiet", "Sleepy", "Lucky", "Breezy", "Toasty", "Jolly",
+)  # fmt: skip
+_NOUNS = (
+    "Neighbour", "Friend", "Pal", "Buddy", "Walker", "Sidekick", "Human",
+    "Companion", "Wanderer", "Regular", "Visitor", "Local",
+)  # fmt: skip
+
+
+def pseudonym(uid: str) -> str:
+    """The app's ``pseudonymFor`` (app/lib/data/auth/app_user.dart), exactly:
+    FNV-1a over the uid's UTF-16 code units. Same uid, same name on both sides."""
+    h = 0x811C9DC5
+    units = uid.encode("utf-16-le")
+    for i in range(0, len(units), 2):
+        h = ((h ^ int.from_bytes(units[i : i + 2], "little")) * 0x01000193) & 0xFFFFFFFF
+    return f"{_ADJECTIVES[h % len(_ADJECTIVES)]} {_NOUNS[(h // len(_ADJECTIVES)) % len(_NOUNS)]}"
+
+
+def board_name(uid: str, user: dict[str, Any] | None) -> str:
+    """How [uid] shows on the board (ADR-0044): their display name, else their
+    pseudonym. Never hidden."""
+    name = (user or {}).get("displayName")
+    return name.strip() if isinstance(name, str) and name.strip() else pseudonym(uid)
+
+
+def named(score: dict[str, Any], name: str) -> dict[str, Any]:
+    """[score] with [name], and the old hidden-name flag turned into
+    ``hadHiddenName`` (anything but ``showName: true`` was hidden)."""
+    s = dict(score)
+    if "showName" in s and s.pop("showName") is not True:
+        s["hadHiddenName"] = True
+    s["name"] = name
+    return s
+
+
+def _name_of(db: Any, uid: str) -> str:
+    return board_name(uid, _data(db.collection("users").document(uid)))
+
+
 def bumped(
     score: dict[str, Any] | None,
     now: dt.datetime,
@@ -101,17 +159,20 @@ def bumped(
     points: int = 0,
     met: int = 0,
     added: int = 0,
+    name: str | None = None,
 ) -> dict[str, Any]:
-    """[score] with these added, its week started again if it is a new one."""
+    """[score] with these added, its week started again if it is a new one, and
+    [name] on it when given."""
     s = dict(score or {})
     week = week_key(now)
     if s.get("weekKey") != week:
         s.update(weekKey=week, weekPoints=0, weekMet=0, weekAdded=0)
-    for name, n in (("points", points), ("met", met), ("added", added)):
-        s[name] = int(s.get(name) or 0) + n
-        week_name = "week" + name.capitalize()
+    for key, n in (("points", points), ("met", met), ("added", added)):
+        s[key] = int(s.get(key) or 0) + n
+        week_name = "week" + key.capitalize()
         s[week_name] = int(s.get(week_name) or 0) + n
-    s.setdefault("showName", False)
+    if name is not None:
+        s = named(s, name)
     s["updatedAt"] = now
     return s
 
@@ -133,8 +194,8 @@ def record_meet(
     """A first meet of [dog_id] by [uid], or None if they had met it already.
 
     The caller has checked the rest (a confident camera match on an active dog
-    that isn't theirs). 4 reads and 3 writes: the meet, their score, the
-    owner's score.
+    that isn't theirs). 6 reads (2 for names) and 3 writes: the meet, their
+    score, the owner's score.
     """
     now = now or dt.datetime.now(dt.UTC)
     if not uid or uid == owner_uid:
@@ -152,10 +213,13 @@ def record_meet(
         record["scanId"] = scan_id
     batch.create(meet, record)
     mine = db.collection("scores").document(uid)
-    batch.set(mine, bumped(_data(mine), now, points=points, met=1))
+    batch.set(mine, bumped(_data(mine), now, points=points, met=1, name=_name_of(db, uid)))
     if owner_uid:
         theirs = db.collection("scores").document(owner_uid)
-        batch.set(theirs, bumped(_data(theirs), now, points=MET_YOUR_DOG))
+        batch.set(
+            theirs,
+            bumped(_data(theirs), now, points=MET_YOUR_DOG, name=_name_of(db, owner_uid)),
+        )
     batch.commit()
     return Meet(dog_id=dog_id, points=points, first=first)
 
@@ -185,7 +249,9 @@ def record_add(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
             "counted": counted,
         },
     )
-    new = bumped(score, now, points=ADD if counted else 0, added=1 if counted else 0)
+    new = bumped(
+        score, now, points=ADD if counted else 0, added=1 if counted else 0, name=_name_of(db, uid)
+    )
     new.update(addDay=today, addDayCount=count + 1)
     batch.set(mine, new)
     batch.commit()
@@ -236,6 +302,80 @@ def picked(db: Any, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
     )
 
 
+def area_picked(db: Any, uid: str, dog_id: str, scan_id: str) -> bool:
+    """Whether [uid]'s stored pick of this scan is [dog_id] on a pick=2 scan
+    (ADR-0044): the pick carries no model, so there is no score to check. 1 read."""
+    doc = _data(db.collection("scanConfirmations").document(scan_id)) or {}
+    pick = doc.get("pick")
+    return (
+        isinstance(pick, dict)
+        and pick.get("modelId") is None
+        and (doc.get("scan") or {}).get("score") is None
+        and doc.get("confirmerUid") == uid
+        and doc.get("dogId") == dog_id
+        and doc.get("answer") == "yes"
+    )
+
+
+def dog_board_fields(dog: dict[str, Any]) -> dict[str, str]:
+    """What the dog board shows of a dog: its name and street or pet."""
+    name, kind = dog.get("name"), dog.get("kind")
+    return {
+        "name": name if isinstance(name, str) else "",
+        "kind": kind if kind in ("street", "pet") else "street",
+    }
+
+
+def dog_on_board(dog: dict[str, Any] | None) -> bool:
+    """An active dog that isn't archived: the only kind the dog board counts."""
+    return bool(dog) and dog.get("status", "active") == "active" and dog.get("archivedAt") is None
+
+
+def record_dog_scan(
+    db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
+) -> DogScan | None:
+    """Count [uid]'s pick of [dog_id] on the dog board (ADR-0044), or None when it
+    counts nothing: not an active dog, their own dog, or counted today already.
+
+    The caller has checked the pick. 3 reads (+1 per other picker this week) and
+    2 writes. Like the people board, two racing picks of one dog can lose one
+    increment; nothing recounts all-time dog scans, so it stays lost (rare, and
+    worth one point on a popularity list)."""
+    now = now or dt.datetime.now(dt.UTC)
+    dog = _data(db.collection("dogs").document(dog_id))
+    if not dog_on_board(dog) or not uid or dog.get("registeredBy") == uid:
+        return None
+    day, week = day_key(now), week_key(now)
+    mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
+    if (_data(mark) or {}).get("day") == day:
+        return None
+    this_week = (
+        db.collection("dogScanDays")
+        .where(filter=FieldFilter("dogId", "==", dog_id))
+        .where(filter=FieldFilter("week", "==", week))
+        .select(["uid"])
+    )
+    others = sum(1 for snap in this_week.stream() if (snap.to_dict() or {}).get("uid") != uid)
+
+    ref = db.collection("dogScores").document(dog_id)
+    score = _data(ref) or {}
+    same_week = score.get("weekKey") == week
+    batch = db.batch()
+    batch.set(mark, {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now})
+    batch.set(
+        ref,
+        {
+            "scans": int(score.get("scans") or 0) + 1,
+            "weekKey": week,
+            "weekScans": (int(score.get("weekScans") or 0) if same_week else 0) + 1,
+            **dog_board_fields(dog),
+            "updatedAt": now,
+        },
+    )
+    batch.commit()
+    return DogScan(week_pickers=others, first_this_week=others == 0)
+
+
 def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> Offer | None:
     """[uid]'s last offer, when it was less than ten minutes ago and [dog_id] was
     in it (a pick scan's names no dog: the stored pick does)."""
@@ -250,17 +390,12 @@ def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
     return Offer(scan_id=scan_id)
 
 
-def set_show_name(db: Any, uid: str, show: bool, *, now: dt.datetime | None = None) -> None:
-    """Show or hide [uid]'s display name on the board. Hidden is the default."""
+def refresh_name(db: Any, uid: str, *, now: dt.datetime | None = None) -> None:
+    """Copy [uid]'s current display name onto their score (PUT /v1/board/me after
+    a rename). Since round 7 a name always shows (ADR-0044); nothing to choose."""
     now = now or dt.datetime.now(dt.UTC)
     ref = db.collection("scores").document(uid)
-    score = bumped(_data(ref), now)
-    score["showName"] = show
-    name = (_data(db.collection("users").document(uid)) or {}).get("displayName")
-    if show and isinstance(name, str) and name.strip():
-        score["name"] = name.strip()
-    else:
-        score.pop("name", None)
+    score = bumped(_data(ref), now, name=_name_of(db, uid))
     batch = db.batch()
     batch.set(ref, score)
     batch.commit()

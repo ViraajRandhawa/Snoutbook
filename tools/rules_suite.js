@@ -1474,6 +1474,92 @@ async function main() {
   await expectAllowed('a person deletes their own meet', () =>
     deleteDoc(doc(alice, 'meets', 'alice_dog-bob'))
   );
+
+  // The dog board and pushes (ADR-0044): the service counts and remembers;
+  // a person writes only their own push tokens.
+  console.log('\n— The dog board and pushes —');
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'dogScores', 'dog-alice'), {
+      scans: 3, weekKey: '2026-W49', weekScans: 2, name: 'Bruno', kind: 'street' });
+    await setDoc(doc(db, 'dogScanDays', 'dog-alice_bob'), {
+      dogId: 'dog-alice', uid: 'bob', day: '2026-12-02', week: '2026-W49' });
+    await setDoc(doc(db, 'pushLimits', 'nearSeen_tdr1w'), { day: '2026-12-02' });
+    await setDoc(doc(db, 'pushTokens', 'bob'), {
+      tokens: { 'fA1b:APA91b-x': { platform: 'android' } }, dogScanned: true,
+      updatedAt: Timestamp.fromMillis(Date.now()) });
+  });
+  await expectAllowed('a signed-in person reads the dog board this week', () =>
+    getDocs(query(collection(alice, 'dogScores'), where('weekKey', '==', '2026-W49'), limit(50)))
+  );
+  await expectDenied('signed out, the dog board is closed', () =>
+    getDoc(doc(anon, 'dogScores', 'dog-alice'))
+  );
+  await expectDenied("nobody writes a dog's count, its owner included", () =>
+    updateDoc(doc(alice, 'dogScores', 'dog-alice'), { scans: 999 })
+  );
+  await expectDenied('nobody creates a dog score', () =>
+    setDoc(doc(bob, 'dogScores', 'dog-x'), { scans: 1 })
+  );
+  await expectDenied('scan days are the service’s alone, even your own', () =>
+    getDoc(doc(bob, 'dogScanDays', 'dog-alice_bob'))
+  );
+  await expectDenied('nobody writes a scan day', () =>
+    setDoc(doc(bob, 'dogScanDays', 'dog-x_bob'), { dogId: 'dog-x', uid: 'bob' })
+  );
+  await expectDenied('push limits are closed (read)', () =>
+    getDoc(doc(bob, 'pushLimits', 'nearSeen_tdr1w'))
+  );
+  await expectDenied('push limits are closed (write)', () =>
+    deleteDoc(doc(bob, 'pushLimits', 'nearSeen_tdr1w'))
+  );
+  const tokens = (over = {}) => ({
+    tokens: { 'cX9:APA91b-y_z': { platform: 'ios', at: serverTimestamp() } },
+    dogScanned: false,
+    updatedAt: serverTimestamp(),
+    ...over,
+  });
+  const badTokens = [
+    ['an extra field', { uid: 'alice' }],
+    ['tokens that are a list', { tokens: ['cX9'] }],
+    ['dogScanned that is not a bool', { dogScanned: 'yes' }],
+    ['an updatedAt from the past', { updatedAt: Timestamp.fromMillis(Date.now() - 3600 * 1000) }],
+    ['more than 10 tokens', { tokens: Object.fromEntries(
+      Array.from({ length: 11 }, (_, i) => [`t${i}`, { platform: 'ios' }])) }],
+  ];
+  for (const [what, over] of badTokens) {
+    await expectDenied(`push tokens with ${what} are refused`, () =>
+      setDoc(doc(alice, 'pushTokens', 'alice'), tokens(over))
+    );
+  }
+  await expectDenied('push tokens without dogScanned are refused', () => {
+    const t = tokens();
+    delete t.dogScanned;
+    return setDoc(doc(alice, 'pushTokens', 'alice'), t);
+  });
+  await expectDenied('nobody writes someone else’s push tokens', () =>
+    setDoc(doc(alice, 'pushTokens', 'bob'), tokens())
+  );
+  await expectDenied('nobody reads someone else’s push tokens', () =>
+    getDoc(doc(alice, 'pushTokens', 'bob'))
+  );
+  await expectAllowed('a person saves their own push tokens', () =>
+    setDoc(doc(alice, 'pushTokens', 'alice'), tokens())
+  );
+  await expectAllowed('a person adds a device and turns the switch on', () =>
+    setDoc(doc(alice, 'pushTokens', 'alice'), {
+      tokens: { 'aB2-c': { platform: 'android', at: serverTimestamp() } },
+      dogScanned: true, updatedAt: serverTimestamp() }, { merge: true })
+  );
+  await expectAllowed('a person reads their own push tokens', () =>
+    getDoc(doc(alice, 'pushTokens', 'alice'))
+  );
+  await expectAllowed('a person deletes their own push tokens (account deletion)', () =>
+    deleteDoc(doc(alice, 'pushTokens', 'alice'))
+  );
+  await expectDenied('nobody deletes someone else’s push tokens', () =>
+    deleteDoc(doc(alice, 'pushTokens', 'bob'))
+  );
   await expectAllowed('a person deletes their own score', () =>
     deleteDoc(doc(alice, 'scores', 'alice'))
   );
@@ -1796,6 +1882,18 @@ async function main() {
           await setDoc(doc(db, 'scanReceipts', id), receipt('bob', { 'dog-alice': rowAlice }));
         }
         await setDoc(doc(db, 'scanReceipts', 'k-c1'), pickReceipt('carol'));
+        // pick=2 (ADR-0044): no AI numbers, the area by distance.
+        for (const id of ['k-ar1', 'k-ar2', 'k-ar3', 'k-ar4']) {
+          await setDoc(doc(db, 'scanReceipts', id), pickReceipt('bob', {
+            mode: 'area', rows: {}, area: { 'dog-ai': bareRow },
+            topDogId: null, topScore: null, modelId: null }));
+        }
+        await setDoc(doc(db, 'scanReceipts', 'k-p1met'), pickReceipt('bob'));
+        for (const [id, owner] of [['dog-met', 'alice'], ['dog-far', 'alice'], ['dog-bobs', 'bob']]) {
+          await setDoc(doc(db, 'dogs', id), { name: id, status: 'active', registeredBy: owner });
+        }
+        await setDoc(doc(db, 'meets', 'bob_dog-met'), { uid: 'bob', dogId: 'dog-met' });
+        await setDoc(doc(db, 'meets', 'alice_dog-far'), { uid: 'alice', dogId: 'dog-far' });
         for (const n of [150000, 150001]) {
           await setDoc(doc(db, 'scanReceipts', `k-size${n}`),
             pickReceipt('bob', { cropSha256: sha256(n) }));
@@ -1916,6 +2014,39 @@ async function main() {
       );
       await expectAllowed('a pick with a crop of exactly 150000 bytes', () =>
         pendingBatch(bob, 'bob', 'k-size150000', yes('k-size150000', 'bob', { crop: crop(150000) }), 8)
+      );
+
+      // --- area picks (ADR-0044): the area, your own dogs, the dogs you met ---
+      const nothingScored = { score: null, rank: null, breedAgreement: null };
+      const areaYes = (scanId, dogId, ownerUid = 'alice') =>
+        yes(scanId, 'bob', { dogId, row: nothingScored, ownerUid,
+          pick: { topDogId: null, topScore: null, topShown: false, modelId: null } });
+      await expectDenied('an area pick of a dog outside the area that is not yours or met', () =>
+        pendingBatch(bob, 'bob', 'k-ar1', areaYes('k-ar1', 'dog-far'), 9)
+      );
+      await expectDenied('an area pick of a met dog cannot carry a score', () =>
+        pendingBatch(bob, 'bob', 'k-ar1', { ...areaYes('k-ar1', 'dog-met'),
+          scan: scanOf('k-ar1', { score: 0.5, rank: null, breedAgreement: null }) }, 9)
+      );
+      await expectDenied("an area pick of your own dog with another owner is refused", () =>
+        pendingBatch(bob, 'bob', 'k-ar1', areaYes('k-ar1', 'dog-bobs', 'alice'), 9)
+      );
+      await expectDenied('a pick=1 scan still needs the dog in its rows or area', () =>
+        pendingBatch(bob, 'bob', 'k-p1met', yes('k-p1met', 'bob', { dogId: 'dog-met',
+          row: nothingScored }), 9)
+      );
+      await expectAllowed('an area pick of an area dog, no numbers at all', () =>
+        pendingBatch(bob, 'bob', 'k-ar1', areaYes('k-ar1', 'dog-ai'), 9)
+      );
+      await expectAllowed('an area pick of a dog you met, wherever it is', () =>
+        pendingBatch(bob, 'bob', 'k-ar2', areaYes('k-ar2', 'dog-met'), 10)
+      );
+      await expectAllowed('an area pick of your own dog, wherever it is', () =>
+        pendingBatch(bob, 'bob', 'k-ar3', areaYes('k-ar3', 'dog-bobs', 'bob'), 11)
+      );
+      await expectAllowed('a none on an area scan', () =>
+        setNone('k-ar4', none('k-ar4', 'bob', { pick: { topDogId: null, topScore: null,
+          modelId: null } }))
       );
 
       const badNone = [

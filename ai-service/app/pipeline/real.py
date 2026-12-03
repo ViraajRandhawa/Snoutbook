@@ -712,6 +712,114 @@ class RealPipeline:
             confirmation=confirmation,
         )
 
+    def analyze_area(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+        uid: str | None = None,
+    ) -> AnalyzeResponse:
+        """A pick=2 scan (ADR-0044): no visual ranking at all. The photo is checked
+        for a dog and cropped exactly as any scan (that crop is the label a pick may
+        teach with, ADR-0036); then nothing is embedded, classified or searched. The
+        receipt lists the area's dogs, every one of them unscored, so the rules take
+        a pick of any of them; the app ranks by distance itself. The answer carries
+        no breed, no match and no score."""
+        timer = StageTimer()
+        image = decode_image(image_bytes)
+        client_box = "absent"
+        accepted: _ClientGate | None = None
+        if client_detection is not None:
+            if self._settings.trust_client_detection:
+                accepted, client_box = self._client_gate(image, client_detection, timer)
+            else:
+                client_box = "disabled"
+        if accepted is not None:
+            crop, quality, primary = accepted.crop, accepted.quality, accepted.primary
+        else:
+            with timer("detect"):
+                detections = self._detector.detect(image)
+            crop, quality, primary = gate(image, detections, self._settings)  # may raise typed 422
+
+        scan_id = new_scan_id()
+        cells = neighbourhood(geohash)
+        area: list[str] = []
+        truncated = False
+        if cells is not None:
+            with self._lock:
+                meta_view = dict(self._dog_meta)
+            area, truncated = area_dogs(
+                meta_view,
+                cells,
+                uid=uid,
+                pinned_pets=self._pets_on_map(),
+                cap=self._settings.area_pick_cap,
+                salt=scan_id,
+            )
+        confirmation = self._write_area_receipt(uid, area, crop, scan_id) if uid else None
+        log_request_summary(
+            route="/v1/analyze",
+            elapsedMs=timer.elapsed_ms,
+            stages=timer.stages,
+            gate="pass",
+            mode="area",
+            geo="sent" if geohash else "absent",
+            clientBox=client_box,
+            receipt=confirmation is not None,
+            # How many dogs a pick may name, never which (ADR-0038).
+            area=None if cells is None else len(area),
+            areaTruncated=truncated,
+            pipelineVersion=self._settings.pipeline_version,
+        )
+        return AnalyzeResponse(
+            detection=Detection(
+                found=True,
+                bbox=list(primary.bbox),
+                quality=quality,
+                source="client" if accepted is not None else "server",
+            ),
+            match=None,
+            pipelineVersion=self._settings.pipeline_version,
+            confirmation=confirmation,
+        )
+
+    def _write_area_receipt(
+        self, uid: str, area: list[str], crop: Image, scan_id: str
+    ) -> Confirmation | None:
+        """The receipt of a pick=2 scan (ADR-0044): round 6's keys with every AI
+        value empty, so a pick is checked by the same rules. Written even when no
+        dog lives around: "None of these", your own dog and a dog you met still
+        need it."""
+        write = getattr(self._store, "write_scan_receipt", None)
+        if write is None:
+            return None
+        settings = self._settings
+        try:
+            jpeg = encode_crop(
+                crop, settings.confirmation_crop_long_side, settings.confirmation_crop_max_bytes
+            )
+            write(
+                scan_id,
+                {
+                    "uid": uid,
+                    "mode": "area",
+                    "rows": {},
+                    "area": {d: {"score": None, "breedAgreement": None} for d in sorted(area)},
+                    "topDogId": None,
+                    "topScore": None,
+                    "modelId": None,
+                    "breedTop3": [],
+                    "pipelineVersion": settings.pipeline_version,
+                    "cropSha256": sha256_hex(jpeg),
+                },
+                timeout=settings.receipt_timeout_seconds,
+                ttl_hours=settings.receipt_ttl_hours,
+            )
+        except Exception:  # the scan never fails because of a receipt
+            logger.warning("area receipt not written; no label", exc_info=True)
+            return None
+        return Confirmation(scanId=scan_id, crop=base64.b64encode(jpeg).decode("ascii"))
+
     def _add_area(
         self,
         match: Match,

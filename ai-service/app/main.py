@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from app.admin.board import RecordingBoard
 from app.admin.dog_eraser import RecordingDogEraser
+from app.admin.notifier import RecordingNotifier
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
 from app.api.dogs import router as dogs_router
@@ -49,6 +50,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.admin.board import FirestoreBoard
 
         app.state.board = FirestoreBoard()
+    if getattr(app.state, "notifier", None) is None and get_settings().push_enabled:
+        from app.admin.notifier import FirestoreNotifier
+
+        app.state.notifier = FirestoreNotifier()
     # ADR-0032: on berry, Firestore listeners keep the gallery copy fresh.
     start = getattr(app.state.pipeline, "start_listening", None)
     if start is not None:
@@ -121,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.pipeline = build_pipeline(settings)
         app.state.dog_eraser = RecordingDogEraser()
         app.state.board = RecordingBoard()
+        app.state.notifier = RecordingNotifier()
     else:
         app.state.pipeline = None
 

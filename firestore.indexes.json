@@ -25,6 +25,14 @@
       ]
     },
     {
+      "collectionGroup": "dogScores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "weekKey", "order": "ASCENDING" },
+        { "fieldPath": "weekScans", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "dogs",
       "queryScope": "COLLECTION",
       "fields": [
