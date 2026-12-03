@@ -67,6 +67,19 @@ class StubPipeline:
             pipelineVersion=self._settings.pipeline_version,
         )
 
+    def analyze_area(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+        uid: str | None = None,
+    ) -> AnalyzeResponse:
+        decode_image(image_bytes)
+        return AnalyzeResponse(
+            detection=Detection(found=True, bbox=[64.0, 48.0, 320.0, 300.0], quality=_STUB_QUALITY),
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
     def breed_from_photos(self, images: list[bytes]) -> BreedResponse:
         for data in images:
             decode_image(data)  # validate every upload exactly as real mode does

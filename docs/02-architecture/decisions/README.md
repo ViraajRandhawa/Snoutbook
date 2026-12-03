@@ -52,4 +52,6 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0042](ADR-0042-teaching-on-by-default.md) | The teaching switch starts on, with an opt-out that covers later picks only; supersedes ADR-0039's "off by default"; `trainingOk` and the rules are unchanged | Accepted |
 | [ADR-0043](ADR-0043-account-leftovers.md) | After an account deletion the upkeep job clears `uploadedBy` on its photos and its ids in settled reports; reports go after 358 days | Accepted |
 
-Next available number: **ADR-0044**.
+| [ADR-0044](ADR-0044-area-quiz-dog-board-push.md) | A `pick=2` scan ranks nothing (area dogs unscored, the app sorts by distance); a pick is a meet and one dog-board count per person per dog per day; every name shows (`hadHiddenName` once); FCM pushes from the AI service by geohash-5 topic and to owners; supersedes ADR-0038 §§ 1–2 for such scans and ADR-0031's hidden names | Accepted |
+
+Next available number: **ADR-0045**.

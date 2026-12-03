@@ -570,9 +570,9 @@ service cloud.firestore {
     // --- The pack board (ADR-0031) -----------------------------------------
     // Only the AI service writes points (Admin SDK, outside these rules): a
     // client that could write a score could write any score. Scores are the
-    // board, so any signed-in person reads them; a score carries a name only
-    // when its person chose to show it. Meets and adds are a person's own
-    // record. Each person may delete their own, which account deletion does
+    // board, so any signed-in person reads them; every score carries its
+    // person's name (ADR-0044; a pseudonym until they set one). Meets and adds
+    // are a person's own record. Each person may delete their own, which account deletion does
     // (F-014); the nightly recount then drops what no longer counts.
     match /scores/{uid} {
       allow read: if signedIn();
@@ -594,6 +594,38 @@ service cloud.firestore {
     match /pendingMeets/{uid} {
       allow read, create, update: if false;
       allow delete: if signedIn() && uid == request.auth.uid;
+    }
+
+    // --- The dog board and pushes (ADR-0044) ---------------------------
+    // How many people picked each dog, all time and this week: the service
+    // counts (Admin SDK), any signed-in person reads.
+    match /dogScores/{dogId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // Who picked which dog on which day (one count per person per dog per day),
+    // and the day a limited push last went out: the service's own memory.
+    // Account deletion's leftovers job removes a person's scan days.
+    match /dogScanDays/{id} {
+      allow read, write: if false;
+    }
+    match /pushLimits/{key} {
+      allow read, write: if false;
+    }
+    // A person's own devices and their "someone met my dog" switch. Only they
+    // write it; the service reads it and drops tokens FCM says are dead. The
+    // token map is capped, so it cannot be used as free storage.
+    match /pushTokens/{uid} {
+      allow read, delete: if isUser(uid);
+      allow create, update: if isUser(uid) && validPushTokens(request.resource.data);
+    }
+    function validPushTokens(d) {
+      return d.keys().hasOnly(['tokens', 'dogScanned', 'updatedAt'])
+             && d.keys().hasAll(['tokens', 'dogScanned', 'updatedAt'])
+             && d.tokens is map
+             && d.tokens.size() <= 10
+             && d.dogScanned is bool
+             && d.updatedAt == request.time;
     }
 
     // --- Scan confirmations (ADR-0036) ---------------------------------
@@ -717,6 +749,19 @@ service cloud.firestore {
                && 'area' in r
                && d.createdAt == request.time;
       }
+      // A pick=2 scan (ADR-0044) lists the area by distance, plus the person's
+      // own dogs and the dogs they have met wherever those are. Those two need
+      // no place: they are theirs, or they already have a meet. No AI numbers.
+      function ownOrMet(d, r, owner) {
+        return r.get('mode', '') == 'area'
+               && d.dogId is string
+               && (owner == request.auth.uid
+                   || exists(/databases/$(database)/documents/meets/$(request.auth.uid + '_' + d.dogId)));
+      }
+      function pickRow(d, r) {
+        return d.dogId in r.rows ? r.rows[d.dogId]
+               : (d.dogId in r.area ? r.area[d.dogId] : {});
+      }
       // Every picked dog waits for the admin, the person's own dog too.
       function validYesPick(d, r, owner) {
         return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
@@ -724,7 +769,7 @@ service cloud.firestore {
                // ADR-0039: the person's own opt-in to teaching, true or absent.
                && (!('trainingOk' in d) || d.trainingOk == true)
                && pickReceiptOk(d, r)
-               && (d.dogId in r.rows || d.dogId in r.area)
+               && (d.dogId in r.rows || d.dogId in r.area || ownOrMet(d, r, owner))
                && owner is string && owner.size() > 0
                && d.ownerUid == owner
                && validPick(d.pick, 'yes', r)
@@ -733,7 +778,7 @@ service cloud.firestore {
                && d.pick.pickedIndex >= 0
                && d.pick.pickedIndex < d.pick.shownCount
                && d.pick.topShown is bool
-               && pickScanOk(d, r, d.dogId in r.rows ? r.rows[d.dogId] : r.area[d.dogId])
+               && pickScanOk(d, r, pickRow(d, r))
                && d.crop is bytes
                && d.crop.size() <= 150000
                // The photo of this scan. Checked now: the receipt is gone within a

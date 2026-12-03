@@ -151,14 +151,14 @@ def test_yes_thats_them_on_an_offered_dog_is_a_meet() -> None:
     assert board.offers[ME] == ["d1", "d2"]
     response = c.post("/v1/meets", json={"dogId": "d2"})
     assert response.status_code == 200
-    assert response.json() == {"meet": {"dogId": "d2", "points": 15, "first": True}}
+    assert response.json() == {"meet": {"dogId": "d2", "points": 15, "first": True}, "dog": None}
 
 
 def test_a_dog_nobody_offered_is_no_meet() -> None:
     board = RecordingBoard()
     c = client(FakePipeline(band="mid"), board)
     scan(c, source="camera")
-    assert c.post("/v1/meets", json={"dogId": "d9"}).json() == {"meet": None}
+    assert c.post("/v1/meets", json={"dogId": "d9"}).json() == {"meet": None, "dog": None}
     assert board.meets == []
 
 
@@ -167,14 +167,14 @@ def test_a_gallery_could_this_be_offers_nothing() -> None:
     c = client(FakePipeline(band="mid"), board)
     scan(c, source="gallery")
     assert board.offers == {}
-    assert c.post("/v1/meets", json={"dogId": "d1"}).json() == {"meet": None}
+    assert c.post("/v1/meets", json={"dogId": "d1"}).json() == {"meet": None, "dog": None}
 
 
 def test_confirming_your_own_dog_is_no_meet() -> None:
     board = RecordingBoard()
     board.offer(ME, ["mine"])
     c = client(FakePipeline(band="mid"), board)
-    assert c.post("/v1/meets", json={"dogId": "mine"}).json() == {"meet": None}
+    assert c.post("/v1/meets", json={"dogId": "mine"}).json() == {"meet": None, "dog": None}
 
 
 def test_meets_need_sign_in() -> None:
@@ -199,6 +199,7 @@ def test_a_dogs_first_checked_photo_counts_the_add_once() -> None:
     c.post("/v1/dogs/new/photos/p1/index", json=body)
     c.post("/v1/dogs/new/photos/p2/index", json=body)
     assert board.adds == [(ME, "new")]
+    assert c.app.state.notifier.added == ["new"]  # "new dog nearby", once (ADR-0044)
 
 
 def test_an_add_failure_never_fails_indexing() -> None:
@@ -208,19 +209,20 @@ def test_an_add_failure_never_fails_indexing() -> None:
     response = c.post("/v1/dogs/new/photos/p1/index", json={"storagePath": "x"})
     assert response.status_code == 200
     assert response.json()["indexed"] is True
+    assert c.app.state.notifier.added == []
 
 
-def test_the_name_switch() -> None:
+def test_the_board_name_is_refreshed_and_never_hidden() -> None:
     board = RecordingBoard()
     c = client(FakePipeline(), board)
-    response = c.put("/v1/board/me", json={"showName": True})
-    assert response.status_code == 200
-    assert response.json() == {"showName": True}
-    assert board.show_name == {ME: True}
-    assert c.put("/v1/board/me", json={}).status_code == 400
+    for body in ({"showName": False}, {"showName": True}, {}, None):  # old builds, new app
+        response = c.put("/v1/board/me", json=body)
+        assert response.status_code == 200
+        assert response.json() == {"showName": True}
+    assert board.renamed == [ME] * 4
 
 
 def test_stub_mode_serves_the_board_routes() -> None:
     c = TestClient(create_app())
     assert c.put("/v1/board/me", json={"showName": False}).status_code == 200
-    assert c.post("/v1/meets", json={"dogId": "x"}).json() == {"meet": None}
+    assert c.post("/v1/meets", json={"dogId": "x"}).json() == {"meet": None, "dog": None}

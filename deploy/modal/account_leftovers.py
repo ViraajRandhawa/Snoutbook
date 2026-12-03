@@ -14,6 +14,11 @@ after the scan confirmations.
    keeps everything, so deleting an account is no way out of one. "Gone" means no
    ``users/{uid}`` document: the app deletes it with the account, and the service
    account cannot ask Firebase Auth.
+4. Push tokens (``pushTokens/{uid}``, ADR-0044) of an account that is gone and
+   that nobody has touched for ``SETTLED_GRACE``: the app deletes them with the
+   account, but a deletion can fail midway. The grace keeps a new account whose
+   ``users`` document isn't written yet. Its scan days need nothing here: the
+   nightly recount deletes every scan day after a week.
 
 Every write is idempotent, so a run that stopped midway is finished by the next
 one, and two at once do no harm: step 3 writes only if the report is unchanged
@@ -56,6 +61,7 @@ MAX_PHOTOS = 500
 MAX_REPORTS = 400  # deleted; also the size of one batch
 MAX_SETTLED = 1000
 MAX_DOGS = 5000
+MAX_TOKEN_CHECKS = 2000  # one per person with pushes; read with their users doc
 
 
 @dataclass
@@ -66,6 +72,7 @@ class LeftoversRun:
     reports_deleted: int = 0
     open_deleted: int = 0  # of those, never settled
     reports_cleared: int = 0
+    push_tokens_deleted: int = 0
     skipped: int = 0  # changed or gone between read and write
     more_remain: bool = False
 
@@ -77,7 +84,9 @@ class LeftoversRun:
             f"account leftovers ({mode}): {verb} unlink {self.photos_cleared} photos of "
             f"{self.dogs} dogs, {verb} delete {self.reports_deleted} reports older than "
             f"{REPORT_DAYS} days ({self.open_deleted} never settled), {verb} clear "
-            f"{self.reports_cleared} settled reports, {self.skipped} changed meanwhile{tail}"
+            f"{self.reports_cleared} settled reports, {verb} delete "
+            f"{self.push_tokens_deleted} gone accounts' push tokens, "
+            f"{self.skipped} changed meanwhile{tail}"
         )
 
 
@@ -184,6 +193,28 @@ def _clear_settled_reports(db: Any, run: LeftoversRun, now: dt.datetime) -> None
         run.reports_cleared += 1
 
 
+def _drop_gone_push_tokens(db: Any, run: LeftoversRun, now: dt.datetime) -> None:
+    docs = list(
+        db.collection("pushTokens").select(["updatedAt"]).limit(MAX_TOKEN_CHECKS + 1).stream()
+    )
+    run.more_remain = run.more_remain or len(docs) > MAX_TOKEN_CHECKS
+    gone = []
+    for snap in docs[:MAX_TOKEN_CHECKS]:
+        at = (snap.to_dict() or {}).get("updatedAt")
+        if isinstance(at, dt.datetime) and now - at < SETTLED_GRACE:
+            continue
+        if not db.collection("users").document(snap.id).get().exists:
+            gone.append(snap.reference)
+    run.push_tokens_deleted += len(gone)
+    if run.dry_run:
+        return
+    for start in range(0, len(gone), MAX_REPORTS):
+        batch = db.batch()
+        for ref in gone[start : start + MAX_REPORTS]:
+            batch.delete(ref)
+        batch.commit()
+
+
 def account_leftovers(
     db: Any,
     *,
@@ -198,6 +229,7 @@ def account_leftovers(
         _delete_old_reports(db, run, now)
         _clear_settled_reports(db, run, now)
         _unlink_photos(db, run, max_photos)
+        _drop_gone_push_tokens(db, run, now)
     finally:
         log(run.summary())  # also what a run that failed midway had done
     return run

@@ -181,10 +181,26 @@ A person's pack-board numbers ([ADR-0031](decisions/ADR-0031-pack-board.md)). Wr
 | `points`, `met`, `added` | int | All time |
 | `weekKey` | string | ISO week in India time, e.g. `2026-W47`; the week the `week*` numbers belong to |
 | `weekPoints`, `weekMet`, `weekAdded` | int | This week; an older `weekKey` reads as 0 |
-| `showName` | bool | Default `false` ("a neighbor") |
-| `name` | string? | Present only while `showName` is on |
+| `name` | string | Always, since [ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md): the display name, else the pseudonym the app derives from the uid |
+| `hadHiddenName` | bool? | `true` where the old `showName` had kept the name off the board; the app tells that person once. `showName` is removed by the first write after round 7 |
 | `addDay`, `addDayCount` | string, int | The 20-adds-a-day cap |
 | `updatedAt` | timestamp | |
+
+## dogScores/{dogId}
+
+The dog board ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md)): `{ scans, weekKey, weekScans, name, kind: street|pet, updatedAt }`. One count per `pick=2` pick that made a meet call, at most once per person per dog per India day; never the owner's own pick. No place: the app's area tab uses the map pins. Written only by the AI service; read by any signed-in person. The daily recount keeps `name` and `kind` current and deletes the score of an archived or gone dog.
+
+## dogScanDays/{dogId}_{uid}
+
+`{ dogId, uid, day, week, at }`: the last day `uid` counted for `dogId`, used for the once-a-day guard and for "others this week". Service only, no client access. Deleted by the daily recount 8 days after `at`.
+
+## pushTokens/{uid}
+
+`{ tokens: {<fcmToken>: {platform: ios|android, at}} (≤ 10), dogScanned: bool, updatedAt }` ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md) § 6). Written by the owner's phone with merge, and every write sets `updatedAt` to the server time. Only the owner reads, writes or deletes it. The service reads it to push "your dog was scanned" (only while `dogScanned`) and removes the tokens FCM reports dead. The app deletes it with the account; `account_leftovers` deletes a gone account's tokens a day later.
+
+## pushLimits/{key}
+
+`{ day, at }`: the last India day a limited push went out, for `nearSeen_<gh5>` and `dogScanned_<dogId>`. Service only; deleted by the daily recount 2 days after `at`.
 
 ## meets/{uid}_{dogId}
 
@@ -200,7 +216,7 @@ A person's pack-board numbers ([ADR-0031](decisions/ADR-0031-pack-board.md)). Wr
 
 ## scanReceipts/{scanId}
 
-What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmations.md) § 1): `{ uid, rows: {dogId: {score, rank (0-based), breedAgreement | null}}, breedTop3, pipelineVersion, cropSha256, createdAt, expireAt }`. A `pick=1` scan adds `area: {dogId: {score | null, breedAgreement | null}}` (≤ 200, exempt from indexing), `topDogId`, `topScore` and `modelId` ([ADR-0038](decisions/ADR-0038-pick-the-dog.md) § 2). Written by the AI service only; no client access. TTL on `expireAt` (24 h). Firestore refuses TTL policies while billing is disabled, so until then the Modal job `expire_confirmations` (every six hours) deletes receipts an hour past `expireAt`; with billing, TTL gets there first and the job finds none.
+What one signed-in scan returned ([ADR-0036](decisions/ADR-0036-scan-confirmations.md) § 1): `{ uid, rows: {dogId: {score, rank (0-based), breedAgreement | null}}, breedTop3, pipelineVersion, cropSha256, createdAt, expireAt }`. A `pick=1` scan adds `area: {dogId: {score | null, breedAgreement | null}}` (≤ 200, exempt from indexing), `topDogId`, `topScore` and `modelId` ([ADR-0038](decisions/ADR-0038-pick-the-dog.md) § 2). A `pick=2` scan writes `mode: 'area'`, `rows: {}`, every area dog unscored (≤ 3000) and those three null ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md)). Written by the AI service only; no client access. TTL on `expireAt` (24 h). Firestore refuses TTL policies while billing is disabled, so until then the Modal job `expire_confirmations` (every six hours) deletes receipts an hour past `expireAt`; with billing, TTL gets there first and the job finds none.
 
 ## scanConfirmations/{scanId}
 
@@ -226,7 +242,7 @@ V1 queries need only single-field indexes (automatic), apart from the composites
 
 ## Deletion semantics
 
-- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; the `scanConfirmations` they made and `confirmQuota/{uid}` (confirmations of their dogs made by others go with the `expire_confirmations` job once the dogs lose `registeredBy`); dogs they registered persist with `registeredBy` removed, and `uploadedBy` of their photos cleared (by the app, best effort, then by `account_leftovers`, which marks the dog `photosUnlinked`); **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
+- **Account deletion (F-014):** delete `users/{uid}` (incl. `blocks/*` and `private/consent`), user's `scans/*` (+ scan photos), Auth record; their pack-board `meets`, `adds` and `scores/{uid}`; the `scanConfirmations` they made and `confirmQuota/{uid}`; `pushTokens/{uid}` (by the app, else by `account_leftovers` a day later), while their `dogScanDays` go with the daily recount within 8 days ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md)) (confirmations of their dogs made by others go with the `expire_confirmations` job once the dogs lose `registeredBy`); dogs they registered persist with `registeredBy` removed, and `uploadedBy` of their photos cleared (by the app, best effort, then by `account_leftovers`, which marks the dog `photosUnlinked`); **their comments are cleared**: body emptied, `authorId` set to `''`, `authorName` to `a neighbor`, tombstoned. Full sequence in [Security § Data deletion](security.md#data-deletion).
 - **Map pins:** deleted when "Show on map" goes off, when the dog is archived or changes kind, and with the account; street pins no longer expire ([ADR-0028](decisions/ADR-0028-dog-walk-and-lasting-pins.md)); only older builds' pins carry a TTL `expireAt`. An Admin SDK archive skips the rules, so the maintainer deletes the pin by hand.
 - **Dog deletion (updated 2026-11-21, round 3):** the owner either archives (hidden, kept, restore any time) or deletes for good: `DELETE /v1/dogs/{dogId}` on the AI service drops the dog's vectors from the index and erases everything under the dog, its map pin and the dog at once ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). Before that: a 30-day purge after Remove (ADR-0027, 2026-11-16), and before that no hard deletes in V1.
 - **Scan confirmations ([ADR-0036](decisions/ADR-0036-scan-confirmations.md)):** deleted with the dog (`erase_dog`); a pending "yes" nobody reviews in 30 days is auto-rejected (`reviewedBy: 'auto'`, crop removed) by the Modal job `expire_confirmations` (app `snoutbook-upkeep`, every six hours), which also deletes any "yes" whose dog's `registeredBy` is no longer its `ownerUid`. Any delete takes the learned vector out of search.
