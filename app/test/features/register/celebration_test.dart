@@ -175,7 +175,7 @@ void main() {
     await tester.pumpWidget(_app(_board, points: 0));
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(find.text('Already counted'), findsOneWidget);
+    expect(find.text('ALREADY COUNTED'), findsOneWidget);
     expect(find.text('+0'), findsNothing);
   });
 

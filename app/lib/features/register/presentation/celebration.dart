@@ -179,11 +179,12 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
   }
 
   Future<void> _loadStrip() async {
-    final user = ref.read(currentUserProvider);
-    final name = user?.name;
-    if (user == null || name == null) return;
     final week = weekKeyOf(_now);
     try {
+      // Signed in long before this page; the first frame may still be loading.
+      final user = await ref.read(authControllerProvider.future);
+      final name = user?.name;
+      if (user == null || name == null) return;
       final rows = await ref
           .read(boardRepositoryProvider)
           .top(BoardPeriod.week, BoardMetric.points, week: week);
