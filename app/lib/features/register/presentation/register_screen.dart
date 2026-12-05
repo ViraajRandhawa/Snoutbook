@@ -271,10 +271,11 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
     } catch (_) {
       Haptics.error();
       // The draft is intact and Add is the retry (AC6).
-      messenger.showSnackBar(SnackBar(
-        content: Text('Couldn’t add $name. Check your connection and try '
-            'again.'),
-      ));
+      if (mounted) {
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            'Couldn’t add $name. Check your connection and try again.'));
+      }
       if (mounted) setState(() => _frozen = null);
     }
   }
@@ -874,6 +875,15 @@ class _UploadMark extends ConsumerWidget {
 /// Pinned above the home indicator: the yellow `Add {name}` button with a
 /// mint `+10` chip, 40% until the form is complete. The chip pulses once
 /// (1 -> 1.12 -> 1) with a light impact when the button lights up.
+/// A message over the Details form, floating clear of the pinned Add bar:
+/// at the bottom edge it would cover Add, which is the retry (AC6).
+SnackBar _aboveAddBar(BuildContext context, String text) => SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(16, 0, 16,
+          _AddBar.height + MediaQuery.paddingOf(context).bottom + 8),
+    );
+
 class _AddBar extends StatefulWidget {
   const _AddBar({
     required this.name,
@@ -881,6 +891,12 @@ class _AddBar extends StatefulWidget {
     required this.busy,
     required this.onAdd,
   });
+
+  static const _pad = 10.0;
+  static const _button = 54.0;
+
+  /// The bar's height above the safe area.
+  static const height = _pad * 2 + _button;
 
   final String name;
   final bool enabled;
@@ -921,8 +937,8 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
     final label = widget.name.isEmpty ? 'Add' : 'Add ${widget.name}';
     return Container(
       color: t.paper,
-      padding: EdgeInsets.fromLTRB(
-          20, 10, 20, 10 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, _AddBar._pad, 20,
+          _AddBar._pad + MediaQuery.paddingOf(context).bottom),
       child: Opacity(
         opacity: widget.enabled || widget.busy ? 1 : 0.4,
         child: Semantics(
@@ -934,7 +950,7 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
             key: const Key('register-add'),
             onTap: widget.enabled ? widget.onAdd : null,
             child: Container(
-              height: 54,
+              height: _AddBar._button,
               decoration: BoxDecoration(
                 color: t.highlighter,
                 borderRadius: BorderRadius.circular(14),

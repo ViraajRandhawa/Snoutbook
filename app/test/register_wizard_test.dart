@@ -1116,6 +1116,7 @@ void main() {
       }
       await tester.enterText(
           find.byKey(const Key('register-notes')), 'White socks');
+      final firstDraft = wizard().draftId;
       await tap(tester, find.byKey(const Key('register-add')));
 
       final d = repo.registered.single;
@@ -1128,7 +1129,6 @@ void main() {
       expect(d.details.notes, 'White socks');
       expect(d.placeSource, PlaceSource.photo);
 
-      final firstDraft = wizard().draftId;
       await tap(tester, find.byKey(const Key('celebration-add-another')));
       expect(find.byKey(const Key('celebration-title')), findsNothing);
       expect(find.byKey(const ValueKey('library:a')), findsOneWidget,
