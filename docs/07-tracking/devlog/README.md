@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-05 | 016 | [Add dog as routes, one-screen details, place trust](2026-12-05-016-r8-register-place.md) | Round 8 stream B: album or camera → details → celebration as routes; one-screen form; place sources and confidence (ADR-0047); 100 m circle (ADR-0048). |
 | 2026-12-05 | 014 | [Registration photos upload while the form is filled in](2026-12-05-014-early-upload.md) | Each photo is sent as a draft when picked; Register waits only for what is left; drafts unreadable, deleted on leave and after a day (ADR-0045). |
 | 2026-12-05 | 013 | [Scan first, map first](2026-12-05-013-start-and-map.md) | The app opens on Scan again; the Near you tab opens on the map, not the list. |
 | 2026-12-02 | 012 | [Round 7 service: area quiz, dog board, names, pushes](2026-12-02-012-r7-service.md) | `pick=2` with no ranking, the dog board and its upkeep, every name on the board, the FCM sender, rules and their tests (ADR-0044). |
