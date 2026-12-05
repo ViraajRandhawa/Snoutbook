@@ -247,3 +247,23 @@ double? _unit(Object? v) {
   final n = _num(v);
   return n == null || n < 0 || n > 1 ? null : n;
 }
+
+/// The live chip's reading of one preview frame (Swift method `frame`): the
+/// largest dog box's share of the frame, 0 when there is no dog, or null when
+/// Vision wasn't there for this frame (so the chip neither turns on nor off).
+///
+/// Expected shape: `{available: true, dogs: [{area, confidence}], ms}`. A dog
+/// below [kVisionMinDogConfidence] doesn't count, as for a photo.
+double? liveDogArea(Map<String, Object?>? raw) {
+  if (raw == null || raw['available'] != true) return null;
+  final dogs = raw['dogs'];
+  if (dogs is! List<Object?>) return null;
+  var largest = 0.0;
+  for (final d in dogs) {
+    if (d is! Map<Object?, Object?>) continue;
+    final area = _unit(d['area']), c = _unit(d['confidence']);
+    if (area == null || c == null || c < kVisionMinDogConfidence) continue;
+    if (area > largest) largest = area;
+  }
+  return largest;
+}
