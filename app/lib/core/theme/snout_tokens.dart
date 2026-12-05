@@ -6,6 +6,15 @@ import 'package:flutter/material.dart';
 /// Everything a widget paints in the look comes from here, not from literals.
 /// Values are final until Vortex changes them: do not invent colours. Every text
 /// pair is asserted at WCAG AA in test/core/theme/notebook_contrast_test.dart.
+///
+/// Round 8 (spec §5, R15): three highlighters of one family, yellow
+/// [highlighter], red [tomato] and green [mint], same OKLCH chroma 0.151. They
+/// are fills (ink text on them, [onHighlighter]) in both modes; on light paper
+/// text in their colour uses the darker [tomatoInk] / [mintInk] /
+/// [highlighterInk], on dark paper the highlighter itself.
+/// Roles: yellow = primary action, current tab, you, the key photo, 1st place.
+/// Mint = success, "dog in frame", points gained, a trusted place, 2nd.
+/// Tomato = errors, "check this", destructive, 3rd, streaks.
 @immutable
 class SnoutTokens extends ThemeExtension<SnoutTokens> {
   const SnoutTokens({
@@ -19,8 +28,11 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     required this.onInk,
     required this.highlighter,
     required this.onHighlighter,
-    required this.redPencil,
-    required this.greenInk,
+    required this.tomato,
+    required this.mint,
+    required this.tomatoInk,
+    required this.mintInk,
+    required this.highlighterInk,
     required this.mount,
     required this.tape,
     required this.skeleton,
@@ -42,8 +54,11 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     highlighter: Color(0xFFF5C542),
     // Always light-mode ink on the highlighter, in both modes.
     onHighlighter: Color(0xFF1E2944),
-    redPencil: Color(0xFFB43A2A),
-    greenInk: Color(0xFF2F6B4F),
+    tomato: Color(0xFFFF8476),
+    mint: Color(0xFF7BE695),
+    tomatoInk: Color(0xFFC51F1C),
+    mintInk: Color(0xFF03762D),
+    highlighterInk: Color(0xFF7D6004),
     mount: Color(0xFFFBFBF6),
     tape: Color(0x8CF5C542), // highlighter @ 55 %
     skeleton: Color(0xFFD5D9C8),
@@ -64,8 +79,12 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     onInk: Color(0xFF12161F),
     highlighter: Color(0xFFF5C542),
     onHighlighter: Color(0xFF1E2944),
-    redPencil: Color(0xFFF0806E),
-    greenInk: Color(0xFF7CC4A0),
+    tomato: Color(0xFFFF8476),
+    mint: Color(0xFF7BE695),
+    // On the night page the highlighters themselves read as text (>= 6.8:1).
+    tomatoInk: Color(0xFFFF8476),
+    mintInk: Color(0xFF7BE695),
+    highlighterInk: Color(0xFFF5C542),
     mount: Color(0xFF232A3A),
     tape: Color(0x66F5C542), // highlighter @ 40 %
     skeleton: Color(0xFF1C2232),
@@ -84,8 +103,27 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
   final Color onInk;
   final Color highlighter;
   final Color onHighlighter;
-  final Color redPencil;
-  final Color greenInk;
+
+  /// The red highlighter: a fill (3rd place, "check", streaks), ink on top.
+  final Color tomato;
+
+  /// The green highlighter: a fill (2nd place, success, points), ink on top.
+  final Color mint;
+
+  /// Red text and icons on paper: errors, destructive actions.
+  final Color tomatoInk;
+
+  /// Green text and icons on paper: success, gained, "dog in frame".
+  final Color mintInk;
+
+  /// Yellow-family text on paper (rare: a "TYPED" chip's label).
+  final Color highlighterInk;
+
+  /// The old name for [tomatoInk] (round 1-7); same colour.
+  Color get redPencil => tomatoInk;
+
+  /// The old name for [mintInk] (round 1-7); same colour.
+  Color get greenInk => mintInk;
   final Color mount;
   final Color tape;
   final Color skeleton;
@@ -111,8 +149,11 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     Color? onInk,
     Color? highlighter,
     Color? onHighlighter,
-    Color? redPencil,
-    Color? greenInk,
+    Color? tomato,
+    Color? mint,
+    Color? tomatoInk,
+    Color? mintInk,
+    Color? highlighterInk,
     Color? mount,
     Color? tape,
     Color? skeleton,
@@ -131,8 +172,11 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       onInk: onInk ?? this.onInk,
       highlighter: highlighter ?? this.highlighter,
       onHighlighter: onHighlighter ?? this.onHighlighter,
-      redPencil: redPencil ?? this.redPencil,
-      greenInk: greenInk ?? this.greenInk,
+      tomato: tomato ?? this.tomato,
+      mint: mint ?? this.mint,
+      tomatoInk: tomatoInk ?? this.tomatoInk,
+      mintInk: mintInk ?? this.mintInk,
+      highlighterInk: highlighterInk ?? this.highlighterInk,
       mount: mount ?? this.mount,
       tape: tape ?? this.tape,
       skeleton: skeleton ?? this.skeleton,
@@ -157,8 +201,11 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       onInk: c(onInk, other.onInk),
       highlighter: c(highlighter, other.highlighter),
       onHighlighter: c(onHighlighter, other.onHighlighter),
-      redPencil: c(redPencil, other.redPencil),
-      greenInk: c(greenInk, other.greenInk),
+      tomato: c(tomato, other.tomato),
+      mint: c(mint, other.mint),
+      tomatoInk: c(tomatoInk, other.tomatoInk),
+      mintInk: c(mintInk, other.mintInk),
+      highlighterInk: c(highlighterInk, other.highlighterInk),
       mount: c(mount, other.mount),
       tape: c(tape, other.tape),
       skeleton: c(skeleton, other.skeleton),

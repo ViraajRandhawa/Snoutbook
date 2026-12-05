@@ -9,7 +9,8 @@ import 'snout_tokens.dart';
 /// The faces are bundled under assets/google_fonts/ and resolved by google_fonts
 /// with runtime fetching switched off, so the app never needs the network to
 /// draw text. Serif never goes below 20 pt; mono is for labels and data, never
-/// sentences; body is never below 16 pt.
+/// sentences. Round 8 (spec §6) moves to iOS sizes: body 17, callout 15, large
+/// title 34, label 12.
 TextTheme notebookTextTheme(SnoutTokens t) {
   TextStyle serif(double size, {double height = 1.0, FontStyle? style}) =>
       GoogleFonts.instrumentSerif(
@@ -37,30 +38,31 @@ TextTheme notebookTextTheme(SnoutTokens t) {
         color: t.ink,
       );
 
-  final display = serif(34);
   return TextTheme(
-    // display: dog name on profile and match sheet.
-    displayLarge: display,
-    displayMedium: display,
-    displaySmall: display,
-    // title: screen titles (My dogs, You, Add dog).
-    headlineLarge: serif(28, height: 1.05),
-    headlineMedium: serif(28, height: 1.05),
-    headlineSmall: serif(28, height: 1.05),
-    // bodyStrong: row names and emphasis.
-    titleLarge: sans(16, FontWeight.w600),
-    titleMedium: sans(16, FontWeight.w600),
-    titleSmall: sans(16, FontWeight.w600),
+    // dog name hero: the profile and the scan reveal.
+    displayLarge: serif(44, height: 46 / 44),
+    // display: dog names in sheets and cards.
+    displayMedium: serif(34, height: 38 / 34),
+    displaySmall: serif(34, height: 38 / 34),
+    // large title: the screen's title in its content (My dogs, You, New dog).
+    headlineLarge: serif(34, height: 38 / 34),
+    headlineMedium: serif(34, height: 38 / 34),
+    headlineSmall: serif(28, height: 32 / 28),
+    // headline: row names and emphasis.
+    titleLarge: sans(17, FontWeight.w600, height: 22 / 17),
+    titleMedium: sans(17, FontWeight.w600, height: 22 / 17),
+    titleSmall: sans(17, FontWeight.w600, height: 22 / 17),
     // body: all running text and comments.
-    bodyLarge: sans(16, FontWeight.w400),
-    bodyMedium: sans(16, FontWeight.w400),
-    bodySmall: sans(16, FontWeight.w400),
+    bodyLarge: sans(17, FontWeight.w400, height: 24 / 17),
+    bodyMedium: sans(17, FontWeight.w400, height: 24 / 17),
+    // callout: secondary lines under a row name.
+    bodySmall: sans(15, FontWeight.w400, height: 20 / 15),
     // button: buttons.
     labelLarge: sans(15, FontWeight.w600, height: 1.2),
-    // label: ledger labels, section heads, tab labels, entry line (the caller
-    // upper-cases the text; the style only tracks it).
-    labelMedium: mono(11, FontWeight.w500, letterSpacing: 0.66),
-    labelSmall: mono(11, FontWeight.w500, letterSpacing: 0.66),
+    // label: ledger labels, section heads, entry line (the caller upper-cases
+    // the text; the style only tracks it, +6 %).
+    labelMedium: mono(12, FontWeight.w500, letterSpacing: 0.72, height: 16 / 12),
+    labelSmall: mono(12, FontWeight.w500, letterSpacing: 0.72, height: 16 / 12),
   ).apply(bodyColor: t.ink, displayColor: t.ink);
 }
 
@@ -69,6 +71,14 @@ TextStyle notebookNote(SnoutTokens t) => GoogleFonts.instrumentSerif(
       fontSize: 20,
       fontStyle: FontStyle.italic,
       color: t.inkMuted,
+    );
+
+/// The inline navigation-bar title: Instrument Serif 20/24, centred in the bar
+/// once the large title has scrolled away.
+TextStyle notebookNavTitle(SnoutTokens t) => GoogleFonts.instrumentSerif(
+      fontSize: 20,
+      height: 24 / 20,
+      color: t.ink,
     );
 
 /// The data style: IBM Plex Mono 12–14 for dog IDs, dates, counts, coordinates.

@@ -16,5 +16,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DogVisionPlugin") {
       DogVisionPlugin.register(with: registrar)
     }
+    // Notification haptics (success / warning / error), Haptics.swift.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HapticsPlugin") {
+      HapticsPlugin.register(with: registrar)
+    }
   }
 }
