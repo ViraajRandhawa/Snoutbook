@@ -21,8 +21,17 @@ class FramedPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final f = frame;
     final size = f == null ? null : jpegSize(bytes);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     if (f == null || size == null) {
-      return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+      // Decoded at the size it is drawn (spec G13), not the camera's.
+      return LayoutBuilder(
+        builder: (context, box) => Image.memory(bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            cacheWidth: box.maxWidth.isFinite && box.maxWidth > 0
+                ? (box.maxWidth * dpr).round()
+                : null),
+      );
     }
     return LayoutBuilder(builder: (context, box) {
       final bw = box.maxWidth, bh = box.maxHeight;
@@ -37,7 +46,11 @@ class FramedPhoto extends StatelessWidget {
               width: iw,
               height: ih,
               child: Image.memory(bytes,
-                  fit: BoxFit.fill, gaplessPlayback: true),
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                  cacheWidth: iw.isFinite && iw > 0
+                      ? math.min(size.width, (iw * dpr).round())
+                      : null),
             ),
           ],
         ),
@@ -296,8 +309,18 @@ class _KeyPhotoFramerState extends State<KeyPhotoFramer> {
                   top: _offset.dy,
                   width: shown.width,
                   height: shown.height,
+                  // Decoded once at twice the fitted width (capped at the
+                  // photo's own), so a pinch neither re-decodes nor blurs.
                   child: Image.memory(widget.bytes,
-                      fit: BoxFit.fill, gaplessPlayback: true),
+                      fit: BoxFit.fill,
+                      gaplessPlayback: true,
+                      cacheWidth: math.min(
+                          _photo!.width,
+                          (_photo!.width *
+                                  _cover *
+                                  2 *
+                                  MediaQuery.devicePixelRatioOf(context))
+                              .round())),
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
