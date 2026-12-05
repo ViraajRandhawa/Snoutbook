@@ -9,7 +9,6 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import 'location_picker.dart';
 import 'map_share.dart';
-import '../../../core/widgets/spring_sheet.dart';
 
 /// The registrant's map controls on a dog's profile (ADR-0023 § 5–6,
 /// ADR-0028).
@@ -60,6 +59,7 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
             cell: cell,
             // The place shown before, saved unchanged: the person checked it.
             source: picked.source ?? _dog.homeSource ?? HomeSource.checked,
+            placeSource: picked.placeSource,
           ),
           areaLabel: picked.areaLabel,
           city: picked.city,
@@ -134,7 +134,7 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
   }
 }
 
-/// Asks where [dog] lives, for its map pin: the location picker in a sheet,
+/// Asks where [dog] lives, for its map pin: the full-screen map sheet,
 /// started at the pin ([pinCell]) or at the dog's saved area. Null if the
 /// person backs out.
 Future<PickedLocation?> pickMapHome(BuildContext context, Dog dog,
@@ -150,78 +150,14 @@ Future<PickedLocation?> pickMapHome(BuildContext context, Dog dog,
     // the middle of its area, for them to move.
     start = pinCellAt(dog.approxGeohash!);
   }
-  return showSpringSheet<PickedLocation>(
-    context: context,
-    builder: (sheetContext, _) => _MapHomeSheet(dog: dog, startCell: start),
+  return showPlaceSheet(
+    context,
+    kind: kind,
+    dogName: dog.name,
+    startCell: start,
+    // Kept as it was, the place has no new source: the caller counts it as
+    // checked.
+    startArea: dog.areaLabel ?? '',
+    startCity: dog.city ?? '',
   );
-}
-
-class _MapHomeSheet extends StatefulWidget {
-  const _MapHomeSheet({required this.dog, this.startCell});
-
-  final Dog dog;
-  final String? startCell;
-
-  @override
-  State<_MapHomeSheet> createState() => _MapHomeSheetState();
-}
-
-class _MapHomeSheetState extends State<_MapHomeSheet> {
-  PickedLocation? _picked;
-
-  @override
-  void initState() {
-    super.initState();
-    // The picker only reports changes, and a start pin is already a place
-    // the person can keep as it is.
-    final start = widget.startCell;
-    if (start != null) {
-      _picked = PickedLocation(
-        areaLabel: widget.dog.areaLabel ?? '',
-        city: widget.dog.city ?? '',
-        status: PickStatus.placed,
-        cell: start,
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = context.snout;
-    final picked = _picked;
-    // The spring sheet lifts it above the keyboard.
-    return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Where does ${widget.dog.name} live?',
-                style: theme.textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              'The pin goes where you say, not where your phone is.',
-              style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
-            ),
-            const SizedBox(height: 12),
-            LocationPicker(
-              kind: widget.dog.kind!,
-              dogName: widget.dog.name,
-              initialAreaLabel: widget.dog.areaLabel ?? '',
-              initialCity: widget.dog.city ?? '',
-              initialCell: widget.startCell,
-              onChanged: (p) => setState(() => _picked = p),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('map-home-save'),
-              onPressed: picked != null && picked.ready
-                  ? () => Navigator.of(context).pop(picked)
-                  : null,
-              child: const Text('Put on the map'),
-            ),
-          ],
-        ),
-    );
-  }
 }

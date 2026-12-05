@@ -31,10 +31,14 @@ void main() {
       'ink on raised': (t.ink, t.raised),
       'inkMuted on paper': (t.inkMuted, t.paper),
       'inkMuted on raised': (t.inkMuted, t.raised),
-      'redPencil on paper': (t.redPencil, t.paper),
-      'redPencil on raised': (t.redPencil, t.raised),
-      'greenInk on paper': (t.greenInk, t.paper),
-      'greenInk on raised': (t.greenInk, t.raised),
+      'tomatoInk on paper': (t.tomatoInk, t.paper),
+      'tomatoInk on raised': (t.tomatoInk, t.raised),
+      'mintInk on paper': (t.mintInk, t.paper),
+      'mintInk on raised': (t.mintInk, t.raised),
+      'highlighterInk on paper': (t.highlighterInk, t.paper),
+      'highlighterInk on raised': (t.highlighterInk, t.raised),
+      'onHighlighter on tomato': (t.onHighlighter, t.tomato),
+      'onHighlighter on mint': (t.onHighlighter, t.mint),
       'onInk on ink (primary button)': (t.onInk, t.ink),
       'onHighlighter on highlighter': (t.onHighlighter, t.highlighter),
       'ink on skeleton/shimmer': (t.ink, t.shimmer),
@@ -71,6 +75,32 @@ void main() {
   test('the highlighter always carries light-mode ink, in both modes', () {
     expect(SnoutTokens.light.onHighlighter, SnoutTokens.dark.onHighlighter);
     expect(SnoutTokens.dark.onHighlighter, const Color(0xFF1E2944));
+  });
+
+  test('the three highlighters match the round 8 palette (spec §5)', () {
+    for (final t in [SnoutTokens.light, SnoutTokens.dark]) {
+      expect(t.highlighter, const Color(0xFFF5C542));
+      expect(t.tomato, const Color(0xFFFF8476));
+      expect(t.mint, const Color(0xFF7BE695));
+    }
+    expect(SnoutTokens.light.tomatoInk, const Color(0xFFC51F1C));
+    expect(SnoutTokens.light.mintInk, const Color(0xFF03762D));
+    expect(SnoutTokens.light.highlighterInk, const Color(0xFF7D6004));
+    // On the night page the fills double as text colours.
+    expect(SnoutTokens.dark.tomatoInk, SnoutTokens.dark.tomato);
+    expect(SnoutTokens.dark.mintInk, SnoutTokens.dark.mint);
+    expect(SnoutTokens.dark.highlighterInk, SnoutTokens.dark.highlighter);
+    // The round 1-7 names still resolve, to the new inks.
+    expect(SnoutTokens.light.redPencil, SnoutTokens.light.tomatoInk);
+    expect(SnoutTokens.dark.greenInk, SnoutTokens.dark.mintInk);
+  });
+
+  test('tokens lerp between modes without dropping the new colours', () {
+    final mid = SnoutTokens.light.lerp(SnoutTokens.dark, 1);
+    expect(mid.tomatoInk, SnoutTokens.dark.tomatoInk);
+    expect(mid.mint, SnoutTokens.dark.mint);
+    expect(SnoutTokens.light.copyWith().highlighterInk,
+        SnoutTokens.light.highlighterInk);
   });
 
   test('SnoutTokens.of picks the pair for the brightness', () {

@@ -1,0 +1,111 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+
+import '../motion/haptics.dart';
+import '../motion/springs.dart';
+import '../theme/snout_tokens.dart';
+
+/// The points pop (round 8 spec §3.2, §3.6, R14): a mint "+5" sticker that
+/// springs in with a twist and a light tap. With [points] null it shows [label]
+/// on plain paper instead (e.g. "Already counted": nothing was gained).
+class PointsPop extends StatefulWidget {
+  const PointsPop({
+    super.key,
+    this.points,
+    this.label,
+    this.delay = Duration.zero,
+    this.haptic = true,
+    this.size = 22,
+  }) : assert(points != null || label != null);
+
+  final int? points;
+  final String? label;
+  final Duration delay;
+  final bool haptic;
+  final double size;
+
+  @override
+  State<PointsPop> createState() => _PointsPopState();
+}
+
+class _PointsPopState extends State<PointsPop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController.unbounded(
+    vsync: this,
+  );
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(widget.delay, _play);
+  }
+
+  void _play() {
+    if (!mounted) return;
+    if (AppMotion.reduced(context)) {
+      unawaited(_c.animateTo(1, duration: AppMotion.reducedFade));
+    } else {
+      unawaited(_c.animateWith(
+        SpringSimulation(AppSprings.bouncy.description, 0, 1, 0),
+      ));
+    }
+    if (widget.haptic && widget.points != null) Haptics.light();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final gained = widget.points != null;
+    final text = gained ? '+${widget.points}' : widget.label!;
+    final reduced = AppMotion.reduced(context);
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: gained ? t.mint : t.raised,
+        borderRadius: BorderRadius.circular(8),
+        border: gained ? null : Border.all(color: t.rule),
+      ),
+      child: Text(
+        gained ? text : text.toUpperCase(),
+        style: TextStyle(
+          fontFamily: Theme.of(context).textTheme.labelSmall!.fontFamily,
+          fontSize: gained ? widget.size : 13,
+          fontWeight: FontWeight.w600,
+          letterSpacing: gained ? 0 : 0.8,
+          color: gained ? t.onHighlighter : t.inkMuted,
+        ),
+      ),
+    );
+    return Semantics(
+      liveRegion: true,
+      label: gained ? '${widget.points} points' : text,
+      excludeSemantics: true,
+      child: AnimatedBuilder(
+        animation: _c,
+        child: chip,
+        builder: (context, child) {
+          final v = _c.value;
+          if (reduced) return Opacity(opacity: v.clamp(0.0, 1.0), child: child);
+          return Opacity(
+            opacity: v.clamp(0.0, 1.0),
+            child: Transform.rotate(
+              angle: (-20 + 16 * v) * math.pi / 180,
+              child: Transform.scale(scale: math.max(v, 0), child: child),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

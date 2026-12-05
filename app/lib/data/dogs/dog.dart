@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../core/images/key_frame.dart';
+import '../../core/location/place_trust.dart';
 import '../map/map_pin.dart' show DogKind;
 
 /// The controlled temperament vocabulary (data-model.md). Vocab changes are
@@ -58,6 +59,8 @@ class Dog {
     this.city,
     this.approxGeohash,
     this.homeSource,
+    this.placeSource,
+    this.placeEvidence,
     this.kind,
     this.notes,
     this.photoBase64,
@@ -90,6 +93,22 @@ class Dog {
   /// and may be wherever the phone was at registration; the app offers to
   /// fix those once (`HomeFixup`).
   final String? homeSource;
+
+  /// Where the place came from (round 8, ADR-0047): the dog document's
+  /// `placeSource`. Null for a dog saved before round 8; [placeTrust] then
+  /// reads [homeSource].
+  final PlaceSource? placeSource;
+
+  /// A place that lost a conflict, or the open side of one: its source and
+  /// ~4.9 km cell (`placeEvidence`). Null when nothing ever disagreed.
+  final PlaceEvidence? placeEvidence;
+
+  /// How far this dog's place can be trusted, for every dog: its own
+  /// [placeSource], or the nearest one for an older dog. Null when the dog
+  /// has no place at all.
+  PlaceSource? get placeTrust =>
+      placeSource ??
+      PlaceSource.ofLegacy(homeSource, hasPlace: approxGeohash != null);
 
   /// `approxLocation.geohash` — the dog's coarse home area (precision 5, ~4.9 km),
   /// captured at registration when the device allowed it. Null for every dog
@@ -172,6 +191,8 @@ class Dog {
       areaLabel: data['areaLabel'] as String?,
       city: data['city'] as String?,
       homeSource: data['homeSource'] as String?,
+      placeSource: PlaceSource.parse(data['placeSource']),
+      placeEvidence: PlaceEvidence.fromMap(data['placeEvidence']),
       approxGeohash:
           (data['approxLocation'] as Map<String, dynamic>?)?['geohash'] as String?,
       kind: DogKind.parse(data['kind']),

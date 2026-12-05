@@ -39,6 +39,9 @@ Document ID: auto. A dog's public identity.
 | `approxLocation` | map? | `{ geohash: string (exactly 5 chars, ≈ 4.9 km cell) }` — deliberately coarse; a disambiguation signal, never a tracker ([ADR-0008](decisions/ADR-0008-soft-candidate-filtering.md), [ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)). **Live since 2026-07-26**: the app captures it at registration when the device allows, and `firestore.rules` enforces the 5-character length — a longer string is a finer position and is rejected, which is where the privacy promise is actually enforced rather than merely stated. Absent for every dog registered earlier and for anyone who declined the permission; absence is *no signal*, never a ranking penalty. `areaLabel` stayed a **top-level** free-text field rather than moving inside this map — it is what a person typed, the geohash is what a device measured, and duplicating the label in two places would guarantee they drift |
 | `city` | string? | ≤ 60 chars. The town or city `areaLabel` is in, typed in the location picker (round 3, 2026-11-20). It is what lets the phone's geocoder find "Indiranagar, Bengaluru" rather than a namesake elsewhere. Required in the picker unless the person drops a pin by hand. Absent on older dogs |
 | `homeSource` | string? | `area` \| `pin` \| `here` \| `checked`: how the dog's place (`approxLocation`, and the map pin's cell) was set. `area` = looked up on the phone from `areaLabel` + `city`; `pin` = placed by hand on the map; `here` = the person tapped "I'm with the dog now" (the only way the phone's GPS sets a home); `checked` = the owner confirmed an older place. **Absent = set before round 3, from wherever the phone was**: the app offers the owner a one-time fix-up from the area text and lists any it can't find as "Check where X lives". No cell is stored here: the precise cell lives only on `mapPins` (signed-in read) |
+| `placeSource` | string? | `here` \| `photo` \| `pinned` \| `typed` \| `upload` \| `conflict`: where the place came from ([ADR-0047](decisions/ADR-0047-place-trust.md)). Round 8 on; written with `placeConfidence`, and `homeSource` is still written from it for older builds. Absent = read `homeSource` |
+| `placeConfidence` | string? | `high` (here, photo, pinned) \| `medium` (typed) \| `low` (upload, conflict). The rules check it matches `placeSource` |
+| `placeEvidence` | map? | `{source, geohash}`: the clue that lost a conflict, as a 5-character geohash (~4.9 km) only. Absent when nothing disagreed |
 | `kind` | string? | `street` \| `pet` — asked at registration, editable by the registrant. Decides the map pin's cell length and the "Show on map" default ([ADR-0023](decisions/ADR-0023-dog-map-pins.md)). Absent on dogs registered before 2026-11-16: such a dog has no map pin until its registrant picks a kind |
 | `nosePrintStatus` | string | `captured` \| `skipped` — drives profile nudge to re-capture |
 | `registeredBy` | string? | userId; **removed** on account deletion (attribution becomes "a neighbor") |
@@ -94,7 +97,7 @@ Document ID = the dog's ID. **What the dog map shows, and nothing else** ([ADR-0
 
 | Field | Type | Notes |
 |---|---|---|
-| `cell` | string | Geohash of the spot the registrant chose for the pin ([ADR-0033](decisions/ADR-0033-centred-pin-area.md)). **8 characters (≈ 38 × 19 m) for both kinds**; pins from older builds are 7 (street, ≈ 150 m) or 6 (pet, ≈ 1.2 × 0.6 km), and the rules still accept those, but nothing else. The map draws the pin at the cell's centre with a 200 m circle around it. Exact coordinates never leave the phone |
+| `cell` | string | Geohash of the spot the registrant chose for the pin ([ADR-0033](decisions/ADR-0033-centred-pin-area.md)). **8 characters (≈ 38 × 19 m) for both kinds**; pins from older builds are 7 (street, ≈ 150 m) or 6 (pet, ≈ 1.2 × 0.6 km), and the rules still accept those, but nothing else. The map draws the pin at the cell's centre with a 100 m circle around it ([ADR-0048](decisions/ADR-0048-100m-circle.md)). Exact coordinates never leave the phone |
 | `kind` | string | `street` \| `pet`; must equal the dog's `kind` |
 | `name` | string | 1–40 chars; must equal the dog's `name` |
 | `thumb` | string? | ≤ 96 px JPEG, base64, ≤ 12,000 chars, EXIF stripped; made on the phone from the dog's hero |
@@ -193,7 +196,7 @@ The dog board ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md)): `{ s
 
 ## dogScanDays/{dogId}_{uid}
 
-`{ dogId, uid, day, week, at }`: the last day `uid` counted for `dogId`, used for the once-a-day guard and for "others this week". Service only, no client access. Deleted by the daily recount 8 days after `at`.
+`{ dogId, uid, day, week, at, scanId?, prev? }`: the last day `uid` counted for `dogId`, used for the once-a-day guard and for "others this week". `scanId` is the pick that counted it and `prev` the mark it replaced (without its own `prev`), so `POST /v1/meets/undo` can put it back. Service only, no client access. Deleted by the daily recount 8 days after `at`.
 
 ## pushTokens/{uid}
 

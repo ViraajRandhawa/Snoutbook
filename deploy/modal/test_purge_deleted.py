@@ -48,6 +48,14 @@ class FakeDB:
     def batch(self) -> FakeBatch:
         return FakeBatch(self)
 
+    def run_transaction(self, work: Any) -> Any:
+        """Like ``firestore.transactional``: [work] reads through the transaction,
+        then writes; it all lands at once at the end."""
+        tx = FakeTransaction(self)
+        out = work(tx)
+        tx.commit()
+        return out
+
     def put(self, path: str, **data: Any) -> None:
         self.docs[path] = data
 
@@ -72,7 +80,9 @@ class FakeDoc:
         })
         return [FakeCollection(self.db, n, self) for n in names]
 
-    def get(self) -> FakeSnap:
+    def get(self, transaction: FakeTransaction | None = None) -> FakeSnap:
+        if transaction is not None:
+            assert not transaction.ops, "a transaction refuses a read after a write"
         return FakeSnap(self)
 
 
@@ -165,6 +175,10 @@ class FakeBatch:
             else:
                 self.db.docs[path] = data
         self.db.commits.append(len(self.ops))
+
+
+class FakeTransaction(FakeBatch):
+    """A batch that reads also go through (``ref.get(transaction=tx)``)."""
 
 
 # --- fixtures ----------------------------------------------------------------

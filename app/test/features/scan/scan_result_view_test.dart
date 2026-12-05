@@ -381,23 +381,29 @@ void main() {
       await tester.pumpWidget(_app(ScanWaitView(photo: _photo)));
       await tester.pump();
       expect(find.text('Looking for the dog…'), findsOneWidget);
-      expect(find.byKey(const Key('scan-wait-note')), findsNothing);
+      expect(find.text(ScanWaitView.coldLine), findsNothing);
 
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Reading their face and coat…'), findsOneWidget);
+      Future<void> at(int seconds, String line) async {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(line), findsOneWidget, reason: 'at ${seconds}s');
+      }
 
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Comparing with dogs we know…'), findsOneWidget);
-
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Still checking…'), findsOneWidget);
-      expect(find.text(ScanWaitView.coldNote), findsOneWidget);
-
-      await tester.pump(const Duration(seconds: 16));
-      expect(find.text(ScanWaitView.slowNote), findsOneWidget);
+      // One line at a time (S6): what is on screen is the newest one only.
+      await tester.pump(const Duration(seconds: 1));
+      await at(2, 'Reading their face and coat…');
+      expect(find.text('Looking for the dog…'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      // Not before 4 s: a warm scan is back by then.
+      expect(find.text(ScanWaitView.coldLine), findsNothing);
+      await at(4, ScanWaitView.coldLine);
+      await tester.pump(const Duration(seconds: 5));
+      await at(10, 'Comparing with dogs we know…');
+      await tester.pump(const Duration(seconds: 5));
+      await at(16, 'Still checking…');
+      await tester.pump(const Duration(seconds: 8));
+      await at(25, ScanWaitView.slowLine);
+      expect(find.text('Still checking…'), findsNothing);
 
       // Honest: nothing on screen counts up like a progress bar.
       expect(find.textContaining('%'), findsNothing);

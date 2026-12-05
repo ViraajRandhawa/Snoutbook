@@ -69,7 +69,7 @@ class DogMapProps {
 /// gather into one: the most recently seen dog's photo with a count, and a tap
 /// zooms in on it. Pets have a thick highlighter ring, street dogs a thin ink
 /// one, faded after a week. Names show from street level in, and from zoom 14
-/// each pin has its 200 m circle (ADR-0033), from 13.5 since round 5.
+/// each pin has its 100 m circle (ADR-0033), from 13.5 since round 5.
 /// Zoom buttons and "back to where you are" sit bottom right.
 class DogMapView extends StatefulWidget {
   const DogMapView(this.props, {super.key});
@@ -86,7 +86,7 @@ class _DogMapViewState extends State<DogMapView> {
   static const _clusterLayers = ['clusters', 'cluster-count'];
   static const _walkSource = 'dog-walk';
 
-  /// The 200 m circle around each pin ([ADR-0033]): its own source, not
+  /// The 100 m circle around each pin ([ADR-0033]): its own source, not
   /// clustered, drawn under the trail and the pins from zoom 13.5.
   static const _areaSource = 'dog-areas';
 
@@ -347,7 +347,7 @@ class _DogMapViewState extends State<DogMapView> {
     if (!_isOpen(c)) return;
     await c.addImage('paw', paw);
     if (!_isOpen(c)) return;
-    // Under everything: "around here", 200 m round each pin. Faint, so a
+    // Under everything: "around here", 100 m round each pin. Faint, so a
     // street full of dogs stays readable; stronger for the open one.
     await c.addSource(
       _areaSource,

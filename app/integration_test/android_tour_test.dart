@@ -22,6 +22,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:pawid/features/shell/presentation/policy_notice_card.dart'
+    show kPolicyNoticeTitle;
 import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/location/geohash.dart';
@@ -30,6 +32,7 @@ import 'package:pawid/core/theme/font_licenses.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/board/pack_board.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
@@ -45,7 +48,6 @@ import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/map/presentation/map_share.dart';
-import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
@@ -57,6 +59,30 @@ import '../test/fakes/fake_comments_repository.dart';
 import '../test/fakes/fake_confirmation_repository.dart';
 
 const _me = AppUser(uid: 'tour-user', displayName: 'Asha');
+
+/// A week's board for the You shots: Asha fifth, so the dials and the rows
+/// both show (round 8).
+FakeBoardRepository _tourBoard() {
+  final week = weekKeyOf(DateTime.now());
+  Score s(int points, String name) => Score(
+      points: points + 200,
+      met: points ~/ 5,
+      added: points ~/ 20,
+      weekKey: week,
+      weekPoints: points,
+      weekMet: points ~/ 5,
+      weekAdded: points ~/ 20,
+      name: name);
+  final people = [
+    ('p1', 'Meera', 186), ('p2', 'Kabir', 142), ('p3', 'Ishaan', 118),
+    ('p4', 'Zoya', 96), (_me.uid, _me.displayName, 74), ('p6', 'Rohan', 61),
+    ('p7', 'Tara', 45), ('p8', 'Dev', 30), ('p9', 'Nina', 18),
+  ];
+  return FakeBoardRepository(
+    mine: s(74, _me.displayName),
+    rows: [for (final (uid, name, p) in people) BoardRow(uid: uid, score: s(p, name))],
+  );
+}
 
 // Around Indiranagar, Bengaluru; the runner puts the emulator's GPS here too.
 const _lat = 12.9716, _lon = 77.6412;
@@ -216,7 +242,7 @@ Widget _app(
         ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
         if (policyDate != null)
           policyDateProvider.overrideWithValue(policyDate),
-        boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+        boardRepositoryProvider.overrideWithValue(_tourBoard()),
         confirmationRepositoryProvider
             .overrideWithValue(FakeConfirmationRepository()),
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -403,10 +429,16 @@ void main() {
     await shot('05-scan', settle: 5000);
     expect(find.byType(ScanScreen), findsOneWidget,
         reason: 'the app did not open on the scanner');
+    // G4 (round 8): a dot on You and on the gear, the row at the top of
+    // Settings; nothing over the app.
     await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
-    await shot('05b-policy-notice', settle: 5000);
-    await tester.tap(find.text('Our Privacy Policy has changed'));
-    await shot('05c-policy-notice-open');
+    await wait(5000);
+    router().go('/you');
+    await shot('05b-policy-dot', settle: 3000);
+    unawaited(router().push('/settings'));
+    await shot('05c-policy-row', settle: 3000);
+    await tester.tap(find.text(kPolicyNoticeTitle));
+    await shot('05d-policy-notice-open');
     await tester.pumpWidget(_app(user: _me));
     await wait(3000);
     for (final (path, name) in [
@@ -414,6 +446,7 @@ void main() {
       ('/near', '06b-near-list'),
       ('/my-dogs', '07-my-dogs'),
       ('/register', '08-register'),
+      ('/you', '09a-you'),
       ('/settings', '09-settings'),
     ]) {
       router().go(path);
@@ -477,30 +510,22 @@ void main() {
     await shot('13-dark-scan', settle: 4000);
     router().go('/map');
     await shot('14-dark-map', settle: 8000);
+    router().go('/you');
+    await shot('15a-dark-you', settle: 3000);
     router().go('/settings');
     await shot('15-dark-settings');
     unawaited(router().push('/dog/tour-laddu'));
     await shot('16-dark-dog-profile', settle: 4000);
     await night(false);
 
-    // Pick the dog (ADR-0038), past its first-time note.
-    await const PickNoteSeen(CacheNoteMark()).save(_me.uid);
+    // Pick the dog (ADR-0038): a tap on a dog is the pick (round 8). "New
+    // dog" opens Add dog, which this harness has no route for.
     Finder option(String name) => find.byWidgetPredicate((w) =>
         w is Semantics && (w.properties.label ?? '').startsWith(name));
     await tester.pumpWidget(_pick());
     await shot('17-pick', settle: 3000);
     await tester.tap(option('Laddu'));
-    await shot('18-pick-chosen');
-    await tester.tap(find.textContaining('It’s Laddu'));
     await shot('19-pick-reveal', settle: 3000);
-    await tester.pumpWidget(_pick());
-    await wait(1500);
-    await tester.ensureVisible(option('None of these'));
-    await wait(500);
-    await tester.tap(option('None of these'));
-    await wait(500);
-    await tester.tap(find.textContaining('It’s none of these'));
-    await shot('20-pick-none', settle: 3000);
     await tester.pumpWidget(_pick(page: const AskPlaceScreen()));
     await shot('21-ask-place', settle: 8000);
     await tester.pumpWidget(_pick(dark: true));

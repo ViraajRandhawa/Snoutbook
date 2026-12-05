@@ -256,8 +256,8 @@ void main() {
       expect(state.breedLabel, isNull);
       expect(state.breedSuggestion, isNull);
       expect(state.breedSuggestionLoading, isFalse);
-      // The thing that actually matters: the wizard still completes.
-      expect(state.canProceed, isTrue);
+      // The thing that actually matters: the draft is untouched.
+      expect(state.bodyPhotos, hasLength(1));
     });
 
     test('a suggestion is not requested before any photo exists', () async {

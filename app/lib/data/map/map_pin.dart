@@ -47,7 +47,7 @@ String pinCellAt(String cell) {
 
 /// The radius of the circle drawn around a pin, on the map and in the picker
 /// ([ADR-0033]). The pin is the spot; the circle says "around here".
-const double kPinAreaMetres = 200;
+const double kPinAreaMetres = 100;
 
 /// A circle of [metres] around [lat]/[lon] as a closed GeoJSON ring of
 /// [points] + 1 `[lon, lat]` pairs, in metres on the ground, so it keeps its

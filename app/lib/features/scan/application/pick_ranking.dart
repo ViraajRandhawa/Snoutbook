@@ -205,7 +205,9 @@ double metresToGeohash(String geohash, WalkPoint here, [double accuracy = 0]) {
 }
 
 double _value(PickInputs i, Dog dog, double metres, [DateTime? seenAt]) {
-  // 1 at the pin, 0.6 at 200 m, 0.2 at 1 km, 0 at the edge of the radius.
+  // 1 at the pin, about 0.7 at 100 m and 0.2 at 1 km (2 km pick radius), 0 at
+  // the edge. A distance-from-the-scan falloff, not the 100 m circle the map
+  // draws: a dog is often a street or two from its pin (round 8 review).
   final distance = 1 -
       math.log(1 + metres / 50) / math.log(1 + i.radiusMetres / 50);
   var value = math.max(0.0, distance);

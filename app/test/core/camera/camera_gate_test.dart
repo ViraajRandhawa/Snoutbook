@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pawid/features/scan/presentation/camera_gate.dart';
+import 'package:pawid/core/camera/camera_gate.dart';
 
 void main() {
   test('the camera waits until the Scan tab shows', () {

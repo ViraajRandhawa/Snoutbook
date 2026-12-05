@@ -164,7 +164,7 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<AppUser> signInAsGuest() async {
     const uid = 'fake-uid';
-    return _user = AppUser(uid: uid, displayName: pseudonymFor(uid));
+    return _user = const AppUser(uid: uid, displayName: '');
   }
 
   @override

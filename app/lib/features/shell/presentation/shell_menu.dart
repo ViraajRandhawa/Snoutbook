@@ -18,11 +18,15 @@ class ShellMenu extends StatelessWidget {
   const ShellMenu({
     required this.currentIndex,
     required this.onSelect,
+    this.badges = const {},
     super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+
+  /// Branches that carry a dot (You, when the Privacy Policy changed: G4).
+  final Set<int> badges;
 
   /// How far the Scan circle rises above the bar's top rule.
   static const scanRaise = 14.0;
@@ -62,6 +66,7 @@ class ShellMenu extends StatelessWidget {
                       : _MenuItem(
                           icon: item.icon,
                           label: item.label,
+                          badge: badges.contains(item.branch),
                           selected: item.branch == currentIndex,
                           onTap: () => onSelect(item.branch),
                         ),
@@ -158,11 +163,13 @@ class _MenuItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badge = false,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
+  final bool badge;
   final VoidCallback onTap;
 
   @override
@@ -172,14 +179,34 @@ class _MenuItem extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: label,
+      label: badge ? '$label, new' : label,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 22),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, color: color, size: 22),
+                if (badge)
+                  Positioned(
+                    key: Key('menu-badge-$label'),
+                    top: -1,
+                    right: -4,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: t.tomato,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: t.raised, width: 1.5),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 2),
             // Five labels share the width: at large text sizes the label
             // shrinks to fit rather than wrapping or clipping.

@@ -8,7 +8,7 @@
 ///
 /// - **5** (~4.9 km): a dog's matching area, `approxLocation` ([ADR-0008]).
 /// - **8** (~38 × 19 m): a dog's map pin, street dog or pet: the spot its
-///   person chose, shown to others as a 200 m circle around it ([ADR-0033]).
+///   person chose, shown to others as a 100 m circle around it ([ADR-0033]).
 ///   Older builds stored 7 (street, ~150 m) and 6 (pet, ~1 km) ([ADR-0023]);
 ///   those pins are still read and shown.
 ///
@@ -25,7 +25,7 @@ const String _base32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 const int kGeohashPrecision = 5;
 
 /// A dog's map pin, street dog or pet: about 38 × 19 m, so the pin sits where
-/// its person put it and the 200 m circle drawn around it is centred on that
+/// its person put it and the 100 m circle drawn around it is centred on that
 /// spot ([ADR-0033]).
 const int kPinPrecision = 8;
 

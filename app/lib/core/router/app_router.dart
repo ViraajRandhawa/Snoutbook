@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,6 +8,7 @@ import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/board/presentation/you_screen.dart';
 import '../../features/confirmations/presentation/sightings_review.dart';
 import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
@@ -15,6 +16,7 @@ import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
+import '../../features/settings/presentation/about_page.dart';
 import '../../features/settings/presentation/delete_account_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
@@ -115,19 +117,24 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          // Add dog is an action, not a place (round 8, G3): its tab presents
+          // `/register` over the tabs. The branch stays, empty, so the tab
+          // indexes ([ShellTab]) don't move; nothing ever goes to it.
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/register',
-                builder: (context, state) => const RegisterScreen(),
+                path: '/add-dog-tab',
+                redirect: (context, state) => '/scan',
               ),
             ],
           ),
           StatefulShellBranch(
             routes: [
+              // You: yourself and the board (round 8, B1). Settings is
+              // pushed from its gear, over the tabs.
               GoRoute(
-                path: '/settings',
-                builder: (context, state) => const SettingsScreen(),
+                path: '/you',
+                builder: (context, state) => const YouScreen(),
               ),
             ],
           ),
@@ -141,6 +148,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AgeGateScreen(),
       ),
       GoRoute(
+        path: '/settings',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/about/:page',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) =>
+            AboutPage(page: state.pathParameters['page']!),
+      ),
+      GoRoute(
         path: '/settings/delete-account',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const DeleteAccountScreen(),
@@ -149,6 +167,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/review',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const SightingsReviewScreen(),
+      ),
+      // Add dog: a full-screen modal over the tabs (album or camera ->
+      // Details -> celebration). Always pushed, so Cancel and Done return to
+      // where it was opened from.
+      GoRoute(
+        path: '/register',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => CupertinoPage<void>(
+          key: state.pageKey,
+          name: kAddDogRouteName,
+          fullscreenDialog: true,
+          child: const RegisterScreen(),
+        ),
       ),
       GoRoute(
         path: '/dog/:dogId',

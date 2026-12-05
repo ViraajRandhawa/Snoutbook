@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _me = AppUser(uid: 'u1', displayName: 'Sunny Neighbour');
 const _date = '2026-12-05';
-const _title = 'Our Privacy Policy has changed';
+const _title = kPolicyNoticeTitle;
 
 class _Users implements UserRepository {
   @override
@@ -64,9 +64,10 @@ void main() {
     for (final line in kPolicyNoticeLines) {
       expect(find.text(line), findsNothing);
     }
-    // Title, one line and the buttons, not a third of the screen.
+    // A row: title, one line and the buttons (with the group's 22 pt gap).
     expect(tester.getSize(find.byType(PolicyNoticeCard)).height,
-        lessThan(140));
+        lessThan(160));
+    expect(find.byKey(const Key('policy-row')), findsOneWidget);
 
     await tester.tap(find.text(_title));
     await tester.pumpAndSettle();
