@@ -80,6 +80,7 @@ final _board = FakeBoardRepository(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late List<String> haptics;

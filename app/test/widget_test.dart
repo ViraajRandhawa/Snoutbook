@@ -203,7 +203,7 @@ void main() {
       tester,
       _app(
         FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
         ),
       ),
     );
@@ -226,7 +226,7 @@ void main() {
       tester,
       _app(
         FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
         ),
         // Location off: the map screen without a platform map view.
         location: _NoMapLocation(),
@@ -257,7 +257,7 @@ void main() {
   });
 
   group('18+ gate', () {
-    const me = AppUser(uid: 'u1', displayName: 'Sunny Neighbour');
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
 
     testWidgets('an account that has not confirmed is asked first', (
       tester,
@@ -374,7 +374,7 @@ void main() {
   });
 
   group('Settings: rules and complaints', () {
-    const me = AppUser(uid: 'u1', displayName: 'Sunny Neighbour');
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
 
     Future<void> openSettings(WidgetTester tester) async {
       await tester.tap(find.text('YOU'));
@@ -490,7 +490,7 @@ void main() {
       tester,
       _app(
         FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
         ),
       ),
     );
