@@ -330,9 +330,11 @@ void main() {
     // The map's strip says [what], once the map is up: its style and tiles
     // come over the network and are drawn in software here. On failure the
     // reason lists what the page did say.
-    Future<void> strip(Pattern what) async {
+    Future<void> strip(String what) async {
+      // The strip prints in capitals.
+      final pattern = RegExp(what, caseSensitive: false);
       final said = await until(
-          () => find.textContaining(what).evaluate().isNotEmpty,
+          () => find.textContaining(pattern).evaluate().isNotEmpty,
           ms: 90000);
       if (!said) await ask('SHOT map-strip-missing');
       expect(said, isTrue,
@@ -410,7 +412,7 @@ void main() {
       ('/settings', '09-settings'),
     ]) {
       router().go(path);
-      if (path == '/map') await strip(RegExp(r'dogs? near you'));
+      if (path == '/map') await strip('dogs? near you');
       await shot(name, settle: path == '/map' ? 8000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
