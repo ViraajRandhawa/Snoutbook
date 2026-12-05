@@ -275,22 +275,27 @@ PlaceJudgement judgePlace(
   return only == null ? PlaceJudgement.none : PlaceJudgement._(only, null);
 }
 
-/// A place typed in the map sheet's search, held against the photos' GPS:
-/// more than [kConflictMetres] apart and the person is asked, keeping what
-/// they typed unless they pick the photo's place.
-PlaceJudgement judgeTyped(PlacePoint typed, {required List<PhotoClue> photos}) {
+/// A place already held (typed in the map sheet's search, or carried over
+/// from a scan), checked against the photos' GPS: more than
+/// [kConflictMetres] apart and the person is asked, keeping [held] unless
+/// they pick the photo's place.
+PlaceJudgement judgeHeld(PlaceCandidate held,
+    {required List<PhotoClue> photos}) {
   final gps = [
     for (final p in photos)
       if (!p.fromCamera && p.gps != null) p.gps!,
   ];
-  final typedPlace = PlaceCandidate(typed, PlaceSource.typed);
-  if (gps.isEmpty) return PlaceJudgement._(typedPlace, null);
+  if (gps.isEmpty) return PlaceJudgement._(held, null);
   final photoPlace = PlaceCandidate(_centre(gps), PlaceSource.photo);
-  if (placeMetres(typed, photoPlace.point) > kConflictMetres) {
-    return PlaceJudgement._(typedPlace, photoPlace);
+  if (placeMetres(held.point, photoPlace.point) > kConflictMetres) {
+    return PlaceJudgement._(held, photoPlace);
   }
-  return PlaceJudgement._(typedPlace, null);
+  return PlaceJudgement._(held, null);
 }
+
+/// A place typed in the map sheet's search: [judgeHeld] as [PlaceSource.typed].
+PlaceJudgement judgeTyped(PlacePoint typed, {required List<PhotoClue> photos}) =>
+    judgeHeld(PlaceCandidate(typed, PlaceSource.typed), photos: photos);
 
 /// The source a conflict's answer is stored with: the side the person
 /// picked. The phone's rough place, once the person says it is right, is

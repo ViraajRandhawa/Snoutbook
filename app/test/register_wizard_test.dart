@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:pawid/core/camera/camera_shot.dart';
 import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
@@ -16,6 +17,7 @@ import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/place_trust.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -26,6 +28,7 @@ import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -74,6 +77,27 @@ class _Geocoder implements AreaGeocoder {
   @override
   Future<({double lat, double lon})?> find(String area) async =>
       area.toLowerCase().startsWith('indiranagar') ? _indiranagar : null;
+}
+
+const _lajpat = (lat: 28.5677, lon: 77.2433);
+const _havelock = (lat: 11.9761, lon: 92.9876);
+
+/// The phone's position, or none until a test sets it.
+class _FixedLocation implements LocationService {
+  ScanPlace? place;
+
+  @override
+  Future<ScanPlace?> currentPlace() async => place;
+}
+
+/// The phone's reverse geocoder: an island south of 20°N, Delhi above it.
+class _Namer implements PlaceNamer {
+  const _Namer();
+
+  @override
+  Future<PlaceName?> nameOf(double lat, double lon) async => lat < 20
+      ? (area: 'Havelock Island', city: '')
+      : (area: 'Lajpat Nagar', city: 'Delhi');
 }
 
 /// A device that will not give a location — the common real case (permission
@@ -286,15 +310,35 @@ void main() {
 
     WizardState state() => container.read(registerWizardProvider);
 
-    test('photos step blocks Next until a photo exists', () {
-      expect(state().canProceed, isFalse);
-      wizard.next();
-      expect(state().step, WizardStep.photos, reason: 'must not advance');
+    void typed(String cell) => wizard.setPlace(
+        areaLabel: 'Indiranagar',
+        city: 'Bengaluru',
+        cell: cell,
+        source: PlaceSource.typed);
 
-      wizard.addBodyPhoto(_fakePhoto());
-      expect(state().canProceed, isTrue);
-      wizard.next();
-      expect(state().step, WizardStep.details);
+    test('Add needs two photos, a name, a kind and a place', () {
+      expect(state().canAdd, isFalse);
+      wizard.addBodyPhoto(_fakePhoto(1));
+      wizard.setName('Laddu');
+      typed('tdr1v9qp');
+      expect(state().canAdd, isFalse, reason: 'one photo is not an identity');
+      wizard.addBodyPhoto(_fakePhoto(2));
+      expect(state().canAdd, isTrue);
+
+      wizard.setName('  ');
+      expect(state().canAdd, isFalse, reason: 'name is required');
+      wizard.setName('Laddu');
+      wizard.setNotes('x' * 281);
+      expect(state().canAdd, isFalse, reason: 'notes cap is 280');
+      wizard.setNotes('Lives by the tea stall');
+      expect(state().canAdd, isTrue);
+    });
+
+    test('a new dog is a street dog unless someone says pet', () {
+      expect(state().kind, DogKind.street);
+      expect(state().onMap, isTrue);
+      wizard.setKind(DogKind.pet);
+      expect(state().onMap, isFalse, reason: 'pets start off the map');
     });
 
     test('photo count is capped at 5', () {
@@ -304,52 +348,7 @@ void main() {
       expect(state().bodyPhotos.length, WizardState.maxBodyPhotos);
     });
 
-    test('details step blocks on empty name and over-long notes', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      expect(state().step, WizardStep.details);
-      expect(state().canProceed, isFalse, reason: 'name is required');
-
-      wizard.setName('Laddu');
-      expect(state().canProceed, isFalse, reason: 'street dog or pet is required');
-      wizard.setKind(DogKind.street);
-      expect(state().canProceed, isFalse, reason: 'where it lives is required');
-      wizard.setPlace(
-          areaLabel: 'Indiranagar',
-          city: 'Bengaluru',
-          cell: 'tdr1v9qp',
-          source: HomeSource.area,
-          ready: true);
-      expect(state().canProceed, isTrue);
-
-      wizard.setNotes('x' * 281);
-      expect(state().canProceed, isFalse, reason: 'notes cap is 280');
-      wizard.setNotes('Lives by the tea stall');
-      expect(state().canProceed, isTrue);
-    });
-
-    test('back walks steps in reverse without losing the draft', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      wizard.setName('Laddu');
-      wizard.setKind(DogKind.pet);
-      wizard.setPlace(
-          areaLabel: 'Indiranagar',
-          city: 'Bengaluru',
-          cell: 'tdr1v9qp',
-          source: HomeSource.area,
-          ready: true);
-      wizard.next();
-      expect(state().step, WizardStep.confirm);
-
-      wizard.back();
-      wizard.back();
-      expect(state().step, WizardStep.photos);
-      expect(state().bodyPhotos, hasLength(1));
-      expect(state().name, 'Laddu');
-    });
-
-    test('toDraft carries everything the steps captured', () {
+    test('toDraft carries everything the form captured', () {
       wizard
         ..addBodyPhoto(_fakePhoto(1))
         ..addBodyPhoto(_fakePhoto(2))
@@ -361,19 +360,20 @@ void main() {
         ..toggleTemperamentTag('friendly')
         ..toggleTemperamentTag('avoid')
         ..setNotes('Sweet but startles easily')
-        ..setKind(DogKind.street)
         ..setPlace(
             areaLabel: 'Koramangala',
             city: ' Bengaluru ',
             cell: 'tdr1v9qp',
-            source: HomeSource.area,
-            ready: true);
+            source: PlaceSource.typed);
 
       final draft = wizard.state.toDraft();
       expect(draft.details.name, 'Laddu');
       expect(draft.details.areaLabel, 'Koramangala');
       expect(draft.details.city, 'Bengaluru');
-      expect(draft.homeSource, HomeSource.area);
+      expect(draft.placeSource, PlaceSource.typed);
+      expect(draft.homeSource, HomeSource.area,
+          reason: 'older builds still read homeSource');
+      expect(draft.placeEvidence, isNull);
       expect(draft.details.sex, 'female');
       expect(draft.details.temperamentTags, ['friendly', 'avoid']);
       expect(draft.bodyPhotos, hasLength(2));
@@ -381,16 +381,8 @@ void main() {
 
     test('map: a street dog defaults on, a pet off, and one place serves both',
         () {
-      void place(String cell) => wizard.setPlace(
-          areaLabel: 'Indiranagar',
-          city: 'Bengaluru',
-          cell: cell,
-          source: HomeSource.area,
-          ready: true);
-      wizard.setKind(DogKind.street);
       expect(state().onMap, isTrue);
-      expect(state().canProceed, isFalse, reason: 'no place yet');
-      place('tdr1v9qp');
+      typed('tdr1v9qp');
       var draft = state().toDraft();
       expect(draft.details.kind, DogKind.street);
       expect(draft.pinCell, 'tdr1v9qp');
@@ -404,18 +396,10 @@ void main() {
       // Changing kind starts again from that kind's default.
       wizard.setKind(DogKind.pet);
       expect(state().onMap, isFalse);
-      place('tdr1v9pb');
+      typed('tdr1v9pb');
       expect(state().toDraft().pinCell, isNull);
       wizard.setShowOnMap(true);
       expect(state().toDraft().pinCell, 'tdr1v9pb');
-      // A place without a source keeps the one it had (picker re-opened).
-      wizard.setPlace(
-          areaLabel: 'Indiranagar',
-          city: 'Bengaluru',
-          cell: 'tdr1v9pb',
-          source: null,
-          ready: true);
-      expect(state().toDraft().homeSource, HomeSource.area);
     });
 
     test('abandoning the wizard (provider disposal) discards the draft', () async {
@@ -427,6 +411,142 @@ void main() {
       // A new container stands in for "the route was left and re-entered".
       expect(fresh.read(registerWizardProvider).bodyPhotos, isEmpty);
       expect(fresh.read(registerWizardProvider).name, '');
+    });
+  });
+
+  // Round 8 (ADR-0047): where the dog lives is worked out from the photos and
+  // the phone, shown with how sure it is, and asked about when they disagree.
+  group('where the dog lives', () {
+    late ProviderContainer container;
+    late _FixedLocation phone;
+
+    setUp(() {
+      phone = _FixedLocation();
+      container = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        locationServiceProvider.overrideWith((_) => phone),
+        placeNamerProvider.overrideWithValue(const _Namer()),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(registerWizardProvider, (prev, next) {});
+    });
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+    WizardState state() => container.read(registerWizardProvider);
+
+    CameraShot camera(int seed) => CameraShot(
+        bytes: _fakePhoto(seed),
+        source: ShotSource.camera,
+        takenAt: DateTime.now());
+    CameraShot gallery(int seed, ({double lat, double lon}) at) => CameraShot(
+        bytes: _fakePhoto(seed),
+        source: ShotSource.library,
+        photoPlace: ScanPlace(lat: at.lat, lon: at.lon));
+
+    test('camera shots and a sharp fix: HERE NOW, named on the phone',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 30, fromPhone: true);
+      wizard().setShots([camera(1), camera(2)]);
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.here);
+      expect(state().placeSource!.chip, 'HERE NOW');
+      expect(state().areaLabel, 'Lajpat Nagar');
+      expect(state().city, 'Delhi');
+      expect(state().locating, isFalse);
+      final draft = state().toDraft();
+      expect(draft.placeSource, PlaceSource.here);
+      expect(draft.homeSource, HomeSource.here);
+      expect(draft.geohash, encodeGeohash(_lajpat.lat, _lajpat.lon));
+    });
+
+    test('no location and no photo GPS: no place, Add stays off', () async {
+      wizard().setShots([camera(1), camera(2)]);
+      wizard().setName('Tim');
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().place, isNull);
+      expect(state().canAdd, isFalse);
+    });
+
+    test('Tim: photos from Havelock, phone in Delhi, asked under the row',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 300, fromPhone: true);
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      wizard().setName('Tim');
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.conflict);
+      expect(state().placeSource!.chip, 'CHECK');
+      expect(state().areaLabel, 'Lajpat Nagar', reason: 'the phone is kept');
+      expect(state().questionName?.area, 'Havelock Island');
+      expect(state().canAdd, isTrue,
+          reason: 'an open question never blocks Add; it is stored as low');
+      var draft = state().toDraft();
+      expect(draft.placeSource, PlaceSource.conflict);
+      expect(draft.placeEvidence,
+          PlaceEvidence(source: PlaceSource.photo,
+              geohash: encodeGeohash(_havelock.lat, _havelock.lon)));
+
+      wizard().answerConflict(pickQuestion: true);
+      expect(state().placeSource, PlaceSource.photo);
+      expect(state().question, isNull);
+      expect(state().areaLabel, 'Havelock Island');
+      draft = state().toDraft();
+      expect(draft.geohash, encodeGeohash(_havelock.lat, _havelock.lon));
+      expect(draft.placeEvidence?.source, PlaceSource.upload,
+          reason: 'the phone place it lost to is kept as evidence');
+      expect(draft.homeSource, HomeSource.pin);
+    });
+
+    test('keeping the phone place vouches for it: PINNED', () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 300, fromPhone: true);
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      wizard().openDetails();
+      await pumpEventQueue();
+      wizard().answerConflict(pickQuestion: false);
+      expect(state().placeSource, PlaceSource.pinned);
+      expect(state().toDraft().placeEvidence?.source, PlaceSource.photo);
+    });
+
+    test('a typed place far from the photos is asked about too', () async {
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.photo);
+      wizard().setPlace(
+          areaLabel: 'Lajpat Nagar',
+          city: 'Delhi',
+          cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+          source: PlaceSource.typed);
+      expect(state().placeSource, PlaceSource.conflict);
+      expect(state().place!.source, PlaceSource.typed);
+    });
+
+    test('a place set by hand is not moved by photos added later', () async {
+      wizard().setShots([camera(1)]);
+      wizard().setPlace(
+          areaLabel: 'Lajpat Nagar',
+          city: 'Delhi',
+          cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+          source: PlaceSource.pinned);
+      wizard().setShots([...state().shots, gallery(2, _havelock)]);
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.pinned);
+      expect(state().areaLabel, 'Lajpat Nagar');
+    });
+
+    test('"Make key" moves a photo to the front with its frame', () {
+      wizard().setShots([camera(1), camera(2), camera(3)]);
+      const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
+      wizard().setFrame(2, framed);
+      wizard().setKeyPhoto(2);
+      expect(state().bodyPhotos.first, _fakePhoto(3));
+      expect(state().setFrameOf(0), framed);
+      expect(state().toDraft().keyFrame, framed);
     });
   });
 
@@ -460,29 +580,26 @@ void main() {
     WizardState fofo() {
       container.read(registerWizardProvider.notifier)
         ..addBodyPhoto(_fakePhoto())
-        ..next()
+        ..addBodyPhoto(_fakePhoto(1))
         ..setName('Fofo')
         ..setKind(DogKind.pet)
         ..setPlace(
             areaLabel: 'Indiranagar',
             city: 'Bengaluru',
             cell: 'tdr1v9qp',
-            source: HomeSource.area,
-            ready: true)
-        ..next();
+            source: PlaceSource.typed);
       return container.read(registerWizardProvider);
     }
 
     test('a registered draft is cleared even though the tab keeps it alive',
         () async {
       final before = fofo();
-      expect(before.step, WizardStep.confirm);
+      expect(before.canAdd, isTrue);
       await container
           .read(registerControllerProvider.notifier)
           .submit(before.toDraft());
 
       final after = container.read(registerWizardProvider);
-      expect(after.step, WizardStep.photos);
       expect(after.name, '');
       expect(after.bodyPhotos, isEmpty);
       expect(after.draftId, isNot(before.draftId));
@@ -500,19 +617,12 @@ void main() {
       final started = container.read(registerWizardProvider);
       expect(started.bodyPhotos.single, same(photo));
       expect(started.homeCell, 'tdr1v9qp');
-      expect(started.homeSource, HomeSource.here);
+      expect(started.placeSource, PlaceSource.here,
+          reason: "the scan's own fix is here now");
 
       container.read(registerWizardProvider.notifier)
-        ..next()
-        ..setName('Fofo')
-        ..setKind(DogKind.street)
-        ..setPlace(
-            areaLabel: 'Indiranagar',
-            city: 'Bengaluru',
-            cell: 'tdr1v9qp',
-            source: HomeSource.here,
-            ready: true)
-        ..next();
+        ..addBodyPhoto(_fakePhoto(4))
+        ..setName('Fofo');
       final id = await container
           .read(registerControllerProvider.notifier)
           .submit(container.read(registerWizardProvider).toDraft());
@@ -623,16 +733,13 @@ void main() {
 
     DogDraft fofo() {
       wizard()
-        ..next()
         ..setName('Fofo')
         ..setKind(DogKind.pet)
         ..setPlace(
             areaLabel: 'Indiranagar',
             city: 'Bengaluru',
             cell: 'tdr1v9qp',
-            source: HomeSource.area,
-            ready: true)
-        ..next();
+            source: PlaceSource.typed);
       return container.read(registerWizardProvider).toDraft();
     }
 
@@ -1196,17 +1303,17 @@ void main() {
         wizard().addBodyPhoto(_fakePhoto(i));
       }
       wizard().setKeyPhoto(2);
+      expect(state().bodyPhotos, [_fakePhoto(2), _fakePhoto(0), _fakePhoto(1)]);
       const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
-      wizard().setFrame(2, framed);
-      wizard().removeBodyPhoto(0);
-      expect(state().keyIndex, 1);
-      expect(state().setFrameOf(1), framed);
+      wizard().setFrame(0, framed);
+      wizard().removeBodyPhoto(1);
+      expect(state().setFrameOf(0), framed);
       expect(state().toDraft().bodyPhotos.first, _fakePhoto(2));
       expect(state().toDraft().keyFrame, framed);
 
-      // Removing the key photo itself falls back to the first, unframed.
-      wizard().removeBodyPhoto(1);
-      expect(state().keyIndex, 0);
+      // Removing the key photo itself makes the next one the key, unframed.
+      wizard().removeBodyPhoto(0);
+      expect(state().bodyPhotos, [_fakePhoto(1)]);
       expect(state().setFrameOf(0), isNull);
       expect(state().frames, hasLength(1));
       expect(state().photoChecks, hasLength(1));
@@ -1218,10 +1325,10 @@ void main() {
       const framed = KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375);
       wizard().setFrame(0, framed);
       wizard().setKeyPhoto(1);
-      expect(state().setFrameOf(0), framed);
+      expect(state().setFrameOf(1), framed);
       final draft = state().toDraft();
       expect(draft.bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
-      // Frames follow their photos into the key-first order.
+      // Frames follow their photos.
       expect(draft.photoFrames[1], framed);
       expect(draft.keyFrame, draft.photoFrames[0]);
     });
@@ -1232,7 +1339,6 @@ void main() {
       container.invalidate(registerWizardProvider);
       expect(state().bodyPhotos, isEmpty);
       expect(state().name, isEmpty);
-      expect(state().step, WizardStep.photos);
     });
   });
 
