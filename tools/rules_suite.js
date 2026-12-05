@@ -1635,6 +1635,15 @@ async function main() {
       updatedAt: serverTimestamp(),
     })
   );
+  await expectDenied('owner moves the place: old evidence cannot stay', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'tdr1w' },
+      homeSource: 'pin',
+      placeSource: 'pinned',
+      placeConfidence: 'high',
+      updatedAt: serverTimestamp(),
+    })
+  );
   await expectAllowed('owner moves the place: evidence removed', () =>
     updateDoc(doc(alice, 'dogs', 'dog-alice'), {
       approxLocation: { geohash: 'tdr1w' },

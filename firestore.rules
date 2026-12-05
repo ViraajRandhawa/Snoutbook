@@ -164,6 +164,17 @@ service cloud.firestore {
                       : after.get('archivedAt', null) == before.get('archivedAt', null));
       }
 
+      // A conflict's evidence is about the place it was weighed against
+      // (ADR-0047). When the place moves, the old evidence goes: an update
+      // that moves approxLocation may not carry placeEvidence over unchanged.
+      // Answering a conflict that moves the place stores the other side,
+      // which is new evidence, so it still passes.
+      function evidenceFollowsPlace(before, after) {
+        return !('placeEvidence' in after)
+               || after.get('approxLocation', null) == before.get('approxLocation', null)
+               || after.placeEvidence != before.get('placeEvidence', null);
+      }
+
       // Who may see a dog (ADR-0030, superseding ADR-0012's "dogs are public"
       // for dogs that aren't active): an active dog, anyone; an archived dog,
       // only its registrant. A deleted dog's tombstone (status 'deleted',
@@ -220,6 +231,7 @@ service cloud.firestore {
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate', 'archivedAt'])
                     && archiveStampOk(resource.data, request.resource.data)
+                    && evidenceFollowsPlace(resource.data, request.resource.data)
                     && validDogShape(request.resource.data)
                     && pinInStep(request.resource.data);
 

@@ -27,7 +27,7 @@ Round 8, R9 to R11. Vortex added Tim from gallery photos taken on Havelock Islan
 
 4. **Everything runs on the phone.** Photo GPS, the fix and the reverse geocode never leave the device. The only place stored is the pin's cell ([ADR-0033](ADR-0033-centred-pin-area.md)), plus the ~4.9 km evidence cell. No position is logged.
 
-5. **Existing dogs are not rewritten blindly.** A dry-run audit (`tools/place_audit.py`) lists every dog whose typed area geocodes more than 5 km from its pin into `notes/r8-place-audit.md`. General runs any fix.
+5. **Existing dogs are not rewritten blindly.** A dry-run audit (`deploy/modal/place_audit.py`) lists every dog whose typed area geocodes more than 5 km from its pin into `notes/r8-place-audit.md`. General runs any fix.
 
 ## Alternatives considered
 
@@ -37,6 +37,6 @@ Round 8, R9 to R11. Vortex added Tim from gallery photos taken on Havelock Islan
 
 ## Consequences
 
-- The rules and `tools/rules_suite.js` check the new fields: allowed values, the matching confidence, and the evidence shape (a 5-character geohash).
+- The rules and `tools/rules_suite.js` check the new fields: allowed values, the matching confidence, and the evidence shape (a 5-character geohash), and that an update moving the place does not keep the old evidence.
 - The Add Dog form, the dog's edit sheet and the map sheet show the chip. A low-confidence place reads CHECK in tomato until someone pins it.
 - Dogs from before round 8 have no `placeSource`. They are read through `homeSource` as before.
