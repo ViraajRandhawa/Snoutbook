@@ -364,6 +364,12 @@ void main() {
         ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
             .read(routerProvider);
 
+    // The map turns on the device's location, and iOS would ask over every
+    // picture after it. The runner grants it now, while the app runs and
+    // before any map is up (a grant before flutter drive installs the app
+    // does nothing). A location grant doesn't restart a running app.
+    await ask('GRANT location');
+
     for (final dark in [false, true]) {
       final mode = dark ? 'dark' : 'light';
       await night(dark);

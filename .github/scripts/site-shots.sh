@@ -42,20 +42,12 @@ answer() {
 
 cd app
 flutter pub get >/dev/null
-# The map asks iOS for location (myLocationEnabled), and that dialog covered
-# 13 of build 2462's 16 pictures: a grant before the app exists does nothing.
-# So install the same test build first and grant then; flutter drive installs
-# over it, and iOS keeps an app's permissions across an update.
-flutter build ios --simulator --debug --target=integration_test/site_shots_test.dart \
-  --dart-define=ENV="${APP_ENV:-dev}" 2>&1 | tail -5
-xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app &&
-  xcrun simctl privacy "$UDID" grant location "$BUNDLE_ID" &&
-  echo "site-shots: location granted to $BUNDLE_ID" ||
-  echo "::warning::could not grant location; the map's dialog may cover the pictures"
-# Cap the run so a hang ends with the log and pictures uploaded; macOS has
-# GNU timeout only as gtimeout, when coreutils is there at all.
-CAP=$(command -v timeout || command -v gtimeout || true)
-${CAP:+$CAP 30m} flutter drive --driver=test_driver/integration_test.dart \
+# Cap the run so a hang ends with the log and pictures uploaded. macOS has
+# no timeout(1) (build 2481 hung 50 min with no cap), so a watchdog stops
+# flutter and the simulator, which closes the pipe below.
+( sleep 1800; echo "::error::flutter drive did not finish in 30 minutes"
+  pkill -f flutter_tools; xcrun simctl shutdown "$UDID" ) </dev/null & WATCHDOG=$!
+flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/site_shots_test.dart -d "$UDID" \
   --dart-define=ENV="${APP_ENV:-dev}" 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
   case "$line" in
@@ -64,11 +56,20 @@ ${CAP:+$CAP 30m} flutter drive --driver=test_driver/integration_test.dart \
       xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" </dev/null >/dev/null 2>&1 &&
         echo "site-shots: shot $name"
       answer "$line" ;;
+    # The map's location: granted while the app runs, before any map is up
+    # (build 2462: a grant before the install did nothing, and the dialog
+    # covered 13 pictures; 2481: installing first made flutter drive hang).
+    *"SITE:GRANT location"*)
+      xcrun simctl privacy "$UDID" grant location "$BUNDLE_ID" </dev/null &&
+        echo "site-shots: location granted" ||
+        echo "::warning::could not grant location; the map's dialog may cover the pictures"
+      answer "$line" ;;
     *"SITE:NIGHT on"*) xcrun simctl ui "$UDID" appearance dark </dev/null; answer "$line" ;;
     *"SITE:NIGHT off"*) xcrun simctl ui "$UDID" appearance light </dev/null; answer "$line" ;;
   esac
 done
 rc=${PIPESTATUS[0]}
+pkill -P "$WATCHDOG" 2>/dev/null; kill "$WATCHDOG" 2>/dev/null
 # A picture asked for and never saved fails the step, so it can't pass empty.
 missing=
 while IFS= read -r line; do
@@ -79,6 +80,5 @@ if [ -n "$missing" ]; then
   echo "::error::site pictures missing or empty:$missing"
   [ "$rc" -ne 0 ] || rc=1
 fi
-[ "$rc" -eq 124 ] && echo "::error::flutter drive did not finish in 30 minutes"
 ls -la "$OUT"
 exit "$rc"
