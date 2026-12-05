@@ -11,9 +11,10 @@ import '../../../core/widgets/spring_sheet.dart';
 String kindLabel(DogKind kind) =>
     kind == DogKind.street ? 'Street dog' : 'Pet';
 
-/// The line under a "Show on the map" switch.
-/// "Show on the map" (round 7): the one map switch, on register and on the
-/// dog's page. A full-width [ToggleRow] with what it means under it.
+/// "Show on the map": the one map switch, on Add dog and on the dog's page.
+/// A plain row with no line under it (round 8, R7): what the pin shows is
+/// told once, in Settings, and before a pet goes on the map
+/// ([confirmPetOnMap]).
 class MapShowToggle extends StatelessWidget {
   const MapShowToggle({
     super.key,
@@ -31,38 +32,16 @@ class MapShowToggle extends StatelessWidget {
   final Key? switchKey;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ToggleRow(
-            label: 'Show on the map',
-            value: value,
-            onChanged: onChanged,
-            onText: 'Shown on the map',
-            offText: 'Hidden from the map',
-            busy: busy,
-            switchKey: switchKey,
-          ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            mapShareHint(kind),
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: context.snout.inkMuted, height: 1.4),
-          ),
-        ],
+  Widget build(BuildContext context) => ToggleRow(
+        label: 'Show on the map',
+        value: value,
+        onChanged: onChanged,
+        onText: 'Shown on the map',
+        offText: 'Hidden from the map',
+        busy: busy,
+        switchKey: switchKey,
       );
 }
-
-String mapShareHint(DogKind kind) => switch (kind) {
-      DogKind.street => 'The pin marks the spot you choose. Others see a '
-          '100 m circle around it.',
-      DogKind.pet => 'Off unless you choose. The pin marks the spot you '
-          'choose, with a 100 m circle around it. You can pin a park they '
-          'go to instead of home.',
-    };
 
 /// The warning before a pet goes on the map (ADR-0023 § 5). True only if the
 /// owner chose to show it.

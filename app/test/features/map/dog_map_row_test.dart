@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,11 +105,12 @@ void main() {
     await pump(tester, _moti(area: 'Indiranagar', city: 'Bengaluru'));
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
-    expect(find.text('Where does Moti live?'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1)); // the lookup's debounce
-    await tester.pumpAndSettle();
+    expect(find.text('Area or street'), findsOneWidget,
+        reason: 'the full-screen map sheet');
+    expect(find.text('Indiranagar, Bengaluru'), findsOneWidget,
+        reason: 'the saved area is looked up');
 
-    await tester.tap(find.byKey(const Key('map-home-save')));
+    await tester.tap(find.byKey(const Key('place-done')));
     await tester.pumpAndSettle();
     final p = pins.placed.single;
     expect(p.place.cell, hasLength(8));
@@ -123,11 +125,11 @@ void main() {
     await pump(tester, _moti());
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
-    final save = tester.widget<FilledButton>(
-        find.byKey(const Key('map-home-save')));
-    expect(save.onPressed, isNull);
+    final done = tester.widget<CupertinoButton>(
+        find.byKey(const Key('place-done')));
+    expect(done.onPressed, isNull);
 
-    Navigator.of(tester.element(find.text('Where does Moti live?'))).pop();
+    await tester.tap(find.byKey(const Key('place-cancel')));
     await tester.pumpAndSettle();
     expect(pins.placed, isEmpty);
   });
@@ -145,7 +147,7 @@ void main() {
     expect(find.text('Seen here today'), findsNothing);
     await tester.tap(find.byKey(const Key('map-move-pin')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('map-home-save')));
+    await tester.tap(find.byKey(const Key('place-done')));
     await tester.pumpAndSettle();
     expect(pins.placed.single.place.cell, 'tdr1wxyz');
     expect(pins.placed.single.place.source, HomeSource.checked);
@@ -163,7 +165,7 @@ void main() {
     await pump(tester, _moti(), pin: pin);
     await tester.tap(find.byKey(const Key('map-move-pin')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('map-home-save')));
+    await tester.tap(find.byKey(const Key('place-done')));
     await tester.pumpAndSettle();
     final cell = pins.placed.single.place.cell;
     expect(cell, hasLength(8));
