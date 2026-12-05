@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
@@ -485,7 +484,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
 
 /// The preview filling its box (BoxFit.cover), centred.
 class CameraCoverPreview extends StatelessWidget {
-  const CameraCoverPreview({required this.controller});
+  const CameraCoverPreview({super.key, required this.controller});
 
   final CameraController controller;
 
