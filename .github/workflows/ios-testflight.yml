@@ -19,7 +19,8 @@ on:
         description: "Environment baked into the build (ENV dart-define)"
         type: choice
         options: [prod, dev]
-        default: prod
+        # prod is empty until launch: a build left on it shows no dogs.
+        default: dev
       upload:
         description: "Upload to App Store Connect (off = build and sign only)"
         type: boolean
