@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/snout_tokens.dart';
 
-/// Every on/off choice in the app (round 7): one full-width row, the label on
-/// the left, a large high-contrast switch on the right, and one line under the
-/// label that says what the choice is now ("Shown on the map" / "Hidden from
+/// Every on/off choice in the app (round 7): one plain full-width row, no card
+/// or outline, the label on the left, a high-contrast switch of the usual size
+/// on the right, and one line under the label that says what the choice is now ("Shown on the map" / "Hidden from
 /// the map"), so nobody has to read the switch's colour to know.
 ///
 /// Never put one inside a collapsed section.
@@ -47,20 +47,15 @@ class ToggleRow extends StatelessWidget {
       child: Semantics(
         toggled: value,
         enabled: enabled,
+        // No card (Vortex): the material is only for the tap's ink.
         child: Material(
-          color: t.raised,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
-            side: BorderSide(color: value ? t.ink : t.rule, width: value ? 2 : 1),
-          ),
-          clipBehavior: Clip.antiAlias,
+          type: MaterialType.transparency,
           child: InkWell(
             onTap: change,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 72),
+              constraints: const BoxConstraints(minHeight: 56),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.m, vertical: AppSpace.s),
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
                 child: Row(
                   children: [
                     Expanded(
@@ -100,19 +95,16 @@ class ToggleRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpace.s),
-                    Transform.scale(
-                      scale: 1.25,
-                      child: Switch(
-                        key: switchKey,
-                        value: value,
-                        onChanged: enabled ? onChanged : null,
-                        activeThumbColor: t.onInk,
-                        activeTrackColor: t.ink,
-                        inactiveThumbColor: t.ink,
-                        inactiveTrackColor: t.paper,
-                        trackOutlineColor: WidgetStatePropertyAll(t.ink),
-                        trackOutlineWidth: const WidgetStatePropertyAll(2),
-                      ),
+                    Switch(
+                      key: switchKey,
+                      value: value,
+                      onChanged: enabled ? onChanged : null,
+                      activeThumbColor: t.onInk,
+                      activeTrackColor: t.ink,
+                      inactiveThumbColor: t.ink,
+                      inactiveTrackColor: t.paper,
+                      trackOutlineColor: WidgetStatePropertyAll(t.ink),
+                      trackOutlineWidth: const WidgetStatePropertyAll(2),
                     ),
                   ],
                 ),

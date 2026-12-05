@@ -44,6 +44,7 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/map/presentation/map_share.dart';
 import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
@@ -493,5 +494,18 @@ void main() {
     await shot('21-ask-place', settle: 8000);
     await tester.pumpWidget(_pick(dark: true));
     await shot('22-dark-pick', settle: 3000);
+
+    // Register's map switch, on its own: the tour can't take the photos that
+    // lead to the wizard's last step.
+    await tester.pumpWidget(_pick(
+        page: Scaffold(
+      appBar: AppBar(title: const Text('Add a dog')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: MapShowToggle(
+            kind: DogKind.street, value: true, onChanged: (_) {}),
+      ),
+    )));
+    await shot('23-register-map-switch');
   });
 }

@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-05 | **Toggles are plain rows, not cards** (Vortex): `ToggleRow` has no card or outline and its switch is the platform's usual size; label, state line, whole-row tap and semantics are unchanged. | — |
 | 2026-12-05 | **No draft photo is left under a public dog** (General's review of #65): Register deletes the drafts of removed photos in the dog's batch, the rules allow deleting one that is already gone (registrant only), and every app reader of a dog's photos skips drafts. No read rule, because list queries can't prove it | [ADR-0046](../02-architecture/decisions/ADR-0046-no-draft-under-a-public-dog.md) |
 | 2026-12-05 | **Registration photos upload while the form is filled in** (Vortex's ask): each is written as a `draft` photo doc under the wizard's own dog id when picked; Register only waits for what is still sending and clears the mark in the dog's batch; drafts are unreadable and never indexed, deleted on leave and by the upkeep job after 24 h. Firestore, not Storage: Storage is still a 403 | [ADR-0045](../02-architecture/decisions/ADR-0045-early-photo-upload.md) |
 | 2026-12-05 | **The app opens on Scan, and the Near you tab opens on the map** (Vortex). It replaces round 7's Dogs-near-you start screen; the list (`/near`) is behind the map's List button. On the map the strip at the top is the only word on loading, count or failure; the map stays under it | `core/router/app_router.dart` |
