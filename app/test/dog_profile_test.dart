@@ -250,24 +250,33 @@ void main() {
 
     testWidgets('no "Dog profile" title; the name moves into the bar on scroll',
         (tester) async {
-      tester.view.physicalSize = const Size(400, 800);
+      tester.view.physicalSize = const Size(400, 520);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(_app(_dog(), viewerUid: 'bob'));
+      await tester.pumpWidget(_app(
+        _dog(notes: 'Waits outside the bakery every morning. ' * 30),
+        viewerUid: 'bob',
+      ));
       await tester.pumpAndSettle();
 
       expect(find.text('Dog profile'), findsNothing);
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
       expect(find.text('Bruno'), findsOneWidget);
 
-      for (var i = 0; i < 3; i++) {
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+      final list = find.byType(Scrollable).first;
+      double pixels() => tester.state<ScrollableState>(list).position.pixels;
+      for (var i = 0;
+          i < 8 && find.byKey(const Key('dog-bar-title')).evaluate().isEmpty;
+          i++) {
+        await tester.drag(list, const Offset(0, -150));
         await tester.pumpAndSettle();
       }
-      expect(find.byKey(const Key('dog-bar-title')), findsOneWidget);
+      expect(find.byKey(const Key('dog-bar-title')), findsOneWidget,
+          reason: 'scrolled ${pixels()}, name at '
+              '${tester.getBottomLeft(find.text('Bruno').first)}');
 
-      for (var i = 0; i < 4; i++) {
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, 300));
+      for (var i = 0; i < 10 && pixels() > 0; i++) {
+        await tester.drag(list, const Offset(0, 300));
         await tester.pumpAndSettle();
       }
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
