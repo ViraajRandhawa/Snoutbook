@@ -37,14 +37,16 @@ class _FakeLocation implements MapLocation {
 }
 
 class _FakePins implements MapPinRepository {
-  _FakePins(this.pins);
+  _FakePins(this.pins, {this.fails = false});
 
   final List<MapPin> pins;
+  final bool fails;
   final asked = <String>[];
 
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     asked.add(prefix);
+    if (fails) throw Exception('no network');
     return [for (final p in pins) if (p.cell.startsWith(prefix)) p];
   }
 
@@ -84,6 +86,8 @@ void main() {
   late DogMapProps props;
   late List<Uri> opened;
 
+  const mapKey = Key('fake-map');
+
   Future<void> open(
     WidgetTester tester,
     _FakeLocation location, [
@@ -117,7 +121,7 @@ void main() {
             ),
             mapBuilder: (p) {
               props = p;
-              return const SizedBox.expand();
+              return const SizedBox.expand(key: mapKey);
             },
           ),
         ),
@@ -199,6 +203,23 @@ void main() {
     expect(find.text('NO DOGS HERE YET'), findsOneWidget);
     expect(find.text('Register a street dog and it shows up here.'),
         findsOneWidget);
+  });
+
+  testWidgets('dogs that fail to load: one strip on top, the map stays',
+      (tester) async {
+    await open(
+        tester, _FakeLocation(MapAccess.granted), _FakePins([], fails: true));
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('SORRY, WE COULDN’T LOAD THE DOGS HERE'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byKey(mapKey), findsOneWidget);
+    // The map keeps the screen; the strip only covers its top.
+    final map = tester.getRect(find.byKey(mapKey));
+    expect(tester.getRect(find.text('Try again')).bottom,
+        lessThan(map.top + map.height / 4));
   });
 
   testWidgets('zoomed out to a city, dogs still show from one coarse query',

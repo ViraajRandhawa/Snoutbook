@@ -50,9 +50,9 @@ String seenLabel(DateTime seenAt, DateTime now) {
   return 'seen ${days ~/ 30} months ago';
 }
 
-/// DOGS NEAR YOU (round 7): the first screen after sign-in. The dogs of the
-/// phone's ~4.9 km cell and the eight around it, nearest first; a tap opens
-/// the dog. The map is one tap away.
+/// DOGS NEAR YOU (round 7): the list behind the map's List button. The dogs of
+/// the phone's ~4.9 km cell and the eight around it, nearest first; a tap
+/// opens the dog. The map is one tap away.
 class NearYouScreen extends ConsumerWidget {
   const NearYouScreen({super.key, this.now});
 

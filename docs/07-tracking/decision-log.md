@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-05 | **The app opens on Scan, and the Near you tab opens on the map** (Vortex). It replaces round 7's Dogs-near-you start screen; the list (`/near`) is behind the map's List button. On the map the strip at the top is the only word on loading, count or failure; the map stays under it | `core/router/app_router.dart` |
 | 2026-12-02 | **Round 7 service** (General's design for Vortex's ask): a `pick=2` scan ranks nothing and returns the area's dogs unscored; a pick is a meet and one dog-board count per person per dog per day; every name shows on the board (`hadHiddenName` for a one-time notice); pushes go over FCM HTTP v1 from the AI service by geohash-5 topic and to owners, no Cloud Functions | [ADR-0044](../02-architecture/decisions/ADR-0044-area-quiz-dog-board-push.md) |
 | 2026-12-02 | **Round 6 approved by Vortex 2026-12-02 08:40; teaching on by default, per account per phone** (the choice is kept on the phone under each account, `trainingOk.<uid>`) | [devlog](devlog/2026-12-02-005-round6-deploys.md) |
 | 2026-12-02 | **Round 6 approved** (Vortex, 08:40): the app texts in `review/app-copy-final.md` and the 34 policy changes; teaching on by default with one switch; the teaching choice stays per phone for 1.0. Merged into `build/round6`. | [devlog](devlog/2026-12-02-003-round6-merged.md) |

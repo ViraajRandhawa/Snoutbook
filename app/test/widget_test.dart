@@ -13,6 +13,11 @@ import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/map/application/my_position.dart';
+import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
+import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
@@ -123,6 +128,7 @@ ProviderScope _app(
   AgeConfirmationRepository? age,
   LinkOpener? opener,
   String? policyDate,
+  MapLocation? location,
 }) {
   return ProviderScope(
     overrides: [
@@ -138,12 +144,28 @@ ProviderScope _app(
       ),
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
       if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
+      if (location != null) ...[
+        mapLocationProvider.overrideWithValue(location),
+        myPositionProvider.overrideWith((ref) async => null),
+      ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider
           .overrideWithValue(FakeConfirmationRepository()),
     ],
     child: const PawIdApp(),
   );
+}
+
+class _NoMapLocation implements MapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.denied;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 void main() {
@@ -171,7 +193,7 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('signed-in user lands on Near you, with the menu', (
+  testWidgets('signed-in user lands on the scanner, with the menu', (
     tester,
   ) async {
     await pumpApp(
@@ -184,12 +206,51 @@ void main() {
     );
     await settle(tester);
 
-    // Round 7: the home is Near you; Scan is the raised circle in the menu.
-    expect(find.text('NEAR YOU'), findsWidgets);
+    expect(find.byType(ScanScreen), findsOneWidget);
+    expect(find.byType(MapScreen), findsNothing);
+    expect(find.byType(NearYouScreen), findsNothing);
+    expect(find.text('NEAR YOU'), findsOneWidget);
     expect(find.text('SCAN'), findsOneWidget);
     expect(find.text('MY DOGS'), findsOneWidget);
     expect(find.text('ADD DOG'), findsOneWidget);
     expect(find.text('YOU'), findsOneWidget);
+  });
+
+  testWidgets('the Near you tab opens on the map; the list is one tap away', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      _app(
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+        ),
+        // Location off: the map screen without a platform map view.
+        location: _NoMapLocation(),
+      ),
+    );
+    await settle(tester);
+
+    await tester.tap(find.text('NEAR YOU'));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+    expect(find.byType(NearYouScreen), findsNothing);
+
+    await tester.tap(find.byKey(const Key('map-open-list')));
+    await settle(tester);
+    expect(find.byType(NearYouScreen), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('near-open-map')));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+
+    // Tapping the tab again from the list goes back to the map.
+    await tester.tap(find.byKey(const Key('map-open-list')));
+    await settle(tester);
+    await tester.tap(find.text('NEAR YOU'));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+    expect(find.byType(NearYouScreen), findsNothing);
   });
 
   group('18+ gate', () {

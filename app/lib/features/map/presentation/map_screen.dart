@@ -367,7 +367,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       appBar: AppBar(
         title: const Text('Map'),
         actions: [
-          // Round 7: the list of dogs near you is this tab's first screen.
+          // The same dogs as a list, nearest first.
           TextButton.icon(
             key: const Key('map-open-list'),
             onPressed: () => context.go('/near'),

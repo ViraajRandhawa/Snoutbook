@@ -42,9 +42,11 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 
@@ -349,6 +351,8 @@ void main() {
 
     // Signed in, adult.
     await tester.pumpWidget(_app(user: _me));
+    expect(find.byType(ScanScreen), findsOneWidget,
+        reason: 'the app did not open on the scanner');
     await shot('05-scan', settle: 5000);
     await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
     await shot('05b-policy-notice', settle: 5000);
@@ -358,6 +362,7 @@ void main() {
     await wait(3000);
     for (final (path, name) in [
       ('/map', '06-map'),
+      ('/near', '06b-near-list'),
       ('/my-dogs', '07-my-dogs'),
       ('/register', '08-register'),
       ('/settings', '09-settings'),
@@ -366,6 +371,14 @@ void main() {
       await shot(name, settle: path == '/map' ? 8000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
+
+    // The tab itself opens on the map, from the list too.
+    router().go('/near');
+    await wait(1500);
+    await tester.tap(find.text('NEAR YOU'));
+    await wait(3000);
+    expect(find.byType(MapScreen), findsOneWidget,
+        reason: 'the Near you tab did not open on the map');
 
     router().go('/my-dogs');
     await wait(1500);
