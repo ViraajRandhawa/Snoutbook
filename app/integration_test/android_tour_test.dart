@@ -39,6 +39,7 @@ import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
@@ -162,6 +163,19 @@ class _Pins implements MapPinRepository {
       throw UnsupportedError('the tour never writes pins');
 }
 
+/// The emulator has no fix of its own: without this the map and the list are
+/// still loading when their pictures are taken.
+class _Here implements MapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+  @override
+  Future<({double lat, double lon})?> roughPosition() async =>
+      (lat: _lat, lon: _lon);
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('the tour never pins a dog');
+}
+
 class _Users implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -192,6 +206,7 @@ Widget _app(
             .overrideWithValue(FakeAuthRepository(initialUser: user)),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
         mapPinRepositoryProvider.overrideWithValue(_Pins(fails: pinsFail)),
+        mapLocationProvider.overrideWithValue(_Here()),
         userRepositoryProvider.overrideWithValue(_Users()),
         ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
         if (policyDate != null)
@@ -379,6 +394,15 @@ void main() {
       ('/settings', '09-settings'),
     ]) {
       router().go(path);
+      if (path == '/map') {
+        expect(
+            await until(() => find
+                .textContaining(RegExp(r'dogs? near you'))
+                .evaluate()
+                .isNotEmpty),
+            isTrue,
+            reason: 'the map strip never counted the dogs');
+      }
       await shot(name, settle: path == '/map' ? 8000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
@@ -395,7 +419,14 @@ void main() {
     await tester.pumpWidget(_app(user: _me, pinsFail: true));
     await wait(3000);
     router().go('/map');
-    await shot('06c-map-load-failed', settle: 8000);
+    expect(
+        await until(() => find
+            .text('Sorry, we couldn’t load the dogs here')
+            .evaluate()
+            .isNotEmpty),
+        isTrue,
+        reason: 'the map strip never said the dogs failed to load');
+    await shot('06c-map-load-failed');
     await tester.pumpWidget(_app(user: _me));
     await wait(3000);
 
