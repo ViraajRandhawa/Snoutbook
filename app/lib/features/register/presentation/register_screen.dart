@@ -1,464 +1,603 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
-import '../../../core/icons/phosphor_icons.dart';
 
+import '../../../core/camera/camera_shot.dart';
+import '../../../core/camera/dog_album_page.dart';
+import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
-import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/key_frame.dart';
+import '../../../core/location/place_trust.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/motion/springs.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
-import '../../../core/widgets/notebook/highlighter.dart';
-import '../../../core/widgets/notebook/notebook_objects.dart';
-import '../../../core/widgets/choice_field.dart';
 import '../../../core/widgets/key_photo_framer.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../data/breeds/breed_labels.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/segmented_control.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
-import '../../shell/application/tab_reset.dart';
-import '../../shell/presentation/main_shell.dart';
+import '../../shell/presentation/name_sheet.dart';
 import '../application/photo_upload_queue.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
+import 'celebration.dart';
 
-/// REGISTER WIZARD (S-07a–d, F-003): photos → details → confirm.
-/// Nothing is written until the confirm step's single atomic batch, so backing
-/// out at any point leaves zero public artifacts (AC2).
-class RegisterScreen extends ConsumerWidget {
+/// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
+/// tabs. The album page (or, from a scan, the camera with the scan photo in
+/// its strip) → the Details form, pushed → the celebration, presented.
+/// Nothing is written until Add's single atomic batch, so backing out at any
+/// point leaves zero public artifacts (AC2).
+///
+/// The route name the Details form and the celebration pop back to.
+const kAddDogRouteName = 'add-dog';
+
+/// The first page of Add dog: the album or the camera. Overridden in tests,
+/// where there is no camera.
+typedef AddDogOpener = Widget Function({
+  required bool camera,
+  required List<CameraShot> initial,
+  required ValueChanged<List<CameraShot>> onNext,
+  required VoidCallback onCancel,
+  required ValueChanged<List<CameraShot>> onChanged,
+  Key? key,
+});
+
+Widget _realOpener({
+  required bool camera,
+  required List<CameraShot> initial,
+  required ValueChanged<List<CameraShot>> onNext,
+  required VoidCallback onCancel,
+  required ValueChanged<List<CameraShot>> onChanged,
+  Key? key,
+}) =>
+    camera
+        ? DogCameraPage(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged,
+          )
+        : DogAlbumPage(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged,
+          );
+
+final addDogOpenerProvider = Provider<AddDogOpener>((ref) => _realOpener);
+
+/// A dog just added, for the celebration.
+typedef AddedDog = ({
+  String id,
+  String name,
+  Uint8List keyPhoto,
+  KeyFrame? keyFrame,
+});
+
+class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final wizard = ref.watch(registerWizardProvider);
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  /// A scan that was none of the dogs on file opens the camera with its
+  /// photo in the strip (spec §3.2); Add dog itself opens the album (§3.3,
+  /// Vortex's pick B).
+  late bool _camera = ref.read(addDogPrefillProvider) != null;
+
+  /// Bumped when the Details form closes, so the opener starts again from
+  /// the draft's photos (the form can add, remove and reorder them).
+  int _epoch = 0;
+
+  NavigatorState get _nav => Navigator.of(context, rootNavigator: true);
+
+  Future<void> _toDetails(List<CameraShot> shots) async {
+    ref.read(registerWizardProvider.notifier).setShots(shots);
+    await _nav.push(CupertinoPageRoute<void>(
+      settings: const RouteSettings(name: 'add-dog-details'),
+      builder: (_) => RegisterDetailsScreen(onAdded: _celebrate),
+    ));
+    if (mounted) setState(() => _epoch++);
+  }
+
+  /// Back to Add dog's first page, closing anything over it.
+  void _popToOpener() => _nav.popUntil(
+      (r) => r.settings.name == kAddDogRouteName || r.isFirst);
+
+  /// Closes Add dog: back to the tab it was opened from.
+  void _close() {
+    final router = GoRouter.of(context);
+    _popToOpener();
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/scan');
+    }
+  }
+
+  void _celebrate(AddedDog dog) {
+    final router = GoRouter.of(context);
+    unawaited(_nav.push(PageRouteBuilder<void>(
+      settings: const RouteSettings(name: 'add-dog-celebration'),
+      transitionDuration: AppMotion.reduced(context)
+          ? AppMotion.reducedFade
+          : const Duration(milliseconds: 350),
+      pageBuilder: (context, _, _) => CelebrationScreen(
+        dogId: dog.id,
+        dogName: dog.name,
+        keyPhoto: dog.keyPhoto,
+        keyFrame: dog.keyFrame,
+        onOpenDog: () {
+          _close();
+          unawaited(router.push('/dog/${dog.id}'));
+        },
+        onAddAnother: () {
+          _popToOpener();
+          if (mounted) {
+            setState(() {
+              _camera = false;
+              _epoch++;
+            });
+          }
+        },
+        onDone: _close,
+      ),
+      transitionsBuilder: (context, animation, _, child) {
+        final curved =
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: AppMotion.reduced(context)
+              ? child
+              : ScaleTransition(
+                  scale: Tween(begin: 0.96, end: 1.0).animate(curved),
+                  child: child),
+        );
+      },
+    )));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keeps the draft alive while Add dog is open, and starts the opener
+    // again for a fresh draft (after an Add).
+    final draftId =
+        ref.watch(registerWizardProvider.select((w) => w.draftId));
     final controller = ref.read(registerWizardProvider.notifier);
-    final submitting = ref.watch(registerControllerProvider).isLoading;
-    // Tapping Add dog again starts a fresh dog.
-    ref.onTabReset(ShellTab.addDog, () => resetAddDog(ref));
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add a dog'),
-        leading: BackButton(
-          onPressed: () {
-            if (wizard.step == WizardStep.photos) {
-              // Abandon = discard (autoDispose clears the draft). On the Add
-              // dog tab there is nothing to pop back to, so go to the scanner.
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go('/scan');
-              }
-            } else {
-              controller.back();
-            }
-          },
-        ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-              child: _StepTrack(step: wizard.step),
-            ),
-            Expanded(
-              child: switch (wizard.step) {
-                WizardStep.photos => const _PhotosStep(),
-                WizardStep.details => const _DetailsStep(),
-                WizardStep.confirm => const _ConfirmStep(),
-              },
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: wizard.step == WizardStep.confirm
-              ? _SubmitButton(submitting: submitting)
-              : FilledButton(
-                  onPressed: wizard.canProceed ? controller.next : null,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                  ),
-                  child: const Text('Next'),
-                ),
-        ),
-      ),
+    return ref.watch(addDogOpenerProvider)(
+      key: ValueKey('$draftId/$_epoch/$_camera'),
+      camera: _camera,
+      initial: ref.read(registerWizardProvider).shots,
+      onNext: _toDetails,
+      onCancel: _close,
+      onChanged: controller.setShots,
     );
   }
 }
 
-/// The wizard's three steps as a notebook's section tabs: done ones ticked in
-/// ink, the current one highlighted, the rest still to come. Then the step's
-/// own heading.
-class _StepTrack extends StatelessWidget {
-  const _StepTrack({required this.step});
+// --- The Details form (spec §3.4) -------------------------------------------
 
-  final WizardStep step;
-
-  static const _labels = ['Photos', 'Details', 'Check'];
-  static const _headings = [
-    'Show us the dog',
-    'Tell us about them',
-    'One last look',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = context.snout;
-    final at = WizardStep.values.indexOf(step);
-    final label = theme.textTheme.labelSmall;
-    return Semantics(
-      container: true,
-      label: 'Step ${at + 1} of 3, ${_labels[at]}',
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                for (var i = 0; i < _labels.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          height: 3,
-                          color: i <= at ? t.ink : t.rule,
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (i < at) ...[
-                              Icon(PhosphorIcons.check(),
-                                  size: 14, color: t.ink),
-                              const SizedBox(width: 4),
-                            ],
-                            Flexible(
-                              child: i == at
-                                  ? HighlighterMark(
-                                      child: Text(
-                                          '${i + 1} ${_labels[i]}'.toUpperCase(),
-                                          style: label?.copyWith(color: t.ink)),
-                                    )
-                                  : Text('${i + 1} ${_labels[i]}'.toUpperCase(),
-                                      overflow: TextOverflow.ellipsis,
-                                      style: label?.copyWith(
-                                          color: i < at ? t.ink : t.inkMuted)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: AppSpace.m),
-            Text(_headings[at], style: theme.textTheme.headlineSmall),
-          ],
-        ),
-      ),
-    );
-  }
+/// Words the form uses more than once.
+abstract final class DetailsWords {
+  static const title = 'New dog';
+  static const name = 'Name';
+  static const notesHint = 'Markings, feeding spot…';
+  static const earNotchInfo =
+      'A small V cut in one ear: the dog has been sterilised.';
 }
 
-/// A section of the details page, the way a notebook entry is laid out: a
-/// small capitals label over an ink rule, then its fields.
-class _Section extends StatelessWidget {
-  const _Section({required this.label, required this.children});
+/// One screen, pushed from the camera or the album: photos, name, kind,
+/// place, the map switch, about, breed, temperament, notes, and a pinned
+/// `Add {name}`.
+class RegisterDetailsScreen extends ConsumerStatefulWidget {
+  const RegisterDetailsScreen({required this.onAdded, super.key});
 
-  final String label;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.snout;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(label.toUpperCase(),
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(color: t.ink)),
-          ),
-          const SizedBox(height: 4),
-          Container(height: 1, color: t.ink),
-          const SizedBox(height: AppSpace.m),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-/// [photo] at its frame's shape, as the profile will show it, taped into the
-/// notebook. At most [maxHeight] tall.
-class _FramedKey extends StatelessWidget {
-  const _FramedKey({required this.photo, required this.frame, this.maxHeight = 260});
-
-  final Uint8List photo;
-  final KeyFrame? frame;
-  final double maxHeight;
+  /// After a successful Add, with what the celebration shows.
+  final ValueChanged<AddedDog> onAdded;
 
   @override
-  Widget build(BuildContext context) {
-    final size = jpegSize(photo);
-    final f = frame;
-    final aspect = size == null || f == null
-        ? 4 / 3
-        : f.w * size.width / (f.h * size.height);
-    return Center(
-      child: TapedPhoto(
-        photo: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: AspectRatio(
-            aspectRatio: aspect,
-            child: FramedPhoto(bytes: photo, frame: f),
-          ),
-        ),
-      ),
-    );
-  }
+  ConsumerState<RegisterDetailsScreen> createState() =>
+      _RegisterDetailsScreenState();
 }
 
-class _SubmitButton extends ConsumerStatefulWidget {
-  const _SubmitButton({required this.submitting});
+class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
+  late final TextEditingController _name =
+      TextEditingController(text: ref.read(registerWizardProvider).name);
+  late final TextEditingController _notes =
+      TextEditingController(text: ref.read(registerWizardProvider).notes);
 
-  final bool submitting;
+  /// The draft as it was when Add was tapped. A successful Add starts a new,
+  /// empty draft at once; the form keeps showing this one under the
+  /// celebration instead of blanking.
+  WizardState? _frozen;
 
   @override
-  ConsumerState<_SubmitButton> createState() => _SubmitButtonState();
-}
-
-class _SubmitButtonState extends ConsumerState<_SubmitButton> {
-  /// Set before the first await so a fast second tap does nothing.
-  bool _tapped = false;
-
-  Future<void> _submit() async {
-    if (_tapped) return;
-    _tapped = true;
-    // After a success the button stays off until the fresh form replaces it:
-    // a tap in between would read the new, empty draft.
-    final done = await _register();
-    if (!done && mounted) setState(() => _tapped = false);
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(registerWizardProvider.notifier).openDetails();
+    });
   }
 
-  /// True once the dog is registered.
-  Future<bool> _register() async {
+  @override
+  void dispose() {
+    _name.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
     final wizard = ref.read(registerWizardProvider);
-    if (wizard.step != WizardStep.confirm) return false;
-    // Taken now: a successful register resets the wizard, which rebuilds this
-    // screen on its first step.
+    if (_frozen != null || !wizard.canAdd) return;
+    setState(() => _frozen = wizard);
     final messenger = ScaffoldMessenger.of(context);
-    final router = GoRouter.maybeOf(context);
-    final draft = wizard.toDraft();
+    final name = wizard.name.trim();
     try {
-      final id =
-          await ref.read(registerControllerProvider.notifier).submit(draft);
-      final name = draft.details.name;
-      final saved = ref.read(registerProgressProvider);
-      final missing = saved != null && saved.saved < saved.total;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(missing
-              ? '$name is registered, but only ${saved.saved} of '
-                  '${saved.total} photos were saved. You can add the rest '
-                  'from their profile.'
-              : '$name is registered. Thank you!'),
-        ),
-      );
-      // Add dog is a tab, so "My dogs" underneath and the new dog on top.
-      if (router != null) {
-        router.go('/my-dogs');
-        unawaited(router.push('/dog/$id'));
+      // Every dog is added under a real name (R12).
+      if (!await ensureDisplayName(context, ref)) {
+        if (mounted) setState(() => _frozen = null);
+        return;
       }
-      return true;
+      final id = await ref
+          .read(registerControllerProvider.notifier)
+          .submit(wizard.toDraft());
+      final saved = ref.read(registerProgressProvider);
+      if (saved != null && saved.saved < saved.total) {
+        messenger.showSnackBar(SnackBar(
+          content: Text('Only ${saved.saved} of ${saved.total} photos were '
+              'saved. You can add the rest from $name’s page.'),
+        ));
+      }
+      widget.onAdded((
+        id: id,
+        name: name,
+        keyPhoto: wizard.shots.first.bytes,
+        keyFrame: wizard.effectiveKeyFrame,
+      ));
+    } on RegisterInProgress {
+      // The first tap is still adding; it ends this.
     } catch (_) {
-      // The error banner on the confirm step explains; the draft is intact and
-      // this button is the retry (AC6).
-      return false;
+      Haptics.error();
+      // The draft is intact and Add is the retry (AC6).
+      messenger.showSnackBar(SnackBar(
+        content: Text('Couldn’t add $name. Check your connection and try '
+            'again.'),
+      ));
+      if (mounted) setState(() => _frozen = null);
     }
+  }
+
+  Future<void> _openPlace(WizardState w) async {
+    final controller = ref.read(registerWizardProvider.notifier);
+    final picked = await showPlaceSheet(
+      context,
+      kind: w.kind ?? DogKind.street,
+      dogName: w.name.trim(),
+      startCell: w.homeCell,
+      startSource: w.placeSource,
+      startArea: w.areaLabel,
+      startCity: w.city,
+    );
+    final cell = picked?.cell;
+    if (picked == null || cell == null) return;
+    controller.setPlace(
+      areaLabel: picked.areaLabel,
+      city: picked.city,
+      cell: cell,
+      source: picked.placeSource ?? PlaceSource.pinned,
+    );
+  }
+
+  void _explainEarNotch() {
+    unawaited(showCupertinoModalPopup<void>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: const Text('Ear notch'),
+        message: const Text(DetailsWords.earNotchInfo),
+        cancelButton: CupertinoActionSheetAction(
+          key: const Key('ear-notch-ok'),
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('OK'),
+        ),
+      ),
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
-    final busy = widget.submitting || _tapped;
-    return FilledButton.icon(
-      onPressed: busy ? null : _submit,
-      icon: Icon(PhosphorIcons.check()),
-      label: Text(widget.submitting ? 'Registering…' : 'Register'),
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-    );
-  }
-}
-
-// --- Step 1: photos (S-07a, composes F-004) --------------------------------
-
-class _PhotosStep extends ConsumerWidget {
-  const _PhotosStep();
-
-  Future<void> _add(WidgetRef ref, ImageSource source) async {
-    final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes != null) {
-      ref.read(registerWizardProvider.notifier).addBodyPhoto(bytes);
-    }
-  }
-
-  /// Frames photo [i]. Any photo can be framed; which one is the key photo
-  /// is a separate choice.
-  Future<void> _frame(BuildContext context, WidgetRef ref, int i) async {
-    final wizard = ref.read(registerWizardProvider);
-    final current = wizard.frameOf(i);
-    final fallback = wizard.defaultFrameOf(i);
-    if (current == null || fallback == null) return;
-    final frame = await showKeyPhotoFramer(context,
-        bytes: wizard.bodyPhotos[i], initial: current, fallback: fallback);
-    if (frame != null && context.mounted) {
-      ref.read(registerWizardProvider.notifier).setFrame(i, frame);
-    }
-  }
-
-  /// Several photos from the library at once, up to the room left.
-  Future<void> _addFromLibrary(WidgetRef ref) async {
-    final room = WizardState.maxBodyPhotos -
-        ref.read(registerWizardProvider).bodyPhotos.length;
-    await for (final bytes in ref.read(galleryPickProvider)(room)) {
-      if (!ref.context.mounted) return;
-      ref.read(registerWizardProvider.notifier).addBodyPhoto(bytes);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+    final live = ref.watch(registerWizardProvider);
+    final w = _frozen ?? live;
+    final controller = ref.read(registerWizardProvider.notifier);
+    final busy = _frozen != null;
     final t = context.snout;
-    final wizard = ref.watch(registerWizardProvider);
-    final photos = wizard.bodyPhotos;
-    final flagged = [
-      for (var i = 0; i < photos.length; i++)
-        if (wizard.checkOf(i)?.isRejection ?? false) i + 1,
-    ];
-    final muted =
-        theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted, height: 1.4);
+    final theme = Theme.of(context);
+    final name = w.name.trim();
+    final kind = w.kind ?? DogKind.street;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      children: [
-        Text('2 to 5 photos: the whole dog, the face, any markings.',
-            style: muted),
-        const SizedBox(height: AppSpace.m),
-        if (photos.isEmpty)
-          const _EmptyAlbum()
-        else ...[
-          Semantics(
-            button: true,
-            label: 'Key photo, as the profile shows it',
-            hint: 'Frame it',
-            child: GestureDetector(
-              onTap: () => _frame(context, ref, wizard.keyIndex),
-              child: _FramedKey(
-                  photo: photos[wizard.keyIndex],
-                  frame: wizard.effectiveKeyFrame),
-            ),
-          ),
-          const SizedBox(height: AppSpace.s),
-          _PhotoGrid(
-            wizard: wizard,
-            onRemove: (i) =>
-                ref.read(registerWizardProvider.notifier).removeBodyPhoto(i),
-            onFrame: (i) => _frame(context, ref, i),
-            onMakeKey: (i) =>
-                ref.read(registerWizardProvider.notifier).setKeyPhoto(i),
-          ),
-          const SizedBox(height: AppSpace.s),
-          Text(
-            photos.length > 1
-                ? 'Tap a photo to frame it. The key photo is the one people '
-                    'see first.'
-                : 'Tap the photo to frame it.',
-            style: muted,
-          ),
-          if (flagged.isNotEmpty) ...[
-            const SizedBox(height: AppSpace.s),
-            Text(
-              flagged.length == 1
-                  ? 'Photo ${flagged.single} may not show the dog clearly. '
-                      'Keep it or swap it.'
-                  : 'Photos ${flagged.join(', ')} may not show the dog '
-                      'clearly. Keep them or swap them.',
-              style: muted?.copyWith(color: t.redPencil),
-            ),
-          ],
-        ],
-        const SizedBox(height: AppSpace.m),
-        if (photos.length < WizardState.maxBodyPhotos)
-          Row(
+    Widget about(String label, Widget control, {Widget? info}) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.camera),
-                  icon: Icon(PhosphorIcons.camera()),
-                  label: const Text('Camera'),
+              SizedBox(
+                width: 92,
+                child: Row(
+                  children: [
+                    Flexible(
+                        child: Text(label, style: theme.textTheme.bodyMedium)),
+                    ?info,
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _addFromLibrary(ref),
-                  icon: Icon(PhosphorIcons.images()),
-                  label: const Text('Gallery'),
-                ),
-              ),
+              Expanded(child: control),
             ],
           ),
-        // F003-T6: duplicate-guard UI slot. Renders nothing until M3 wires
-        // the real check (kDuplicateGuardEnabled).
+        );
+
+    return LargeTitleScaffold(
+      title: name.isEmpty ? DetailsWords.title : name,
+      titleKey: const Key('details-title'),
+      bottom: _AddBar(
+        name: name,
+        enabled: w.canAdd && !busy,
+        busy: busy,
+        onAdd: _add,
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: _PhotoStrip(wizard: w, enabled: !busy),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
+          sliver: SliverList.list(children: [
+            TextField(
+              key: const Key('register-name'),
+              controller: _name,
+              enabled: !busy,
+              textCapitalization: TextCapitalization.words,
+              maxLength: 40,
+              style: theme.textTheme.headlineSmall,
+              decoration: InputDecoration(
+                hintText: DetailsWords.name,
+                hintStyle:
+                    theme.textTheme.headlineSmall?.copyWith(color: t.inkMuted),
+                counterText: '',
+              ),
+              onChanged: controller.setName,
+            ),
+            const SizedBox(height: 12),
+            NotebookSegmented<DogKind>(
+              values: const [DogKind.street, DogKind.pet],
+              labels: const ['Street dog', 'Pet'],
+              selected: kind,
+              segmentKeys: const [Key('kind-street'), Key('kind-pet')],
+              onChanged: busy ? null : controller.setKind,
+            ),
+            const SizedBox(height: 16),
+            LocationRow(
+              onTap: busy ? null : () => unawaited(_openPlace(w)),
+              dogName: name,
+              areaLabel: w.areaLabel,
+              city: w.city,
+              cell: w.homeCell,
+              source: w.placeSource,
+              busy: w.locating,
+            ),
+            if (w.question != null && w.questionName != null) ...[
+              const SizedBox(height: 8),
+              PlaceQuestion(
+                photoPlace: w.questionName!.area,
+                otherPlace: w.areaLabel,
+                dogName: name,
+                onAnswer: (photo) =>
+                    controller.answerConflict(pickQuestion: photo),
+              ),
+            ],
+            const SizedBox(height: 8),
+            MapShowToggle(
+              kind: kind,
+              value: w.onMap,
+              switchKey: const Key('register-map-switch'),
+              onChanged: (on) async {
+                if (on &&
+                    kind == DogKind.pet &&
+                    !await confirmPetOnMap(context)) {
+                  return;
+                }
+                controller.setShowOnMap(on);
+              },
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'ABOUT ${name.isEmpty ? 'THIS DOG' : name.toUpperCase()}',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted),
+            ),
+            const SizedBox(height: 10),
+            about(
+              'Sex',
+              NotebookSegmented<String>(
+                values: const ['male', 'female', 'unknown'],
+                labels: const ['Male', 'Female', '?'],
+                selected: w.sex,
+                segmentKeys: const [
+                  Key('sex-male'),
+                  Key('sex-female'),
+                  Key('sex-unknown')
+                ],
+                onChanged: busy ? null : controller.setSex,
+              ),
+            ),
+            about(
+              'Age',
+              NotebookSegmented<String>(
+                values: const ['puppy', 'adult', 'senior', 'unknown'],
+                labels: const ['Puppy', 'Adult', 'Senior', '?'],
+                selected: w.ageBand,
+                segmentKeys: const [
+                  Key('age-puppy'),
+                  Key('age-adult'),
+                  Key('age-senior'),
+                  Key('age-unknown')
+                ],
+                onChanged: busy ? null : controller.setAgeBand,
+              ),
+            ),
+            about(
+              'Ear notch',
+              info: SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  key: const Key('ear-notch-info'),
+                  tooltip: 'Ear notch',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(PhosphorIcons.info(), size: 18, color: t.inkMuted),
+                  onPressed: _explainEarNotch,
+                ),
+              ),
+              NotebookSegmented<String>(
+                values: const ['yes', 'no', 'unsure'],
+                labels: const ['Yes', 'No', '?'],
+                selected: w.earNotch,
+                segmentKeys: const [
+                  Key('ear-yes'),
+                  Key('ear-no'),
+                  Key('ear-unsure')
+                ],
+                onChanged: busy ? null : controller.setEarNotch,
+              ),
+            ),
+            about(
+              'Collar',
+              NotebookSegmented<String>(
+                values: const ['yes', 'no', 'unsure'],
+                labels: const ['Yes', 'No', '?'],
+                selected: w.collar,
+                segmentKeys: const [
+                  Key('collar-yes'),
+                  Key('collar-no'),
+                  Key('collar-unsure')
+                ],
+                onChanged: busy ? null : controller.setCollar,
+              ),
+            ),
+            const SizedBox(height: 6),
+            BreedField(
+              value: w.breedLabel,
+              suggestedLabel: w.breedSuggestion?.label,
+              loading: w.breedSuggestionLoading,
+              onChanged: controller.setBreedLabel,
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tag in kTemperamentVocab)
+                  _TagChip(
+                    key: Key('tag-$tag'),
+                    label: tagLabel(tag),
+                    selected: w.temperamentTags.contains(tag),
+                    onTap: busy
+                        ? null
+                        : () => controller.toggleTemperamentTag(tag),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('register-notes'),
+              controller: _notes,
+              enabled: !busy,
+              minLines: 1,
+              maxLines: 6,
+              maxLength: 280,
+              decoration: const InputDecoration(
+                hintText: DetailsWords.notesHint,
+                counterText: '',
+              ),
+              onChanged: controller.setNotes,
+            ),
+          ]),
+        ),
       ],
     );
   }
 }
 
-/// The empty page before any photo: an album's four photo corners waiting
-/// for one.
-class _EmptyAlbum extends StatelessWidget {
-  const _EmptyAlbum();
+/// A temperament tag's words (spec §3.4).
+String tagLabel(String tag) => switch (tag) {
+      'food-loving' => 'Food-loving',
+      'keeps-distance' => 'Keeps distance',
+      'avoid' => 'Avoid',
+      _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
+    };
+
+/// A multi-select chip: highlighter when on, a press scales it 0.95 -> 1
+/// with a selection haptic.
+class _TagChip extends StatefulWidget {
+  const _TagChip(
+      {required this.label, required this.selected, this.onTap, super.key});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  State<_TagChip> createState() => _TagChipState();
+}
+
+class _TagChipState extends State<_TagChip> {
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    return AspectRatio(
-      aspectRatio: 4 / 3,
-      child: CustomPaint(
-        painter: _PhotoCornersPainter(color: t.ink, fill: t.raised),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(PhosphorIcons.dog(), size: 44, color: t.inkMuted),
-              const SizedBox(height: 8),
-              Text('Add a photo',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: t.inkMuted)),
-            ],
+    final on = widget.selected;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                setState(() => _down = false);
+                Haptics.selection();
+                widget.onTap!();
+              },
+        child: AnimatedScale(
+          scale: _down ? 0.95 : 1,
+          duration: AppMotion.durationOf(context, AppSprings.quick),
+          curve: AppMotion.curveOf(context, AppSprings.quick),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? t.highlighter : t.raised,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: on ? t.ink : t.rule),
+            ),
+            child: Text(
+              widget.label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: on ? t.onHighlighter : t.ink),
+            ),
           ),
         ),
       ),
@@ -466,174 +605,226 @@ class _EmptyAlbum extends StatelessWidget {
   }
 }
 
-class _PhotoCornersPainter extends CustomPainter {
-  _PhotoCornersPainter({required this.color, required this.fill});
+// --- Photos strip -------------------------------------------------------------
 
-  final Color color;
-  final Color fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
-    final corner = Paint()..color = color;
-    const c = 22.0;
-    final w = size.width, h = size.height;
-    for (final pts in [
-      [Offset.zero, const Offset(c, 0), const Offset(0, c)],
-      [Offset(w, 0), Offset(w - c, 0), Offset(w, c)],
-      [Offset(0, h), Offset(c, h), Offset(0, h - c)],
-      [Offset(w, h), Offset(w - c, h), Offset(w, h - c)],
-    ]) {
-      canvas.drawPath(Path()..addPolygon(pts, true), corner);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PhotoCornersPainter old) =>
-      old.color != color || old.fill != fill;
-}
-
-String? _verdictLabel(DogCheck? check) => switch (check?.verdict) {
+/// The tag a photo Vision flags gets (no sentence).
+String? verdictTag(DogCheck? check) => switch (check?.verdict) {
       DogVerdict.noDog => 'NO DOG?',
       DogVerdict.tooSmall => 'TOO SMALL',
       DogVerdict.tooBlurry => 'BLURRY',
       _ => null,
     };
 
-/// Every photo, each as it's framed. Tapping a photo frames it; the strip
-/// under it picks the key photo, a separate choice.
-class _PhotoGrid extends StatelessWidget {
-  const _PhotoGrid({
-    required this.wizard,
-    required this.onRemove,
-    required this.onFrame,
-    required this.onMakeKey,
-  });
+/// 96 pt photos, the KEY one first; the last tile `+` reopens the camera
+/// with the strip. Long-press a photo: Make key, Frame, Remove.
+class _PhotoStrip extends ConsumerWidget {
+  const _PhotoStrip({required this.wizard, required this.enabled});
 
   final WizardState wizard;
-  final void Function(int) onRemove;
-  final void Function(int) onFrame;
-  final void Function(int) onMakeKey;
+  final bool enabled;
 
-  static const _strip = 40.0;
+  static const size = 96.0;
+
+  Future<void> _more(BuildContext context, WidgetRef ref) async {
+    final controller = ref.read(registerWizardProvider.notifier);
+    final before = wizard.shots;
+    final shots = await openDogCamera(context,
+        initial: before, onChanged: controller.setShots);
+    // Cancel puts the strip back as it was.
+    controller.setShots(shots ?? before);
+  }
+
+  Future<void> _menu(BuildContext context, WidgetRef ref, int i) async {
+    Haptics.medium();
+    final controller = ref.read(registerWizardProvider.notifier);
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        actions: [
+          if (i > 0)
+            CupertinoActionSheetAction(
+              key: const Key('photo-make-key'),
+              onPressed: () => Navigator.of(context).pop('key'),
+              child: const Text('Make key'),
+            ),
+          CupertinoActionSheetAction(
+            key: const Key('photo-frame'),
+            onPressed: () => Navigator.of(context).pop('frame'),
+            child: const Text('Frame'),
+          ),
+          CupertinoActionSheetAction(
+            key: const Key('photo-remove'),
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(context).pop('remove'),
+            child: const Text('Remove'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'key':
+        controller.setKeyPhoto(i);
+      case 'remove':
+        controller.removeBodyPhoto(i);
+      case 'frame':
+        final w = ref.read(registerWizardProvider);
+        final initial = w.frameOf(i), fallback = w.defaultFrameOf(i);
+        if (initial == null || fallback == null) return;
+        final frame = await showKeyPhotoFramer(context,
+            bytes: w.shots[i].bytes, initial: initial, fallback: fallback);
+        if (frame != null) controller.setFrame(i, frame);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shots = wizard.shots;
+    final canAddMore = shots.length < WizardState.maxBodyPhotos;
+    return SizedBox(
+      height: size + 24,
+      child: ListView(
+        key: const Key('photo-strip'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        children: [
+          for (var i = 0; i < shots.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: _StripPhoto(
+                key: Key('strip-photo-$i'),
+                bytes: shots[i].bytes,
+                frame: wizard.frameOf(i),
+                isKey: i == 0,
+                tag: verdictTag(wizard.checkOf(i)),
+                onLongPress:
+                    enabled ? () => unawaited(_menu(context, ref, i)) : null,
+              ),
+            ),
+          if (canAddMore)
+            _AddTile(
+                onTap: enabled ? () => unawaited(_more(context, ref)) : null),
+        ],
+      ),
+    );
+  }
+}
+
+class _StripPhoto extends StatelessWidget {
+  const _StripPhoto({
+    required this.bytes,
+    required this.frame,
+    required this.isKey,
+    required this.tag,
+    this.onLongPress,
+    super.key,
+  });
+
+  final Uint8List bytes;
+  final KeyFrame? frame;
+  final bool isKey;
+  final String? tag;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final photos = wizard.bodyPhotos;
     final t = context.snout;
     final label = Theme.of(context).textTheme.labelSmall;
-    return LayoutBuilder(builder: (context, box) {
-      final tile = (box.maxWidth - 16) / 3;
-      return GridView(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          mainAxisExtent: tile + _strip,
-        ),
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          for (var i = 0; i < photos.length; i++)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Semantics(
-                    container: true,
-                    button: true,
-                    label: [
-                      'Photo ${i + 1}',
-                      if (i == wizard.keyIndex) 'key photo',
-                      if (_verdictLabel(wizard.checkOf(i)) case final v?)
-                        v.toLowerCase().replaceAll('?', ''),
-                    ].join(', '),
-                    hint: 'Frame it',
-                    child: GestureDetector(
-                      onTap: () => onFrame(i),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: FramedPhoto(
-                                bytes: photos[i], frame: wizard.frameOf(i)),
-                          ),
-                          if (i == wizard.keyIndex ||
-                              _verdictLabel(wizard.checkOf(i)) != null)
-                            IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: i == wizard.keyIndex
-                                        ? t.ink
-                                        : t.redPencil,
-                                    width: i == wizard.keyIndex ? 2.5 : 1.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                          if (_verdictLabel(wizard.checkOf(i)) case final v?)
-                            Positioned(
-                              left: 4,
-                              bottom: 4,
-                              child: ExcludeSemantics(
-                                child: _TileTag(
-                                    text: v, color: t.redPencil, label: label),
-                              ),
-                            ),
-                          Positioned(
-                            top: 4,
-                            right: 4,
-                            child: _RemoveBadge(onTap: () => onRemove(i)),
-                          ),
-                          Positioned(
-                            right: 4,
-                            bottom: 4,
-                            child: _UploadMark(bytes: photos[i]),
-                          ),
-                        ],
+    return Semantics(
+      image: true,
+      label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
+      onLongPressHint: 'Make key, frame or remove',
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: SizedBox.square(
+          dimension: _PhotoStrip.size,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+                  ),
+                  child: FramedPhoto(bytes: bytes, frame: frame),
+                ),
+              ),
+              if (isKey)
+                Positioned(
+                  top: -6,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Transform.rotate(
+                      angle: -0.04,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 1),
+                        color: t.highlighter.withValues(alpha: 0.9),
+                        child: Text('KEY',
+                            style: label?.copyWith(
+                                fontSize: 10, color: t.onHighlighter)),
                       ),
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: _strip,
-                  child: i == wizard.keyIndex
-                      ? Center(
-                          child: ExcludeSemantics(
-                            child: _TileTag(
-                                text: 'KEY', color: t.ink, label: label),
-                          ),
-                        )
-                      : Semantics(
-                          container: true,
-                          button: true,
-                          label: 'Make photo ${i + 1} the key photo',
-                          excludeSemantics: true,
-                          child: TextButton(
-                            onPressed: () => onMakeKey(i),
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size(0, _strip),
-                            ),
-                            child: const Text('Make key'),
-                          ),
-                        ),
+              if (tag != null)
+                Positioned(
+                  left: 4,
+                  bottom: 4,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: t.tomato,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(tag!,
+                        style: label?.copyWith(fontSize: 9, color: t.paper)),
+                  ),
                 ),
-              ],
-            ),
-        ],
-      );
-    });
+              Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
-/// A photo's way to the server while the wizard is open (ADR-0045): a small
-/// turning ring while it is sent, a tick once it is there, a crossed-out
-/// Wi-Fi if it could not be (Register then sends it itself). Nothing where
-/// no photo is sent early.
+class _AddTile extends StatelessWidget {
+  const _AddTile({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Semantics(
+      button: true,
+      label: 'Add photos',
+      child: InkWell(
+        key: const Key('strip-add'),
+        onTap: onTap,
+        child: Container(
+          width: _PhotoStrip.size,
+          height: _PhotoStrip.size,
+          decoration: BoxDecoration(
+            color: t.raised,
+            border: Border.all(color: t.rule),
+          ),
+          child: Icon(PhosphorIcons.plus(), color: t.ink),
+        ),
+      ),
+    );
+  }
+}
+
+/// A photo's early upload, as a small mark on its tile (ADR-0045).
 class _UploadMark extends ConsumerWidget {
   const _UploadMark({required this.bytes});
 
@@ -648,25 +839,25 @@ class _UploadMark extends ConsumerWidget {
     final (Widget mark, String label) = switch (status) {
       PhotoUploadStatus.uploading || PhotoUploadStatus.retrying => (
           SizedBox.square(
-            dimension: 12,
+            dimension: 10,
             child: CircularProgressIndicator(
                 strokeWidth: 1.5, color: t.inkMuted),
           ),
           'Uploading',
         ),
       PhotoUploadStatus.done =>
-        (Icon(PhosphorIcons.check(), size: 14, color: t.greenInk), 'Uploaded'),
+        (Icon(PhosphorIcons.check(), size: 12, color: t.greenInk), 'Uploaded'),
       PhotoUploadStatus.failed => (
-          Icon(PhosphorIcons.wifiSlash(), size: 14, color: t.inkMuted),
-          'Will upload when you register',
+          Icon(PhosphorIcons.wifiSlash(), size: 12, color: t.inkMuted),
+          'Will upload when you add the dog',
         ),
     };
     return Semantics(
       label: label,
       excludeSemantics: true,
       child: Container(
-        width: 20,
-        height: 20,
+        width: 18,
+        height: 18,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: t.paper,
@@ -678,550 +869,117 @@ class _UploadMark extends ConsumerWidget {
   }
 }
 
-class _TileTag extends StatelessWidget {
-  const _TileTag(
-      {required this.text, required this.color, required this.label});
+// --- Add ----------------------------------------------------------------------
 
-  final String text;
-  final Color color;
-  final TextStyle? label;
+/// Pinned above the home indicator: the yellow `Add {name}` button with a
+/// mint `+10` chip, 40% until the form is complete. The chip pulses once
+/// (1 -> 1.12 -> 1) with a light impact when the button lights up.
+class _AddBar extends StatefulWidget {
+  const _AddBar({
+    required this.name,
+    required this.enabled,
+    required this.busy,
+    required this.onAdd,
+  });
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: Text(text,
-          style: label?.copyWith(color: context.snout.onInk)),
-    );
-  }
-}
-
-class _RemoveBadge extends StatelessWidget {
-  const _RemoveBadge({required this.onTap});
-
-  final VoidCallback onTap;
+  final String name;
+  final bool enabled;
+  final bool busy;
+  final VoidCallback onAdd;
 
   @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: context.snout.ink,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Icon(PhosphorIcons.x(), size: 16, color: context.snout.onInk),
-        ),
-      ),
-    );
-  }
+  State<_AddBar> createState() => _AddBarState();
 }
 
-// --- Step 2: details (S-07c) ------------------------------------------------
-
-class _DetailsStep extends ConsumerWidget {
-  const _DetailsStep();
-
-  void _explainEarNotch(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('What’s an ear notch?'),
-        content: const Text(
-          'A small V-shaped cut in one ear. It means the dog was sterilised '
-          'and vaccinated under an Animal Birth Control (ABC) programme.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-  }
+class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 320));
+  late final Animation<double> _scale = TweenSequence([
+    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.12), weight: 1),
+    TweenSequenceItem(tween: Tween(begin: 1.12, end: 1.0), weight: 1),
+  ]).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeOut));
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final wizard = ref.watch(registerWizardProvider);
-    final controller = ref.read(registerWizardProvider.notifier);
-
-    // Not a lazy list: the location picker holds its own state (the map,
-    // a lookup on its way) and must not be dropped when scrolled away.
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Section(label: 'The basics', children: [
-        TextFormField(
-          initialValue: wizard.name,
-          textCapitalization: TextCapitalization.words,
-          maxLength: 40,
-          decoration: const InputDecoration(
-            labelText: 'Name *',
-            border: OutlineInputBorder(),
-            counterText: '',
-          ),
-          onChanged: controller.setName,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Street dog or pet? *',
-          value: wizard.kind?.name ?? '',
-          options: const {'street': 'Street dog', 'pet': 'Pet'},
-          onChanged: (v) => controller.setKind(DogKind.parse(v)!),
-        ),
-        ]),
-        if (wizard.kind != null)
-          _Section(
-            label:
-                'Where ${wizard.name.trim().isEmpty ? 'the dog' : wizard.name.trim()} lives *',
-            children: [
-          LocationPicker(
-            kind: wizard.kind!,
-            dogName: wizard.name,
-            initialAreaLabel: wizard.areaLabel,
-            initialCity: wizard.city,
-            initialCell: wizard.homeCell,
-            onChanged: (p) => controller.setPlace(
-              areaLabel: p.areaLabel,
-              city: p.city,
-              cell: p.cell,
-              source: p.source,
-              ready: p.ready,
-            ),
-          ),
-        ]),
-        // Round 7: its own card next to where the dog lives, not a line on
-        // the summary.
-        if (wizard.kind != null)
-          _Section(label: 'On the map', children: [
-            _MapSwitch(kind: wizard.kind!, value: wizard.onMap),
-          ]),
-        _Section(label: 'What they’re like', children: [
-        ChoiceField(
-          label: 'Sex',
-          value: wizard.sex,
-          options: const {
-            'male': 'Male',
-            'female': 'Female',
-            'unknown': 'Unknown',
-          },
-          onChanged: controller.setSex,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Age',
-          value: wizard.ageBand,
-          options: const {
-            'puppy': 'Puppy',
-            'adult': 'Adult',
-            'senior': 'Senior',
-            'unknown': 'Unknown',
-          },
-          onChanged: controller.setAgeBand,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Ear notch (sterilised marker)',
-          value: wizard.earNotch,
-          options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
-          onChanged: controller.setEarNotch,
-          trailing: IconButton(
-            tooltip: 'What’s this?',
-            icon: Icon(PhosphorIcons.info(), size: 18),
-            onPressed: () => _explainEarNotch(context),
-          ),
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Collar',
-          value: wizard.collar,
-          options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
-          onChanged: controller.setCollar,
-        ),
-        const SizedBox(height: AppSpace.m),
-        // Pre-filled from the photos the wizard already has (F-009). The
-        // request was fired on leaving the photos step, so by the time anyone
-        // scrolls here it has usually landed — and if it hasn't, or failed,
-        // this is just an empty optional field.
-        BreedField(
-          value: wizard.breedLabel,
-          suggestedLabel: wizard.breedSuggestion?.label,
-          loading: wizard.breedSuggestionLoading,
-          photosUsed: wizard.breedSuggestion?.photosUsed,
-          onChanged: controller.setBreedLabel,
-        ),
-        ]),
-        _Section(label: 'Temperament', children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final tag in kTemperamentVocab)
-              FilterChip(
-                label: Text(_tagLabel(tag)),
-                selected: wizard.temperamentTags.contains(tag),
-                onSelected: (_) => controller.toggleTemperamentTag(tag),
-              ),
-          ],
-        ),
-        ]),
-        _Section(label: 'Notes', children: [
-        TextFormField(
-          initialValue: wizard.notes,
-          maxLength: 280,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Notes',
-            hintText: 'Markings, feeding spot…',
-            border: OutlineInputBorder(),
-          ),
-          onChanged: controller.setNotes,
-        ),
-        ]),
-      ],
-      ),
-    );
-  }
-
-  static String _tagLabel(String tag) => switch (tag) {
-        'food-loving' => 'Food-loving',
-        'keeps-distance' => 'Keeps distance',
-        'avoid' => 'Avoid',
-        _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
-      };
-}
-
-// --- Step 3: confirm (S-07d) ------------------------------------------------
-
-class _ConfirmStep extends ConsumerWidget {
-  const _ConfirmStep();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-    final submit = ref.watch(registerControllerProvider);
-    final progress =
-        submit.isLoading ? ref.watch(registerProgressProvider) : null;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        if (submit.hasError) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              border: Border.all(color: context.snout.redPencil),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              'Sorry, that didn’t go through. Check your connection and try '
-              'again. Everything you entered is still here.',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: context.snout.ink),
-            ),
-          ),
-          const SizedBox(height: AppSpace.m),
-        ],
-        _FramedKey(
-            photo: wizard.bodyPhotos[wizard.keyIndex],
-            frame: wizard.effectiveKeyFrame,
-            maxHeight: 220),
-        const SizedBox(height: AppSpace.s),
-        EntryLine(parts: [
-          'New entry',
-          if (wizard.kind != null) kindLabel(wizard.kind!),
-        ]),
-        const SizedBox(height: 4),
-        Text(wizard.name.trim(), style: theme.textTheme.displaySmall),
-        const SizedBox(height: AppSpace.m),
-        // Key photo first: the order they're saved in.
-        _FilingStrip(photos: [
-          wizard.bodyPhotos[wizard.keyIndex],
-          for (var i = 0; i < wizard.bodyPhotos.length; i++)
-            if (i != wizard.keyIndex) wizard.bodyPhotos[i],
-        ], progress: progress),
-        const SizedBox(height: AppSpace.m),
-        Ledger(rows: [
-          if (wizard.kind != null)
-            ('Kind', Text(kindLabel(wizard.kind!))),
-          ('Sex', Text(_cap(wizard.sex))),
-          ('Age', Text(_cap(wizard.ageBand))),
-          ('Ear notch', Text(_cap(wizard.earNotch))),
-          ('Collar', Text(_cap(wizard.collar))),
-          if (wizard.breedLabel != null)
-            ('Breed', Text(breedDisplayName(wizard.breedLabel))),
-          if (wizard.temperamentTags.isNotEmpty)
-            ('Temperament', Text(wizard.temperamentTags.join(', '))),
-          if (wizard.homeCell != null)
-            ('Lives in', Text(placeText(wizard.areaLabel, wizard.city))),
-          if (wizard.kind != null)
-            ('On the map', Text(wizard.onMap ? 'Shown' : 'Hidden')),
-          if (wizard.notes.trim().isNotEmpty)
-            ('Notes', Text(wizard.notes.trim())),
-        ]),
-        const SizedBox(height: AppSpace.m),
-        Text(
-          'Anyone using Snoutbook can see this profile.',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: context.snout.inkMuted, height: 1.4),
-        ),
-      ],
-    );
-  }
-
-  static String _cap(String s) =>
-      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
-}
-
-/// The details step's "Show on the map" switch. On by default for a street
-/// dog; a pet stays off unless its owner turns it on through the warning
-/// sheet (ADR-0023 § 5). Nothing is placed until Register.
-class _MapSwitch extends ConsumerWidget {
-  const _MapSwitch({required this.kind, required this.value});
-
-  final DogKind kind;
-  final bool value;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(registerWizardProvider.notifier);
-    return MapShowToggle(
-      kind: kind,
-      value: value,
-      switchKey: const Key('register-map-switch'),
-      onChanged: (on) async {
-        if (on && kind == DogKind.pet && !await confirmPetOnMap(context)) {
-          return;
-        }
-        controller.setShowOnMap(on);
-      },
-    );
-  }
-}
-
-// --- Upload progress on the confirm step ----------------------------------
-
-enum _Filing { idle, waiting, saving, saved }
-
-/// The confirm step's photos. While registering, each one shows where it is:
-/// waiting (faded), being saved (an ink line runs under it), or saved (full
-/// colour, a solid line, a tick). Driven by the server's confirmation of each
-/// photo ([registerProgressProvider]), never by a timer.
-class _FilingStrip extends ConsumerWidget {
-  const _FilingStrip({required this.photos, required this.progress});
-
-  final List<Uint8List> photos;
-  final RegisterProgress? progress;
-
-  /// A photo sent early (ADR-0045) shows its own upload; the rest, the
-  /// register's count.
-  _Filing _stateOf(int i, PhotoUploadQueue uploads) {
-    final p = progress;
-    if (p == null) return _Filing.idle;
-    switch (uploads.statusOf(photos[i])) {
-      case PhotoUploadStatus.done:
-        return _Filing.saved;
-      case PhotoUploadStatus.uploading || PhotoUploadStatus.retrying:
-        return _Filing.saving;
-      case PhotoUploadStatus.failed || null:
-        break;
-    }
-    if (i < p.saved) return _Filing.saved;
-    if (i == p.saved) return _Filing.saving;
-    return _Filing.waiting;
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(photoUploadChangesProvider);
-    final uploads = ref.read(photoUploadQueueProvider);
-    final p = progress;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 102,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (var i = 0; i < photos.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _FilingPhoto(
-                      bytes: photos[i],
-                      number: i + 1,
-                      state: _stateOf(i, uploads)),
-                ),
-            ],
-          ),
-        ),
-        if (p != null && p.total > 0) ...[
-          const SizedBox(height: AppSpace.s),
-          Text(
-            'PHOTOS SAVED  ${p.saved} / ${p.total}',
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(color: context.snout.inkMuted),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _FilingPhoto extends StatefulWidget {
-  const _FilingPhoto(
-      {required this.bytes, required this.number, required this.state});
-
-  final Uint8List bytes;
-  final int number;
-  final _Filing state;
-
-  @override
-  State<_FilingPhoto> createState() => _FilingPhotoState();
-}
-
-class _FilingPhotoState extends State<_FilingPhoto>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _run = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1400));
-
-  void _sync(bool reduceMotion) {
-    if (widget.state == _Filing.saving && !reduceMotion) {
-      if (!_run.isAnimating) _run.repeat();
-    } else {
-      _run.stop();
+  void didUpdateWidget(_AddBar old) {
+    super.didUpdateWidget(old);
+    if (widget.enabled && !old.enabled && !widget.busy) {
+      Haptics.light();
+      if (!AppMotion.reduced(context)) unawaited(_pulse.forward(from: 0));
     }
   }
 
   @override
   void dispose() {
-    _run.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    _sync(reduce);
-    final state = widget.state;
-    final label = switch (state) {
-      _Filing.idle => 'Photo ${widget.number}',
-      _Filing.waiting => 'Photo ${widget.number}, waiting',
-      _Filing.saving => 'Photo ${widget.number}, saving',
-      _Filing.saved => 'Photo ${widget.number}, saved',
-    };
-    return Semantics(
-      label: label,
-      image: true,
-      excludeSemantics: true,
-      child: SizedBox(
-        width: 96,
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                AnimatedOpacity(
-                  opacity: state == _Filing.waiting ? 0.35 : 1,
-                  duration: reduce
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: Image.memory(widget.bytes,
-                        width: 96, height: 96, fit: BoxFit.cover),
-                  ),
-                ),
-                if (state == _Filing.saved)
-                  Positioned(
-                    right: 4,
-                    bottom: 4,
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: t.paper,
-                        borderRadius: BorderRadius.circular(2),
+    final theme = Theme.of(context);
+    final label = widget.name.isEmpty ? 'Add' : 'Add ${widget.name}';
+    return Container(
+      color: t.paper,
+      padding: EdgeInsets.fromLTRB(
+          20, 10, 20, 10 + MediaQuery.paddingOf(context).bottom),
+      child: Opacity(
+        opacity: widget.enabled || widget.busy ? 1 : 0.4,
+        child: Semantics(
+          button: true,
+          enabled: widget.enabled,
+          label: label,
+          excludeSemantics: true,
+          child: GestureDetector(
+            key: const Key('register-add'),
+            onTap: widget.enabled ? widget.onAdd : null,
+            child: Container(
+              height: 54,
+              decoration: BoxDecoration(
+                color: t.highlighter,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: t.ink, width: 1.5),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (widget.busy)
+                    SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: t.onHighlighter),
+                    )
+                  else
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(color: t.onHighlighter),
                       ),
-                      child: Icon(PhosphorIcons.check(), size: 14, color: t.greenInk),
+                    ),
+                  const SizedBox(width: 10),
+                  ScaleTransition(
+                    scale: _scale,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: t.mint,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text('+10',
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: t.ink)),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            SizedBox(
-              key: ValueKey(reduce ? 'filing-line-still' : 'filing-line-running'),
-              height: 2,
-              width: 96,
-              child: AnimatedBuilder(
-                animation: _run,
-                builder: (context, _) => CustomPaint(
-                  painter: _FilingLinePainter(
-                    state: state,
-                    // Reduce Motion: a still half line instead of a running one.
-                    phase: reduce ? null : _run.value,
-                    ink: t.ink,
-                    rule: t.rule,
-                  ),
-                ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
-}
-
-/// The line under a photo: empty while idle or waiting, a stretch of ink that
-/// runs left to right while saving, solid ink once saved.
-class _FilingLinePainter extends CustomPainter {
-  _FilingLinePainter(
-      {required this.state, required this.phase, required this.ink, required this.rule});
-
-  final _Filing state;
-  final double? phase;
-  final Color ink;
-  final Color rule;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (state == _Filing.idle) return;
-    final full = Offset.zero & size;
-    canvas.drawRect(full, Paint()..color = rule);
-    switch (state) {
-      case _Filing.saved:
-        canvas.drawRect(full, Paint()..color = ink);
-      case _Filing.saving:
-        final p = phase;
-        final seg = size.width * 0.4;
-        final left = p == null ? 0.0 : (size.width + seg) * p - seg;
-        canvas.drawRect(
-          Rect.fromLTWH(left, 0, p == null ? size.width / 2 : seg, size.height)
-              .intersect(full),
-          Paint()..color = ink,
-        );
-      case _Filing.idle:
-      case _Filing.waiting:
-        break;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_FilingLinePainter old) =>
-      old.state != state ||
-      old.phase != phase ||
-      old.ink != ink ||
-      old.rule != rule;
 }
