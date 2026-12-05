@@ -76,7 +76,12 @@ class FirebaseAdminStore:
             .document(photo_id)
             .get()
         )
-        inline = (snap.to_dict() or {}).get("inlineData") if snap.exists else None
+        data = (snap.to_dict() or {}) if snap.exists else {}
+        if data.get("draft"):
+            # A photo sent while its wizard was open (ADR-0045): not a dog's
+            # photo until registered, and never indexed before.
+            raise NotFound(f"Draft photo at {storage_path}")
+        inline = data.get("inlineData")
         if not isinstance(inline, str) or not inline:
             return None
         try:
@@ -168,6 +173,10 @@ class FirebaseAdminStore:
         )
         for doc in query.stream():
             data = doc.to_dict() or {}
+            if data.get("draft"):
+                # Sent before its dog was registered (ADR-0045), maybe never
+                # registered at all: never indexed, never training data.
+                continue
             dog_id = doc.reference.parent.parent.id
             storage_path = data.get("storagePath")
             inline = data.get("inlineData")

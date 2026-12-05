@@ -12,6 +12,7 @@ import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../auth/application/auth_controller.dart';
+import 'photo_upload_queue.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
 /// the real `/v1/analyze` call behind it — the wizard already has the call
@@ -23,8 +24,9 @@ enum WizardStep { photos, details, confirm }
 
 /// Everything the wizard holds before confirm. Immutable; lives only in memory
 /// — abandoning the wizard (back out, kill the app) discards it and leaves
-/// zero public artifacts (F-003 AC2), because nothing is written until the
-/// confirm step's single atomic batch.
+/// zero public artifacts (F-003 AC2). Its photos are sent early, as drafts no
+/// one else can read (ADR-0045); they become the dog's only in the confirm
+/// step's single atomic batch.
 class WizardState {
   const WizardState({
     this.step = WizardStep.photos,
@@ -286,12 +288,20 @@ class RegisterWizardController extends Notifier<WizardState> {
     }
 
     final prefill = ref.watch(addDogPrefillProvider);
-    if (prefill == null) return WizardState(draftId: newDogId());
+    // Every photo of this draft is sent as it is picked (ADR-0045). Leaving
+    // the draft without registering (tab reset, a new prefill, sign-out)
+    // deletes them; a register tells the queue first, so this is a no-op then.
+    final uploads = ref.read(photoUploadQueueProvider);
+    final draftId = newDogId();
+    ref.onDispose(() => unawaited(uploads.discardDraft(draftId)));
+    if (prefill == null) return WizardState(draftId: draftId);
     Future.microtask(() {
-      if (ref.mounted) unawaited(_check(prefill.photo));
+      if (!ref.mounted) return;
+      _upload(prefill.photo);
+      unawaited(_check(prefill.photo));
     });
     return WizardState(
-      draftId: newDogId(),
+      draftId: draftId,
       bodyPhotos: [prefill.photo],
       homeCell: prefill.cell,
       homeSource: prefill.cell == null ? null : prefill.source,
@@ -362,6 +372,7 @@ class RegisterWizardController extends Notifier<WizardState> {
         null,
       ],
     );
+    _upload(bytes);
     unawaited(_check(bytes));
     if (kDuplicateGuardEnabled && state.bodyPhotos.length == 1) {
       // F003-T6 call point: M3 posts the first photo to /v1/analyze here and
@@ -382,7 +393,20 @@ class RegisterWizardController extends Notifier<WizardState> {
     state = state.copyWith(photoChecks: checks);
   }
 
+  /// Starts sending [bytes] to the server, if someone is signed in.
+  void _upload(Uint8List bytes) {
+    final uid = ref.read(authControllerProvider).value?.uid;
+    if (uid == null) return;
+    ref
+        .read(photoUploadQueueProvider)
+        .start(state.draftId, bytes, uploadedBy: uid);
+  }
+
   void removeBodyPhoto(int index) {
+    if (index < 0 || index >= state.bodyPhotos.length) return;
+    ref
+        .read(photoUploadQueueProvider)
+        .remove(state.draftId, state.bodyPhotos[index]);
     final photos = [...state.bodyPhotos]..removeAt(index);
     final checks =
         List<DogCheck?>.generate(state.bodyPhotos.length, state.checkOf)

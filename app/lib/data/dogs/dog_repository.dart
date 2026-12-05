@@ -15,6 +15,7 @@ import '../ai_client/ai_client.dart';
 import '../map/map_pin.dart';
 import '../map/map_pin_repository.dart' show mapThumbFromHero;
 import 'dog.dart';
+import 'draft_photos.dart';
 
 /// The editable identity fields (S-07c details / S-08 edit mode) — everything a
 /// registrant types or picks, with no images attached.
@@ -72,9 +73,39 @@ class DogDraft {
     this.dogId,
     this.keyFrame,
     this.photoFrames = const [],
+    this.uploadedPhotoIds = const [],
+    this.strayDraftIds = const [],
   });
 
   final DogDetails details;
+
+  /// For each of [bodyPhotos], the draft photo doc it was already sent as
+  /// while the wizard was open (ADR-0045), or null to write it at register.
+  /// Shorter than [bodyPhotos] means the rest are not sent.
+  final List<String?> uploadedPhotoIds;
+
+  String? uploadedIdOf(int i) =>
+      i < uploadedPhotoIds.length ? uploadedPhotoIds[i] : null;
+
+  /// Draft photo ids sent under [dogId] that are none of its photos (removed
+  /// or replaced in the wizard, their delete maybe lost): Register deletes
+  /// them in the dog's batch, so no draft is left under a public dog.
+  final List<String> strayDraftIds;
+
+  /// This draft with [ids] as its [uploadedPhotoIds], and [strays] as its
+  /// [strayDraftIds] when given.
+  DogDraft withUploaded(List<String?> ids, {List<String>? strays}) => DogDraft(
+        details: details,
+        bodyPhotos: bodyPhotos,
+        geohash: geohash,
+        pinCell: pinCell,
+        homeSource: homeSource,
+        dogId: dogId,
+        keyFrame: keyFrame,
+        photoFrames: photoFrames,
+        uploadedPhotoIds: ids,
+        strayDraftIds: strays ?? strayDraftIds,
+      );
 
   /// The id the dog will be saved under, made on the phone when the wizard
   /// starts ([newDogId]). Saving the same draft twice writes the same
@@ -121,20 +152,24 @@ String newDogId() =>
     String.fromCharCodes(List.generate(
         20, (_) => _idChars.codeUnitAt(_idRandom.nextInt(_idChars.length))));
 
-/// The inline copies and the hero thumbnail for a set of photos. Pure Dart
-/// image work, so it runs off the UI isolate ([compute]).
+/// The inline copies of the photos not sent early, and the hero thumbnail
+/// cut from the key photo. Pure Dart image work, so it runs off the UI
+/// isolate ([compute]).
 ({List<String> inline, String? hero}) _preparePhotos(
-    ({List<Uint8List> photos, KeyFrame? frame}) job) {
-  final photos = job.photos;
-  final inline = <String>[];
-  for (final photo in photos) {
-    final fitted = fitForInline(photo);
-    if (fitted == null) throw const PhotoTooLargeException();
-    inline.add(base64Encode(fitted));
-  }
-  final hero =
-      photos.isEmpty ? null : makeThumbnail(photos.first, frame: job.frame);
+    ({List<Uint8List> photos, Uint8List? key, KeyFrame? frame}) job) {
+  final inline = [for (final photo in job.photos) _inlineOf(photo)];
+  final key = job.key;
+  final hero = key == null ? null : makeThumbnail(key, frame: job.frame);
   return (inline: inline, hero: hero == null ? null : base64Encode(hero));
+}
+
+/// One photo as the base64 a photo doc's `inlineData` holds (TD-BETA-PHOTO).
+/// Throws [PhotoTooLargeException] if even a smaller copy can't fit the
+/// rules' 900,000-character cap.
+String _inlineOf(Uint8List photo) {
+  final fitted = fitForInline(photo);
+  if (fitted == null) throw const PhotoTooLargeException();
+  return base64Encode(fitted);
 }
 
 /// Progress callback for [DogRepository.registerDog].
@@ -232,7 +267,7 @@ class HomePlace {
 /// The real repository — the only layer that talks to Firestore for dogs.
 /// Returns domain [Dog]s, never `DocumentSnapshot`s (frontend.md). AI-written
 /// `breedEstimate`/embeddings are never touched here (rules deny them anyway).
-class FirestoreDogRepository implements DogRepository {
+class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
   FirestoreDogRepository(this._db, this._storage, this._aiClient);
 
   final FirebaseFirestore _db;
@@ -319,13 +354,26 @@ class FirestoreDogRepository implements DogRepository {
     // overwrites instead of adding a dog (the duplicate Fofo, 2026-11-16).
     final dogRef = _dogs.doc(draft.dogId);
 
+    // A photo sent early (ADR-0045) keeps the id of its draft; the rest get
+    // new ones and are written here, as before.
+    final total = draft.bodyPhotos.length;
     final bodyRefs = [
-      for (final _ in draft.bodyPhotos) dogRef.collection('photos').doc(),
+      for (var i = 0; i < total; i++)
+        dogRef.collection('photos').doc(draft.uploadedIdOf(i)),
+    ];
+    final fresh = [
+      for (var i = 0; i < total; i++)
+        if (draft.uploadedIdOf(i) == null) i,
     ];
     // Decoding and re-encoding in pure Dart froze the UI on the main isolate.
-    final prepared = await compute(
-        _preparePhotos, (photos: draft.bodyPhotos, frame: draft.keyFrame));
-    final bodyInline = prepared.inline;
+    final prepared = await compute(_preparePhotos, (
+      photos: [for (final i in fresh) draft.bodyPhotos[i]],
+      key: total == 0 ? null : draft.bodyPhotos.first,
+      frame: draft.keyFrame,
+    ));
+    final bodyInline = {
+      for (var j = 0; j < fresh.length; j++) fresh[j]: prepared.inline[j],
+    };
     final heroB64 = prepared.hero;
 
     final batch = _db.batch();
@@ -357,12 +405,34 @@ class FirestoreDogRepository implements DogRepository {
     });
 
     Map<String, Object?> photo(int i) => _photoFields(
-        inlineData: bodyInline[i],
+        inlineData: bodyInline[i]!,
         type: 'body',
         uploadedBy: registeredBy,
         frame: draft.frameOf(i));
+    // Every photo already sent becomes the dog's in this batch: its draft
+    // mark goes and its frame is set. Only a few bytes each, and with the
+    // dog, so the dog never shows with half its photos.
+    var inBatch = 0;
+    for (var i = 0; i < total; i++) {
+      if (draft.uploadedIdOf(i) == null) continue;
+      batch.update(bodyRefs[i], {
+        'draft': FieldValue.delete(),
+        'crop': ?draft.frameOf(i)?.toCrop(),
+      });
+      inBatch++;
+    }
+    // Drafts of photos removed in the wizard whose delete may not have
+    // landed: gone with the dog's publication, never visible under it. One
+    // already deleted is no failure (firestore.rules).
+    for (final id in draft.strayDraftIds) {
+      batch.delete(dogRef.collection('photos').doc(id));
+    }
     // The first photo rides with the dog, so a registered dog always has one.
-    if (bodyRefs.isNotEmpty) batch.set(bodyRefs.first, photo(0));
+    final firstFresh = fresh.isNotEmpty && fresh.first == 0;
+    if (firstFresh) {
+      batch.set(bodyRefs.first, photo(0));
+      inBatch++;
+    }
 
     // The map pin goes in the same batch: the rules check it against the dog
     // as it will be after this commit (ADR-0023).
@@ -389,18 +459,34 @@ class FirestoreDogRepository implements DogRepository {
 
     // The dog, its pin and its first photo: all of it or none. Killing the
     // app mid-wizard leaves nothing public (F-003 AC2).
-    await batch.commit();
-    final total = bodyRefs.length;
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      // A draft gone from the server (the upkeep job deletes drafts after a
+      // day, ADR-0045): nothing of this batch was written, so write every
+      // photo here instead, and delete the drafts that are left.
+      if (e.code != 'not-found' || draft.uploadedPhotoIds.isEmpty) rethrow;
+      return registerDog(
+          draft.withUploaded(const [], strays: [
+            ...draft.strayDraftIds,
+            ...draft.uploadedPhotoIds.whereType<String>(),
+          ]),
+          registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+    }
+    var saved = inBatch;
     if (total > 0) {
-      onPhotoSaved?.call(1, total);
-      index(0);
+      onPhotoSaved?.call(saved, total);
+      for (var i = 0; i < total; i++) {
+        if (draft.uploadedIdOf(i) != null || (i == 0 && firstFresh)) index(i);
+      }
     }
 
     // The rest one at a time (each ~300k characters inline), so progress is
     // the server's own confirmation per photo rather than a guess. Photo
     // rules check the dog with getAfter(), which a lone write satisfies now
     // that the dog exists.
-    for (var i = 1; i < total; i++) {
+    for (final i in fresh) {
+      if (i == 0) continue;
       try {
         await bodyRefs[i].set(photo(i));
       } catch (_) {
@@ -408,12 +494,37 @@ class FirestoreDogRepository implements DogRepository {
         // profile, and the last progress report says how many landed.
         break;
       }
-      onPhotoSaved?.call(i + 1, total);
+      onPhotoSaved?.call(++saved, total);
       index(i);
     }
 
     return dogRef.id;
   }
+
+  @override
+  String newDraftPhotoId(String dogId) =>
+      _dogs.doc(dogId).collection('photos').doc().id;
+
+  @override
+  Future<void> uploadDraftPhoto(String dogId, String photoId, Uint8List bytes,
+      {required String uploadedBy}) async {
+    // The same re-encoding as at register, off the UI isolate.
+    final inline = await compute(_inlineOf, bytes);
+    await _dogs.doc(dogId).collection('photos').doc(photoId).set({
+      'type': 'body',
+      'uploadedBy': uploadedBy,
+      'inlineData': inline,
+      'draft': true,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Future<void> deleteDraftPhoto(String dogId, String photoId) =>
+      _dogs.doc(dogId).collection('photos').doc(photoId).delete();
+
+  @override
+  Future<bool> dogExists(String dogId) async => await getDog(dogId) != null;
 
   @override
   Future<Dog?> getDog(String id) async {
@@ -435,7 +546,10 @@ class FirestoreDogRepository implements DogRepository {
         .collection('photos')
         .orderBy('createdAt')
         .snapshots()
-        .map((snap) => snap.docs.map(DogPhotoDoc.fromDoc).toList());
+        .map((snap) => [
+              for (final doc in snap.docs)
+                if (isDogPhoto(doc.data())) DogPhotoDoc.fromDoc(doc),
+            ]);
   }
 
   @override
@@ -631,6 +745,12 @@ class FirestoreDogRepository implements DogRepository {
           .doc(photoId)
           .update({'crop': frame.toCrop()});
 }
+
+/// Whether a photo doc is one of its dog's photos. A draft (ADR-0045) under a
+/// registered dog is a leftover (Register deletes the ones it knows of, the
+/// upkeep job the rest after a day), never one of its photos: every reader
+/// of `dogs/{id}/photos` goes through this.
+bool isDogPhoto(Map<String, dynamic> data) => data['draft'] != true;
 
 Uint8List? _heroFor(({Uint8List photo, KeyFrame frame}) job) =>
     makeThumbnail(job.photo, frame: job.frame);
