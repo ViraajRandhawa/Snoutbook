@@ -156,4 +156,32 @@ void main() {
     expect(r.verdict, DogVerdict.noDog);
     expect(fake.calls, hasLength(1));
   });
+
+  group('liveDogArea (the camera chip)', () {
+    test('null when Vision was not there', () {
+      expect(liveDogArea(null), isNull);
+      expect(liveDogArea({'available': false}), isNull);
+      expect(liveDogArea({'available': true}), isNull);
+    });
+
+    test('0 when no dog', () {
+      expect(liveDogArea({'available': true, 'dogs': <Object?>[]}), 0);
+    });
+
+    test('the largest confident dog', () {
+      expect(
+        liveDogArea({
+          'available': true,
+          'dogs': [
+            {'area': 0.05, 'confidence': 0.9},
+            {'area': 0.4, 'confidence': 0.2},
+            {'area': 0.2, 'confidence': 0.8},
+            {'area': 'x', 'confidence': 0.8},
+            'junk',
+          ],
+        }),
+        0.2,
+      );
+    });
+  });
 }

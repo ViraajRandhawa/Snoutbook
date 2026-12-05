@@ -5,9 +5,11 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Snoutbook uses the camera to photograph dogs you register or scan.</string>
+	<string>Snoutbook needs the camera to see the dog.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a dog photo from your library to register or scan.</string>
+	<string>Snoutbook shows your recent dog photos so you can add a dog or scan one. Photos stay on your phone until you pick them.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Snoutbook shows dogs near you on the map, helps you place a dog’s pin, and offers nearby dogs after a scan. A pin is saved to within about 40 m of the spot you choose for the dog. A scan sends only a rough area of about 5 km. The area isn’t stored, but a record of the dogs the scan offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that.</string>
 	<key>CFBundleDevelopmentRegion</key>

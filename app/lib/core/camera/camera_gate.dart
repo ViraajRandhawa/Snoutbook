@@ -1,5 +1,5 @@
-/// Decides whether the live camera should run. It runs only while the Scan tab
-/// is showing, the app is in the foreground, and no page is pushed on top of
+/// Decides whether the live camera should run. It runs only while its tab
+/// (or its full-screen page) is showing, the app is in the foreground, and no page is pushed on top of
 /// the shell (a dog profile opened from a scan, a sheet, a dialog). Anything
 /// else releases the camera, so the camera-in-use indicator goes off.
 ///
