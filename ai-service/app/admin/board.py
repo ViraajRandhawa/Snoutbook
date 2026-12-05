@@ -11,6 +11,7 @@ from app.admin.scoreboard import (
     DogScan,
     Meet,
     Offer,
+    Undo,
     area_picked,
     close_offer,
     find_offer,
@@ -20,6 +21,7 @@ from app.admin.scoreboard import (
     record_dog_scan,
     record_meet,
     refresh_name,
+    undo_pick,
 )
 
 
@@ -36,7 +38,11 @@ class Board(Protocol):
 
     def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool: ...
 
-    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None: ...
+    def record_dog_scan(
+        self, uid: str, dog_id: str, scan_id: str | None = None
+    ) -> DogScan | None: ...
+
+    def undo_pick(self, uid: str, scan_id: str) -> Undo | None: ...
 
     def close_offer(self, uid: str) -> None: ...
 
@@ -72,8 +78,13 @@ class FirestoreBoard:
     def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
         return area_picked(self._db, uid, dog_id, scan_id)
 
-    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None:
-        return record_dog_scan(self._db, uid, dog_id)
+    def record_dog_scan(
+        self, uid: str, dog_id: str, scan_id: str | None = None
+    ) -> DogScan | None:
+        return record_dog_scan(self._db, uid, dog_id, scan_id=scan_id)
+
+    def undo_pick(self, uid: str, scan_id: str) -> Undo | None:
+        return undo_pick(self._db, uid, scan_id)
 
     def close_offer(self, uid: str) -> None:
         close_offer(self._db, uid)
@@ -101,6 +112,9 @@ class RecordingBoard:
     dog_scans: list[tuple[str, str]] = field(default_factory=list)
     # dogId -> its registrant, for the "not your own dog" check of the dog board.
     dog_owners: dict[str, str] = field(default_factory=dict)
+    # (uid, dogId) -> the points its meet earned, and the scans "Not {name}?" took back.
+    meet_points: dict[tuple[str, str], int] = field(default_factory=dict)
+    undone: list[str] = field(default_factory=list)
 
     def record_meet(
         self, uid: str, dog_id: str, owner_uid: str | None, scan_id: str | None = None
@@ -109,6 +123,7 @@ class RecordingBoard:
             return None
         first = not any(m[1] == dog_id for m in self.meets)
         self.meets.append((uid, dog_id, owner_uid))
+        self.meet_points[(uid, dog_id)] = 15 if first else 5
         return Meet(dog_id=dog_id, points=15 if first else 5, first=first)
 
     def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None:
@@ -135,7 +150,9 @@ class RecordingBoard:
     def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
         return self.area_picks.get(scan_id) == (uid, dog_id)
 
-    def record_dog_scan(self, uid: str, dog_id: str) -> DogScan | None:
+    def record_dog_scan(
+        self, uid: str, dog_id: str, scan_id: str | None = None
+    ) -> DogScan | None:
         """Once per person per dog (the tests' "day" never ends)."""
         if self.dog_owners.get(dog_id) == uid or (uid, dog_id) in self.dog_scans:
             return None
@@ -146,6 +163,21 @@ class RecordingBoard:
     def close_offer(self, uid: str) -> None:
         self.offers.pop(uid, None)
         self.offer_scans.pop(uid, None)
+
+    def undo_pick(self, uid: str, scan_id: str) -> Undo | None:
+        """Takes back [uid]'s stored pick of [scan_id] and what it counted."""
+        stored = self.area_picks.get(scan_id) or self.picks.get(scan_id, (None, None))[:2]
+        if stored[0] != uid or stored[1] is None:
+            return None
+        dog_id = stored[1]
+        self.area_picks.pop(scan_id, None)
+        self.picks.pop(scan_id, None)
+        points = self.meet_points.pop((uid, dog_id), 0)
+        self.meets = [m for m in self.meets if m[:2] != (uid, dog_id)]
+        self.dog_scans = [d for d in self.dog_scans if d != (uid, dog_id)]
+        self.offer_scans[uid] = scan_id
+        self.undone.append(scan_id)
+        return Undo(dog_id=dog_id, points=points)
 
     def record_add(self, uid: str, dog_id: str) -> int | None:
         if any(a[1] == dog_id for a in self.adds):
