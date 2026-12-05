@@ -22,6 +22,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
@@ -77,6 +78,35 @@ class _Geocoder implements AreaGeocoder {
 
 /// A device that will not give a location — the common real case (permission
 /// refused, location services off) and the only one available in a VM test.
+/// A repository that also takes photos early, as Firestore's does (ADR-0045).
+class _UploadingDogRepository extends _FakeDogRepository
+    implements DraftPhotoStore {
+  /// `dogId/photoId` of every draft that reached "the server".
+  final List<String> sent = [];
+  final List<String> deleted = [];
+
+  /// While set, every draft write waits for it.
+  Completer<void>? hold;
+  var _n = 0;
+
+  @override
+  String newDraftPhotoId(String dogId) => 'draft-${++_n}';
+
+  @override
+  Future<void> uploadDraftPhoto(String dogId, String photoId, Uint8List bytes,
+      {required String uploadedBy}) async {
+    if (hold != null) await hold!.future;
+    sent.add('$dogId/$photoId');
+  }
+
+  @override
+  Future<void> deleteDraftPhoto(String dogId, String photoId) async =>
+      deleted.add('$dogId/$photoId');
+
+  @override
+  Future<bool> dogExists(String dogId) async => saved.contains(dogId);
+}
+
 class _NoLocation implements LocationService {
   const _NoLocation();
 
@@ -523,6 +553,127 @@ void main() {
           register.submit(draft), throwsA(isA<RegisterInProgress>()));
       await first;
       expect(repo.registered, hasLength(1));
+    });
+  });
+
+  // Vortex, 2026-12-05: "it should start uploading as soon as I upload the
+  // image... It shouldn't wait till I hit register" (ADR-0045).
+  group('early upload', () {
+    late ProviderContainer container;
+    late _UploadingDogRepository repo;
+
+    setUp(() async {
+      repo = _UploadingDogRepository();
+      container = ProviderContainer(overrides: [
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+      ]);
+      container.listen(registerWizardProvider, (prev, next) {});
+      container.listen(authControllerProvider, (prev, next) {});
+      await container.read(authControllerProvider.future);
+    });
+    tearDown(() => container.dispose());
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+
+    Future<void> idle() async {
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    DogDraft fofo() {
+      wizard()
+        ..next()
+        ..setName('Fofo')
+        ..setKind(DogKind.pet)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9qp',
+            source: HomeSource.area,
+            ready: true)
+        ..next();
+      return container.read(registerWizardProvider).toDraft();
+    }
+
+    test('a photo is sent when picked, and Register only publishes it',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      expect(repo.sent, ['$id/draft-1']);
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+      expect(repo.sent, hasLength(1));
+      expect(repo.deleted, isEmpty);
+    });
+
+    test('Register waits only for the photo still on its way', () async {
+      repo.hold = Completer<void>();
+      wizard().addBodyPhoto(_fakePhoto());
+      final saving =
+          container.read(registerControllerProvider.notifier).submit(fofo());
+      await idle();
+      expect(repo.registered, isEmpty);
+      repo.hold!.complete();
+      await saving;
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+    });
+
+    test('removing a photo deletes what was sent', () async {
+      wizard()
+        ..addBodyPhoto(_fakePhoto(1))
+        ..addBodyPhoto(_fakePhoto(2));
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      wizard().removeBodyPhoto(0);
+      await idle();
+      expect(repo.deleted, ['$id/draft-1']);
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-2']);
+    });
+
+    test('leaving the wizard without registering deletes its photos',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      container.invalidate(registerWizardProvider); // the Add dog tab reset
+      container.read(registerWizardProvider);
+      await idle();
+      expect(repo.deleted, ['$id/draft-1']);
+    });
+
+    test('a registered dog keeps its photos when the form is cleared',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      await idle();
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      await idle();
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+      expect(repo.deleted, isEmpty);
+    });
+
+    test('a Register retry sends no photo and no dog twice', () async {
+      repo.failFirstRegister = true;
+      wizard().addBodyPhoto(_fakePhoto());
+      await idle();
+      final draft = fofo();
+      final register = container.read(registerControllerProvider.notifier);
+      await expectLater(register.submit(draft), throwsA(anything));
+      await register.submit(draft);
+      expect(repo.sent, hasLength(1));
+      expect(repo.registered, hasLength(1));
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+      expect(repo.deleted, isEmpty);
     });
   });
 

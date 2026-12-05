@@ -1251,6 +1251,142 @@ async function main() {
     return b.commit();
   });
 
+  console.log('\n— Early upload: draft photos (ADR-0045) —');
+  const draftPhoto = (uploadedBy) => ({
+    ...validPhoto(uploadedBy),
+    draft: true,
+  });
+  const draft = (db, dogId, id) => doc(db, 'dogs', dogId, 'photos', id);
+  await expectAllowed('a draft photo under a dog id not yet registered', () =>
+    setDoc(draft(alice, 'draft-dog', 'd1'), draftPhoto('alice'))
+  );
+  await expectAllowed('the same draft sent again (a retry) overwrites it', () =>
+    setDoc(draft(alice, 'draft-dog', 'd1'), draftPhoto('alice'))
+  );
+  await expectDenied('nobody reads a draft: not a stranger', () =>
+    getDoc(draft(bob, 'draft-dog', 'd1'))
+  );
+  await expectDenied('nobody reads a draft: not signed out', () =>
+    getDoc(draft(anon, 'draft-dog', 'd1'))
+  );
+  await expectDenied('nobody lists drafts', () =>
+    getDocs(collection(bob, 'dogs', 'draft-dog', 'photos'))
+  );
+  await expectDenied("a stranger can't overwrite someone's draft", () =>
+    setDoc(draft(bob, 'draft-dog', 'd1'), draftPhoto('bob'))
+  );
+  await expectDenied("a stranger can't delete someone's draft", () =>
+    deleteDoc(draft(bob, 'draft-dog', 'd1'))
+  );
+  await expectDenied('a draft into a dog that exists (someone else\'s) rejected', () =>
+    setDoc(draft(bob, 'dog-alice', 'd2'), draftPhoto('bob'))
+  );
+  await expectDenied('a draft into your own registered dog rejected too', () =>
+    setDoc(draft(alice, 'dog-alice', 'd2'), draftPhoto('alice'))
+  );
+  await expectDenied('a draft in someone else\'s name rejected', () =>
+    setDoc(draft(bob, 'draft-dog-2', 'd1'), draftPhoto('alice'))
+  );
+  await expectDenied('a draft over 900,000 characters rejected', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), {
+      ...draftPhoto('alice'),
+      inlineData: 'a'.repeat(900001),
+    })
+  );
+  await expectDenied('a draft that is not a body photo rejected', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), { ...draftPhoto('alice'), type: 'nose' })
+  );
+  await expectDenied('a draft with a Storage path rejected', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), {
+      ...draftPhoto('alice'),
+      storagePath: 'dogs/draft-dog-2/photos/d1.jpg',
+    })
+  );
+  await expectDenied('a draft with an embedding rejected (AI-only)', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), {
+      ...draftPhoto('alice'),
+      embedding: [0.1],
+    })
+  );
+  await expectDenied('a draft with a frame rejected (set at register)', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), {
+      ...draftPhoto('alice'),
+      crop: { x: 0, y: 0, w: 1, h: 1 },
+    })
+  );
+  await expectDenied('draft: false is not a draft (and not a photo)', () =>
+    setDoc(draft(alice, 'draft-dog-2', 'd1'), { ...draftPhoto('alice'), draft: false })
+  );
+  await expectAllowed('the sender deletes a removed photo\'s draft', () =>
+    deleteDoc(draft(alice, 'draft-dog', 'd1'))
+  );
+
+  // Register with every photo sent early: the dog, its pin and the drafts
+  // made its photos, in one batch, at the wizard's limit of five photos.
+  for (const id of ['e1', 'e2', 'e3', 'e4', 'e5']) {
+    await setDoc(draft(alice, 'early-dog', id), draftPhoto('alice'));
+  }
+  await setDoc(draft(bob, 'early-dog', 'bobs'), draftPhoto('bob'));
+  await expectDenied("register can't take someone else's draft", () => {
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'dogs', 'early-dog'), { ...validDog('alice'), kind: 'street' });
+    b.update(draft(alice, 'early-dog', 'bobs'), { draft: deleteField() });
+    return b.commit();
+  });
+  await expectDenied('register may not change the photo itself', () => {
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'dogs', 'early-dog'), { ...validDog('alice'), kind: 'street' });
+    b.update(draft(alice, 'early-dog', 'e1'), {
+      draft: deleteField(),
+      inlineData: 'b3RoZXI=',
+    });
+    return b.commit();
+  });
+  await expectDenied('register must take the draft mark off', () => {
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'dogs', 'early-dog'), { ...validDog('alice'), kind: 'street' });
+    b.update(draft(alice, 'early-dog', 'e1'), { crop: { x: 0, y: 0, w: 1, h: 1 } });
+    return b.commit();
+  });
+  await expectDenied('a draft is not made a photo without its dog', () =>
+    updateDoc(draft(alice, 'early-dog', 'e1'), { draft: deleteField() })
+  );
+  await expectAllowed('register batch: dog + pin + five drafts made its photos', () => {
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'dogs', 'early-dog'), {
+      ...validDog('alice'),
+      kind: 'street',
+      primaryPhotoId: 'e1',
+    });
+    b.set(doc(alice, 'mapPins', 'early-dog'), streetPin({ name: 'Laddu' }));
+    b.update(draft(alice, 'early-dog', 'e1'), {
+      draft: deleteField(),
+      crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 },
+    });
+    for (const id of ['e2', 'e3', 'e4', 'e5']) {
+      b.update(draft(alice, 'early-dog', id), { draft: deleteField() });
+    }
+    return b.commit();
+  });
+  await expectAllowed('a registered dog\'s early photo is public like any', () =>
+    getDoc(draft(anon, 'early-dog', 'e2'))
+  );
+  await expectDenied('a draft is never made again once registered', () =>
+    setDoc(draft(alice, 'early-dog', 'e6'), draftPhoto('alice'))
+  );
+  await expectDenied('a published photo is not a draft: the draft delete refuses bob', () =>
+    deleteDoc(draft(bob, 'early-dog', 'e2'))
+  );
+  await expectAllowed('register batch mixing a draft and a photo written then', () => {
+    const b = writeBatch(alice);
+    return setDoc(draft(alice, 'early-dog-2', 'm2'), draftPhoto('alice')).then(() => {
+      b.set(doc(alice, 'dogs', 'early-dog-2'), validDog('alice'));
+      b.set(draft(alice, 'early-dog-2', 'm1'), validPhoto('alice'));
+      b.update(draft(alice, 'early-dog-2', 'm2'), { draft: deleteField() });
+      return b.commit();
+    });
+  });
+
   console.log('\n— Archive and delete: who sees what (ADR-0030) —');
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();

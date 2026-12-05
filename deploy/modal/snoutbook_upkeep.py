@@ -24,6 +24,9 @@ EXPIRE_CONFIRMATIONS_LIVE = True
 # Live since its first dry run was read on 2026-12-02 (ADR-0043, DEPLOY.md): 0 photos,
 # 0 reports past 358 days (0 never settled), 0 settled reports to clear.
 ACCOUNT_LEFTOVERS_LIVE = True
+# Live from the start (ADR-0045): it deletes only photos marked draft, which the
+# rules let nobody read and nobody mark on a dog that exists.
+DRAFT_PHOTOS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -38,6 +41,7 @@ image = (
     .env({"PYTHONUNBUFFERED": "1"})
     .add_local_file(str(HERE / "expire_confirmations.py"), "/root/expire_confirmations.py")
     .add_local_file(str(HERE / "account_leftovers.py"), "/root/account_leftovers.py")
+    .add_local_file(str(HERE / "draft_photos.py"), "/root/draft_photos.py")
 )
 app = modal.App("snoutbook-upkeep")
 
@@ -54,9 +58,11 @@ app = modal.App("snoutbook-upkeep")
 )
 def expire_confirmations():
     """Expired receipts and offers, stale and orphaned confirmations, and what
-    deleted accounts left. Both jobs run even if the first one fails."""
+    deleted accounts left, and registration photos nobody registered (ADR-0045).
+    Every job runs even if an earlier one fails."""
     import firebase_admin
     from account_leftovers import account_leftovers
+    from draft_photos import draft_photos
     from expire_confirmations import expire_confirmations as run
     from firebase_admin import firestore
 
@@ -72,6 +78,7 @@ def expire_confirmations():
     for job, dry_run in (
         (run, not EXPIRE_CONFIRMATIONS_LIVE),
         (account_leftovers, not ACCOUNT_LEFTOVERS_LIVE),
+        (draft_photos, not DRAFT_PHOTOS_LIVE),
     ):
         try:
             job(db, dry_run=dry_run)

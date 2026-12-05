@@ -1,0 +1,265 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/dogs/draft_photos.dart';
+
+/// Where one of the wizard's photos is on its way to the server (ADR-0045).
+enum PhotoUploadStatus {
+  /// Being written now.
+  uploading,
+
+  /// The last try failed; another starts after a pause.
+  retrying,
+
+  /// The server has it, as a draft.
+  done,
+
+  /// Gave up. Register writes this photo itself, as before early upload.
+  failed,
+}
+
+class _Upload {
+  _Upload(this.dogId, this.photoId, this.bytes, this.uploadedBy);
+
+  final String dogId;
+  final String photoId;
+  final Uint8List bytes;
+  final String uploadedBy;
+  PhotoUploadStatus status = PhotoUploadStatus.uploading;
+  int attempts = 0;
+  Timer? retry;
+
+  /// Register is waiting: the next failure is the last.
+  bool hurry = false;
+
+  /// Removed from the wizard: whatever is still running is thrown away.
+  bool gone = false;
+  final settled = Completer<void>();
+
+  void settle() {
+    if (!settled.isCompleted) settled.complete();
+  }
+}
+
+/// Sends each photo of a registration as soon as it is picked (Vortex,
+/// 2026-12-05: "it shouldn't wait till I hit register"), so Register only
+/// waits for what is still on its way.
+///
+/// One queue for the app; photos are grouped by the wizard's dog id and known
+/// by the identity of their bytes, as the wizard knows them. Firestore itself
+/// keeps an unsent write through bad Wi-Fi and the app going to the
+/// background; this queue adds retries with growing pauses for a write the
+/// server refused, and the bookkeeping for remove, leave and register.
+class PhotoUploadQueue {
+  PhotoUploadQueue(
+    this._store, {
+    this.maxAttempts = 5,
+    Duration Function(int failures)? backoff,
+  }) : _backoff = backoff ?? _defaultBackoff;
+
+  final DraftPhotoStore? _store;
+  final int maxAttempts;
+  final Duration Function(int failures) _backoff;
+
+  static const _pauses = [2, 4, 8, 16, 32];
+
+  static Duration _defaultBackoff(int failures) =>
+      Duration(seconds: _pauses[min(failures, _pauses.length) - 1]);
+
+  final Map<String, Map<Uint8List, _Upload>> _drafts = {};
+
+  /// Dog ids a Register has been tried for: maybe saved, so a leave checks
+  /// before it deletes.
+  final Set<String> _submitted = {};
+  final _changes = StreamController<void>.broadcast();
+  bool _disposed = false;
+
+  /// Fires after any status changes.
+  Stream<void> get changes => _changes.stream;
+
+  /// False where there is no draft store (tests); every call is then a no-op.
+  bool get enabled => _store != null;
+
+  Map<Uint8List, _Upload> _of(String dogId) =>
+      _drafts.putIfAbsent(dogId, LinkedHashMap<Uint8List, _Upload>.identity);
+
+  PhotoUploadStatus? statusOf(Uint8List bytes) {
+    for (final draft in _drafts.values) {
+      final u = draft[bytes];
+      if (u != null) return u.status;
+    }
+    return null;
+  }
+
+  /// The draft photo id [bytes] was sent under, for the tests and the ADR's
+  /// "same id on every try".
+  String? photoIdOf(String dogId, Uint8List bytes) =>
+      _drafts[dogId]?[bytes]?.photoId;
+
+  /// Starts sending [bytes] as one of [dogId]'s photos. Again for the same
+  /// bytes does nothing.
+  void start(String dogId, Uint8List bytes, {required String uploadedBy}) {
+    final store = _store;
+    if (store == null || _disposed) return;
+    final draft = _of(dogId);
+    if (draft.containsKey(bytes)) return;
+    final u = _Upload(dogId, store.newDraftPhotoId(dogId), bytes, uploadedBy);
+    draft[bytes] = u;
+    unawaited(_attempt(u));
+  }
+
+  Future<void> _attempt(_Upload u) async {
+    if (u.gone || _disposed) return;
+    u.retry = null;
+    u.attempts++;
+    u.status = PhotoUploadStatus.uploading;
+    _notify();
+    try {
+      await _store!.uploadDraftPhoto(u.dogId, u.photoId, u.bytes,
+          uploadedBy: u.uploadedBy);
+      if (u.gone) return;
+      u.status = PhotoUploadStatus.done;
+      u.settle();
+    } catch (_) {
+      if (u.gone) return;
+      if (u.hurry || u.attempts >= maxAttempts || _disposed) {
+        u.status = PhotoUploadStatus.failed;
+        u.settle();
+      } else {
+        u.status = PhotoUploadStatus.retrying;
+        u.retry = Timer(_backoff(u.attempts), () => _attempt(u));
+      }
+    }
+    _notify();
+  }
+
+  /// The photo was removed from the wizard (or replaced): stop sending it and
+  /// delete what reached the server.
+  void remove(String dogId, Uint8List bytes) {
+    final u = _drafts[dogId]?.remove(bytes);
+    if (u == null) return;
+    _drop(u);
+    _notify();
+  }
+
+  void _drop(_Upload u) {
+    u.gone = true;
+    u.retry?.cancel();
+    u.settle();
+    // Firestore sends writes in order, so a delete issued while the photo is
+    // still on its way lands after it. A photo never tried has nothing to
+    // delete.
+    if (u.attempts > 0) {
+      _store!.deleteDraftPhoto(u.dogId, u.photoId).catchError((Object _) {});
+    }
+  }
+
+  /// The wizard for [dogId] was left without registering: delete its photos.
+  /// If a Register was tried, the dog may have been saved after all (the
+  /// reply was lost), so it asks first and deletes only when there is no
+  /// dog; if it can't tell, it leaves them to the upkeep job.
+  Future<void> discardDraft(String dogId) async {
+    final draft = _drafts.remove(dogId);
+    if (draft == null || draft.isEmpty) return;
+    for (final u in draft.values) {
+      u.retry?.cancel();
+      u.gone = true;
+      u.settle();
+    }
+    _notify();
+    if (_submitted.remove(dogId)) {
+      try {
+        if (await _store!.dogExists(dogId)) return;
+      } catch (_) {
+        return;
+      }
+    }
+    for (final u in draft.values) {
+      u.gone = false; // _drop sets it again
+      _drop(u);
+    }
+  }
+
+  /// Waits for [photos] (the draft's, in its order) to be on the server and
+  /// returns each one's draft photo id, or null for a photo Register has to
+  /// write itself. A photo waiting to retry is tried at once, and once only:
+  /// the person is watching. [onUploaded] counts photos as they land.
+  Future<List<String?>> settle(String dogId, List<Uint8List> photos,
+      {void Function(int uploaded)? onUploaded}) async {
+    _submitted.add(dogId);
+    final draft = _drafts[dogId];
+    if (draft == null) return List<String?>.filled(photos.length, null);
+    final waits = <Future<void>>[];
+    var uploaded = 0;
+    void count() => onUploaded?.call(++uploaded);
+    for (final bytes in photos) {
+      final u = draft[bytes];
+      if (u == null) continue;
+      u.hurry = true;
+      if (u.status == PhotoUploadStatus.done) {
+        count();
+      } else {
+        if (u.status == PhotoUploadStatus.retrying) {
+          u.retry?.cancel();
+          unawaited(_attempt(u));
+        }
+        waits.add(u.settled.future.then((_) {
+          if (u.status == PhotoUploadStatus.done) count();
+        }));
+      }
+    }
+    await Future.wait(waits);
+    return [
+      for (final bytes in photos)
+        draft[bytes]?.status == PhotoUploadStatus.done
+            ? draft[bytes]!.photoId
+            : null,
+    ];
+  }
+
+  /// [dogId] is registered: its photos are the dog's now, so they are
+  /// forgotten, never deleted. A photo that failed never reached the server
+  /// (Firestore reports only a refused write) and was written by Register.
+  void registered(String dogId) {
+    _submitted.remove(dogId);
+    final draft = _drafts.remove(dogId);
+    if (draft == null) return;
+    for (final u in draft.values) {
+      u.retry?.cancel();
+      u.gone = true;
+      u.settle();
+    }
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) _changes.add(null);
+  }
+
+  void dispose() {
+    _disposed = true;
+    for (final draft in _drafts.values) {
+      for (final u in draft.values) {
+        u.retry?.cancel();
+        u.settle();
+      }
+    }
+    _changes.close();
+  }
+}
+
+final photoUploadQueueProvider = Provider<PhotoUploadQueue>((ref) {
+  final queue = PhotoUploadQueue(ref.watch(draftPhotoStoreProvider));
+  ref.onDispose(queue.dispose);
+  return queue;
+});
+
+/// Ticks on every upload status change, for the photo tiles' marks.
+final photoUploadChangesProvider = StreamProvider<int>((ref) {
+  var n = 0;
+  return ref.watch(photoUploadQueueProvider).changes.map((_) => ++n);
+});

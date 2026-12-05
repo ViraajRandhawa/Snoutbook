@@ -32,7 +32,7 @@ Rules live in the repo (`firebase/` config deployed via CLI — [Deployment](../
 |---|---|---|---|
 | `users/{uid}` | signed-in | owner (uid match) | owner |
 | `dogs/{dogId}` | **public** | signed-in, with schema validation (required fields, string lengths, vocab membership) | registrant only; `breedEstimate`/embedding fields client-write-**denied** |
-| `dogs/{dogId}/photos/{photoId}` | public | dog's registrant | registrant; `embedding*`/`quality` client-write-denied |
+| `dogs/{dogId}/photos/{photoId}` | public (a `draft` nobody, [ADR-0045](decisions/ADR-0045-early-photo-upload.md)) | dog's registrant; a `draft` by its sender before the dog exists | registrant; a `draft` by its sender; `embedding*`/`quality` client-write-denied |
 | `scans/{scanId}` | owner | owner (scannedBy == uid) | owner |
 | `breeds/{breedId}` | public | never | never |
 | `dogs/{dogId}/comments/{commentId}` | signed-in | signed-in, `authorId == uid`, body 1–500 chars and not blank, `createdAt == request.time`, dog exists | **update:** author's tombstone only (body cleared, `deletedAt` stamped), or the account-deletion clear. **delete:** never |

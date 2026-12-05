@@ -24,6 +24,7 @@ import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
+import '../application/photo_upload_queue.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 
@@ -587,6 +588,11 @@ class _PhotoGrid extends StatelessWidget {
                             right: 4,
                             child: _RemoveBadge(onTap: () => onRemove(i)),
                           ),
+                          Positioned(
+                            right: 4,
+                            bottom: 4,
+                            child: _UploadMark(bytes: photos[i]),
+                          ),
                         ],
                       ),
                     ),
@@ -621,6 +627,54 @@ class _PhotoGrid extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+/// A photo's way to the server while the wizard is open (ADR-0045): a small
+/// turning ring while it is sent, a tick once it is there, a crossed-out
+/// Wi-Fi if it could not be (Register then sends it itself). Nothing where
+/// no photo is sent early.
+class _UploadMark extends ConsumerWidget {
+  const _UploadMark({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(photoUploadChangesProvider);
+    final status = ref.read(photoUploadQueueProvider).statusOf(bytes);
+    if (status == null) return const SizedBox.shrink();
+    final t = context.snout;
+    final (Widget mark, String label) = switch (status) {
+      PhotoUploadStatus.uploading || PhotoUploadStatus.retrying => (
+          SizedBox.square(
+            dimension: 12,
+            child: CircularProgressIndicator(
+                strokeWidth: 1.5, color: t.inkMuted),
+          ),
+          'Uploading',
+        ),
+      PhotoUploadStatus.done =>
+        (Icon(PhosphorIcons.check(), size: 14, color: t.greenInk), 'Uploaded'),
+      PhotoUploadStatus.failed => (
+          Icon(PhosphorIcons.wifiSlash(), size: 14, color: t.inkMuted),
+          'Will upload when you register',
+        ),
+    };
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        width: 20,
+        height: 20,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: t.paper,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: mark,
+      ),
+    );
   }
 }
 
@@ -963,22 +1017,34 @@ enum _Filing { idle, waiting, saving, saved }
 /// waiting (faded), being saved (an ink line runs under it), or saved (full
 /// colour, a solid line, a tick). Driven by the server's confirmation of each
 /// photo ([registerProgressProvider]), never by a timer.
-class _FilingStrip extends StatelessWidget {
+class _FilingStrip extends ConsumerWidget {
   const _FilingStrip({required this.photos, required this.progress});
 
   final List<Uint8List> photos;
   final RegisterProgress? progress;
 
-  _Filing _stateOf(int i) {
+  /// A photo sent early (ADR-0045) shows its own upload; the rest, the
+  /// register's count.
+  _Filing _stateOf(int i, PhotoUploadQueue uploads) {
     final p = progress;
     if (p == null) return _Filing.idle;
+    switch (uploads.statusOf(photos[i])) {
+      case PhotoUploadStatus.done:
+        return _Filing.saved;
+      case PhotoUploadStatus.uploading || PhotoUploadStatus.retrying:
+        return _Filing.saving;
+      case PhotoUploadStatus.failed || null:
+        break;
+    }
     if (i < p.saved) return _Filing.saved;
     if (i == p.saved) return _Filing.saving;
     return _Filing.waiting;
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(photoUploadChangesProvider);
+    final uploads = ref.read(photoUploadQueueProvider);
     final p = progress;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -992,7 +1058,9 @@ class _FilingStrip extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: _FilingPhoto(
-                      bytes: photos[i], number: i + 1, state: _stateOf(i)),
+                      bytes: photos[i],
+                      number: i + 1,
+                      state: _stateOf(i, uploads)),
                 ),
             ],
           ),
