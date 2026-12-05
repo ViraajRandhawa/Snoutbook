@@ -137,6 +137,17 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     duration: const Duration(milliseconds: 80),
   );
 
+  // Add mode: the photo just taken flies from the preview into its filmstrip
+  // slot (spec 3.1). [_flown] are shots that arrived that way, so the strip
+  // shows them without its own fly-in.
+  late final AnimationController _flight = AnimationController(vsync: this);
+  final GlobalKey _bodyKey = GlobalKey();
+  /// Shots that arrived by flight, each with a key on its print that stays
+  /// put (a key that came and went would rebuild the print and blink it).
+  final Map<CameraShot, GlobalKey> _flown = {};
+  CameraShot? _flying;
+  Rect? _flightTo;
+
   @override
   void initState() {
     super.initState();
@@ -149,6 +160,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     session.removeListener(_changed);
     session.dispose();
     _whiteFlash.dispose();
+    _flight.dispose();
     super.dispose();
   }
 
@@ -191,10 +203,82 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
       return;
     }
     if (_add) {
-      _setShots([..._shots, shot]);
+      _flyIn(shot);
     } else {
       widget.onCaptured?.call(shot);
     }
+  }
+
+  /// Adds [shot] to the strip, flying it there from the full preview; under
+  /// Reduce Motion it just appears.
+  void _flyIn(CameraShot shot) {
+    if (AppMotion.reduced(context)) {
+      _setShots([..._shots, shot]);
+      return;
+    }
+    if (_flying != null) _land();
+    _flown[shot] = GlobalKey();
+    setState(() {
+      _flying = shot;
+      _flightTo = null;
+    });
+    _setShots([..._shots, shot]);
+    // Where its slot is, once the strip has laid it out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_flying, shot)) return;
+      final body = _bodyKey.currentContext?.findRenderObject() as RenderBox?;
+      final slot = _flown[shot]?.currentContext?.findRenderObject() as RenderBox?;
+      if (body == null || slot == null || !body.hasSize || !slot.hasSize) {
+        _land();
+        return;
+      }
+      final topLeft = slot.localToGlobal(Offset.zero, ancestor: body);
+      setState(() => _flightTo = topLeft & slot.size);
+      _flight
+        ..duration = AppSprings.hero.duration
+        ..value = 0;
+      unawaited(_flight.animateTo(1, curve: AppSprings.hero.curve).whenComplete(() {
+        if (identical(_flying, shot)) {
+          Haptics.light();
+          _land();
+        }
+      }));
+    });
+  }
+
+  void _land() {
+    if (!mounted) return;
+    setState(() {
+      _flying = null;
+      _flightTo = null;
+    });
+  }
+
+  Widget _flightLayer() {
+    final shot = _flying;
+    final to = _flightTo;
+    if (shot == null || to == null) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, box) => AnimatedBuilder(
+          animation: _flight,
+          builder: (context, _) {
+            final rect = Rect.lerp(Offset.zero & box.biggest, to, _flight.value)!;
+            return Stack(
+              children: [
+                Positioned.fromRect(
+                  rect: rect,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4 * _flight.value),
+                    child: Image.memory(shot.bytes, fit: BoxFit.cover, gaplessPlayback: true),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _gallery() async {
@@ -296,6 +380,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   Widget build(BuildContext context) {
     final t = context.snout;
     final body = ColoredBox(
+      key: _bodyKey,
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
@@ -318,6 +403,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
           ),
           _topBar(),
           _bottom(),
+          _flightLayer(),
         ],
       ),
     );
@@ -451,7 +537,12 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                   padding: const EdgeInsets.only(bottom: 18),
                   child: SizedBox(
                     height: 72,
-                    child: Filmstrip(shots: _shots, onTap: _shotActions),
+                    child: Filmstrip(
+                      shots: _shots,
+                      onTap: _shotActions,
+                      flown: _flown,
+                      landing: _flying,
+                    ),
                   ),
                 ),
               Padding(
@@ -879,12 +970,23 @@ class NextPill extends StatelessWidget {
 }
 
 /// Add mode's photos: 56 pt taped prints, newest at the right, KEY under the
-/// first. A new one flies in (hero spring) and lands with a light tap.
+/// first. A new one rises in (hero spring) and lands with a light tap; one
+/// that flew here from the preview (a key in [flown], put on its print) is
+/// just shown, and stays hidden while it is [landing] so the flying copy takes
+/// its place.
 class Filmstrip extends StatelessWidget {
-  const Filmstrip({required this.shots, required this.onTap, super.key});
+  const Filmstrip({
+    required this.shots,
+    required this.onTap,
+    this.flown = const {},
+    this.landing,
+    super.key,
+  });
 
   final List<CameraShot> shots;
   final ValueChanged<int> onTap;
+  final Map<CameraShot, GlobalKey> flown;
+  final CameraShot? landing;
 
   @override
   Widget build(BuildContext context) {
@@ -899,12 +1001,17 @@ class Filmstrip extends StatelessWidget {
               padding: const EdgeInsets.only(right: 10),
               child: _FlyIn(
                 key: ObjectKey(shots[i]),
-                child: _Print(
-                  shot: shots[i],
-                  isKey: i == 0,
-                  tilt: i.isEven ? -2 : 2,
-                  index: i,
-                  onTap: () => onTap(i),
+                animate: !flown.containsKey(shots[i]),
+                child: Opacity(
+                  key: flown[shots[i]],
+                  opacity: identical(shots[i], landing) ? 0 : 1,
+                  child: _Print(
+                    shot: shots[i],
+                    isKey: i == 0,
+                    tilt: i.isEven ? -2 : 2,
+                    index: i,
+                    onTap: () => onTap(i),
+                  ),
                 ),
               ),
             ),
@@ -915,9 +1022,10 @@ class Filmstrip extends StatelessWidget {
 }
 
 class _FlyIn extends StatefulWidget {
-  const _FlyIn({required this.child, super.key});
+  const _FlyIn({required this.child, this.animate = true, super.key});
 
   final Widget child;
+  final bool animate;
 
   @override
   State<_FlyIn> createState() => _FlyInState();
@@ -928,6 +1036,7 @@ class _FlyInState extends State<_FlyIn> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.animate) return widget.child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: AppMotion.durationOf(context, AppSprings.hero),

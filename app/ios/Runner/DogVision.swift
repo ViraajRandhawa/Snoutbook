@@ -254,8 +254,12 @@ final class LiveFrames {
 ///
 /// - `status` / `request`: "notDetermined" | "restricted" | "denied" |
 ///   "authorized" | "limited". `request` asks once; iOS answers from memory after.
-/// - `recent {scan, dogs, edge, minConfidence}`: the newest `scan` photos, newest
-///   first, `[{id, thumb, dog}]`, stopping early once `dogs` have a dog.
+/// - `recent {scan, edge}`: the newest `scan` photos, newest first,
+///   `[{id, thumb, dog?}]`, at once: no Vision here, `dog` only when it is
+///   already known from an earlier `dogs` call.
+/// - `dogs {ids, minConfidence}`: `{id: Bool}`, Vision on each photo's local
+///   thumbnail, remembered per photo (id + edit date) for the app's lifetime so
+///   a reopened album or a resume is instant.
 /// - `load {id, edge}`: `{jpeg, taken?, lat?, lng?, accuracy?}`, the photo upright
 ///   with its longest edge at most `edge`; iCloud is allowed here. Place and date
 ///   come from PhotoKit and stay on the phone (the Dart side keeps only the cell).
@@ -266,6 +270,28 @@ final class DogLibraryPlugin: NSObject, FlutterPlugin {
   static let channelName = "snoutbook/dog_library"
 
   private let queue = DispatchQueue(label: "snoutbook.dog-library", qos: .userInitiated)
+  private let visionQueue = DispatchQueue(label: "snoutbook.dog-library.vision", qos: .utility)
+
+  /// Vision's answer per photo, keyed by id + edit date: written on
+  /// `visionQueue`, read on both queues, always under `cacheLock`.
+  private static var dogCache: [String: Bool] = [:]
+  private static let cacheLock = NSLock()
+
+  static func cacheKey(_ asset: PHAsset) -> String {
+    "\(asset.localIdentifier)|\(asset.modificationDate?.timeIntervalSince1970 ?? 0)"
+  }
+
+  static func cached(_ asset: PHAsset) -> Bool? {
+    cacheLock.lock()
+    defer { cacheLock.unlock() }
+    return dogCache[cacheKey(asset)]
+  }
+
+  static func remember(_ asset: PHAsset, _ dog: Bool) {
+    cacheLock.lock()
+    defer { cacheLock.unlock() }
+    dogCache[cacheKey(asset)] = dog
+  }
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: registrar.messenger())
@@ -290,11 +316,21 @@ final class DogLibraryPlugin: NSObject, FlutterPlugin {
         return
       }
       let scan = Int(number("scan", 60))
-      let dogs = Int(number("dogs", 20))
       let edge = CGFloat(number("edge", 400))
-      let minConfidence = Float(number("minConfidence", 0.3))
       queue.async {
-        let answer = Self.recent(scan: scan, dogs: dogs, edge: edge, minConfidence: minConfidence)
+        let answer = Self.recent(scan: scan, edge: edge)
+        DispatchQueue.main.async { result(answer) }
+      }
+    case "dogs":
+      guard Self.canRead else {
+        result([String: Bool]())
+        return
+      }
+      let ids = (args["ids"] as? [Any] ?? []).compactMap { $0 as? String }
+      let minConfidence = Float(number("minConfidence", 0.3))
+      // Its own queue: thumbnails and full-size loads never wait behind Vision.
+      visionQueue.async {
+        let answer = Self.dogs(ids: ids, minConfidence: minConfidence)
         DispatchQueue.main.async { result(answer) }
       }
     case "load":
@@ -355,37 +391,57 @@ final class DogLibraryPlugin: NSObject, FlutterPlugin {
     return PHAsset.fetchAssets(with: .image, options: options)
   }
 
-  /// Small, local and quick: what the phone already has cached. Nil when the
-  /// only copy is in iCloud.
+  /// Small, local and quick: whatever the phone already holds, a degraded
+  /// copy included, so an "Optimise iPhone Storage" library still gets tiles.
+  /// Nil only when there is nothing local at all.
   static func thumbOptions() -> PHImageRequestOptions {
     let options = PHImageRequestOptions()
     options.isSynchronous = true
-    options.deliveryMode = .highQualityFormat
+    options.deliveryMode = .fastFormat
     options.resizeMode = .fast
     options.isNetworkAccessAllowed = false
     return options
   }
 
-  static func recent(scan: Int, dogs wanted: Int, edge: CGFloat, minConfidence: Float) -> [[String: Any]] {
+  static func recent(scan: Int, edge: CGFloat) -> [[String: Any]] {
     let options = thumbOptions()
     var out: [[String: Any]] = []
-    var found = 0
-    newest(scan).enumerateObjects { asset, _, stop in
+    newest(scan).enumerateObjects { asset, _, _ in
       autoreleasepool {
         guard let image = request(asset, size: CGSize(width: edge, height: edge),
                                   mode: .aspectFill, options: options),
               let jpeg = image.jpegData(compressionQuality: 0.8)
         else { return }
-        let dog = image.cgImage.map { hasDog($0, minConfidence: minConfidence) } ?? false
-        out.append([
+        var item: [String: Any] = [
           "id": asset.localIdentifier,
           "thumb": FlutterStandardTypedData(bytes: jpeg),
-          "dog": dog,
-        ])
-        if dog {
-          found += 1
-          if found >= wanted { stop.pointee = true }
+        ]
+        if let dog = cached(asset) { item["dog"] = dog }
+        out.append(item)
+      }
+    }
+    return out
+  }
+
+  /// Vision on each photo's local thumbnail; a photo with nothing local is
+  /// left out (unknown), not called "no dog".
+  static func dogs(ids: [String], minConfidence: Float) -> [String: Bool] {
+    guard !ids.isEmpty else { return [:] }
+    let options = thumbOptions()
+    var out: [String: Bool] = [:]
+    PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in
+      autoreleasepool {
+        if let known = cached(asset) {
+          out[asset.localIdentifier] = known
+          return
         }
+        guard let image = request(asset, size: CGSize(width: 300, height: 300),
+                                  mode: .aspectFit, options: options),
+              let cg = image.cgImage
+        else { return }
+        let dog = hasDog(cg, minConfidence: minConfidence)
+        remember(asset, dog)
+        out[asset.localIdentifier] = dog
       }
     }
     return out
@@ -417,10 +473,13 @@ final class DogLibraryPlugin: NSObject, FlutterPlugin {
     if let date = asset.creationDate {
       out["taken"] = date.timeIntervalSince1970 * 1000
     }
-    if let location = asset.location, CLLocationCoordinate2DIsValid(location.coordinate) {
+    // A negative accuracy means the coordinate itself is invalid (Core
+    // Location): no place then, rather than a place claiming to be exact.
+    if let location = asset.location, CLLocationCoordinate2DIsValid(location.coordinate),
+       location.horizontalAccuracy >= 0 {
       out["lat"] = location.coordinate.latitude
       out["lng"] = location.coordinate.longitude
-      out["accuracy"] = max(0, location.horizontalAccuracy)
+      out["accuracy"] = location.horizontalAccuracy
     }
     return out
   }

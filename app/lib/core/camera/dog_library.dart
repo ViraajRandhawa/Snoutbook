@@ -23,14 +23,16 @@ extension LibraryAccessX on LibraryAccess {
 /// One recent library photo for the album grid: a small upright thumbnail only.
 @immutable
 class LibraryPhoto {
-  const LibraryPhoto({required this.id, required this.thumb, required this.dog});
+  const LibraryPhoto({required this.id, required this.thumb, this.dog});
 
   /// PhotoKit's local identifier.
   final String id;
   final Uint8List thumb;
 
-  /// Vision saw a dog in it.
-  final bool dog;
+  /// Vision saw a dog in it; null while not checked yet.
+  final bool? dog;
+
+  LibraryPhoto withDog(bool? dog) => LibraryPhoto(id: id, thumb: thumb, dog: dog);
 }
 
 /// The phone's photo library for the album page and the camera's gallery
@@ -42,8 +44,13 @@ abstract interface class DogLibrary {
   /// Asks for access (once; after that iOS answers from memory).
   Future<LibraryAccess> request();
 
-  /// The newest photos, newest first, with a dog flag on each.
+  /// The newest photos, newest first, at once: thumbnails only, with a dog
+  /// flag where it is already known (see [dogFlags]).
   Future<List<LibraryPhoto>> recent();
+
+  /// Whether each of [ids] has a dog in it (Vision, slow the first time,
+  /// remembered after). A photo that can't be checked is left out.
+  Future<Map<String, bool>> dogFlags(List<String> ids);
 
   /// One photo full size, as a ready [CameraShot] (normalized, no EXIF), with
   /// PhotoKit's date and place. Null if it can't be had (deleted, offline).
@@ -90,9 +97,7 @@ class ChannelDogLibrary implements DogLibrary {
     try {
       final raw = await channel.invokeListMethod<Object?>('recent', {
         'scan': 60,
-        'dogs': 20,
         'edge': 400,
-        'minConfidence': kVisionMinDogConfidence,
       });
       return [
         for (final e in raw ?? const <Object?>[])
@@ -102,13 +107,32 @@ class ChannelDogLibrary implements DogLibrary {
             LibraryPhoto(
               id: e['id']! as String,
               thumb: e['thumb']! as Uint8List,
-              dog: e['dog'] == true,
+              dog: e['dog'] is bool ? e['dog']! as bool : null,
             ),
       ];
     } on MissingPluginException {
       return const [];
     } on PlatformException {
       return const [];
+    }
+  }
+
+  @override
+  Future<Map<String, bool>> dogFlags(List<String> ids) async {
+    if (!_ios || ids.isEmpty) return const {};
+    try {
+      final raw = await channel.invokeMapMethod<String, Object?>('dogs', {
+        'ids': ids,
+        'minConfidence': kVisionMinDogConfidence,
+      });
+      return {
+        for (final e in (raw ?? const <String, Object?>{}).entries)
+          if (e.value is bool) e.key: e.value! as bool,
+      };
+    } on MissingPluginException {
+      return const {};
+    } on PlatformException {
+      return const {};
     }
   }
 
@@ -164,7 +188,9 @@ class ChannelDogLibrary implements DogLibrary {
   Stream<CameraShot> pick(int limit) => pickLibraryShots(limit);
 }
 
-/// PhotoKit's place for a loaded photo, or null when it has none.
+/// PhotoKit's place for a loaded photo, or null when it has none. An accuracy
+/// that is missing or invalid is unknown (infinite), never "exact": the place
+/// still names the cell but is not ranked as precise.
 @visibleForTesting
 ScanPlace? libraryPlace(Map<String, Object?> raw) {
   final lat = raw['lat'], lng = raw['lng'];
@@ -177,7 +203,9 @@ ScanPlace? libraryPlace(Map<String, Object?> raw) {
   return ScanPlace(
     lat: lat.toDouble(),
     lon: lng.toDouble(),
-    accuracyMetres: accuracy is num && accuracy.isFinite ? accuracy.toDouble() : 0,
+    accuracyMetres: accuracy is num && accuracy.isFinite && accuracy >= 0
+        ? accuracy.toDouble()
+        : double.infinity,
   );
 }
 
@@ -239,8 +267,29 @@ class FakeDogLibrary implements DogLibrary {
     return access;
   }
 
+  /// [recent] hands out [photos] with no dog flags when true, as a first
+  /// open does; [dogFlags] then answers from [photos]' own flags.
+  bool unchecked = false;
+
   @override
-  Future<List<LibraryPhoto>> recent() async => access.canRead ? photos : const [];
+  Future<List<LibraryPhoto>> recent() async {
+    if (!access.canRead) return const [];
+    return unchecked ? [for (final p in photos) p.withDog(null)] : photos;
+  }
+
+  /// Held open by a test to see the page before the flags arrive.
+  Completer<void>? flagsGate;
+  int flagCalls = 0;
+
+  @override
+  Future<Map<String, bool>> dogFlags(List<String> ids) async {
+    flagCalls++;
+    await flagsGate?.future;
+    return {
+      for (final p in photos)
+        if (ids.contains(p.id) && p.dog != null) p.id: p.dog!,
+    };
+  }
 
   @override
   Future<CameraShot?> load(String id) async => shots[id];
