@@ -338,6 +338,9 @@ class _PickViewState extends ConsumerState<_PickView> {
   Widget build(BuildContext context) {
     // Kept alive here: a bare read in _pick would find auth still loading.
     ref.watch(currentUserProvider);
+    // The Settings > Scans choice is read from storage only once something
+    // watches it; unread, it counts as off and a first pick would never teach.
+    ref.watch(trainingChoiceProvider);
     final answer = _answer;
     if (answer == _none || (answer == null && _options.isEmpty)) {
       return _newDog(context);
