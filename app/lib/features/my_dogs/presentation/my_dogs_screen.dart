@@ -69,10 +69,10 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
       title: 'My dogs',
       controller: _scroll,
       slivers: dogs.when(
-        loading: () => const [
+        loading: () => [
           SliverPadding(
-            padding: EdgeInsets.all(AppSpace.l),
-            sliver: SliverList.list(children: [
+            padding: const EdgeInsets.all(AppSpace.l),
+            sliver: SliverList.list(children: const [
               SkeletonBlock(height: 64, radius: 2),
               SizedBox(height: 8),
               SkeletonBlock(height: 64, radius: 2),
