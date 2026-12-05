@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../motion/haptics.dart';
 import '../theme/snout_tokens.dart';
 
 /// A screen with an iOS large title (round 8 spec G6): the title sits in the
@@ -62,7 +63,13 @@ class LargeTitleScaffold extends StatelessWidget {
           ),
         ),
         if (onRefresh != null)
-          CupertinoSliverRefreshControl(onRefresh: onRefresh),
+          CupertinoSliverRefreshControl(
+            // The pull that triggers a refresh is felt (spec §4).
+            onRefresh: () {
+              Haptics.medium();
+              return onRefresh!();
+            },
+          ),
         ...slivers,
       ],
     );

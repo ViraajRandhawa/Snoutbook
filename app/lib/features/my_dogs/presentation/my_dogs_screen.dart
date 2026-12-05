@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
@@ -59,52 +60,65 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
     // failed or slow load just leaves the section out; the list still shows.
     final removed = ref.watch(removedDogsProvider).value ?? const <Dog>[];
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('My dogs')),
-      body: dogs.when(
-        loading: () => ListView(
-          padding: const EdgeInsets.all(AppSpace.l),
-          children: const [
-            SkeletonBlock(height: 64, radius: 2),
-            SizedBox(height: 8),
-            SkeletonBlock(height: 64, radius: 2),
-            SizedBox(height: 8),
-            SkeletonBlock(height: 64, radius: 2),
-          ],
-        ),
-        error: (e, _) => const NotebookMessage(
-          error: true,
-          title: 'Sorry, we couldn’t load your dogs',
-          subtitle: 'Check your connection and try again.',
-        ),
+    // A message fills the page under the large title and stays centred.
+    Widget message(Widget child) =>
+        SliverFillRemaining(hasScrollBody: false, child: child);
+
+    // The large title (spec G6), collapsing into the bar as the list scrolls.
+    return LargeTitleScaffold(
+      title: 'My dogs',
+      controller: _scroll,
+      slivers: dogs.when(
+        loading: () => const [
+          SliverPadding(
+            padding: EdgeInsets.all(AppSpace.l),
+            sliver: SliverList.list(children: [
+              SkeletonBlock(height: 64, radius: 2),
+              SizedBox(height: 8),
+              SkeletonBlock(height: 64, radius: 2),
+              SizedBox(height: 8),
+              SkeletonBlock(height: 64, radius: 2),
+            ]),
+          ),
+        ],
+        error: (e, _) => [
+          message(const NotebookMessage(
+            error: true,
+            title: 'Sorry, we couldn’t load your dogs',
+            subtitle: 'Check your connection and try again.',
+          )),
+        ],
         data: (list) {
           if (list.isEmpty && removed.isEmpty) {
-            return NotebookMessage(
-              title: 'No dogs yet',
-              subtitle: 'Dogs you register will show up here.',
-              action: FilledButton.icon(
-                onPressed: () => openAddDog(context),
-                icon: Icon(PhosphorIcons.plus()),
-                label: const Text('Register a dog'),
-              ),
-            );
+            return [
+              message(NotebookMessage(
+                title: 'No dogs yet',
+                subtitle: 'Dogs you register will show up here.',
+                action: FilledButton.icon(
+                  onPressed: () => openAddDog(context),
+                  icon: Icon(PhosphorIcons.plus()),
+                  label: const Text('Register a dog'),
+                ),
+              )),
+            ];
           }
-          return ListView(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(
-                AppSpace.m, AppSpace.xs, AppSpace.m, AppSpace.xl),
-            children: [
-              _Tally(dogs: list.length, archived: removed.length),
-              CheckHomeList(dogs: list),
-              for (var i = 0; i < list.length; i++)
-                _DogRow(dog: list[i], index: i),
-              if (removed.isNotEmpty) ...[
-                const _RemovedHeader(),
-                for (final dog in removed) _RemovedRow(dog: dog),
-                const SizedBox(height: AppSpace.xl),
-              ],
-            ],
-          );
+          return [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.xl),
+              sliver: SliverList.list(children: [
+                _Tally(dogs: list.length, archived: removed.length),
+                CheckHomeList(dogs: list),
+                for (var i = 0; i < list.length; i++)
+                  _DogRow(dog: list[i], index: i),
+                if (removed.isNotEmpty) ...[
+                  const _RemovedHeader(),
+                  for (final dog in removed) _RemovedRow(dog: dog),
+                  const SizedBox(height: AppSpace.xl),
+                ],
+              ]),
+            ),
+          ];
         },
       ),
     );

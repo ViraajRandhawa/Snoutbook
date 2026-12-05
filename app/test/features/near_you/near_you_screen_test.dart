@@ -86,7 +86,8 @@ void main() {
       _pin('far', 'Bruno', 28.6400, 77.2090, 3),
       _pin('near', 'Kali', 28.6140, 77.2091, 0),
     ]);
-    expect(find.text('Dogs near you'), findsOneWidget);
+    // The large title, and its copy kept for the collapsed bar.
+    expect(find.text('Dogs near you'), findsWidgets);
     final kali = tester.getTopLeft(find.text('Kali')).dy;
     final bruno = tester.getTopLeft(find.text('Bruno')).dy;
     expect(kali, lessThan(bruno));
