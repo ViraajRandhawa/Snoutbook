@@ -17,7 +17,8 @@ from scoreboard import (
     picked,
     record_add,
     record_meet,
-    pseudonym,
+    board_name,
+    is_generated_name,
     refresh_name,
     week_key,
 )
@@ -56,7 +57,7 @@ def test_the_first_person_to_meet_a_dog_gets_15_and_the_owner_3() -> None:
     assert meet is not None and meet.points == 15 and meet.first
     a = score(db, "u-a")
     assert (a["points"], a["met"], a["weekPoints"], a["weekMet"]) == (15, 1, 15, 1)
-    assert a["name"] == pseudonym("u-a") and "showName" not in a
+    assert "name" not in a and "showName" not in a  # no users doc: no row yet (R12)
     owner = score(db, "u-owner")
     assert (owner["points"], owner["met"], owner["weekPoints"]) == (3, 0, 3)
     assert db.docs["meets/u-a_d1"]["first"] is True
@@ -227,20 +228,36 @@ def test_deleting_a_dog_takes_the_none_linked_to_it() -> None:
 # --- names --------------------------------------------------------------------
 
 
-def test_the_pseudonym_is_the_apps() -> None:
-    # Same vectors as the app's pseudonymFor test (app_user.dart, FNV-1a, UTF-16).
-    assert pseudonym("u1") == "Happy Buddy"
-    assert pseudonym("me") == "Snug Visitor"
-    assert pseudonym("Xy9QpL2mN0aBcDeFgHiJkLmNoP12") == "Lucky Companion"
-    assert pseudonym("\u00e9\u2713") == "Brave Companion"
+def test_a_generated_name_or_stand_in_is_never_a_board_name() -> None:
+    # R12: the rounds 1-7 pseudonyms ("Warm Buddy") and "Someone" never show.
+    for fake in ("Happy Buddy", "Snug Visitor", "Lucky Companion", "Someone", " someone ", "a neighbour"):
+        assert is_generated_name(fake.strip())
+        assert board_name("u", {"displayName": fake}) is None
+    for real in ("Asha", "derek randhawa", "Happy", "Buddy Holly", "Warm Buddy Jr"):
+        assert not is_generated_name(real)
+    assert board_name("u", {"displayName": "  derek   randhawa "}) == "derek randhawa"
+    assert board_name("u", {"displayName": ""}) is None
+    assert board_name("u", {"displayName": 7}) is None
+    assert board_name("u", None) is None
 
 
-def test_a_name_always_shows_and_follows_a_rename() -> None:
+def test_a_generated_name_comes_off_the_score() -> None:
+    db = FakeDB()
+    db.put("users/u-a", displayName="Warm Buddy")
+    db.put("scores/u-a", points=5, name="Warm Buddy", weekKey=week_key(NOW))
+    record_add(db, "u-a", "d9", now=NOW)
+    assert "name" not in score(db, "u-a")
+    db.docs["users/u-a"]["displayName"] = "Asha"
+    refresh_name(db, "u-a", now=NOW)
+    assert score(db, "u-a")["name"] == "Asha"
+
+
+def test_the_name_follows_the_users_doc_and_a_rename() -> None:
     db = FakeDB()
     db.put("users/u-a", displayName="  Asha ")
     record_meet(db, "u-a", "d1", "u-owner", now=NOW)
     assert score(db, "u-a")["name"] == "Asha"
-    assert score(db, "u-owner")["name"] == pseudonym("u-owner")  # no users doc
+    assert "name" not in score(db, "u-owner")  # no users doc: scored, no row
     db.docs["users/u-a"]["displayName"] = "Asha R"
     refresh_name(db, "u-a", now=NOW)
     assert score(db, "u-a")["name"] == "Asha R"
@@ -337,7 +354,7 @@ def test_last_weeks_records_count_all_time_but_not_this_week() -> None:
     assert (a["points"], a["weekPoints"], a["weekKey"]) == (30, 0, week_key(later))
 
 
-def test_the_recount_names_everyone_and_marks_the_hidden() -> None:
+def test_the_recount_names_everyone_named_and_marks_the_hidden() -> None:
     db = FakeDB()
     _played(db)
     for uid in ("u-a", "u-b"):
@@ -348,7 +365,7 @@ def test_the_recount_names_everyone_and_marks_the_hidden() -> None:
     recount_scores(db, now=NOW, dry_run=False)
     a, b = score(db, "u-a"), score(db, "u-b")
     assert a["name"] == "Asha" and "hadHiddenName" not in a and "showName" not in a
-    assert b["name"] and b["hadHiddenName"] is True and "showName" not in b
+    assert b["name"] == "U-B" and b["hadHiddenName"] is True and "showName" not in b
 
 
 def test_a_lost_increment_is_put_right() -> None:

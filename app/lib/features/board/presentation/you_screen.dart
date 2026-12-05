@@ -1,0 +1,527 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/motion/springs.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/notebook_type.dart';
+import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/count_up.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/segmented_control.dart';
+import '../../../data/board/board_repository.dart';
+import '../../../data/board/pack_board.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../shell/application/policy_notice.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart' show ShellTab;
+import '../application/area_dogs.dart';
+import 'board_widgets.dart';
+import 'you_header.dart';
+
+enum BoardTab { people, dogs }
+
+enum DogScope { area, everywhere }
+
+/// Places the board shows: the top three as dials, then rows 4 to 10.
+const shownPlaces = 10;
+
+/// Your rank as last seen this session, per person and period: when it goes
+/// up, the phone taps lightly as the numbers land (spec 3.7).
+final _seenRanks = <String, int>{};
+
+/// YOU (round 8, B1-B4): yourself and the pack board, points only. Settings
+/// is pushed from the gear; the dot on it (and on the tab) says the Privacy
+/// Policy changed (G4).
+class YouScreen extends ConsumerStatefulWidget {
+  const YouScreen({super.key, this.now});
+
+  /// The clock, for tests.
+  final DateTime Function()? now;
+
+  @override
+  ConsumerState<YouScreen> createState() => _YouScreenState();
+}
+
+class _YouScreenState extends ConsumerState<YouScreen> {
+  final _scroll = ScrollController();
+  BoardTab _tab = BoardTab.people;
+  BoardPeriod _period = BoardPeriod.week;
+  DogScope _scope = DogScope.area;
+
+  /// What each board last read, by [_key]: switching back shows it at once.
+  final _people = <String, List<BoardRow>>{};
+  final _dogs = <String, (List<DogScore>, bool)>{};
+  final _errors = <String>{};
+  int _generation = 0;
+
+  DateTime get _now => (widget.now ?? DateTime.now)();
+  String get _key => _keyFor(_tab);
+
+  /// The people board doesn't depend on the dog board's scope.
+  String _keyFor(BoardTab tab) => tab == BoardTab.people
+      ? 'people/${_period.name}'
+      : 'dogs/${_period.name}/${_scope.name}';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    final generation = ++_generation;
+    final key = _key;
+    final tab = _tab;
+    final period = _period;
+    final scope = _scope;
+    final week = weekKeyOf(_now);
+    final board = ref.read(boardRepositoryProvider);
+    try {
+      if (tab == BoardTab.people) {
+        final rows = await board.top(period, BoardMetric.points, week: week);
+        if (!mounted) return;
+        setState(() {
+          _people[key] = rows;
+          _errors.remove(key);
+        });
+        if (generation == _generation) _notePassing(rows, period, week);
+        return;
+      }
+      List<DogScore> dogs;
+      var noArea = false;
+      if (scope == DogScope.everywhere) {
+        dogs = await board.topDogs(period, week: week);
+      } else {
+        final ids = await ref.read(areaDogIdsProvider.future);
+        noArea = ids == null;
+        dogs = ids == null || ids.isEmpty
+            ? const []
+            : await board.topDogs(period, week: week, ids: ids);
+      }
+      if (!mounted) return;
+      setState(() {
+        _dogs[key] = (dogs, noArea);
+        _errors.remove(key);
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() => _errors.add(key));
+    }
+  }
+
+  /// A light tap when your rank went up since you last looked, timed to land
+  /// with the count-up.
+  void _notePassing(List<BoardRow> rows, BoardPeriod period, String week) {
+    final uid = ref.read(currentUserProvider)?.uid;
+    if (uid == null) return;
+    final ranked = _ranked(rows, period, week);
+    final i = ranked.indexWhere((r) => r.uid == uid);
+    if (i < 0) return;
+    final seen = '$uid/${period.name}';
+    final before = _seenRanks[seen];
+    _seenRanks[seen] = i + 1;
+    if (before != null && i + 1 < before) {
+      Timer(CountUp.duration + const Duration(milliseconds: 250), () {
+        if (mounted) Haptics.light();
+      });
+    }
+  }
+
+  List<BoardRow> _ranked(List<BoardRow> rows, BoardPeriod period, String week) =>
+      namedRows([
+        for (final r in rows)
+          if (r.score.value(period, BoardMetric.points, week) > 0) r,
+      ]);
+
+  void _choose({BoardTab? tab, BoardPeriod? period, DogScope? scope}) {
+    setState(() {
+      _tab = tab ?? _tab;
+      _period = period ?? _period;
+      _scope = scope ?? _scope;
+    });
+    unawaited(_reload());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Tapping You while it shows goes back to the top.
+    ref.onTabReset(ShellTab.you, () {
+      if (_scroll.hasClients) {
+        unawaited(_scroll.animateTo(0,
+            duration: const Duration(milliseconds: 250), curve: Curves.easeOut));
+      }
+    });
+    final user = ref.watch(currentUserProvider);
+    final uid = user?.uid;
+    final mine = uid == null
+        ? const Score()
+        : ref.watch(myScoreProvider(uid)).value ?? const Score();
+    final week = weekKeyOf(_now);
+    final policy = ref.watch(policyNoticeProvider);
+
+    final people = _people[_keyFor(BoardTab.people)];
+    final ranked = people == null ? null : _ranked(people, _period, week);
+    final myIndex = ranked?.indexWhere((r) => r.uid == uid) ?? -1;
+    final myRank = myIndex < 0 ? null : myIndex + 1;
+
+    Widget? bar;
+    if (_tab == BoardTab.people &&
+        ranked != null &&
+        ranked.isNotEmpty &&
+        uid != null &&
+        (myRank == null || myRank > shownPlaces)) {
+      int value(Score s) => s.value(_period, BoardMetric.points, week);
+      bar = YouBar(
+        line: youLine(
+          rank: myRank,
+          mine: myRank == null ? value(mine) : value(ranked[myIndex].score),
+          above: myRank == null ? ranked.last : ranked[myIndex - 1],
+          value: value,
+        ),
+      );
+    }
+
+    return LargeTitleScaffold(
+      title: 'You',
+      controller: _scroll,
+      onRefresh: _reload,
+      trailing: _GearButton(
+        dot: policy,
+        onPressed: () => unawaited(context.push('/settings')),
+      ),
+      bottom: bar,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.l),
+            child: YouHeader(user: user, score: mine, rank: myRank),
+          ),
+        ),
+        SliverToBoxAdapter(child: _controls(context)),
+        SliverToBoxAdapter(
+          child: AnimatedSwitcher(
+            duration: AppMotion.durationOf(context, AppSprings.quick),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previous, if (current != null) current],
+            ),
+            transitionBuilder: (child, animation) {
+              final fade = FadeTransition(opacity: animation, child: child);
+              if (AppMotion.reduced(context)) return fade;
+              // People/Dogs: cross-fade and slide 8 pt (spec 3.7).
+              return SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, 0.02),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: fade,
+              );
+            },
+            child: KeyedSubtree(
+              key: ValueKey('$_key/${_loaded ? 'in' : 'wait'}'),
+              child: _tab == BoardTab.people
+                  ? _peopleBoard(context, ranked, uid, week)
+                  : _dogBoard(context, week),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(child: SizedBox(height: bar == null ? 32 : 80)),
+      ],
+    );
+  }
+
+  bool get _loaded =>
+      _errors.contains(_key) ||
+      (_tab == BoardTab.people ? _people[_key] != null : _dogs[_key] != null);
+
+  Widget _controls(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.m, 0, AppSpace.m, AppSpace.m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: NotebookSegmented<BoardTab>(
+                  values: BoardTab.values,
+                  labels: const ['People', 'Dogs'],
+                  selected: _tab,
+                  segmentKeys: const [Key('board-people'), Key('board-dogs')],
+                  onChanged: (tab) => _choose(tab: tab),
+                ),
+              ),
+              const SizedBox(width: AppSpace.s),
+              _Menu<BoardPeriod>(
+                key: const Key('board-period'),
+                value: _period,
+                labels: const {
+                  BoardPeriod.week: 'This week',
+                  BoardPeriod.allTime: 'All time',
+                },
+                onChanged: (p) => _choose(period: p),
+              ),
+            ],
+          ),
+          if (_tab == BoardTab.dogs)
+            _Menu<DogScope>(
+              key: const Key('board-scope'),
+              value: _scope,
+              labels: const {
+                DogScope.area: 'Near you',
+                DogScope.everywhere: 'Everywhere',
+              },
+              onChanged: (s) => _choose(scope: s),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _wait() => const Padding(
+        padding: EdgeInsets.all(AppSpace.xl),
+        child: Center(child: CupertinoActivityIndicator()),
+      );
+
+  Widget _note(BuildContext context, String words) => Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpace.m, AppSpace.m, AppSpace.m, 0),
+        child: Text(words, style: notebookNote(context.snout)),
+      );
+
+  Widget _couldNotLoad(BuildContext context) => _note(
+      context, 'We couldn’t load the board. Pull down to try again.');
+
+  Widget _resets(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: AppSpace.l, bottom: AppSpace.s),
+        child: Text(
+          resetsInLabel(_now),
+          key: const Key('board-resets'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: context.snout.inkMuted),
+        ),
+      );
+
+  Widget _peopleBoard(
+    BuildContext context,
+    List<BoardRow>? ranked,
+    String? uid,
+    String week,
+  ) {
+    if (_errors.contains(_key)) return _couldNotLoad(context);
+    if (ranked == null) return _wait();
+    if (ranked.isEmpty) {
+      return _note(
+          context, 'Scan a dog someone else added and you’re on the board.');
+    }
+    int pts(Score s) => s.value(_period, BoardMetric.points, week);
+    String sub(Score s) {
+      final met = s.value(_period, BoardMetric.met, week);
+      final added = s.value(_period, BoardMetric.added, week);
+      return '$met MET · $added ADDED';
+    }
+
+    final shown = ranked.take(shownPlaces).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.l),
+          child: TopDials(entries: [
+            for (var i = 0; i < shown.length && i < 3; i++)
+              DialEntry(
+                rank: i + 1,
+                name: shown[i].score.name!,
+                value: pts(shown[i].score),
+                unit: 'PTS',
+                you: shown[i].uid == uid,
+              ),
+          ]),
+        ),
+        if (_period == BoardPeriod.week)
+          _resets(context)
+        else
+          const SizedBox(height: AppSpace.l),
+        for (var i = 3; i < shown.length; i++)
+          LedgerRow(
+            key: ValueKey('board-row-${shown[i].uid}'),
+            rank: i + 1,
+            name: shown[i].score.name!,
+            sub: sub(shown[i].score),
+            value: pts(shown[i].score),
+            unit: 'PTS',
+            you: shown[i].uid == uid,
+            delay: Duration(milliseconds: 300 + 20 * (i - 3)),
+          ),
+      ],
+    );
+  }
+
+  Widget _dogBoard(BuildContext context, String week) {
+    if (_errors.contains(_key)) return _couldNotLoad(context);
+    final read = _dogs[_key];
+    if (read == null) return _wait();
+    final (dogs, noArea) = read;
+    if (dogs.isEmpty) {
+      return _note(
+        context,
+        _scope == DogScope.area && noArea
+            ? 'Turn on location to see the dogs near you, or choose '
+                'Everywhere.'
+            : _period == BoardPeriod.week
+                ? 'No dog has been scanned here yet this week.'
+                : 'No dog has been scanned here yet.',
+      );
+    }
+    final shown = dogs.take(shownPlaces).toList();
+    void open(DogScore d) => unawaited(context.push('/dog/${d.dogId}'));
+    String unit(int n) => n == 1 ? 'SCAN' : 'SCANS';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.l),
+          child: TopDials(entries: [
+            for (var i = 0; i < shown.length && i < 3; i++)
+              DialEntry(
+                rank: i + 1,
+                name: shown[i].name ?? 'A dog',
+                value: shown[i].value(_period, week),
+                unit: unit(shown[i].value(_period, week)),
+                dogId: shown[i].dogId,
+                onTap: () => open(shown[i]),
+              ),
+          ]),
+        ),
+        if (_period == BoardPeriod.week)
+          _resets(context)
+        else
+          const SizedBox(height: AppSpace.l),
+        for (var i = 3; i < shown.length; i++)
+          LedgerRow(
+            key: ValueKey('board-dog-${shown[i].dogId}'),
+            rank: i + 1,
+            name: shown[i].name ?? 'A dog',
+            value: shown[i].value(_period, week),
+            unit: unit(shown[i].value(_period, week)),
+            delay: Duration(milliseconds: 300 + 20 * (i - 3)),
+            onTap: () => open(shown[i]),
+          ),
+      ],
+    );
+  }
+}
+
+/// The gear that pushes Settings, with a tomato dot while the Privacy Policy
+/// change is unread (G4).
+class _GearButton extends StatelessWidget {
+  const _GearButton({required this.dot, required this.onPressed});
+
+  final bool dot;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        BarIconButton(
+          key: const Key('you-settings'),
+          icon: PhosphorIcons.gear(),
+          label: dot ? 'Settings, Privacy Policy updated' : 'Settings',
+          onPressed: onPressed,
+        ),
+        if (dot)
+          Positioned(
+            key: const Key('settings-badge'),
+            top: 8,
+            right: 7,
+            child: IgnorePointer(
+              child: Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  color: t.tomato,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: t.paper, width: 1.5),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// `This week ▾`: a pull-down of [labels].
+class _Menu<T> extends StatelessWidget {
+  const _Menu({
+    super.key,
+    required this.value,
+    required this.labels,
+    required this.onChanged,
+  });
+
+  final T value;
+  final Map<T, String> labels;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    return PopupMenuButton<T>(
+      initialValue: value,
+      tooltip: '',
+      color: t.raised,
+      position: PopupMenuPosition.under,
+      onSelected: (v) {
+        Haptics.selection();
+        if (v != value) onChanged(v);
+      },
+      itemBuilder: (context) => [
+        for (final MapEntry(:key, value: label) in labels.entries)
+          PopupMenuItem<T>(
+            key: Key('menu-$label'),
+            value: key,
+            child: Row(
+              children: [
+                Expanded(child: Text(label, style: text.bodyLarge)),
+                if (key == value)
+                  Icon(PhosphorIcons.check(), size: 18, color: t.ink),
+              ],
+            ),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(labels[value]!, style: text.labelLarge),
+            const SizedBox(width: 4),
+            Icon(PhosphorIcons.caretDown(), size: 14, color: t.ink),
+          ],
+        ),
+      ),
+    );
+  }
+}

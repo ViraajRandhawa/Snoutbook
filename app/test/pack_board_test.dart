@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/theme/app_theme.dart';
-import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/board/pack_board.dart';
+import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/board/application/area_dogs.dart';
-import 'package:pawid/features/board/presentation/pack_board_section.dart';
+import 'package:pawid/features/board/presentation/you_screen.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
+    show dogByIdProvider;
+import 'package:pawid/features/shell/application/display_name.dart';
+import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_board_repository.dart';
 
 // Saturday 21 Nov 2026, 12:00 in India: week 2026-W47 (as the service's tests).
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
 const _week = '2026-W47';
+const _me = AppUser(uid: 'me', displayName: 'Viraaj');
 
 Score _s({
   int points = 0,
@@ -37,9 +41,24 @@ Score _s({
       name: name,
     );
 
-class _StubAuth implements AuthRepository {
+class _Users implements UserRepository {
   @override
-  Future<String?> idToken({bool forceRefresh = false}) async => 'token';
+  Future<void> ensureProfile(AppUser user) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _Names implements DisplayNames {
+  final saved = <(String, String)>[];
+  bool fail = false;
+
+  @override
+  Future<void> save(String uid, String name) async {
+    if (fail) throw StateError('offline');
+    saved.add((uid, name));
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -48,45 +67,67 @@ class _StubAuth implements AuthRepository {
 
 Widget _app(
   FakeBoardRepository board, {
-  http.Client? client,
   double textScale = 1.0,
+  bool reduceMotion = false,
   List<String>? areaIds,
+  AppUser? user = _me,
+  _Names? names,
+  bool dark = true,
 }) =>
     ProviderScope(
       overrides: [
+        authRepositoryProvider
+            .overrideWithValue(FakeAuthRepository(initialUser: user)),
+        userRepositoryProvider.overrideWithValue(_Users()),
+        policyDateProvider.overrideWithValue(kPolicyDatePlaceholder),
         boardRepositoryProvider.overrideWithValue(board),
         areaDogIdsProvider.overrideWith((_) async => areaIds),
-        aiClientProvider.overrideWithValue(AiClient(
-          client ?? MockClient((_) async => throw Exception('no network')),
-          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
-          _StubAuth(),
-        )),
+        dogByIdProvider.overrideWith((_, _) async => null),
+        displayNamesProvider.overrideWithValue(names ?? _Names()),
       ],
       child: MaterialApp(
-        theme: buildDarkTheme(),
+        theme: dark ? buildDarkTheme() : buildLightTheme(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(textScale),
+            disableAnimations: reduceMotion,
+          ),
           child: child!,
         ),
-        home: Scaffold(
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [PackBoardSection(uid: 'me', now: () => _now)],
-          ),
-        ),
+        home: YouScreen(now: () => _now),
       ),
     );
+
+Future<void> _show(WidgetTester tester, Widget app) async {
+  SharedPreferences.setMockInitialValues({});
+  await tester.pumpWidget(app);
+  await tester.pumpAndSettle();
+}
 
 final _board = FakeBoardRepository(
   mine: _s(points: 312, met: 23, added: 6, weekPoints: 74),
   rows: [
     BoardRow(uid: 'asha', score: _s(points: 128, met: 9, name: 'Asha')),
-    BoardRow(uid: 'me', score: _s(points: 312, met: 23, added: 6, weekPoints: 74)),
+    BoardRow(
+        uid: 'me',
+        score: _s(points: 312, met: 23, added: 6, weekPoints: 74, name: 'Viraaj')),
+    // No name of their own: never on the board, never "Someone" (R12).
     BoardRow(uid: 'shy', score: _s(points: 40, met: 30)),
-    BoardRow(uid: 'old', score: _s(points: 900, week: '2026-W40')),
+    BoardRow(uid: 'gen', score: _s(points: 35, name: 'Warm Buddy')),
+    BoardRow(uid: 'ravi', score: _s(points: 30, met: 2, added: 1, name: 'Ravi')),
+    BoardRow(uid: 'old', score: _s(points: 900, week: '2026-W40', name: 'Old Timer')),
   ],
 );
+
+/// [n] named people, all ahead of a "me" on [mine] points this week.
+FakeBoardRepository _crowd(int n, {required int mine}) => FakeBoardRepository(
+      mine: _s(points: mine),
+      rows: [
+        for (var i = 0; i < n; i++)
+          BoardRow(uid: 'p$i', score: _s(points: 500 - i * 10, name: 'P$i')),
+        if (mine > 0) BoardRow(uid: 'me', score: _s(points: mine, name: 'Viraaj')),
+      ],
+    );
 
 void main() {
   group('weeks and levels', () {
@@ -124,71 +165,161 @@ void main() {
     });
   });
 
-  group('the pack board on You', () {
-    testWidgets('your card: level, points and what the next level needs',
-        (tester) async {
-      await tester.pumpWidget(_app(_board));
-      await tester.pumpAndSettle();
-      expect(find.text('LEVEL 3'), findsOneWidget);
-      expect(find.text('TRACKER'), findsOneWidget);
-      expect(find.text('312 points'), findsOneWidget);
-      expect(find.text('23 dogs met · 6 added · 88 to Ranger'), findsOneWidget);
+  group('the board helpers', () {
+    test('the week resets Monday 00:00 in India', () {
+      expect(weekLeft(_now), const Duration(days: 1, hours: 12));
+      expect(resetsInLabel(_now), 'RESETS IN 1D 12H');
+      // Sunday 21:30 in India: hours, then minutes.
+      expect(resetsInLabel(DateTime.utc(2026, 11, 22, 16)), 'RESETS IN 2H');
+      expect(resetsInLabel(DateTime.utc(2026, 11, 22, 18, 10)), 'RESETS IN 20M');
     });
 
-    testWidgets('this week by points is the default, a score without a name',
-        (tester) async {
-      await tester.pumpWidget(_app(_board));
-      await tester.pumpAndSettle();
-      expect(_board.queries.first, (BoardPeriod.week, BoardMetric.points, _week));
-      expect(find.text('Asha'), findsOneWidget);
-      expect(find.text('128 PTS'), findsOneWidget);
-      expect(find.text('TOP DOG'), findsOneWidget);
-      expect(find.text('You'), findsOneWidget);
-      expect(find.text('74 PTS'), findsOneWidget);
-      expect(find.text('Someone'), findsOneWidget);
-      expect(find.byType(Switch), findsNothing); // no hide-my-name option
-      // Last written weeks ago: not on this week's board.
-      expect(find.text('900 PTS'), findsNothing);
+    test('what it takes to pass the one above', () {
+      int pts(Score s) => s.value(BoardPeriod.week, BoardMetric.points, _week);
+      final asha = BoardRow(uid: 'asha', score: _s(points: 128, name: 'Asha'));
+      expect(pointsToPass(74, 128), 55);
+      expect(youLine(rank: 2, mine: 74, above: asha, value: pts),
+          'YOU · #2 · 55 PTS TO PASS ASHA');
+      expect(youLine(rank: 1, mine: 128, value: pts), 'YOU · #1 · TOP DOG');
+      expect(youLine(mine: 0, above: asha, value: pts),
+          'YOU · 129 PTS TO PASS ASHA');
+    });
+
+    test('only people who chose a name are ranked', () {
       expect(
-        find.text('Resets Monday. Only dogs that are still on Snoutbook count.'),
-        findsOneWidget,
+        [for (final r in namedRows(_board.rows)) r.uid],
+        ['asha', 'me', 'ravi', 'old'],
       );
     });
+  });
 
-    testWidgets('all time and dogs met', (tester) async {
+  group('the board on You', () {
+    testWidgets('you: your name, level and what the next level needs',
+        (tester) async {
+      await _show(tester, _app(_board));
+      expect(find.text('Viraaj'), findsWidgets);
+      expect(find.text('TRACKER · 312 PTS'), findsOneWidget);
+      expect(find.text('88 TO RANGER'), findsOneWidget);
+    });
+
+    testWidgets('this week: the top three as dials, a crown on the first',
+        (tester) async {
+      await _show(tester, _app(_board));
+      expect(_board.queries.first, (BoardPeriod.week, BoardMetric.points, _week));
+      expect(find.byKey(const Key('board-dials')), findsOneWidget);
+      expect(find.byKey(const Key('dial-crown')), findsOneWidget);
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.text('128 PTS'), findsOneWidget);
+      expect(find.text('74 PTS'), findsOneWidget);
+      expect(find.text('Ravi'), findsOneWidget);
+      // Never a stand-in or a made-up name (R12).
+      expect(find.text('Someone'), findsNothing);
+      expect(find.text('Warm Buddy'), findsNothing);
+      expect(find.text('40 PTS'), findsNothing);
+      // Last written weeks ago: not on this week's board.
+      expect(find.text('Old Timer'), findsNothing);
+      expect(find.text('RESETS IN 1D 12H'), findsOneWidget);
+      // Second, on screen: no pinned line.
+      expect(find.byKey(const Key('you-bar')), findsNothing);
+    });
+
+    testWidgets('all time', (tester) async {
       final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
-      await tester.pumpWidget(_app(board));
+      await _show(tester, _app(board));
+      await tester.tap(find.byKey(const Key('board-period')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('ALL TIME'));
+      await tester.tap(find.byKey(const Key('menu-All time')));
       await tester.pumpAndSettle();
+      expect(board.queries.last,
+          (BoardPeriod.allTime, BoardMetric.points, _week));
+      expect(find.text('Old Timer'), findsOneWidget);
       expect(find.text('900 PTS'), findsOneWidget);
-      await tester.tap(find.text('DOGS MET'));
-      await tester.pumpAndSettle();
-      expect(board.queries.last, (BoardPeriod.allTime, BoardMetric.met, _week));
-      expect(find.text('30 MET'), findsOneWidget);
-      expect(find.textContaining('Resets Monday'), findsNothing);
+      expect(find.byKey(const Key('board-resets')), findsNothing);
+    });
+
+    testWidgets('rows 4 to 10 under the dials, then the line pinned to you',
+        (tester) async {
+      tester.view
+        ..devicePixelRatio = 3
+        ..physicalSize = const Size(390 * 3, 2600 * 3);
+      addTearDown(tester.view.reset);
+      await _show(tester, _app(_crowd(12, mine: 100)));
+      for (var i = 3; i < 10; i++) {
+        expect(find.byKey(ValueKey('board-row-p$i')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('board-row-p10')), findsNothing);
+      expect(find.text('YOU · #13 · 291 PTS TO PASS P11'), findsOneWidget);
+    });
+
+    testWidgets('not on the board yet: what it takes to get on it',
+        (tester) async {
+      await _show(tester, _app(_crowd(3, mine: 0)));
+      expect(find.text('YOU · 481 PTS TO PASS P2'), findsOneWidget);
     });
 
     testWidgets('an empty board says how to get on it', (tester) async {
-      await tester.pumpWidget(_app(FakeBoardRepository()));
-      await tester.pumpAndSettle();
-      expect(find.text('PUP'), findsOneWidget);
-      expect(find.text('0 points'), findsOneWidget);
-      expect(find.textContaining('Nobody’s on the board yet this week'),
+      await _show(tester, _app(FakeBoardRepository()));
+      expect(find.text('PUP · 0 PTS'), findsOneWidget);
+      expect(
+          find.text('Scan a dog someone else added and you’re on the board.'),
           findsOneWidget);
+      expect(find.byKey(const Key('board-dials')), findsNothing);
     });
 
+    testWidgets('Reduce Motion: everything in place at once, nothing pulses',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(_app(_board, reduceMotion: true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('128 PTS'), findsOneWidget);
+      expect(find.byKey(const Key('dial-crown')), findsOneWidget);
+      // Nothing left to animate: no spring, no count, no glow.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      // The rank-up tap's timer, if an earlier test left a lower rank.
+      await tester.pump(const Duration(seconds: 1));
+    });
 
-    testWidgets('fits at 1.5x text', (tester) async {
-      tester.view
-        ..devicePixelRatio = 3
-        ..physicalSize = const Size(360 * 3, 1800 * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(_app(_board, textScale: 1.5));
+    testWidgets('your name changes in place and waits for the board',
+        (tester) async {
+      final names = _Names();
+      await _show(tester, _app(_board, names: names));
+      await tester.tap(find.byKey(const Key('you-name')));
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('TRACKER'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('name-edit-field')), 'Someone');
+      await tester.tap(find.byKey(const Key('name-edit-done')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pick a name of your own.'), findsOneWidget);
+      expect(names.saved, isEmpty);
+
+      names.fail = true;
+      await tester.enterText(find.byKey(const Key('name-edit-field')), ' Vee ');
+      await tester.tap(find.byKey(const Key('name-edit-done')));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't save. Check your connection and try again."),
+          findsOneWidget);
+
+      names.fail = false;
+      await tester.tap(find.byKey(const Key('name-edit-done')));
+      await tester.pumpAndSettle();
+      expect(names.saved, [('me', 'Vee')]);
+      expect(find.byKey(const Key('name-edit-field')), findsNothing);
     });
+
+    for (final dark in [false, true]) {
+      testWidgets('fits at 1.5x text, ${dark ? 'dark' : 'light'}',
+          (tester) async {
+        tester.view
+          ..devicePixelRatio = 3
+          ..physicalSize = const Size(360 * 3, 1800 * 3);
+        addTearDown(tester.view.reset);
+        await _show(tester, _app(_board, textScale: 1.5, dark: dark));
+        expect(tester.takeException(), isNull);
+        expect(find.text('TRACKER · 312 PTS'), findsOneWidget);
+      });
+    }
   });
 
   group('the dog board (round 7)', () {
@@ -210,9 +341,8 @@ void main() {
     testWidgets('Dogs, near you: only the area’s dogs, by name and scans',
         (tester) async {
       final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
-      await tester.pumpWidget(_app(board, areaIds: ['bruno', 'kalu']));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Dogs'));
+      await _show(tester, _app(board, areaIds: ['bruno', 'kalu']));
+      await tester.tap(find.byKey(const Key('board-dogs')));
       await tester.pumpAndSettle();
       // A record holding a List compares the List by identity: check each part.
       final (period, week, ids) = board.dogQueries.single;
@@ -223,12 +353,16 @@ void main() {
       expect(find.text('Moti'), findsNothing);
       expect(find.text('Kalu'), findsNothing); // its week is over
 
-      await tester.tap(find.text('EVERYWHERE'));
+      await tester.tap(find.byKey(const Key('board-scope')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('menu-Everywhere')));
       await tester.pumpAndSettle();
       expect(board.dogQueries.last, (BoardPeriod.week, thisWeek, null));
       expect(find.text('Moti'), findsOneWidget);
 
-      await tester.tap(find.text('ALL TIME'));
+      await tester.tap(find.byKey(const Key('board-period')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('menu-All time')));
       await tester.pumpAndSettle();
       expect(find.text('90 SCANS'), findsOneWidget);
     });
@@ -236,9 +370,8 @@ void main() {
     testWidgets('near you without a location says how to get one',
         (tester) async {
       final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
-      await tester.pumpWidget(_app(board));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Dogs'));
+      await _show(tester, _app(board));
+      await tester.tap(find.byKey(const Key('board-dogs')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Turn on location'), findsOneWidget);
       expect(board.dogQueries, isEmpty);

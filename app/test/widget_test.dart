@@ -18,7 +18,10 @@ import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
+import 'package:pawid/features/board/presentation/you_screen.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
+import 'package:pawid/features/shell/presentation/policy_notice_card.dart'
+    show kPolicyNoticeTitle;
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -300,29 +303,35 @@ void main() {
       await settle(tester);
 
       expect(find.text('ADD DOG'), findsOneWidget);
-      expect(find.text('Our Privacy Policy has changed'), findsNothing);
+      expect(find.byKey(const Key('menu-badge-You')), findsNothing);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(policySeenKey('u1')), '2026-12-05');
     });
 
-    testWidgets('an account from before is told once, over the menu', (
+    testWidgets('an account from before is told once, in Settings', (
       tester,
     ) async {
       await pumpApp(
         tester,
         _app(FakeAuthRepository(initialUser: me), policyDate: '2026-12-05'),
       );
-      expect(find.text('Our Privacy Policy has changed'), findsOneWidget);
+      // G4: no banner over the app, a dot on You and on the gear.
+      expect(find.text(kPolicyNoticeTitle), findsNothing);
+      expect(find.byKey(const Key('menu-badge-You')), findsOneWidget);
 
-      // Nothing is blocked while it shows.
       await tester.tap(find.text('YOU'));
       await settle(tester);
+      expect(find.byType(YouScreen), findsOneWidget);
+      expect(find.byKey(const Key('settings-badge')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
       expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text(kPolicyNoticeTitle), findsOneWidget);
 
       await tester.tap(find.text('OK'));
       await settle(tester);
-      expect(find.text('Our Privacy Policy has changed'), findsNothing);
-      expect(find.text('ADD DOG'), findsOneWidget);
+      expect(find.text(kPolicyNoticeTitle), findsNothing);
+      expect(find.byKey(const Key('menu-badge-You')), findsNothing);
     });
 
     testWidgets('the gate links the terms and the privacy policy', (
@@ -370,6 +379,8 @@ void main() {
     Future<void> openSettings(WidgetTester tester) async {
       await tester.tap(find.text('YOU'));
       await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
       await tester.dragUntilVisible(
         find.text('Grievance contact'),
         find.descendant(
@@ -386,10 +397,13 @@ void main() {
     ) async {
       await pumpApp(tester, _app(FakeAuthRepository(initialUser: me)));
       await openSettings(tester);
+      await tester.tap(find.byKey(const Key('about-photos')));
+      await settle(tester);
       expect(
         find.textContaining(
-          'stays to teach Snoutbook unless you turn that off below, for this '
-          'account on this phone (Privacy Policy, sections 5 and 7).',
+          'stays to teach Snoutbook unless you turn that off in Settings, '
+          'under Scans, for this account on this phone (Privacy Policy, '
+          'sections 5 and 7).',
         ),
         findsOneWidget,
       );
@@ -433,6 +447,8 @@ void main() {
         ),
       );
       await tester.tap(find.text('YOU'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
       await settle(tester);
       await tester.dragUntilVisible(
         find.text('Contact support'),

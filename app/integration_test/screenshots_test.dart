@@ -86,6 +86,11 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
     await shot('05-scan');
 
+    // --- you: the board (round 8) ------------------------------------------
+    go('/you');
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await shot('06-you');
+
     // --- settings + the deletion flow both stores require -----------------
     go('/settings');
     await tester.pumpAndSettle(const Duration(seconds: 2));

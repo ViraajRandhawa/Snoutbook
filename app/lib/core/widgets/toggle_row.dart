@@ -82,7 +82,7 @@ class ToggleRow extends StatelessWidget {
                                 child: Text(
                                   value ? onText : offText,
                                   style: text.bodyMedium?.copyWith(
-                                    color: value ? t.greenInk : t.inkMuted,
+                                    color: value ? t.mintInk : t.inkMuted,
                                     fontWeight: value
                                         ? FontWeight.w600
                                         : FontWeight.w400,

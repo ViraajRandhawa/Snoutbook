@@ -17,12 +17,16 @@ const kPolicyNoticeLines = [
       'turn that off. The switch is in Settings and on the pick screen.',
 ];
 
+/// The row's title (G4).
+const kPolicyNoticeTitle = 'Privacy Policy updated';
+
 /// The one line the small card shows. DRAFT for Vortex, not approved.
 const kPolicyNoticeShort = 'What we keep when you pick a dog, and for how long.';
 
 /// Tells a signed-in person, once, that the Privacy Policy changed (clause
-/// 19.1). Sits above the bottom menu until they tap "OK"; nothing is blocked.
-/// Small, so the Scan page stays usable: tapping it shows what changed.
+/// 19.1). Round 8 (G4): the top row of Settings, with a dot on You and the
+/// gear until they tap "OK"; nothing covers the app. Tapping it shows what
+/// changed.
 class PolicyNoticeCard extends ConsumerStatefulWidget {
   const PolicyNoticeCard({super.key});
 
@@ -42,16 +46,17 @@ class _PolicyNoticeCardState extends ConsumerState<PolicyNoticeCard> {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     final small = text.bodySmall?.copyWith(color: t.inkMuted);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.raised,
-        border: Border(top: BorderSide(color: t.ink, width: 1.5)),
-      ),
-      child: ConstrainedBox(
-        // Large text scrolls rather than covering the screen.
-        constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-        child: SingleChildScrollView(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.m, 22, AppSpace.m, 0),
+      child: DecoratedBox(
+        key: const Key('policy-row'),
+        decoration: BoxDecoration(
+          color: t.raised,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.rule, width: 0.5),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -67,11 +72,18 @@ class _PolicyNoticeCardState extends ConsumerState<PolicyNoticeCard> {
                         AppSpace.m, AppSpace.s, AppSpace.m, 0),
                     child: Row(
                       children: [
+                        Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsets.only(right: AppSpace.s),
+                          decoration: BoxDecoration(
+                              color: t.tomato, shape: BoxShape.circle),
+                        ),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Our Privacy Policy has changed',
+                              Text(kPolicyNoticeTitle,
                                   style: text.titleMedium),
                               Text(kPolicyNoticeShort, style: small),
                             ],

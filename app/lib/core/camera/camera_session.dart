@@ -1,0 +1,503 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../features/shell/presentation/main_shell.dart';
+import '../images/image_pipeline.dart' show normalizeImage;
+import 'camera_gate.dart';
+import 'camera_shot.dart';
+import 'camera_zoom.dart';
+import 'live_dog_detector.dart';
+
+/// Why there is no preview.
+enum CameraProblem {
+  /// The person said no to the camera (or a profile forbids it).
+  denied,
+
+  /// The phone has no camera (an iPad without one, a simulator).
+  noCamera,
+
+  /// The camera wouldn't start (in use by another app, a plugin error).
+  failed,
+}
+
+/// The flash settings the camera cycles through: off → auto → on.
+const List<FlashMode> kFlashCycle = [FlashMode.off, FlashMode.auto, FlashMode.always];
+
+/// Starts and stops of the one physical camera, one at a time: the album's
+/// live tile lets go while the full camera opens over it, and AVFoundation
+/// doesn't like two sessions fighting over a lens.
+abstract final class CameraLock {
+  static Future<void> _tail = Future<void>.value();
+
+  static Future<T> run<T>(Future<T> Function() job) {
+    final result = _tail.then((_) => job());
+    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+}
+
+/// One live camera: the controller, its lenses and zoom, flash, focus, the
+/// live dog chip, and the rules for when it runs. Widgets drive [wanted] (see
+/// [CameraGateBinding]) and draw from it; it never builds anything itself.
+class CameraSession extends ChangeNotifier {
+  CameraSession({
+    this.preset = ResolutionPreset.high,
+    bool detectDogs = true,
+  }) : _detectDogs = detectDogs && LiveDogDetector.supported;
+
+  /// Enough detail for the dog crop (normalizeImage keeps 1280 px) without a
+  /// 4K buffer per streamed frame.
+  final ResolutionPreset preset;
+  final bool _detectDogs;
+
+  CameraController? _controller;
+  CameraZoom? _zoom;
+  CameraProblem? _problem;
+  CameraDescription? _wide;
+  CameraDescription? _ultra;
+  ZoomLens _lens = ZoomLens.wide;
+  FlashMode _flash = FlashMode.off;
+  LiveDogDetector? _detector;
+  bool _dog = false;
+
+  bool _wanted = false;
+  bool _starting = false;
+  bool _disposed = false;
+  bool _applying = false;
+  bool _applyAgain = false;
+  bool _switching = false;
+
+  /// The running controller, or null (starting, stopped, or a [problem]).
+  CameraController? get controller => _switching ? null : _controller;
+
+  /// Null when the lens can't zoom (or won't say).
+  CameraZoom? get zoom => _zoom;
+
+  CameraProblem? get problem => _problem;
+
+  FlashMode get flash => _flash;
+
+  /// The live chip: null when it isn't offered here (Android, tests), so the
+  /// chip is hidden rather than stuck on "No dog yet".
+  bool? get dogInFrame => _detectDogs ? _dog : null;
+
+  bool get ready => controller?.value.isInitialized ?? false;
+
+  /// Whether the camera should run now. Idempotent; call on every change.
+  set wanted(bool value) {
+    _wanted = value;
+    _sync();
+  }
+
+  /// After [problem]: look again (the person may have allowed it in Settings).
+  void retry() {
+    if (_problem == null) return;
+    _problem = null;
+    _notify();
+    _sync();
+  }
+
+  void _sync() {
+    if (_disposed) return;
+    if (_wanted) {
+      if (_controller == null && !_starting && _problem == null) unawaited(_start());
+    } else if (_controller != null) {
+      unawaited(_teardown());
+    }
+  }
+
+  Future<void> _start() async {
+    _starting = true;
+    try {
+      await CameraLock.run(() async {
+        if (!_wanted || _disposed) return;
+        final cameras = await availableCameras();
+        if (cameras.isEmpty) {
+          _problem = CameraProblem.noCamera;
+          return;
+        }
+        final backs = cameras
+            .where((c) => c.lensDirection == CameraLensDirection.back)
+            .toList();
+        final pool = backs.isEmpty ? cameras : backs;
+        _wide = pool.firstWhere(
+          (c) => c.lensType == CameraLensType.wide,
+          orElse: () => pool.first,
+        );
+        // Only where lenses are listed one by one (iPhone): the ultra-wide is
+        // its own camera, reached by pinching below 1x.
+        _ultra = _wide!.lensType == CameraLensType.wide
+            ? backs.where((c) => c.lensType == CameraLensType.ultraWide).firstOrNull
+            : null;
+        final controller = _newController(_wide!);
+        try {
+          await controller.initialize();
+          if (!_wanted || _disposed) {
+            await controller.dispose();
+            return;
+          }
+          _zoom = await _zoomFor(controller, hasUltra: _ultra != null);
+          await _quietly(() => controller.setFlashMode(_flash));
+        } catch (_) {
+          await _quietly(controller.dispose);
+          rethrow;
+        }
+        _controller = controller;
+        _lens = ZoomLens.wide;
+        _problem = null;
+        await _startStream(controller);
+      });
+    } on CameraException catch (e) {
+      _problem = _problemOf(e.code);
+    } catch (_) {
+      _problem = CameraProblem.failed;
+    } finally {
+      _starting = false;
+      _notify();
+      _sync();
+    }
+  }
+
+  CameraController _newController(CameraDescription lens) => CameraController(
+        lens,
+        preset,
+        enableAudio: false,
+        // NV12 on iOS: what Vision takes straight, no conversion.
+        imageFormatGroup: _detectDogs ? ImageFormatGroup.yuv420 : null,
+      );
+
+  static CameraProblem _problemOf(String code) {
+    final c = code.toLowerCase();
+    return c.contains('denied') ||
+            c.contains('permission') ||
+            c.contains('restricted')
+        ? CameraProblem.denied
+        : CameraProblem.failed;
+  }
+
+  static Future<CameraZoom?> _zoomFor(
+    CameraController controller, {
+    required bool hasUltra,
+  }) async {
+    try {
+      final wide = (
+        min: await controller.getMinZoomLevel(),
+        max: await controller.getMaxZoomLevel(),
+      );
+      // The ultra-wide is only ever asked for 1x–2x (0.5x–1x in display
+      // units), which every one of them does.
+      final zoom = CameraZoom(
+        wide: wide,
+        ultraWide: hasUltra ? (min: 1.0, max: 2.0) : null,
+      );
+      return zoom.canZoom ? zoom : null;
+    } catch (_) {
+      return null; // zoom is a nicety: the camera works without it
+    }
+  }
+
+  Future<void> _startStream(CameraController controller) async {
+    if (!_detectDogs || !controller.supportsImageStreaming()) return;
+    final detector = _detector ??= LiveDogDetector(onChanged: (dog) {
+      _dog = dog;
+      _notify();
+    });
+    detector.resume();
+    await _quietly(() => controller.startImageStream(detector.onFrame));
+  }
+
+  Future<void> _teardown() async {
+    final controller = _controller;
+    if (controller == null) return;
+    _controller = null;
+    _zoom = null;
+    _detector?.pause();
+    _dog = false;
+    _notify();
+    // Let the frame that drops the preview go out before the texture does.
+    if (SchedulerBinding.instance.hasScheduledFrame) {
+      await SchedulerBinding.instance.endOfFrame;
+    }
+    await CameraLock.run(() async {
+      if (controller.value.isStreamingImages) {
+        await _quietly(controller.stopImageStream);
+      }
+      await _quietly(controller.dispose);
+    });
+    _sync();
+  }
+
+  // ---- Zoom ----------------------------------------------------------------
+
+  void pinchStart() => _zoom?.startPinch();
+
+  void pinch(double scale) {
+    if (_zoom?.pinch(scale) ?? false) _zoomChanged();
+  }
+
+  void selectZoom(double preset) {
+    if (_zoom?.select(preset) ?? false) _zoomChanged();
+  }
+
+  /// Double tap: 1x ⇄ 2x.
+  void toggleZoom() {
+    if (_zoom?.toggle() ?? false) _zoomChanged();
+  }
+
+  void _zoomChanged() {
+    _notify();
+    unawaited(_applyZoom());
+  }
+
+  /// Sends the zoom to the camera, latest value wins: while one call is out,
+  /// later pinch steps only mark that another is due.
+  Future<void> _applyZoom() async {
+    if (_applying) {
+      _applyAgain = true;
+      return;
+    }
+    _applying = true;
+    try {
+      do {
+        _applyAgain = false;
+        final zoom = _zoom;
+        final controller = _controller;
+        if (zoom == null || controller == null || _disposed) break;
+        if (zoom.lens != _lens) {
+          final lens = zoom.lens == ZoomLens.ultraWide ? _ultra : _wide;
+          if (lens == null) break;
+          await _switchLens(controller, lens);
+          if (_controller != controller) break;
+          _lens = zoom.lens;
+        }
+        await _quietly(() => controller.setZoomLevel(zoom.factor));
+      } while (_applyAgain);
+    } finally {
+      _applying = false;
+    }
+  }
+
+  Future<void> _switchLens(
+    CameraController controller,
+    CameraDescription lens,
+  ) async {
+    _switching = true;
+    _notify();
+    try {
+      if (controller.value.isStreamingImages) {
+        await _quietly(controller.stopImageStream);
+      }
+      await CameraLock.run(() => controller.setDescription(lens));
+      await _quietly(() => controller.setFlashMode(_flash));
+      await _startStream(controller);
+    } catch (_) {
+      // The lens wouldn't switch: stay where we are.
+    } finally {
+      _switching = false;
+      _notify();
+    }
+  }
+
+  // ---- Focus, flash, shutter -----------------------------------------------
+
+  /// Tap to focus and expose at [point], fractions of the preview as shown
+  /// (top-left origin; see [previewPoint]).
+  Future<void> focus(Offset point) async {
+    final controller = _ready;
+    if (controller == null) return;
+    final p = Offset(point.dx.clamp(0.0, 1.0), point.dy.clamp(0.0, 1.0));
+    if (controller.value.focusPointSupported) {
+      await _quietly(() => controller.setFocusPoint(p));
+    }
+    if (controller.value.exposurePointSupported) {
+      await _quietly(() => controller.setExposurePoint(p));
+    }
+  }
+
+  CameraController? get _ready =>
+      (_controller?.value.isInitialized ?? false) && !_switching ? _controller : null;
+
+  /// off → auto → on → off. In memory only: every camera opens with it off.
+  Future<void> cycleFlash() async {
+    _flash = kFlashCycle[(kFlashCycle.indexOf(_flash) + 1) % kFlashCycle.length];
+    _notify();
+    final controller = _ready;
+    if (controller != null) {
+      await _quietly(() => controller.setFlashMode(_flash));
+    }
+  }
+
+  /// Takes a photo and prepares it (ADR-0014) off the UI isolate. Null when
+  /// there is no camera, a photo is already being taken, or it failed.
+  Future<CameraShot?> capture() async {
+    final controller = _ready;
+    if (controller == null || controller.value.isTakingPicture) return null;
+    final takenAt = DateTime.now();
+    try {
+      final file = await controller.takePicture();
+      final raw = await file.readAsBytes();
+      // The same pipeline as every other photo, so a scan's embedding is
+      // comparable to a registration's (BUG-005 follow-up).
+      final Uint8List bytes = await compute(normalizeImage, raw);
+      return CameraShot(bytes: bytes, source: ShotSource.camera, takenAt: takenAt);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _wanted = false;
+    _detector?.dispose();
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) {
+      unawaited(CameraLock.run(() async {
+        if (controller.value.isStreamingImages) {
+          await _quietly(controller.stopImageStream);
+        }
+        await _quietly(controller.dispose);
+      }));
+    }
+    super.dispose();
+  }
+}
+
+Future<void> _quietly(Future<void> Function() job) async {
+  try {
+    await job();
+  } catch (_) {
+    // A camera nicety (flash, zoom, focus, stream) that failed is not a failure.
+  }
+}
+
+/// Where a tap at [tap] in a [box] lands on a preview of [preview] size drawn
+/// with BoxFit.cover and centred: fractions of the preview, top-left origin,
+/// what `setFocusPoint` takes. [preview] is the size as drawn (portrait on a
+/// portrait phone).
+Offset previewPoint({
+  required Size box,
+  required Size preview,
+  required Offset tap,
+}) {
+  if (preview.isEmpty || box.isEmpty) {
+    return const Offset(0.5, 0.5);
+  }
+  final scale = math.max(box.width / preview.width, box.height / preview.height);
+  final drawn = Size(preview.width * scale, preview.height * scale);
+  final dx = (box.width - drawn.width) / 2;
+  final dy = (box.height - drawn.height) / 2;
+  return Offset(
+    ((tap.dx - dx) / drawn.width).clamp(0.0, 1.0),
+    ((tap.dy - dy) / drawn.height).clamp(0.0, 1.0),
+  );
+}
+
+/// Wires a [CameraSession] to where it lives: it runs only while its tab (if
+/// it is in the tab shell) is showing, the app is in the foreground, and no
+/// page is pushed over it. Anything else releases the camera, so the
+/// camera-in-use dot goes off.
+mixin CameraGateBinding<T extends StatefulWidget>
+    on State<T>, WidgetsBindingObserver {
+  CameraSession get session;
+
+  /// The shell tab this camera belongs to, or null for "any" (a full-screen
+  /// page outside the shell).
+  int? get shellTab => null;
+
+  final CameraGate _gate = CameraGate();
+  List<Animation<double>> _covers = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tab = ShellTabScope.maybeIndexOf(context);
+    final mine = shellTab;
+    _gate.tabActive = tab == null || mine == null || tab == mine;
+
+    // Covered when a page goes over this one: on the root navigator over the
+    // whole shell (the shell's cover), or on this route's own navigator (a
+    // tab's pushed page, a scan result).
+    final covers = [
+      ShellTabScope.coverOf(context),
+      ModalRoute.of(context)?.secondaryAnimation,
+    ].whereType<Animation<double>>().toList();
+    if (!_sameCovers(covers)) {
+      for (final c in _covers) {
+        c.removeListener(_onCover);
+      }
+      _covers = covers;
+      for (final c in _covers) {
+        c.addListener(_onCover);
+      }
+    }
+    _gate.coveredByRoute = _coveredNow;
+    session.wanted = _gate.wanted;
+  }
+
+  bool _sameCovers(List<Animation<double>> next) =>
+      next.length == _covers.length &&
+      [for (var i = 0; i < next.length; i++) identical(next[i], _covers[i])]
+          .every((same) => same);
+
+  bool get _coveredNow => _covers.any((c) => c.value > 0);
+
+  /// About to push a page that needs the camera itself (the album's live
+  /// tile opening the full camera): let go now, before the new page's camera
+  /// starts, rather than when the push animation begins. Released as if
+  /// covered, so the uncover brings it back.
+  void releaseForCover() {
+    _gate.coveredByRoute = true;
+    session.wanted = _gate.wanted;
+  }
+
+  /// After a push that might never have happened: read the covers again.
+  void resyncCover() {
+    if (!mounted) return;
+    _gate.coveredByRoute = _coveredNow;
+    session.wanted = _gate.wanted;
+  }
+
+  void _onCover() {
+    final covered = _coveredNow;
+    if (covered == _gate.coveredByRoute) return;
+    _gate.coveredByRoute = covered;
+    session.wanted = _gate.wanted;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _gate.appResumed) return;
+    _gate.appResumed = resumed;
+    // The permission may have been switched on in Settings: look again.
+    if (resumed) session.retry();
+    session.wanted = _gate.wanted;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    for (final c in _covers) {
+      c.removeListener(_onCover);
+    }
+    super.dispose();
+  }
+}

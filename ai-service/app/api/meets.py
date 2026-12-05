@@ -174,8 +174,9 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
 async def refresh_my_name(
     board: BoardDep, uid: AuthedUid, body: BoardMeRequest | None = None
 ) -> BoardMeResponse:
-    """Copy the caller's current display name onto the board (after a rename).
-    Since round 7 everyone shows by name (ADR-0044): an old build's ``showName``
-    is accepted and ignored, and the answer is always ``showName: true``."""
+    """Copy the caller's current display name onto the board (after a rename,
+    and after the app's launch name check, R12). Nobody can hide: an old
+    build's ``showName`` is accepted and ignored, and the answer is always
+    ``showName: true``."""
     board.refresh_name(uid)
     return BoardMeResponse(showName=True)
