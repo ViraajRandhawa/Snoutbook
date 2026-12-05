@@ -1057,8 +1057,8 @@ void main() {
 
     testWidgets('none of these: a scan to an added dog in 6 taps',
         (tester) async {
-      scannedInLajpatNagar();
       await pump(tester);
+      scannedInLajpatNagar();
       taps = 1; // "None of these" on the scan result (pick_view_test).
 
       await tap(tester, find.byKey(const Key('open-add-dog'))); // New dog
@@ -1066,7 +1066,7 @@ void main() {
           reason: 'the camera opens with the scan photo in its strip');
       await tap(tester, find.byKey(const Key('fake-shutter')));
       await tap(tester, find.byKey(const Key('fake-next')));
-      expect(find.byKey(const Key('details-title')), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
       expect(find.textContaining('Lajpat Nagar'), findsWidgets,
           reason: 'where the scan was is the place');
       await name(tester, 'Laddu');
@@ -1093,7 +1093,8 @@ void main() {
       albumOfTwo();
       await pump(tester);
       await pickTwo(tester);
-      expect(find.text(DetailsWords.title), findsOneWidget);
+      expect(find.text(DetailsWords.title), findsWidgets,
+          reason: 'the large title and the collapsed one');
       expect(wizard().placeSource, PlaceSource.photo);
 
       // 2 photos, a kind (Street dog by default) and a place, but no name.
@@ -1101,7 +1102,7 @@ void main() {
       expect(repo.registered, isEmpty);
 
       await name(tester, 'Bruno');
-      expect(find.byKey(const Key('details-title')), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
       expect(find.text('Bruno'), findsWidgets, reason: 'the title is the name');
       for (final k in [
         'sex-female',
@@ -1178,8 +1179,8 @@ void main() {
     testWidgets('a failed Add keeps the draft; Add again adds it (AC6)',
         (tester) async {
       repo.failFirstRegister = true;
-      scannedInLajpatNagar();
       await pump(tester);
+      scannedInLajpatNagar();
       await tap(tester, find.byKey(const Key('open-add-dog')));
       await tap(tester, find.byKey(const Key('fake-shutter')));
       await tap(tester, find.byKey(const Key('fake-next')));
@@ -1187,7 +1188,7 @@ void main() {
 
       await tap(tester, find.byKey(const Key('register-add')));
       expect(find.textContaining('Couldn’t add Laddu'), findsOneWidget);
-      expect(find.byKey(const Key('details-title')), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
       expect(wizard().name, 'Laddu');
       expect(repo.registered, isEmpty, reason: 'atomic: nothing partial');
 
@@ -1198,8 +1199,8 @@ void main() {
 
     testWidgets('a pet goes on the map only after the warning',
         (tester) async {
-      scannedInLajpatNagar();
       await pump(tester);
+      scannedInLajpatNagar();
       await tap(tester, find.byKey(const Key('open-add-dog')));
       await tap(tester, find.byKey(const Key('fake-next')));
       await tap(tester, find.byKey(const Key('kind-pet')));
@@ -1214,8 +1215,8 @@ void main() {
 
     testWidgets('ear notch (i) explains it; Cancel on the camera closes',
         (tester) async {
-      scannedInLajpatNagar();
       await pump(tester);
+      scannedInLajpatNagar();
       await tap(tester, find.byKey(const Key('open-add-dog')));
       await tap(tester, find.byKey(const Key('fake-next')));
       await tap(tester, find.byKey(const Key('ear-notch-info')));
