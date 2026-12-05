@@ -353,6 +353,15 @@ service cloud.firestore {
         // A photo removed in the wizard, or a wizard left: the sender deletes
         // their own draft. A photo no longer a draft is not touched by this.
         allow delete: if signedIn() && isOwnDraft();
+
+        // Register also deletes the drafts of photos removed or replaced
+        // whose own delete may not have landed (bad Wi-Fi), so none is left
+        // under the dog once it is public. One that did land is nothing to
+        // delete: allowed, only for the dog's own registrant, so the batch
+        // does not fail on it.
+        allow delete: if signedIn()
+                      && resource == null
+                      && getAfter(dogDoc()).data.registeredBy == request.auth.uid;
       }
 
       // --- Comments (dogs/{dogId}/comments/{commentId}, F-016, ADR-0021) -

@@ -74,6 +74,7 @@ class DogDraft {
     this.keyFrame,
     this.photoFrames = const [],
     this.uploadedPhotoIds = const [],
+    this.strayDraftIds = const [],
   });
 
   final DogDetails details;
@@ -86,8 +87,14 @@ class DogDraft {
   String? uploadedIdOf(int i) =>
       i < uploadedPhotoIds.length ? uploadedPhotoIds[i] : null;
 
-  /// This draft with [ids] as its [uploadedPhotoIds].
-  DogDraft withUploaded(List<String?> ids) => DogDraft(
+  /// Draft photo ids sent under [dogId] that are none of its photos (removed
+  /// or replaced in the wizard, their delete maybe lost): Register deletes
+  /// them in the dog's batch, so no draft is left under a public dog.
+  final List<String> strayDraftIds;
+
+  /// This draft with [ids] as its [uploadedPhotoIds], and [strays] as its
+  /// [strayDraftIds] when given.
+  DogDraft withUploaded(List<String?> ids, {List<String>? strays}) => DogDraft(
         details: details,
         bodyPhotos: bodyPhotos,
         geohash: geohash,
@@ -97,6 +104,7 @@ class DogDraft {
         keyFrame: keyFrame,
         photoFrames: photoFrames,
         uploadedPhotoIds: ids,
+        strayDraftIds: strays ?? strayDraftIds,
       );
 
   /// The id the dog will be saved under, made on the phone when the wizard
@@ -413,6 +421,12 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
       });
       inBatch++;
     }
+    // Drafts of photos removed in the wizard whose delete may not have
+    // landed: gone with the dog's publication, never visible under it. One
+    // already deleted is no failure (firestore.rules).
+    for (final id in draft.strayDraftIds) {
+      batch.delete(dogRef.collection('photos').doc(id));
+    }
     // The first photo rides with the dog, so a registered dog always has one.
     final firstFresh = fresh.isNotEmpty && fresh.first == 0;
     if (firstFresh) {
@@ -450,9 +464,13 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     } on FirebaseException catch (e) {
       // A draft gone from the server (the upkeep job deletes drafts after a
       // day, ADR-0045): nothing of this batch was written, so write every
-      // photo here instead.
+      // photo here instead, and delete the drafts that are left.
       if (e.code != 'not-found' || draft.uploadedPhotoIds.isEmpty) rethrow;
-      return registerDog(draft.withUploaded(const []),
+      return registerDog(
+          draft.withUploaded(const [], strays: [
+            ...draft.strayDraftIds,
+            ...draft.uploadedPhotoIds.whereType<String>(),
+          ]),
           registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
     }
     var saved = inBatch;
@@ -530,9 +548,7 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
         .snapshots()
         .map((snap) => [
               for (final doc in snap.docs)
-                // A draft (ADR-0045) under a registered dog is a leftover
-                // the upkeep job deletes; never one of its photos.
-                if (doc.data()['draft'] != true) DogPhotoDoc.fromDoc(doc),
+                if (isDogPhoto(doc.data())) DogPhotoDoc.fromDoc(doc),
             ]);
   }
 
@@ -729,6 +745,12 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
           .doc(photoId)
           .update({'crop': frame.toCrop()});
 }
+
+/// Whether a photo doc is one of its dog's photos. A draft (ADR-0045) under a
+/// registered dog is a leftover (Register deletes the ones it knows of, the
+/// upkeep job the rest after a day), never one of its photos: every reader
+/// of `dogs/{id}/photos` goes through this.
+bool isDogPhoto(Map<String, dynamic> data) => data['draft'] != true;
 
 Uint8List? _heroFor(({Uint8List photo, KeyFrame frame}) job) =>
     makeThumbnail(job.photo, frame: job.frame);

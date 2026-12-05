@@ -65,7 +65,8 @@ class RegisterController extends AsyncNotifier<void> {
       // phone is at this moment (round 3: people register dogs they are not
       // standing next to).
       final id = await dogs.registerDog(
-        draft.withUploaded(uploaded),
+        draft.withUploaded(uploaded,
+            strays: draftId == null ? const [] : uploads.strays(draftId, uploaded)),
         registeredBy: user.uid,
         onPhotoSaved: (saved, total) =>
             progress.set((saved: saved, total: total)),

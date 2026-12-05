@@ -1377,6 +1377,36 @@ async function main() {
   await expectDenied('a published photo is not a draft: the draft delete refuses bob', () =>
     deleteDoc(draft(bob, 'early-dog', 'e2'))
   );
+  // A removed photo whose delete never landed (bad Wi-Fi): Register deletes
+  // it in the dog's batch, and a stray whose delete did land is no failure.
+  await setDoc(draft(alice, 'stray-dog', 'keep'), draftPhoto('alice'));
+  await setDoc(draft(alice, 'stray-dog', 'removed'), draftPhoto('alice'));
+  await expectDenied("a stranger can't delete a photo that isn't there under someone's dog", () =>
+    deleteDoc(draft(bob, 'dog-alice', 'nothing'))
+  );
+  await expectDenied('nothing to delete under a dog nobody registered', () =>
+    deleteDoc(draft(alice, 'no-such-dog', 'nothing'))
+  );
+  await expectDenied("register can't delete strays under someone else's id", () => {
+    const b = writeBatch(bob);
+    b.set(doc(bob, 'dogs', 'stray-dog'), validDog('bob'));
+    b.delete(draft(bob, 'stray-dog', 'removed'));
+    return b.commit();
+  });
+  await expectAllowed('register batch deletes a stray draft and one already gone', () => {
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'dogs', 'stray-dog'), { ...validDog('alice'), primaryPhotoId: 'keep' });
+    b.update(draft(alice, 'stray-dog', 'keep'), { draft: deleteField() });
+    b.delete(draft(alice, 'stray-dog', 'removed'));
+    b.delete(draft(alice, 'stray-dog', 'never-landed'));
+    return b.commit();
+  });
+  await expectAllowed('the stray is gone once the dog is public', () =>
+    getDoc(draft(anon, 'stray-dog', 'removed')).then((s) => {
+      if (s.exists()) throw new Error('the stray is still there');
+    })
+  );
+
   await expectAllowed('register batch mixing a draft and a photo written then', () => {
     const b = writeBatch(alice);
     return setDoc(draft(alice, 'early-dog-2', 'm2'), draftPhoto('alice')).then(() => {

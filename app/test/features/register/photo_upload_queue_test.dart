@@ -9,6 +9,9 @@ import 'package:pawid/features/register/application/photo_upload_queue.dart';
 class _Store implements DraftPhotoStore {
   final calls = <({String photoId, Completer<void> reply})>[];
   final deleted = <String>[];
+
+  /// While set, every delete fails (bad Wi-Fi), as if it never landed.
+  Object? deleteError;
   bool dogThere = false;
   Object? existsError;
   var _n = 0;
@@ -25,8 +28,10 @@ class _Store implements DraftPhotoStore {
   }
 
   @override
-  Future<void> deleteDraftPhoto(String dogId, String photoId) async =>
-      deleted.add('$dogId/$photoId');
+  Future<void> deleteDraftPhoto(String dogId, String photoId) async {
+    if (deleteError != null) throw deleteError!;
+    deleted.add('$dogId/$photoId');
+  }
 
   @override
   Future<bool> dogExists(String dogId) async {
@@ -143,6 +148,69 @@ void main() {
     expect(pauses, [1]); // the pause for the first failure
     expect(q.statusOf(a), PhotoUploadStatus.retrying);
     expect(store.calls, hasLength(1)); // waiting it out
+  });
+
+  test('a removed photo whose delete was lost is a stray Register deletes',
+      () async {
+    store.deleteError = StateError('unavailable');
+    final a = _photo(1), b = _photo(2), c = _photo(3);
+    queue
+      ..start('dog', a, uploadedBy: 'me')
+      ..start('dog', b, uploadedBy: 'me')
+      ..start('dog', c, uploadedBy: 'me');
+    store
+      ..ok(0)
+      ..ok(1)
+      ..ok(2);
+    await _settle();
+    queue.remove('dog', a);
+    await _settle();
+    expect(store.deleted, isEmpty);
+    final kept = await queue.settle('dog', [b, c]);
+    expect(kept, ['p2', 'p3']);
+    expect(queue.strays('dog', kept), ['p1']);
+    queue.registered('dog');
+    expect(queue.strays('dog', const []), isEmpty);
+  });
+
+  test('a removed photo whose delete landed is no stray', () async {
+    final a = _photo(1), b = _photo(2);
+    queue
+      ..start('dog', a, uploadedBy: 'me')
+      ..start('dog', b, uploadedBy: 'me');
+    store
+      ..ok(0)
+      ..ok(1);
+    await _settle();
+    queue.remove('dog', a);
+    await _settle();
+    expect(store.deleted, ['dog/p1']);
+    expect(queue.strays('dog', await queue.settle('dog', [b])), isEmpty);
+  });
+
+  test('a photo that gave up is a stray too: Register writes it anew',
+      () async {
+    final a = _photo(1);
+    queue.start('dog', a, uploadedBy: 'me');
+    final settling = queue.settle('dog', [a]);
+    store.refuse();
+    final kept = await settling;
+    expect(kept, [null]);
+    expect(queue.strays('dog', kept), ['p1']);
+  });
+
+  test('strays are per dog, and leaving forgets them', () async {
+    store.deleteError = StateError('unavailable');
+    final a = _photo(1);
+    queue.start('one', a, uploadedBy: 'me');
+    store.ok();
+    await _settle();
+    queue.remove('one', a);
+    await _settle();
+    expect(queue.strays('two', const []), isEmpty);
+    expect(queue.strays('one', const []), ['p1']);
+    await queue.discardDraft('one');
+    expect(queue.strays('one', const []), isEmpty);
   });
 
   test('after maxAttempts it gives up: Register writes that photo', () async {

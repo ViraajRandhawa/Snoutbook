@@ -72,6 +72,11 @@ class PhotoUploadQueue {
 
   final Map<String, Map<Uint8List, _Upload>> _drafts = {};
 
+  /// Every draft photo id written at least once under each dog id, removed
+  /// photos included, until its delete is confirmed: what Register must not
+  /// leave behind (see [strays]).
+  final Map<String, Set<String>> _sent = {};
+
   /// Dog ids a Register has been tried for: maybe saved, so a leave checks
   /// before it deletes.
   final Set<String> _submitted = {};
@@ -115,7 +120,7 @@ class PhotoUploadQueue {
   Future<void> _attempt(_Upload u) async {
     if (u.gone || _disposed) return;
     u.retry = null;
-    u.attempts++;
+    if (u.attempts++ == 0) _sent.putIfAbsent(u.dogId, () => {}).add(u.photoId);
     u.status = PhotoUploadStatus.uploading;
     _notify();
     try {
@@ -154,7 +159,10 @@ class PhotoUploadQueue {
     // still on its way lands after it. A photo never tried has nothing to
     // delete.
     if (u.attempts > 0) {
-      _store!.deleteDraftPhoto(u.dogId, u.photoId).catchError((Object _) {});
+      unawaited(_store!
+          .deleteDraftPhoto(u.dogId, u.photoId)
+          .then((_) => _sent[u.dogId]?.remove(u.photoId))
+          .catchError((Object _) => false));
     }
   }
 
@@ -163,6 +171,7 @@ class PhotoUploadQueue {
   /// reply was lost), so it asks first and deletes only when there is no
   /// dog; if it can't tell, it leaves them to the upkeep job.
   Future<void> discardDraft(String dogId) async {
+    _sent.remove(dogId); // what is not deleted here, the upkeep job is
     final draft = _drafts.remove(dogId);
     if (draft == null || draft.isEmpty) return;
     for (final u in draft.values) {
@@ -221,11 +230,22 @@ class PhotoUploadQueue {
     ];
   }
 
+  /// Draft photo ids under [dogId] that are not in [kept] (what [settle]
+  /// returned) and whose delete is not confirmed: photos removed or replaced
+  /// while their delete was lost or still queued, and failed ones. Register
+  /// deletes them in the dog's batch, so no draft is left under a public dog
+  /// (General's review of #65). Sorted, for the tests.
+  List<String> strays(String dogId, List<String?> kept) {
+    final keep = kept.whereType<String>().toSet();
+    return [...?_sent[dogId]?.where((id) => !keep.contains(id))]..sort();
+  }
+
   /// [dogId] is registered: its photos are the dog's now, so they are
   /// forgotten, never deleted. A photo that failed never reached the server
   /// (Firestore reports only a refused write) and was written by Register.
   void registered(String dogId) {
     _submitted.remove(dogId);
+    _sent.remove(dogId);
     final draft = _drafts.remove(dogId);
     if (draft == null) return;
     for (final u in draft.values) {

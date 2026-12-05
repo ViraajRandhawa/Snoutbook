@@ -87,7 +87,35 @@ class _UploadingDogRepository extends _FakeDogRepository
 
   /// While set, every draft write waits for it.
   Completer<void>? hold;
+
+  /// Bad Wi-Fi: every draft delete fails and the draft stays.
+  bool loseDeletes = false;
+
+  /// "Firestore": `dogId/photoId` -> photo doc, drafts and photos alike.
+  final Map<String, Map<String, dynamic>> photoDocs = {};
   var _n = 0;
+
+  /// What the dog's profile lists, through the app's own filter.
+  List<String> profilePhotos(String dogId) => [
+        for (final e in photoDocs.entries)
+          if (e.key.startsWith('$dogId/') && isDogPhoto(e.value))
+            e.key.substring(dogId.length + 1),
+      ];
+
+  @override
+  Future<String> registerDog(DogDraft draft,
+      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+    final id = await super.registerDog(draft,
+        registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+    // The batch: drafts made the dog's photos, strays deleted.
+    for (final p in draft.uploadedPhotoIds.whereType<String>()) {
+      photoDocs['$id/$p']?.remove('draft');
+    }
+    for (final p in draft.strayDraftIds) {
+      photoDocs.remove('$id/$p');
+    }
+    return id;
+  }
 
   @override
   String newDraftPhotoId(String dogId) => 'draft-${++_n}';
@@ -97,11 +125,15 @@ class _UploadingDogRepository extends _FakeDogRepository
       {required String uploadedBy}) async {
     if (hold != null) await hold!.future;
     sent.add('$dogId/$photoId');
+    photoDocs['$dogId/$photoId'] = {'type': 'body', 'draft': true};
   }
 
   @override
-  Future<void> deleteDraftPhoto(String dogId, String photoId) async =>
-      deleted.add('$dogId/$photoId');
+  Future<void> deleteDraftPhoto(String dogId, String photoId) async {
+    if (loseDeletes) throw Exception('unavailable');
+    deleted.add('$dogId/$photoId');
+    photoDocs.remove('$dogId/$photoId');
+  }
 
   @override
   Future<bool> dogExists(String dogId) async => saved.contains(dogId);
@@ -639,6 +671,33 @@ void main() {
       expect(repo.deleted, ['$id/draft-1']);
       await container.read(registerControllerProvider.notifier).submit(fofo());
       expect(repo.registered.single.uploadedPhotoIds, ['draft-2']);
+    });
+
+    test('a removed photo whose delete failed offline never shows on the '
+        'profile: Register deletes it', () async {
+      repo.loseDeletes = true;
+      wizard()
+        ..addBodyPhoto(_fakePhoto(1))
+        ..addBodyPhoto(_fakePhoto(2));
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      wizard().removeBodyPhoto(0);
+      await idle();
+      expect(repo.deleted, isEmpty);
+      expect(repo.photoDocs.keys, contains('$id/draft-1'));
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      final draft = repo.registered.single;
+      expect(draft.uploadedPhotoIds, ['draft-2']);
+      expect(draft.strayDraftIds, ['draft-1']);
+      expect(repo.photoDocs.keys, ['$id/draft-2']);
+      expect(repo.profilePhotos(id), ['draft-2']);
+    });
+
+    test('a draft left under a registered dog is never one of its photos',
+        () {
+      expect(isDogPhoto({'type': 'body', 'draft': true}), isFalse);
+      expect(isDogPhoto({'type': 'body'}), isTrue);
+      expect(isDogPhoto({'type': 'body', 'draft': false}), isTrue);
     });
 
     test('leaving the wizard without registering deletes its photos',
