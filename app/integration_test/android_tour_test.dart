@@ -133,6 +133,9 @@ class _Dogs implements DogRepository {
 }
 
 class _Pins implements MapPinRepository {
+  _Pins({this.fails = false});
+
+  final bool fails;
   final _pins = [
     for (final d in _dogs)
       MapPin(
@@ -147,8 +150,10 @@ class _Pins implements MapPinRepository {
   ];
 
   @override
-  Future<List<MapPin>> pinsIn(String prefix) async =>
-      [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
+  Future<List<MapPin>> pinsIn(String prefix) async {
+    if (fails) throw Exception('tour: no network');
+    return [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
+  }
   @override
   Stream<MapPin?> watchPin(String dogId) =>
       Stream.value(_pins.where((p) => p.dogId == dogId).firstOrNull);
@@ -175,13 +180,18 @@ class _Age implements AgeConfirmationRepository {
   Future<void> confirm(String uid) async {}
 }
 
-Widget _app({AppUser? user, bool adult = true, String? policyDate}) => ProviderScope(
+Widget _app(
+        {AppUser? user,
+        bool adult = true,
+        String? policyDate,
+        bool pinsFail = false}) =>
+    ProviderScope(
       key: UniqueKey(),
       overrides: [
         authRepositoryProvider
             .overrideWithValue(FakeAuthRepository(initialUser: user)),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
-        mapPinRepositoryProvider.overrideWithValue(_Pins()),
+        mapPinRepositoryProvider.overrideWithValue(_Pins(fails: pinsFail)),
         userRepositoryProvider.overrideWithValue(_Users()),
         ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
         if (policyDate != null)
@@ -379,6 +389,14 @@ void main() {
     await wait(3000);
     expect(find.byType(MapScreen), findsOneWidget,
         reason: 'the Near you tab did not open on the map');
+
+    // The dogs fail to load: the strip says so and the map stays.
+    await tester.pumpWidget(_app(user: _me, pinsFail: true));
+    await wait(3000);
+    router().go('/map');
+    await shot('06c-map-load-failed', settle: 8000);
+    await tester.pumpWidget(_app(user: _me));
+    await wait(3000);
 
     router().go('/my-dogs');
     await wait(1500);
