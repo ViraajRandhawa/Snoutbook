@@ -48,7 +48,6 @@ import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/map/presentation/map_share.dart';
-import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
@@ -519,24 +518,14 @@ void main() {
     await shot('16-dark-dog-profile', settle: 4000);
     await night(false);
 
-    // Pick the dog (ADR-0038), past its first-time note.
-    await const PickNoteSeen(CacheNoteMark()).save(_me.uid);
+    // Pick the dog (ADR-0038): a tap on a dog is the pick (round 8). "New
+    // dog" opens Add dog, which this harness has no route for.
     Finder option(String name) => find.byWidgetPredicate((w) =>
         w is Semantics && (w.properties.label ?? '').startsWith(name));
     await tester.pumpWidget(_pick());
     await shot('17-pick', settle: 3000);
     await tester.tap(option('Laddu'));
-    await shot('18-pick-chosen');
-    await tester.tap(find.textContaining('It’s Laddu'));
     await shot('19-pick-reveal', settle: 3000);
-    await tester.pumpWidget(_pick());
-    await wait(1500);
-    await tester.ensureVisible(option('None of these'));
-    await wait(500);
-    await tester.tap(option('None of these'));
-    await wait(500);
-    await tester.tap(find.textContaining('It’s none of these'));
-    await shot('20-pick-none', settle: 3000);
     await tester.pumpWidget(_pick(page: const AskPlaceScreen()));
     await shot('21-ask-place', settle: 8000);
     await tester.pumpWidget(_pick(dark: true));

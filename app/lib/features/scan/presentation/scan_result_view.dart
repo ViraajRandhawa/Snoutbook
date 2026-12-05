@@ -9,12 +9,17 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/points_pop.dart';
+import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
@@ -24,12 +29,11 @@ import '../../auth/application/auth_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
-import '../application/pick_note_seen.dart';
+import '../../shell/presentation/name_sheet.dart';
 import '../application/area_round.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
-import 'training_choice_switch.dart';
 
 part 'pick_view.dart';
 

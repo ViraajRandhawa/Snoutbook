@@ -1,9 +1,14 @@
 part of 'scan_result_view.dart';
 
-/// "Which dog is this?" (ADR-0038, round 7): the dogs that live around the
-/// scan, nearest first, and "None of these". Picking one shows what other
-/// people did with that dog this week; picking none starts Add dog with this
-/// photo. Nothing the AI computes is shown ([kAiMatching] is off).
+/// "Which dog?" (ADR-0038; round 8, spec 3.2): the dogs that live around the
+/// scan, nearest first, and "New dog". A tap on a dog is the pick: it is saved
+/// and revealed with its points, and "Not {name}?" takes it back for ten
+/// minutes. "New dog" starts Add dog with this photo. Nothing the AI computes
+/// is shown unless [kAiMatching] is on. What a pick keeps is told in Settings,
+/// under About > Scans (Vortex, 2026-12-05), not on the pick.
+///
+/// The pick and its reveal are one route that swaps state (G2): the reveal's
+/// photo grows into place instead of flying across routes.
 class _PickView extends ConsumerStatefulWidget {
   const _PickView({
     super.key,
@@ -33,20 +38,25 @@ class _PickView extends ConsumerStatefulWidget {
 /// The vaguest fix a new dog's pin may start at (as on the map's "here").
 const _finePlaceMetres = 100.0;
 
-/// How long "None of these" waits for the server before going on.
+/// How long "New dog" waits for the server before going on.
 const _noneTimeout = Duration(seconds: 8);
 
-/// How long a saved pick waits for its meet and the tally before the reveal.
+/// How long a saved pick waits for its meet before the reveal.
 const kMeetTimeout = Duration(seconds: 10);
+
+/// "Not {name}?" takes a pick back on the server (`POST /v1/meets/undo`):
+/// true when it was taken back. Tests swap it.
+final undoPickProvider = Provider<Future<bool> Function(String scanId)>(
+    (ref) => ref.watch(aiClientProvider).undoPick);
 
 class _PickViewState extends ConsumerState<_PickView> {
   static const _none = -1;
 
-  /// The option tapped: an index, [_none], or null.
-  int? _selected;
+  /// The dog being saved, while it is: its tile shows a spinner.
+  String? _saving;
   bool _busy = false;
 
-  /// Why the last try was not saved, as shown above the button.
+  /// Why the last try did not work, in red pencil.
   String? _problem;
 
   /// The round as offered now: a dog that is gone drops out of it.
@@ -64,44 +74,49 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The receipt the pick was saved under.
   String? _scanId;
 
-  /// The pick was saved on an earlier try, with the photo allowed to teach.
-  bool _taughtBefore = false;
+  /// The same pick was saved on an earlier try: its points were counted then.
+  bool _savedBefore = false;
+
+  /// The meet's answer came back (with points or without).
+  bool _met = false;
   MeetSlip? _meet;
-  PickTally? _tally;
-  PickStreak? _streak;
-  DogWeek? _week;
 
   List<Dog> get _options => _round.options;
 
-  /// Whether a pick here can be kept at all, before the ticket is in.
-  bool get _canKeep =>
-      _round.offer.ticket != null || _round.ticketLater != null;
-
-  Future<void> _confirm() async {
-    final selected = _selected;
-    if (selected == null || _busy) return;
-    if (selected == _none) return _confirmNone();
+  /// Signed in, a real name first (R12); then saved, counted and revealed.
+  Future<void> _pick(int index) async {
+    if (_busy) return;
+    final dog = _options[index];
+    if (ref.read(currentUserProvider) != null &&
+        !await ensureDisplayName(context, ref)) {
+      return;
+    }
+    if (!mounted) return;
+    Haptics.medium();
     final me = ref.read(currentUserProvider);
-    final dog = _options[selected];
     setState(() {
       _busy = true;
+      _saving = dog.id;
       _problem = null;
     });
     final ticket = await _round.ticket();
     if (!mounted) return;
     if (me == null || ticket == null) {
       // Nothing to record it under: show the answer, no points.
+      final canKeep =
+          _round.offer.ticket != null || _round.ticketLater != null;
       setState(() {
         _busy = false;
-        _notSaved = me != null && _canKeep;
-        _answer = selected;
+        _saving = null;
+        _notSaved = me != null && canKeep;
+        _answer = index;
       });
+      Haptics.success();
       return;
     }
     try {
-      if (!await _noteAccepted(me.uid, dog.name) || !mounted) return;
-      // Read after the note, where it can be turned off.
-      final trainingOk = ref.read(trainingChoiceProvider.notifier).allows(me.uid);
+      final trainingOk =
+          ref.read(trainingChoiceProvider.notifier).allows(me.uid);
       final repo = ref.read(confirmationRepositoryProvider);
       try {
         await repo.pick(
@@ -129,26 +144,28 @@ class _PickViewState extends ConsumerState<_PickView> {
         }
         // The same dog, saved on an earlier try.
         _recorded = true;
+        _savedBefore = true;
         _scanId = ticket.scanId;
-        _taughtBefore = e.trainingOk;
       }
-      if (_recorded && mounted) {
-        await _confirmMeet(dog.id);
-        await _loadTally(repo, me.uid);
-      }
+      if (_recorded && mounted) await _confirmMeet(dog.id);
       _answer = _options.indexWhere((d) => d.id == dog.id);
+      Haptics.success();
     } on Object {
       _problem = 'Couldn’t save that. Try again.';
+      Haptics.error();
       if (mounted) await _checkStillThere(dog);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _saving = null;
+        });
+      }
     }
   }
 
   String _alreadySaved(String? dogId) {
-    if (dogId == null) {
-      return 'This scan is already saved as “None of these”.';
-    }
+    if (dogId == null) return 'This scan is already saved as a new dog.';
     final name =
         _options.where((d) => d.id == dogId).map((d) => d.name).firstOrNull;
     return name == null
@@ -163,7 +180,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     if (confirm == null) return;
     void take(PickAnswer a) {
       _meet = a.meet;
-      _week = a.dog;
+      _met = true;
     }
 
     try {
@@ -172,27 +189,44 @@ class _PickViewState extends ConsumerState<_PickView> {
         take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {
         answer.then((a) {
-          if (mounted) setState(() => take(a));
+          // Only while this pick is still the one shown.
+          if (mounted && _scanId != null) setState(() => take(a));
         }).ignore();
       }
     } on Object {
       _meet = null;
-      _week = null;
     }
   }
 
-  Future<void> _loadTally(ConfirmationRepository repo, String uid) async {
+  /// "Not {name}?": back to the grid with the pick, its meet and its points
+  /// taken back, so the right dog can be picked.
+  Future<void> _undo() async {
+    final scanId = _scanId;
+    if (scanId == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
     try {
-      final picks = await repo.myPicks(uid).timeout(kMeetTimeout);
-      if (kAiMatching) {
-        _tally = PickTally.of(picks);
-      } else {
-        _streak = PickStreak.of(picks, DateTime.now(),
-            more: picks.length >= kTallyPicks);
+      final undone = await ref.read(undoPickProvider)(scanId);
+      if (!mounted) return;
+      if (!undone) {
+        _problem = 'This pick can’t be changed any more.';
+        return;
       }
+      Haptics.light();
+      _answer = null;
+      _recorded = false;
+      _scanId = null;
+      _quotaUsed = false;
+      _notSaved = false;
+      _savedBefore = false;
+      _met = false;
+      _meet = null;
     } on Object {
-      _tally = null;
-      _streak = null;
+      _problem = 'Couldn’t reach Snoutbook. Try again.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -217,18 +251,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     }
     _round =
         _round.withOptions([for (final d in _options) if (d.id != dog.id) d]);
-    _selected = null;
     _problem = '${dog.name} is no longer on Snoutbook.';
-  }
-
-  Future<void> _confirmNone() async {
-    setState(() => _busy = true);
-    await _recordNone();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _answer = _none;
-    });
   }
 
   /// Best effort: a person with a new dog is never held up by the record.
@@ -280,12 +303,16 @@ class _PickViewState extends ConsumerState<_PickView> {
       }
     }
     if (!mounted) return;
-    // With no dogs to choose from, adding it is the answer "none".
+    // Adding it is the answer "none of these".
     if (_answer == null) {
       setState(() => _busy = true);
       await _recordNone();
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        // Back from Add dog, this scan is the new dog.
+        if (_options.isNotEmpty) _answer = _none;
+      });
     }
     final place = _round.place;
     // A pin says "within about 40 m": a vaguer fix than a street may not set
@@ -307,23 +334,9 @@ class _PickViewState extends ConsumerState<_PickView> {
     unawaited(context.push('/register'));
   }
 
-  /// The first pick explains what it keeps; later ones go straight through.
-  Future<bool> _noteAccepted(String uid, String name) async {
-    final seen = ref.read(pickNoteSeenProvider);
-    if (await seen.by(uid)) return true;
-    if (!mounted) return false;
-    final ok = await showSpringSheet<bool>(
-      context: context,
-      builder: (context, scroll) => PickNote(scroll: scroll, name: name),
-    );
-    if (ok != true) return false;
-    await seen.save(uid);
-    return true;
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Kept alive here: a bare read in _confirm would find auth still loading.
+    // Kept alive here: a bare read in _pick would find auth still loading.
     ref.watch(currentUserProvider);
     final answer = _answer;
     if (answer == _none || (answer == null && _options.isEmpty)) {
@@ -335,102 +348,57 @@ class _PickViewState extends ConsumerState<_PickView> {
   Widget _choose(BuildContext context) {
     final t = context.snout;
     final theme = Theme.of(context);
-    final selected = _selected;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final count = _options.length + 1;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: AppSpace.l),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: AppSpace.m),
-            children: [
-              _PhotoHeader(photo: widget.photo),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    AppSpace.l, AppSpace.m, AppSpace.l, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text('Which dog is this?',
-                          style: theme.textTheme.headlineMedium),
-                    ),
-                    const SizedBox(height: AppSpace.xs),
-                    Text(
-                      'These dogs live around here, nearest first. Pick the '
-                      'one you saw.',
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: t.inkMuted),
-                    ),
-                    const SizedBox(height: AppSpace.m),
-                    for (var i = 0; i < _options.length; i += 2) ...[
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: _tile(i)),
-                            const SizedBox(width: AppSpace.s),
-                            Expanded(
-                              child: i + 1 < _options.length
-                                  ? _tile(i + 1)
-                                  : const SizedBox.shrink(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: AppSpace.s),
-                    ],
-                    _PickTile(
-                      selected: selected == _none,
-                      semanticLabel: 'None of these',
-                      onTap: _busy
-                          ? null
-                          : () => setState(() => _selected = _none),
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpace.m),
-                        child: Text(
-                          'None of these',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        _PhotoHeader(photo: widget.photo),
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.m),
+              AppSpace.l, AppSpace.m, AppSpace.l, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Semantics(
+                header: true,
+                child: Text('Which dog?', style: theme.textTheme.headlineLarge),
+              ),
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                'They live around here, nearest first. Tap the one you saw.',
+                style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
+              ),
+              const SizedBox(height: AppSpace.m),
+              for (var i = 0; i < count; i += 2) ...[
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _cell(i)),
+                      const SizedBox(width: AppSpace.s),
+                      Expanded(
+                        child: i + 1 < count
+                            ? _cell(i + 1)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpace.s),
+              ],
               if (_problem case final problem?)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                  padding: const EdgeInsets.only(top: AppSpace.xs),
                   child: Text(
                     problem,
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: t.redPencil),
                   ),
                 ),
-              if (_canKeep && ref.watch(currentUserProvider) != null) ...[
-                const TrainingChoiceSwitch(),
-                const SizedBox(height: AppSpace.s),
-              ],
-              FilledButton(
-                onPressed: selected == null || _busy ? null : _confirm,
-                child: Text(switch (selected) {
-                  null => 'Pick a dog',
-                  _none => 'It’s none of these',
-                  final int i => 'It’s ${_options[i].name}',
-                }),
-              ),
+              const SizedBox(height: AppSpace.xs),
               TextButton(
                 onPressed: _busy ? null : widget.onReset,
-                child: const Text('Scan another dog'),
+                child: const Text('Scan again'),
               ),
             ],
           ),
@@ -439,32 +407,35 @@ class _PickViewState extends ConsumerState<_PickView> {
     );
   }
 
-  Widget _tile(int i) {
-    final dog = _options[i];
-    // No area: on the one dog from elsewhere it would say which that is.
-    return _PickTile(
-      selected: _selected == i,
-      semanticLabel: dog.name,
-      onTap: _busy ? null : () => setState(() => _selected = i),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: LayoutBuilder(
-              builder: (context, box) =>
-                  DogPhoto(dog: dog, size: box.maxWidth, borderRadius: 2),
+  /// Tile [i] of the grid, rising in 30 ms after the one before (spec 3.2);
+  /// the last one is "New dog".
+  Widget _cell(int i) {
+    final isNew = i == _options.length;
+    final dog = isNew ? null : _options[i];
+    return Entrance.rise(
+      key: ValueKey(dog?.id ?? 'new-dog'),
+      delay: Duration(milliseconds: 30 * i),
+      child: dog == null
+          ? _PickTile(
+              dashed: true,
+              semanticLabel: 'New dog',
+              onTap: _busy
+                  ? null
+                  : () {
+                      Haptics.medium();
+                      unawaited(_addDog());
+                    },
+              child: const _NewDogFace(),
+            )
+          : _PickTile(
+              semanticLabel: dog.name,
+              onTap: _busy ? null : () => unawaited(_pick(i)),
+              child: _DogFace(
+                dog: dog,
+                metres: _round.metres[dog.id],
+                saving: _saving == dog.id,
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.xs),
-            child: Text(dog.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium),
-          ),
-        ],
-      ),
     );
   }
 
@@ -473,24 +444,21 @@ class _PickViewState extends ConsumerState<_PickView> {
     final theme = Theme.of(context);
     final offer = _round.offer;
     final same = offer.topDogId == dog.id;
-    final big = theme.textTheme.displayLarge;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted);
+    final meet = _meet;
+    // Counted before: a meet with nothing in it, the same pick from an earlier
+    // try, or no picks left today (S5).
+    final counted = _quotaUsed || (_recorded && (_savedBefore || _met));
     return _Reveal(
       builder: (context, beat) => ListView(
         padding: const EdgeInsets.only(bottom: AppSpace.l),
         children: [
-          _PhotoHeader(
-            photo: widget.photo,
-            badge: Transform.scale(
-              scale: beat.badge,
-              child: _DogBadge(dog: dog),
-            ),
-            side: Opacity(
-              opacity: beat.stamp,
-              child: _StampLine(
-                icon: PhosphorIcons.checkCircle(),
-                text: 'Your pick',
-                color: t.ink,
+          _GrowIn(
+            child: _PhotoHeader(
+              photo: widget.photo,
+              badge: Transform.scale(
+                scale: beat.badge,
+                child: _DogBadge(dog: dog),
               ),
             ),
           ),
@@ -499,32 +467,40 @@ class _PickViewState extends ConsumerState<_PickView> {
                 AppSpace.l, AppSpace.s, AppSpace.l, 0),
             child: Semantics(
               header: true,
-              child: Text(dog.name, style: big),
+              child: Text(dog.name, style: theme.textTheme.displayLarge),
             ),
           ),
           _Body(
             beat: beat,
             children: [
-              if (kAiMatching)
+              if (kAiMatching && offer.topDogId != null) ...[
                 Text(
-                  switch ((offer.topDogId, _round.topName)) {
-                    (null, _) => 'Snoutbook had no guess.',
-                    _ when same => 'Snoutbook guessed ${dog.name} too.',
-                    (_, final name?) => 'Snoutbook guessed $name.',
-                    _ => 'Snoutbook guessed another dog.',
-                  },
+                  same
+                      ? 'Snoutbook thought so too'
+                      : 'Snoutbook guessed ${_round.topName ?? 'another dog'}',
                   style: theme.textTheme.titleMedium
                       ?.copyWith(color: same ? t.greenInk : t.ink),
                 ),
-              if (!kAiMatching && _week != null)
-                Text(
-                  weekLine(dog.name, _week!),
-                  style: theme.textTheme.titleMedium,
-                ),
-              if (_streak case final streak? when streak.picks > 0) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text(streakLine(streak), style: muted),
               ],
+              if (meet != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: PointsPop(
+                    key: const Key('pick-points'),
+                    points: meet.points,
+                    haptic: false,
+                  ),
+                )
+              else if (counted)
+                const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: PointsPop(
+                    key: Key('pick-points'),
+                    label: 'Already counted',
+                    haptic: false,
+                  ),
+                ),
               if (_notSaved) ...[
                 const SizedBox(height: AppSpace.xs),
                 Text(
@@ -533,36 +509,13 @@ class _PickViewState extends ConsumerState<_PickView> {
                   style: muted,
                 ),
               ],
-              if (_tally case final tally? when tally.total > 0) ...[
+              if (_problem case final problem?) ...[
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'Same dog as Snoutbook: ${tally.same} of ${tally.total}'
-                  '${tally.streak > 1 ? ' · ${tally.streak} in a row' : ''}',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: t.inkMuted),
+                  problem,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: t.redPencil),
                 ),
-              ],
-              if (_quotaUsed) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  'You’ve picked $kPendingPerDay dogs today, so this one '
-                  'isn’t saved.',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: t.inkMuted),
-                ),
-              ],
-              if (_taughtBefore) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  'This pick was already saved, with the photo allowed to '
-                  'teach Snoutbook.',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: t.inkMuted),
-                ),
-              ],
-              if (_meet case final meet?) ...[
-                const SizedBox(height: AppSpace.m),
-                MeetSlipCard(meet: meet, dogName: dog.name),
               ],
               const SizedBox(height: AppSpace.l),
               IntrinsicHeight(
@@ -596,6 +549,16 @@ class _PickViewState extends ConsumerState<_PickView> {
                   ],
                 ),
               ),
+              if (_recorded && _scanId != null) ...[
+                const SizedBox(height: AppSpace.s),
+                Center(
+                  child: TextButton(
+                    key: const Key('pick-undo'),
+                    onPressed: _busy ? null : _undo,
+                    child: Text('Not ${dog.name}?'),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -603,7 +566,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     );
   }
 
-  /// None of them, or nobody on file near here.
+  /// A new dog, or nobody on file near here.
   Widget _newDog(BuildContext context) {
     final t = context.snout;
     final theme = Theme.of(context);
@@ -695,101 +658,232 @@ class _PickViewState extends ConsumerState<_PickView> {
   }
 }
 
-/// One choice in the grid: a tap selects it, the button below confirms.
-class _PickTile extends StatelessWidget {
+/// "120 M", "1.2 KM", "12 KM": how far the dog's pin is. Pins are cells, so
+/// under a kilometre it is rounded to 10 m and never says 0.
+String distanceTag(double metres) {
+  if (metres < 1000) return '${math.max(10, (metres / 10).round() * 10)} M';
+  final km = metres / 1000;
+  return km < 10 ? '${km.toStringAsFixed(1)} KM' : '${km.round()} KM';
+}
+
+/// One choice in the grid: a tap is the pick. It gives a little under the
+/// finger (0.97) on the snappy spring; a still scale under Reduce Motion.
+class _PickTile extends StatefulWidget {
   const _PickTile({
-    required this.selected,
     required this.semanticLabel,
     required this.onTap,
     required this.child,
+    this.dashed = false,
   });
 
-  final bool selected;
   final String semanticLabel;
   final VoidCallback? onTap;
   final Widget child;
 
+  /// "New dog": a dashed outline, nothing in it yet.
+  final bool dashed;
+
+  @override
+  State<_PickTile> createState() => _PickTileState();
+}
+
+class _PickTileState extends State<_PickTile> {
+  bool _down = false;
+
+  void _press(bool down) {
+    if (widget.onTap == null || _down == down) return;
+    setState(() => _down = down);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      side: widget.dashed ? BorderSide.none : BorderSide(color: t.rule),
+    );
+    Widget tile = Material(
+      color: widget.dashed ? Colors.transparent : t.raised,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        child: widget.child,
+      ),
+    );
+    if (widget.dashed) {
+      tile = CustomPaint(
+        foregroundPainter: _DashedOutline(color: t.inkMuted),
+        child: tile,
+      );
+    }
     return Semantics(
       button: true,
-      selected: selected,
-      label: semanticLabel,
+      label: widget.semanticLabel,
       excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: t.raised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-          side: BorderSide(
-            color: selected ? t.ink : t.rule,
-            width: selected ? 3 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, child: child),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down && !AppMotion.reduced(context) ? 0.97 : 1,
+        duration: AppMotion.durationOf(context, AppSprings.snappy),
+        curve: AppMotion.curveOf(context, AppSprings.snappy),
+        child: tile,
       ),
     );
   }
 }
 
-/// The first-time note: what a pick keeps, who sees it, and that a checked photo
-/// teaches Snoutbook, with the switch to turn that off (Q-006).
-class PickNote extends StatelessWidget {
-  const PickNote({super.key, required this.scroll, required this.name});
+/// A dog's tile: its photo taped in, its name in serif 22 and how far away
+/// its pin is in mono.
+class _DogFace extends StatelessWidget {
+  const _DogFace({required this.dog, this.metres, this.saving = false});
 
-  final ScrollController scroll;
-  final String name;
+  final Dog dog;
+  final double? metres;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
-    return ListView(
-      controller: scroll,
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
+    final metres = this.metres;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Before your first pick', style: text.headlineMedium),
-        const SizedBox(height: AppSpace.s),
-        Text(
-          'We keep your pick, and this crop of the dog until Snoutbook has '
-          'checked it. A checked photo then stays to teach Snoutbook to '
-          'recognise dogs, unless you turn that off here. You can turn it off '
-          'later in Settings too, for the picks you make after that. $name’s '
-          'owner never sees who picked. It’s never sold or used for ads.',
-          style: text.bodyMedium?.copyWith(color: t.inkMuted),
+        TapedPhoto(
+          padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
+          photo: AspectRatio(
+            aspectRatio: 1,
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  DogPhoto(dog: dog, size: box.maxWidth, borderRadius: 0),
+                  if (saving)
+                    ColoredBox(
+                      color: t.paper.withValues(alpha: 0.6),
+                      child: const Center(
+                        child: SizedBox.square(
+                          dimension: 28,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: AppSpace.s),
-        const TrainingChoiceSwitch(),
-        const SizedBox(height: AppSpace.m),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text('Yes, it’s $name'),
-        ),
-        const SizedBox(height: AppSpace.s),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.s, 0, AppSpace.s, AppSpace.s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                dog.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.headlineSmall
+                    ?.copyWith(fontSize: 22, height: 26 / 22),
+              ),
+              if (metres != null)
+                Text(
+                  distanceTag(metres),
+                  style: text.labelMedium?.copyWith(color: t.inkMuted),
+                ),
+            ],
+          ),
         ),
       ],
     );
   }
 }
 
-/// "3 others picked Bruno this week": counted by people, never the AI.
-String weekLine(String name, DogWeek week) => switch (week) {
-      DogWeek(firstThisWeek: true) => 'You’re the first to spot $name this week.',
-      DogWeek(weekPickers: 1) => '1 other person picked $name this week.',
-      DogWeek(weekPickers: final n) when n > 1 =>
-        '$n others picked $name this week.',
-      _ => 'You’re the first to spot $name this week.',
-    };
+/// The last tile: a plus and "New dog".
+class _NewDogFace extends StatelessWidget {
+  const _NewDogFace();
 
-/// "12 dogs named · 3 days in a row".
-String streakLine(PickStreak s) {
-  final picks = '${s.picks}${s.more ? '+' : ''} '
-      '${s.picks == 1 && !s.more ? 'dog' : 'dogs'} named';
-  return s.days > 1 ? '$picks · ${s.days} days in a row' : picks;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 120),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.m),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(PhosphorIcons.plus(), size: 32, color: t.ink),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'New dog',
+              textAlign: TextAlign.center,
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineSmall
+                  ?.copyWith(fontSize: 22, height: 26 / 22),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A 1 pt dashed outline in the card's corner radius.
+class _DashedOutline extends CustomPainter {
+  const _DashedOutline({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final outline = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Offset.zero & size,
+        const Radius.circular(AppRadius.card),
+      ).deflate(0.5));
+    const dash = 6.0, gap = 4.0;
+    for (final metric in outline.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += dash + gap) {
+        canvas.drawPath(metric.extractPath(d, d + dash), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutline old) => old.color != color;
+}
+
+/// The reveal's photo grows into place from 0.92 on the hero spring (spec
+/// 3.2); under Reduce Motion it only fades in.
+class _GrowIn extends StatelessWidget {
+  const _GrowIn({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = AppMotion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: AppMotion.durationOf(context, AppSprings.hero),
+      curve: AppMotion.curveOf(context, AppSprings.hero),
+      builder: (context, v, child) => Opacity(
+        opacity: reduced ? v.clamp(0.0, 1.0) : 1,
+        child: Transform.scale(
+          scale: reduced ? 1 : 0.92 + 0.08 * v,
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
 }

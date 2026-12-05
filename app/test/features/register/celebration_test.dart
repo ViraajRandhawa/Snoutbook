@@ -162,7 +162,9 @@ void main() {
     expect(haptics, contains('HapticFeedbackType.lightImpact'));
 
     for (final key in ['celebration-open', 'celebration-add-another']) {
-      await tester.ensureVisible(find.byKey(Key(key)));
+      // Below the board strip: a lazy list builds it only when scrolled to.
+      await tester.scrollUntilVisible(find.byKey(Key(key)), 200,
+          scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key(key)));
     }
