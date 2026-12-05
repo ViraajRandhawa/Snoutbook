@@ -452,11 +452,33 @@ def undo_pick(db: Any, uid: str, scan_id: str, *, now: dt.datetime | None = None
     Deletes the confirmation; takes back the meet this pick made (its points,
     the first-meet bonus and the owner's) and the dog board count it made (the
     mark goes back to what it was); gives back the day's confirmation it used;
-    and opens the offer again, so the person can pick again from the same scan.
-    About 6 reads and up to 7 writes, in one batch."""
+    and opens the scan's offer again for what is left of its ten minutes, unless
+    a newer scan's offer is there now. About 9 reads and up to 7 writes, in one
+    transaction: a meet landing on the same score meanwhile is never lost, and
+    two undos at once take it back once."""
     now = now or dt.datetime.now(dt.UTC)
+    return _in_transaction(db, lambda tx: _undo_pick(db, tx, uid, scan_id, now))
+
+
+def _in_transaction(db: Any, work: Any) -> Any:
+    """[work](transaction) in a Firestore transaction, retried on contention (all
+    reads before the first write). The tests' fake brings its own."""
+    fake = getattr(db, "run_transaction", None)
+    if fake is not None:
+        return fake(work)
+    from google.cloud import firestore as gcf  # the Admin SDK's own client
+
+    return gcf.transactional(work)(db.transaction())
+
+
+def _undo_pick(db: Any, tx: Any, uid: str, scan_id: str, now: dt.datetime) -> Undo | None:
+    def read(ref: Any) -> dict[str, Any] | None:
+        snap = ref.get(transaction=tx)
+        return (snap.to_dict() or {}) if snap.exists else None
+
+    # Every read first: a transaction refuses a read after a write.
     conf_ref = db.collection("scanConfirmations").document(scan_id)
-    conf = _data(conf_ref) or {}
+    conf = read(conf_ref) or {}
     dog_id, at = conf.get("dogId"), conf.get("createdAt")
     if (
         not uid
@@ -469,49 +491,61 @@ def undo_pick(db: Any, uid: str, scan_id: str, *, now: dt.datetime | None = None
         or not dt.timedelta(0) <= now - at <= UNDO_TTL
     ):
         return None
-
-    batch = db.batch()
-    batch.delete(conf_ref)
-    taken = 0
     meet_ref = db.collection("meets").document(f"{uid}_{dog_id}")
-    meet = _data(meet_ref)
-    if meet is not None and meet.get("scanId") == scan_id:
-        taken = MEET + (FIRST_MEET if meet.get("first") else 0)
-        batch.delete(meet_ref)
-        mine = db.collection("scores").document(uid)
-        batch.set(mine, unbumped(_data(mine), meet.get("week"), now, points=taken, met=1))
-        owner = conf.get("ownerUid")
-        if isinstance(owner, str) and owner and owner != uid:
-            theirs = db.collection("scores").document(owner)
-            batch.set(theirs, unbumped(_data(theirs), meet.get("week"), now, points=MET_YOUR_DOG))
-
+    meet = read(meet_ref)
+    if meet is not None and meet.get("scanId") != scan_id:
+        meet = None  # met before: that meet stays
+    mine_ref = db.collection("scores").document(uid)
+    owner = conf.get("ownerUid")
+    if not (isinstance(owner, str) and owner and owner != uid):
+        owner = None
+    theirs_ref = db.collection("scores").document(owner) if owner else None
+    mine = read(mine_ref) if meet is not None else None
+    theirs = read(theirs_ref) if meet is not None and theirs_ref is not None else None
     mark_ref = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
-    mark = _data(mark_ref)
-    if mark is not None and mark.get("scanId") == scan_id:
+    mark = read(mark_ref)
+    if mark is not None and mark.get("scanId") != scan_id:
+        mark = None  # counted by another scan: not this pick's
+    score_ref = db.collection("dogScores").document(dog_id)
+    score = read(score_ref) if mark is not None else None
+    quota_ref = db.collection("confirmQuota").document(uid)
+    quota = read(quota_ref)
+    pending_ref = db.collection("pendingMeets").document(uid)
+    pending = read(pending_ref)
+    receipt = read(db.collection("scanReceipts").document(scan_id)) or {}
+    scanned = receipt.get("createdAt")
+    if not isinstance(scanned, dt.datetime) or scanned > at:
+        scanned = at
+
+    tx.delete(conf_ref)
+    taken = 0
+    if meet is not None:
+        taken = MEET + (FIRST_MEET if meet.get("first") else 0)
+        tx.delete(meet_ref)
+        tx.set(mine_ref, unbumped(mine, meet.get("week"), now, points=taken, met=1))
+        if theirs_ref is not None:
+            tx.set(theirs_ref, unbumped(theirs, meet.get("week"), now, points=MET_YOUR_DOG))
+    if mark is not None:
         prev = mark.get("prev")
         if isinstance(prev, dict) and prev:
-            batch.set(mark_ref, prev)
+            tx.set(mark_ref, prev)
         else:
-            batch.delete(mark_ref)
-        ref = db.collection("dogScores").document(dog_id)
-        score = _data(ref)
+            tx.delete(mark_ref)
         if score is not None:
             same_week = score.get("weekKey") == mark.get("week")
             score["scans"] = max(0, int(score.get("scans") or 0) - 1)
             if same_week:
                 score["weekScans"] = max(0, int(score.get("weekScans") or 0) - 1)
             score["updatedAt"] = now
-            batch.set(ref, score)
-
-    quota_ref = db.collection("confirmQuota").document(uid)
-    quota = _data(quota_ref)
+            tx.set(score_ref, score)
     if quota is not None and quota.get("last") == scan_id and int(quota.get("count") or 0) > 0:
-        batch.set(quota_ref, {**quota, "count": int(quota["count"]) - 1})
-
-    batch.set(
-        db.collection("pendingMeets").document(uid), {"dogIds": [], "at": now, "scanId": scan_id}
-    )
-    batch.commit()
+        tx.set(quota_ref, {**quota, "count": int(quota["count"]) - 1})
+    # The pick closed the offer. Open it again only for this scan, and only for the
+    # rest of the ten minutes from the scan itself (its receipt's time, which no
+    # pick moves): a newer scan's offer stays, and pick, undo, pick, undo never
+    # keeps a scan open longer than its first offer.
+    if (pending is None or pending.get("scanId") == scan_id) and now - scanned <= OFFER_TTL:
+        tx.set(pending_ref, {"dogIds": [], "at": scanned, "scanId": scan_id})
     return Undo(dog_id=dog_id, points=taken)
 
 

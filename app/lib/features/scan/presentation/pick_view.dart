@@ -366,11 +366,6 @@ class _PickViewState extends ConsumerState<_PickView> {
                 header: true,
                 child: Text('Which dog?', style: theme.textTheme.headlineLarge),
               ),
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                'They live around here, nearest first. Tap the one you saw.',
-                style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
-              ),
               const SizedBox(height: AppSpace.m),
               for (var i = 0; i < count; i += 2) ...[
                 IntrinsicHeight(

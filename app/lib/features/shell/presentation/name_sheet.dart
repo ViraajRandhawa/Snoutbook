@@ -10,9 +10,6 @@ import '../../auth/application/auth_controller.dart';
 import '../application/display_name.dart';
 
 const kNameSheetTitle = 'What should people call you?';
-const kNameSheetBody =
-    'This name shows on the leaderboard and on the dogs you add. '
-    'You can change it any time on the You tab.';
 
 /// For someone who had hidden their name before round 7 (`hadHiddenName`),
 /// once: the board shows everyone's name now (General's round 7 safeguard).
@@ -139,11 +136,10 @@ class _NameSheetState extends ConsumerState<NameSheet> {
           children: [
             Text(kNameSheetTitle,
                 style: text.headlineSmall, key: const Key('name-sheet-title')),
-            const SizedBox(height: 8),
-            Text(
-              widget.note ?? kNameSheetBody,
-              style: text.bodySmall?.copyWith(color: t.inkMuted),
-            ),
+            if (widget.note case final note?) ...[
+              const SizedBox(height: 8),
+              Text(note, style: text.bodySmall?.copyWith(color: t.inkMuted)),
+            ],
             const SizedBox(height: 20),
             TextField(
               key: const Key('name-sheet-field'),

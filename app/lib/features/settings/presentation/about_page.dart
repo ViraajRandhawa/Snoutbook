@@ -37,13 +37,11 @@ enum AboutTopic {
                 'else added: 5 points, and 10 more if you’re the first person '
                 'to meet it. Someone new meets a dog you added: 3 points for '
                 'you. Each dog counts once per person.',
-            'Resets Monday. Only dogs that are still on Snoutbook count.',
+            'Resets Monday.',
             'The dog board counts scans. Each person counts once a day per dog.',
             'Levels: ${[
               for (final l in levels) '${l.name} from ${l.from}',
             ].join(', ')} points.',
-            'Everyone on the board shows by their name; change yours on the '
-                'You tab.',
           ],
         AboutTopic.photos => const [
             'We never keep your exact location. A scan sends only a rough 5 km '

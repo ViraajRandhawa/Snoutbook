@@ -8,7 +8,16 @@ import datetime as dt
 import pytest
 
 from recount_scores import recount_scores
-from scoreboard import area_picked, close_offer, find_offer, picked, record_dog_scan, record_meet, undo_pick
+from scoreboard import (
+    area_picked,
+    close_offer,
+    find_offer,
+    offer,
+    picked,
+    record_dog_scan,
+    record_meet,
+    undo_pick,
+)
 from test_pack_board import NOW, _dog
 from test_purge_deleted import FakeDB
 
@@ -158,11 +167,14 @@ def test_a_dry_run_upkeep_counts_and_writes_nothing() -> None:
 # --- "Not {name}?" (round 8) -----------------------------------------------------
 
 MIN = dt.timedelta(minutes=1)
+SEC = dt.timedelta(seconds=1)
 
 
 def _counted_pick(db: FakeDB, scan_id: str, uid: str, dog: str, at: dt.datetime) -> None:
     """What a counted area pick leaves: the stored pick, its quota, the meet and the
-    dog board count (the route's order), the offer closed."""
+    dog board count (the route's order), the offer closed. The scan's receipt keeps
+    the first scan's time."""
+    db.docs.setdefault(f"scanReceipts/{scan_id}", {"createdAt": at})
     _area_pick(db, scan_id, uid, dog, ownerUid="u-owner", createdAt=at)
     db.put(f"confirmQuota/{uid}", day="2026-11-21", count=3, last=scan_id)
     record_meet(db, uid, dog, "u-owner", scan_id=scan_id, now=at)
@@ -253,6 +265,47 @@ def test_not_name_in_a_new_week_leaves_the_new_weeks_numbers_alone() -> None:
     assert undo_pick(db, "u-a", "s1", now=monday) is not None
     me = db.docs["scores/u-a"]
     assert (me["points"], me["weekPoints"], me["weekMet"]) == (0, 7, 1)
+
+
+def test_not_name_reopens_the_offer_only_for_the_rest_of_its_ten_minutes() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    assert undo_pick(db, "u-a", "s1", now=NOW + 5 * MIN) is not None
+    assert db.docs["pendingMeets/u-a"]["at"] == NOW  # the scan's time, not the undo's
+    assert find_offer(db, "u-a", "any", now=NOW + 9 * MIN) is not None
+    assert find_offer(db, "u-a", "any", now=NOW + 11 * MIN) is None
+    # Pick, undo, pick, undo never keeps the scan open past its first ten minutes.
+    _counted_pick(db, "s1", "u-a", "d1", NOW + 9 * MIN)
+    assert undo_pick(db, "u-a", "s1", now=NOW + 9 * MIN + SEC * 30) is not None
+    assert db.docs["pendingMeets/u-a"]["at"] == NOW
+    _counted_pick(db, "s1", "u-a", "d1", NOW + 9 * MIN + SEC * 50)
+    assert undo_pick(db, "u-a", "s1", now=NOW + 11 * MIN) is not None
+    assert "pendingMeets/u-a" not in db.docs  # past the ten minutes: nothing to reopen
+
+
+def test_not_name_leaves_a_newer_scans_offer_alone() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    offer(db, "u-a", [], "s2", now=NOW + 2 * MIN)  # scanned again
+    assert undo_pick(db, "u-a", "s1", now=NOW + 3 * MIN) is not None
+    assert db.docs["pendingMeets/u-a"] == {"dogIds": [], "at": NOW + 2 * MIN, "scanId": "s2"}
+    found = find_offer(db, "u-a", "any", now=NOW + 4 * MIN)
+    assert found is not None and found.scan_id == "s2"
+
+
+def test_not_name_twice_takes_back_once() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    assert undo_pick(db, "u-a", "s1", now=NOW + MIN) is not None
+    after = {k: dict(v) for k, v in db.docs.items()}
+    assert undo_pick(db, "u-a", "s1", now=NOW + 2 * MIN) is None
+    assert db.docs == after
 
 
 @pytest.mark.parametrize(

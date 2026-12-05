@@ -54,7 +54,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             // G4: a changed policy is this row, not a banner over the app.
             if (policy) const PolicyNoticeCard(),
             InsetGroup(
-              footer: 'Others see this on the board and on the dogs you add.',
               children: [
                 if (_editingName && user != null)
                   Padding(
