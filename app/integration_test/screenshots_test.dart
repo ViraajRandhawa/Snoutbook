@@ -9,6 +9,7 @@
 //       --target=integration_test/screenshots_test.dart \
 //       -d D0C7ADD9-16A4-4BA0-BB4C-5A88828912FE \
 //       --dart-define=ENV=dev \
+//       --dart-define=TEST_PASSWORD="$SNOUTBOOK_TEST_PASSWORD" \
 //       --dart-define=AI_BASE_URL=https://pawid-ai-dev-176910634345.asia-south1.run.app
 //
 // These are marketing assets, so they show real screens with real data from the
@@ -28,7 +29,8 @@ import 'package:pawid/firebase_options.dart';
 import 'package:pawid/main.dart' as app;
 
 const _email = 'pawid-tester@example.com';
-const _password = 'PawIDtest2026!';
+/// Never written in the repo: pass --dart-define=TEST_PASSWORD=...
+const _password = String.fromEnvironment('TEST_PASSWORD');
 
 /// A dog that exists in the dev project, for the profile shot.
 const _dogId = 'OeaVR38CuvPA4Y0MIeEC';
@@ -38,6 +40,7 @@ void main() {
 
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    if (_password.isEmpty) fail('pass --dart-define=TEST_PASSWORD=...');
     await FirebaseAuth.instance.signOut();
     await FirebaseAuth.instance
         .signInWithEmailAndPassword(email: _email, password: _password);
