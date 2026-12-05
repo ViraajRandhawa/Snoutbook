@@ -57,7 +57,7 @@ class MapScreen extends ConsumerStatefulWidget {
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-enum _PinsState { idle, loading, tooWide, failed, ready }
+enum _PinsState { finding, idle, loading, tooWide, failed, ready }
 
 class _MapScreenState extends ConsumerState<MapScreen>
     with WidgetsBindingObserver {
@@ -379,13 +379,40 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ),
       body: switch (_access) {
         null => const _MapSkeleton(),
-        MapAccess.granted => _start == null ? const _MapSkeleton() : _map(),
+        MapAccess.granted => _start == null ? _finding() : _map(),
         final MapAccess access => _NoLocation(
             access: access,
             onRetry: () => _checkAccess(ask: true),
           ),
       },
     );
+  }
+
+  /// Waiting for the first fix: the strip says so, above the map's place.
+  Widget _finding() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _CountStrip(
+              state: _PinsState.finding,
+              count: 0,
+              nearYou: false,
+              onRetry: _retry),
+          const Expanded(child: _MapSkeleton()),
+        ],
+      );
+
+  /// Whether everything on screen is near enough to you for the strip to say
+  /// so: you have a fix, and no corner of the view is further than this.
+  static const _nearMetres = 8000.0;
+
+  bool get _viewIsNearYou {
+    final v = _viewport;
+    final me = _start;
+    if (v == null || me == null || _noFix) return false;
+    return [
+      for (final lat in [v.south, v.north])
+        for (final lon in [v.west, v.east]) (lat: lat, lon: lon),
+    ].every((corner) => metresBetween(me, corner) <= _nearMetres);
   }
 
   Widget _map() {
@@ -420,6 +447,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               _CountStrip(
                 state: _state,
                 count: _inView,
+                nearYou: _viewIsNearYou,
                 onRetry: _retry,
               ),
               if (_walkIds.isNotEmpty)
@@ -630,11 +658,15 @@ class _CountStrip extends StatelessWidget {
   const _CountStrip({
     required this.state,
     required this.count,
+    required this.nearYou,
     required this.onRetry,
   });
 
   final _PinsState state;
   final int count;
+
+  /// The count is of dogs near you, not of wherever the map was moved to.
+  final bool nearYou;
   final VoidCallback onRetry;
 
   @override
@@ -642,7 +674,9 @@ class _CountStrip extends StatelessWidget {
     final t = context.snout;
     final theme = Theme.of(context);
     final label = theme.textTheme.labelSmall?.copyWith(color: t.ink);
+    final where = nearYou ? 'near you' : 'in this area';
     final (text, hint) = switch (state) {
+      _PinsState.finding => ('Finding you…', null),
       _PinsState.idle || _PinsState.loading => ('Looking for dogs…', null),
       _PinsState.tooWide => ('Zoom in to see dogs', null),
       _PinsState.failed => ('Sorry, we couldn’t load the dogs here', null),
@@ -651,7 +685,7 @@ class _CountStrip extends StatelessWidget {
           'Register a street dog and it shows up here.',
         ),
       _PinsState.ready => (
-          count == 1 ? '1 dog near you' : '$count dogs near you',
+          count == 1 ? '1 dog $where' : '$count dogs $where',
           null,
         ),
     };
