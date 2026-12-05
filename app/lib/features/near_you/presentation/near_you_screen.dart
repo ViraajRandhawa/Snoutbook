@@ -17,6 +17,7 @@ import '../../map/data/map_location.dart';
 import '../../notifications/application/push_service.dart';
 import '../../notifications/presentation/push_settings.dart';
 import '../../scan/application/pick_ranking.dart' show metresToGeohash;
+import '../../shell/presentation/main_shell.dart' show openAddDog;
 
 /// One dog on the list: its pin, and how far its pin is from the phone.
 typedef NearDog = ({MapPin pin, double metres});
@@ -243,7 +244,7 @@ class _Empty extends StatelessWidget {
           const SizedBox(height: AppSpace.m),
           FilledButton.icon(
             key: const Key('near-register'),
-            onPressed: () => context.go('/register'),
+            onPressed: () => openAddDog(context),
             icon: Icon(PhosphorIcons.plusCircle()),
             label: const Text('Register a dog'),
           ),
@@ -294,7 +295,7 @@ class _NoLocationState extends State<_NoLocation> {
           ),
           const SizedBox(height: AppSpace.s),
           OutlinedButton(
-            onPressed: () => context.go('/register'),
+            onPressed: () => openAddDog(context),
             child: const Text('Register a dog'),
           ),
         ],

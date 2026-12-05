@@ -36,9 +36,10 @@ Records:
 - ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
   [uid] counted for [dogId]; the once-a-day guard and "others this week".
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
-  weekAdded, name, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
-  is always there since round 7 (ADR-0044): the person's display name, else the
-  same pseudonym the app derives from the uid. ``hadHiddenName`` marks someone
+  weekAdded, name?, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
+  is the person's own name (``users/{uid}.displayName``), copied on every write
+  and every night; round 8 (R12) dropped the generated names, so a person who
+  never named themselves has no ``name`` and no row. ``hadHiddenName`` marks someone
   who had kept their name off the board before (the old ``showName`` flag, which
   the first write after round 7 removes) so the app can tell them once.
 
@@ -111,45 +112,66 @@ def day_key(now: dt.datetime) -> str:
     return now.astimezone(IST).date().isoformat()
 
 
-_ADJECTIVES = (
+# The words of the generated names rounds 1-7 gave people with no name of
+# their own ("Warm Buddy"). Round 8 shows only real names (R12): one of these
+# in a users doc means the person never chose a name.
+_ADJECTIVES = frozenset((
     "Sunny", "Cosy", "Kind", "Happy", "Gentle", "Brave", "Merry", "Snug",
     "Warm", "Cheery", "Quiet", "Sleepy", "Lucky", "Breezy", "Toasty", "Jolly",
-)  # fmt: skip
-_NOUNS = (
+))  # fmt: skip
+_NOUNS = frozenset((
     "Neighbour", "Friend", "Pal", "Buddy", "Walker", "Sidekick", "Human",
     "Companion", "Wanderer", "Regular", "Visitor", "Local",
-)  # fmt: skip
+))  # fmt: skip
+UNNAMED = ("someone", "a neighbour")
 
 
-def pseudonym(uid: str) -> str:
-    """The app's ``pseudonymFor`` (app/lib/data/auth/app_user.dart), exactly:
-    FNV-1a over the uid's UTF-16 code units. Same uid, same name on both sides."""
-    h = 0x811C9DC5
-    units = uid.encode("utf-16-le")
-    for i in range(0, len(units), 2):
-        h = ((h ^ int.from_bytes(units[i : i + 2], "little")) * 0x01000193) & 0xFFFFFFFF
-    return f"{_ADJECTIVES[h % len(_ADJECTIVES)]} {_NOUNS[(h // len(_ADJECTIVES)) % len(_NOUNS)]}"
+def is_generated_name(name: str) -> bool:
+    """True for an old generated name ("Warm Buddy") or a stand-in ("Someone")."""
+    words = name.split()
+    if len(words) == 2 and words[0] in _ADJECTIVES and words[1] in _NOUNS:
+        return True
+    return name.strip().lower() in UNNAMED
 
 
-def board_name(uid: str, user: dict[str, Any] | None) -> str:
-    """How [uid] shows on the board (ADR-0044): their display name, else their
-    pseudonym. Never hidden."""
-    name = (user or {}).get("displayName")
-    return name.strip() if isinstance(name, str) and name.strip() else pseudonym(uid)
+def real_name(name: object) -> str | None:
+    """[name] trimmed, or None if it is empty or not a name a person chose."""
+    if not isinstance(name, str):
+        return None
+    name = " ".join(name.split())
+    return name if name and not is_generated_name(name) else None
 
 
-def named(score: dict[str, Any], name: str) -> dict[str, Any]:
-    """[score] with [name], and the old hidden-name flag turned into
-    ``hadHiddenName`` (anything but ``showName: true`` was hidden)."""
+def board_name(uid: str, user: dict[str, Any] | None) -> str | None:
+    """How [uid] shows on the board (R12): the name they set (``users/{uid}.
+    displayName``, which the app fills from Apple or Google when they never
+    typed one), else None: such a score counts but has no row until they name
+    themselves (the app asks before the first add or pick). Never "Someone",
+    never a generated name."""
+    del uid  # kept for the call sites: the name is the user doc's alone
+    return real_name((user or {}).get("displayName"))
+
+
+def named(score: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """[score] with [name] (no ``name`` at all when None), and the old
+    hidden-name flag turned into ``hadHiddenName`` (anything but
+    ``showName: true`` was hidden)."""
     s = dict(score)
     if "showName" in s and s.pop("showName") is not True:
         s["hadHiddenName"] = True
-    s["name"] = name
+    if name is None:
+        s.pop("name", None)
+    else:
+        s["name"] = name
     return s
 
 
-def _name_of(db: Any, uid: str) -> str:
+def _name_of(db: Any, uid: str) -> str | None:
     return board_name(uid, _data(db.collection("users").document(uid)))
+
+
+KEEP: object = object()
+"""[bumped]'s default: leave the score's name as it is."""
 
 
 def bumped(
@@ -159,10 +181,10 @@ def bumped(
     points: int = 0,
     met: int = 0,
     added: int = 0,
-    name: str | None = None,
+    name: str | None | object = KEEP,
 ) -> dict[str, Any]:
     """[score] with these added, its week started again if it is a new one, and
-    [name] on it when given."""
+    [name] on it unless it is [KEEP] (None takes the name off)."""
     s = dict(score or {})
     week = week_key(now)
     if s.get("weekKey") != week:
@@ -171,8 +193,8 @@ def bumped(
         s[key] = int(s.get(key) or 0) + n
         week_name = "week" + key.capitalize()
         s[week_name] = int(s.get(week_name) or 0) + n
-    if name is not None:
-        s = named(s, name)
+    if name is not KEEP:
+        s = named(s, name if isinstance(name, str) else None)
     s["updatedAt"] = now
     return s
 
@@ -392,7 +414,7 @@ def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
 
 def refresh_name(db: Any, uid: str, *, now: dt.datetime | None = None) -> None:
     """Copy [uid]'s current display name onto their score (PUT /v1/board/me after
-    a rename). Since round 7 a name always shows (ADR-0044); nothing to choose."""
+    a rename or the app's first-launch name check). Nobody is hidden (R12)."""
     now = now or dt.datetime.now(dt.UTC)
     ref = db.collection("scores").document(uid)
     score = bumped(_data(ref), now, name=_name_of(db, uid))

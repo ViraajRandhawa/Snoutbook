@@ -14,15 +14,9 @@ class FirebaseAuthRepository implements AuthRepository {
 
   AppUser? _map(User? user) => user == null
       ? null
-      // Anonymous sign-in carries no displayName, so we derive a stable
-      // pseudonym (comments need a name to attribute posts to). A real
-      // displayName from account creation or Google wins when present.
-      : AppUser(
-          uid: user.uid,
-          displayName: (user.displayName?.trim().isNotEmpty ?? false)
-              ? user.displayName!.trim()
-              : pseudonymFor(user.uid),
-        );
+      // No made-up names (round 8, R12): with none from account creation,
+      // Apple or Google the app asks "What should people call you?".
+      : AppUser(uid: user.uid, displayName: user.displayName?.trim() ?? '');
 
   @override
   Future<AppUser?> currentUser() async {
@@ -90,8 +84,10 @@ class FirebaseAuthRepository implements AuthRepository {
         // back may not carry it yet. So a new account reloads once, and keeps
         // the Apple name on its Auth profile, which is where every later
         // session (and users/{uid}, via ensureProfile) reads it from. With no
-        // name given (the person hid it), the pseudonym stays, changeable on
-        // the You page. Asking for a name again would go against guideline 4.8.
+        // name given (the person hid it) the name stays empty, and the app asks
+        // for the name to show on the board (round 8, R12, Vortex's call): a
+        // public nickname for the board, not their real name, so guideline 4.8
+        // holds.
         final credential = await _auth.signInWithProvider(_appleProvider());
         final user = credential.user!;
         if (credential.additionalUserInfo?.isNewUser == true &&

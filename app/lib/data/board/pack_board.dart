@@ -6,6 +6,8 @@
 /// India time, so "this week" means the same Monday to Sunday on both sides.
 library;
 
+import '../auth/app_user.dart' show realName;
+
 enum BoardPeriod { week, allTime }
 
 enum BoardMetric { points, met, added }
@@ -37,7 +39,7 @@ class Score {
       weekPoints: n('weekPoints'),
       weekMet: n('weekMet'),
       weekAdded: n('weekAdded'),
-      name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      name: name is String ? realName(name) : null,
       hadHiddenName: d['hadHiddenName'] == true,
     );
   }
@@ -49,8 +51,9 @@ class Score {
   final int weekPoints;
   final int weekMet;
   final int weekAdded;
-  /// The person's display name (their pseudonym if they never set one).
-  /// Everyone's shows since round 7.
+  /// The person's own name, or null when they have none yet (round 8, R12:
+  /// never "Someone", never a generated name). A score without one counts
+  /// but gets no row until they name themselves.
   final String? name;
 
   /// Set by the round 7 migration on the scores of people who had hidden
@@ -131,8 +134,10 @@ class BoardRow {
   final Score score;
 }
 
-/// A score written before its name was (the service fills names in).
-const unnamedPlayer = 'Someone';
+/// The rows that may show: only people with a real name (R12). Their ranks
+/// are counted among these rows, so the board never skips a number.
+List<BoardRow> namedRows(Iterable<BoardRow> rows) =>
+    [for (final r in rows) if (r.score.name != null) r];
 
 class Level {
   const Level(this.number, this.name, this.from);

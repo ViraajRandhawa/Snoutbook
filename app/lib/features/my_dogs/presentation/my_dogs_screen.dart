@@ -83,7 +83,7 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
               title: 'No dogs yet',
               subtitle: 'Dogs you register will show up here.',
               action: FilledButton.icon(
-                onPressed: () => context.go('/register'),
+                onPressed: () => openAddDog(context),
                 icon: Icon(PhosphorIcons.plus()),
                 label: const Text('Register a dog'),
               ),

@@ -166,7 +166,7 @@ def recount_scores(
         if user_snap is None:  # a score made by this recount: read the name now
             user_snap = db.collection("users").document(uid).get()
         user = (user_snap.to_dict() or {}) if user_snap.exists else {}
-        after = named(after, board_name(uid, user))  # ADR-0044: always a name
+        after = named(after, board_name(uid, user))  # R12: a real name or none
         if {k: v for k, v in after.items() if k != "updatedAt"} != {
             k: v for k, v in before.items() if k != "updatedAt"
         }:
