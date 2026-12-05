@@ -66,7 +66,7 @@ void main() {
     }
     // Title, one line and the buttons, not a third of the screen.
     expect(tester.getSize(find.byType(PolicyNoticeCard)).height,
-        lessThan(140));
+        lessThan(155));
 
     await tester.tap(find.text(_title));
     await tester.pumpAndSettle();

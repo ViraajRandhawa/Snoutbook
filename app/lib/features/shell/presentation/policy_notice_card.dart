@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/policy_notice.dart';
+import 'shell_menu.dart';
 
 /// What changed. DRAFT for Vortex, not approved.
 const kPolicyNoticeLines = [
@@ -111,6 +112,9 @@ class _PolicyNoticeCardState extends ConsumerState<PolicyNoticeCard> {
                   ),
                 ],
               ),
+              // The Scan button rises over the bottom of whatever sits on the
+              // menu.
+              const SizedBox(height: ShellMenu.scanRaise),
             ],
           ),
         ),

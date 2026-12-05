@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/board/board_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import 'shell_menu.dart';
 
 /// The words, from round 7 (General's safeguard; not a choice to hide again).
 const kNameNoticeText =
@@ -60,25 +61,36 @@ class NameNoticeCard extends ConsumerWidget {
         color: t.raised,
         border: Border(top: BorderSide(color: t.ink, width: 1.5)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppSpace.m, AppSpace.s, AppSpace.s, AppSpace.s),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(kNameNoticeText,
+      // The text has the whole width and the buttons their own line; the
+      // bottom space is for the Scan button, which rises over this card.
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(AppSpace.m, AppSpace.s, AppSpace.s,
+              AppSpace.s + ShellMenu.scanRaise),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(kNameNoticeText,
                   style: Theme.of(context).textTheme.bodyMedium),
-            ),
-            if (onOpenSettings != null)
-              TextButton(
-                onPressed: () {
-                  close();
-                  onOpenSettings!();
-                },
-                child: const Text('Settings'),
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  if (onOpenSettings != null)
+                    TextButton(
+                      onPressed: () {
+                        close();
+                        onOpenSettings!();
+                      },
+                      child: const Text('Settings'),
+                    ),
+                  TextButton(onPressed: close, child: const Text('OK')),
+                ],
               ),
-            TextButton(onPressed: close, child: const Text('OK')),
-          ],
+            ],
+          ),
         ),
       ),
     );
