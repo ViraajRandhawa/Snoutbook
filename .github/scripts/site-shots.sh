@@ -27,20 +27,31 @@ xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMo
   --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 xcrun simctl location "$UDID" set 28.6293,77.2335 || true   # Bengali Market, as in the test
 xcrun simctl ui "$UDID" appearance light || true
-xcrun simctl privacy "$UDID" grant location "$BUNDLE_ID" 2>/dev/null || true
 
-# Tells the app that what it asked for is done (it waits for this file in
-# its temporary folder).
+# Tells the app that what it asked for is done: it waits for this file in
+# path_provider's temporary folder, which on iOS is Library/Caches, not tmp
+# (build 2462 answered in tmp only, so every wait ran its 30 s out and the
+# test failed after the last picture). Both, in case that ever changes.
 answer() {
-  local key=${1##*SITE:} dir
+  local key=${1##*SITE:} dir sub
   key=${key//$'\r'/}; key=${key//[^A-Za-z0-9_-]/_}
-  dir=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) &&
-    mkdir -p "$dir/tmp" && touch "$dir/tmp/site-$key" ||
-    echo "site-shots: could not answer $key"
+  dir=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null) || {
+    echo "site-shots: could not answer $key"; return; }
+  for sub in Library/Caches tmp; do mkdir -p "$dir/$sub" && touch "$dir/$sub/site-$key"; done
 }
 
 cd app
 flutter pub get >/dev/null
+# The map asks iOS for location (myLocationEnabled), and that dialog covered
+# 13 of build 2462's 16 pictures: a grant before the app exists does nothing.
+# So install the same test build first and grant then; flutter drive installs
+# over it, and iOS keeps an app's permissions across an update.
+flutter build ios --simulator --debug --target=integration_test/site_shots_test.dart \
+  --dart-define=ENV="${APP_ENV:-dev}" 2>&1 | tail -5
+xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app &&
+  xcrun simctl privacy "$UDID" grant location "$BUNDLE_ID" &&
+  echo "site-shots: location granted to $BUNDLE_ID" ||
+  echo "::warning::could not grant location; the map's dialog may cover the pictures"
 # Cap the run so a hang ends with the log and pictures uploaded; macOS has
 # GNU timeout only as gtimeout, when coreutils is there at all.
 CAP=$(command -v timeout || command -v gtimeout || true)

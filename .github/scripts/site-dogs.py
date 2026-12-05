@@ -60,9 +60,10 @@ const siteDogs = <SiteDog>["""]
     for dog_id, area, (dlat, dlon) in PICKS:
         d = dogs[dog_id]
         jpeg = base64.b64encode(open(f"{photo_dir}/{dog_id}.jpg", "rb").read()).decode()
-        crop = d.get("keyPhotoCrop")
-        full = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
-        crop_s = "null" if not crop or crop == full else "{" + ", ".join(f"'{k}': {float(crop[k])}" for k in "xywh") + "}"
+        # The whole photo, not the export's keyPhotoCrop: those boxes don't
+        # fit the exported jpgs (Winger's lands on the wall above his head,
+        # build 2462), and each photo frames its dog well as it is.
+        crop_s = "null"
         breed = d.get("breed")
         breed_s = "null" if breed in (None, "indie", "mixed") else q(breed.replace("-", " ").title())
         temper = "[" + ", ".join(q(t) for t in d.get("temperament") or []) + "]"
