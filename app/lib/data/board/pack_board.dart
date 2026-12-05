@@ -137,7 +137,7 @@ class BoardRow {
 /// The rows that may show: only people with a real name (R12). Their ranks
 /// are counted among these rows, so the board never skips a number.
 List<BoardRow> namedRows(Iterable<BoardRow> rows) =>
-    [for (final r in rows) if (r.score.name != null) r];
+    [for (final r in rows) if (realName(r.score.name) != null) r];
 
 class Level {
   const Level(this.number, this.name, this.from);
@@ -173,4 +173,43 @@ String weekKeyOf(DateTime now) {
   final thursday = day.add(Duration(days: DateTime.thursday - day.weekday));
   final week = thursday.difference(DateTime.utc(thursday.year)).inDays ~/ 7 + 1;
   return '${thursday.year}-W${week.toString().padLeft(2, '0')}';
+}
+
+/// How long this board week has left: it ends at Monday 00:00 India time,
+/// when [weekKeyOf] moves on.
+Duration weekLeft(DateTime now) {
+  final ist = now.toUtc().add(const Duration(hours: 5, minutes: 30));
+  final day = DateTime.utc(ist.year, ist.month, ist.day);
+  final monday = day.add(Duration(days: 8 - day.weekday));
+  return monday.difference(DateTime.utc(
+      ist.year, ist.month, ist.day, ist.hour, ist.minute, ist.second));
+}
+
+/// `RESETS IN 2D 4H` (spec 3.7): days and hours, hours alone in the last
+/// day, minutes in the last hour.
+String resetsInLabel(DateTime now) {
+  final left = weekLeft(now);
+  final d = left.inDays;
+  final h = left.inHours % 24;
+  if (d > 0) return 'RESETS IN ${d}D ${h}H';
+  if (h > 0) return 'RESETS IN ${h}H';
+  final m = left.inMinutes < 1 ? 1 : left.inMinutes;
+  return 'RESETS IN ${m}M';
+}
+
+/// Points [mine] needs to pass [theirs]: one more than the gap.
+int pointsToPass(int mine, int theirs) => theirs - mine + 1;
+
+/// The pinned line under the board: `YOU · #6 · 12 PTS TO PASS ASHA` (spec
+/// 3.7). [rank] is null when you aren't among the rows read; [above] is the
+/// row to pass, null at the top.
+String youLine({int? rank, required int mine, BoardRow? above, required int Function(Score) value}) {
+  final parts = <String>['YOU', if (rank != null) '#$rank'];
+  if (above == null) {
+    parts.add(rank == 1 ? 'TOP DOG' : '$mine PTS');
+  } else {
+    parts.add('${pointsToPass(mine, value(above.score))} PTS TO PASS '
+        '${(above.score.name ?? '').toUpperCase()}');
+  }
+  return parts.join(' · ');
 }
