@@ -275,7 +275,7 @@ class _PackBoardSectionState extends ConsumerState<PackBoardSection> {
                   name: dogs[i].name ?? 'A dog',
                   you: false,
                   value: dogs[i].value(_period, week),
-                  unit: 'SCANS',
+                  unit: dogs[i].value(_period, week) == 1 ? 'SCAN' : 'SCANS',
                 ),
               ),
           ],
