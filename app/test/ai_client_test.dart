@@ -367,6 +367,29 @@ void _packBoardTests() {
       expect(() => ai(down).confirmMeet('a'), throwsA(isA<AiClientException>()));
       expect(() => ai(down).refreshBoardName(), throwsA(isA<AiClientException>()));
     });
+
+    test('"Not {name}?" posts the scan and reads whether it was undone',
+        () async {
+      late http.Request sent;
+      final client = MockClient((r) async {
+        sent = r;
+        return http.Response(
+            jsonEncode({'undone': true, 'dogId': 'a', 'points': 15}), 200);
+      });
+      expect(await ai(client).undoPick('scan1'), isTrue);
+      expect(sent.method, 'POST');
+      expect(sent.url.path, '/v1/meets/undo');
+      expect(sent.headers['Authorization'], 'Bearer test-token');
+      expect(jsonDecode(sent.body), {'scanId': 'scan1'});
+    });
+
+    test('nothing to undo is false, a failure throws', () async {
+      final none = MockClient(
+          (_) async => http.Response(jsonEncode({'undone': false}), 200));
+      expect(await ai(none).undoPick('scan1'), isFalse);
+      final down = MockClient((_) async => http.Response('', 500));
+      expect(() => ai(down).undoPick('scan1'), throwsA(isA<AiClientException>()));
+    });
   });
 }
 

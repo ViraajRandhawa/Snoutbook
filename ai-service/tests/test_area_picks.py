@@ -226,3 +226,53 @@ def test_a_pick_that_counts_nothing_pushes_nothing() -> None:
     board.area_picks["a1"] = (ME, "mine")
     confirm(c, "mine")
     assert c.app.state.notifier.picked == []
+
+
+# --- "Not {name}?" (round 8) -----------------------------------------------------
+
+
+def undo(c: Any, scan_id: str) -> dict[str, Any]:
+    response = c.post("/v1/meets/undo", json={"scanId": scan_id})
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_not_name_takes_the_pick_back_and_the_scan_can_be_picked_again() -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    confirm(c, "d1")
+    assert undo(c, "a1") == {"undone": True, "dogId": "d1", "points": 15}
+    assert board.meets == [] and board.dog_scans == [] and board.undone == ["a1"]
+    # The offer is open again: the right dog counts as if it were the first pick.
+    board.area_picks["a1"] = (ME, "d2")
+    body = confirm(c, "d2")
+    assert body["meet"]["points"] == 15
+    assert body["dog"] == {"weekPickers": 0, "firstThisWeek": True}
+
+
+def test_not_name_on_a_dog_met_before_takes_back_no_points() -> None:
+    board = RecordingBoard()
+    board.meets.append((ME, "d1", "owner-uid"))
+    c = area_client(board)
+    board.area_picks["a1"] = (ME, "d1")
+    confirm(c, "d1")
+    assert undo(c, "a1") == {"undone": True, "dogId": "d1", "points": 0}
+
+
+@pytest.mark.parametrize(
+    "stored", [None, ("someone-else", "d1")], ids=["no-pick", "their-pick"]
+)
+def test_not_name_on_a_pick_that_is_not_yours_takes_back_nothing(stored: Any) -> None:
+    board = RecordingBoard()
+    c = area_client(board)
+    if stored:
+        board.area_picks["a1"] = stored
+    assert undo(c, "a1") == {"undone": False, "dogId": None, "points": 0}
+    assert board.undone == []
+
+
+def test_not_name_needs_a_scan_id() -> None:
+    c = area_client(RecordingBoard())
+    assert c.post("/v1/meets/undo", json={}).status_code == 422
+    assert c.post("/v1/meets/undo", json={"scanId": ""}).status_code == 422

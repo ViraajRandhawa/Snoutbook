@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'notebook_type.dart';
 import 'snout_tokens.dart';
@@ -72,13 +73,36 @@ ThemeData _buildTheme(SnoutTokens t) {
     // Transparent: the grid paper behind the app shows through (main.dart).
     scaffoldBackgroundColor: Colors.transparent,
     extensions: [t],
+    // One feel on both phones (spec §4): iOS push with the edge swipe-back.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      },
+    ),
+    // The iOS bars, scroll glow-free bounce, in our fonts (spec G6).
+    cupertinoOverrideTheme: NoDefaultCupertinoThemeData(
+      brightness: t.brightness,
+      primaryColor: t.ink,
+      barBackgroundColor: t.paper,
+      scaffoldBackgroundColor: t.paper,
+      textTheme: CupertinoTextThemeData(
+        primaryColor: t.ink,
+        textStyle: text.bodyLarge,
+        navTitleTextStyle: notebookNavTitle(t),
+        navLargeTitleTextStyle: text.headlineLarge,
+        navActionTextStyle: text.bodyLarge,
+      ),
+    ),
     appBarTheme: AppBarTheme(
-      centerTitle: false,
+      // iOS: the inline title sits centred (spec G6).
+      centerTitle: true,
       backgroundColor: t.paper,
       surfaceTintColor: Colors.transparent,
       foregroundColor: t.ink,
       elevation: 0,
-      titleTextStyle: text.headlineMedium,
+      scrolledUnderElevation: 0,
+      titleTextStyle: notebookNavTitle(t),
     ),
     cardTheme: CardThemeData(
       color: t.raised,

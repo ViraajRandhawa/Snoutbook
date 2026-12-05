@@ -33,14 +33,23 @@ Records:
   the dog board (ADR-0044): how many people picked the dog in a quiz, at most
   once per person per day (India time). No place: the app builds its area board
   from the map pins it already reads.
-- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
-  [uid] counted for [dogId]; the once-a-day guard and "others this week".
+- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at, scanId?, prev?}``,
+  the last day [uid] counted for [dogId]; the once-a-day guard and "others this
+  week". ``scanId`` is the pick that counted it and ``prev`` the mark it replaced,
+  so "Not {name}?" can put the mark back as it was.
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
-  weekAdded, name, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
-  is always there since round 7 (ADR-0044): the person's display name, else the
-  same pseudonym the app derives from the uid. ``hadHiddenName`` marks someone
+  weekAdded, name?, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
+  is the person's own name (``users/{uid}.displayName``), copied on every write
+  and every night; round 8 (R12) dropped the generated names, so a person who
+  never named themselves has no ``name`` and no row. ``hadHiddenName`` marks someone
   who had kept their name off the board before (the old ``showName`` flag, which
   the first write after round 7 removes) so the app can tell them once.
+
+"Not {name}?" (round 8): for ten minutes after a pick, the picker can take it
+back (``undo_pick``). The confirmation is deleted, and with it whatever that pick
+counted: the meet and all its points (theirs, the first-meet bonus, the owner's),
+the dog board's count and its once-a-day mark. The offer opens again so the next
+pick of the same scan counts as if it were the first.
 
 It never reads or logs photos, notes or places: only ids, counts and display
 names.
@@ -87,6 +96,18 @@ class DogScan:
     first_this_week: bool
 
 
+# "Not {name}?" stays for as long as an offer would.
+UNDO_TTL = OFFER_TTL
+
+
+@dataclass(frozen=True)
+class Undo:
+    """What one "Not {name}?" took back: the dog and the picker's points."""
+
+    dog_id: str
+    points: int
+
+
 @dataclass(frozen=True)
 class Meet:
     dog_id: str
@@ -111,45 +132,66 @@ def day_key(now: dt.datetime) -> str:
     return now.astimezone(IST).date().isoformat()
 
 
-_ADJECTIVES = (
+# The words of the generated names rounds 1-7 gave people with no name of
+# their own ("Warm Buddy"). Round 8 shows only real names (R12): one of these
+# in a users doc means the person never chose a name.
+_ADJECTIVES = frozenset((
     "Sunny", "Cosy", "Kind", "Happy", "Gentle", "Brave", "Merry", "Snug",
     "Warm", "Cheery", "Quiet", "Sleepy", "Lucky", "Breezy", "Toasty", "Jolly",
-)  # fmt: skip
-_NOUNS = (
+))  # fmt: skip
+_NOUNS = frozenset((
     "Neighbour", "Friend", "Pal", "Buddy", "Walker", "Sidekick", "Human",
     "Companion", "Wanderer", "Regular", "Visitor", "Local",
-)  # fmt: skip
+))  # fmt: skip
+UNNAMED = ("someone", "a neighbour")
 
 
-def pseudonym(uid: str) -> str:
-    """The app's ``pseudonymFor`` (app/lib/data/auth/app_user.dart), exactly:
-    FNV-1a over the uid's UTF-16 code units. Same uid, same name on both sides."""
-    h = 0x811C9DC5
-    units = uid.encode("utf-16-le")
-    for i in range(0, len(units), 2):
-        h = ((h ^ int.from_bytes(units[i : i + 2], "little")) * 0x01000193) & 0xFFFFFFFF
-    return f"{_ADJECTIVES[h % len(_ADJECTIVES)]} {_NOUNS[(h // len(_ADJECTIVES)) % len(_NOUNS)]}"
+def is_generated_name(name: str) -> bool:
+    """True for an old generated name ("Warm Buddy") or a stand-in ("Someone")."""
+    words = name.split()
+    if len(words) == 2 and words[0] in _ADJECTIVES and words[1] in _NOUNS:
+        return True
+    return name.strip().lower() in UNNAMED
 
 
-def board_name(uid: str, user: dict[str, Any] | None) -> str:
-    """How [uid] shows on the board (ADR-0044): their display name, else their
-    pseudonym. Never hidden."""
-    name = (user or {}).get("displayName")
-    return name.strip() if isinstance(name, str) and name.strip() else pseudonym(uid)
+def real_name(name: object) -> str | None:
+    """[name] trimmed, or None if it is empty or not a name a person chose."""
+    if not isinstance(name, str):
+        return None
+    name = " ".join(name.split())
+    return name if name and not is_generated_name(name) else None
 
 
-def named(score: dict[str, Any], name: str) -> dict[str, Any]:
-    """[score] with [name], and the old hidden-name flag turned into
-    ``hadHiddenName`` (anything but ``showName: true`` was hidden)."""
+def board_name(uid: str, user: dict[str, Any] | None) -> str | None:
+    """How [uid] shows on the board (R12): the name they set (``users/{uid}.
+    displayName``, which the app fills from Apple or Google when they never
+    typed one), else None: such a score counts but has no row until they name
+    themselves (the app asks before the first add or pick). Never "Someone",
+    never a generated name."""
+    del uid  # kept for the call sites: the name is the user doc's alone
+    return real_name((user or {}).get("displayName"))
+
+
+def named(score: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """[score] with [name] (no ``name`` at all when None), and the old
+    hidden-name flag turned into ``hadHiddenName`` (anything but
+    ``showName: true`` was hidden)."""
     s = dict(score)
     if "showName" in s and s.pop("showName") is not True:
         s["hadHiddenName"] = True
-    s["name"] = name
+    if name is None:
+        s.pop("name", None)
+    else:
+        s["name"] = name
     return s
 
 
-def _name_of(db: Any, uid: str) -> str:
+def _name_of(db: Any, uid: str) -> str | None:
     return board_name(uid, _data(db.collection("users").document(uid)))
+
+
+KEEP: object = object()
+"""[bumped]'s default: leave the score's name as it is."""
 
 
 def bumped(
@@ -159,10 +201,10 @@ def bumped(
     points: int = 0,
     met: int = 0,
     added: int = 0,
-    name: str | None = None,
+    name: str | None | object = KEEP,
 ) -> dict[str, Any]:
     """[score] with these added, its week started again if it is a new one, and
-    [name] on it when given."""
+    [name] on it unless it is [KEEP] (None takes the name off)."""
     s = dict(score or {})
     week = week_key(now)
     if s.get("weekKey") != week:
@@ -171,8 +213,8 @@ def bumped(
         s[key] = int(s.get(key) or 0) + n
         week_name = "week" + key.capitalize()
         s[week_name] = int(s.get(week_name) or 0) + n
-    if name is not None:
-        s = named(s, name)
+    if name is not KEEP:
+        s = named(s, name if isinstance(name, str) else None)
     s["updatedAt"] = now
     return s
 
@@ -332,7 +374,12 @@ def dog_on_board(dog: dict[str, Any] | None) -> bool:
 
 
 def record_dog_scan(
-    db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
+    db: Any,
+    uid: str,
+    dog_id: str,
+    *,
+    scan_id: str | None = None,
+    now: dt.datetime | None = None,
 ) -> DogScan | None:
     """Count [uid]'s pick of [dog_id] on the dog board (ADR-0044), or None when it
     counts nothing: not an active dog, their own dog, or counted today already.
@@ -347,7 +394,8 @@ def record_dog_scan(
         return None
     day, week = day_key(now), week_key(now)
     mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
-    if (_data(mark) or {}).get("day") == day:
+    before = _data(mark)
+    if (before or {}).get("day") == day:
         return None
     this_week = (
         db.collection("dogScanDays")
@@ -361,7 +409,12 @@ def record_dog_scan(
     score = _data(ref) or {}
     same_week = score.get("weekKey") == week
     batch = db.batch()
-    batch.set(mark, {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now})
+    record: dict[str, Any] = {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now}
+    if scan_id is not None:
+        record["scanId"] = scan_id
+        if before:  # one step back is all an undo needs
+            record["prev"] = {k: v for k, v in before.items() if k not in ("prev", "scanId")}
+    batch.set(mark, record)
     batch.set(
         ref,
         {
@@ -374,6 +427,126 @@ def record_dog_scan(
     )
     batch.commit()
     return DogScan(week_pickers=others, first_this_week=others == 0)
+
+
+def unbumped(score: dict[str, Any] | None, week: object, now: dt.datetime, *,
+             points: int = 0, met: int = 0) -> dict[str, Any]:
+    """[score] with a meet of [week] taken back: always from the all-time
+    numbers, from the week's only while it is still that week. Never below 0."""
+    s = dict(score or {})
+    same_week = s.get("weekKey") == week
+    for key, n in (("points", points), ("met", met)):
+        s[key] = max(0, int(s.get(key) or 0) - n)
+        if same_week:
+            week_name = "week" + key.capitalize()
+            s[week_name] = max(0, int(s.get(week_name) or 0) - n)
+    s["updatedAt"] = now
+    return s
+
+
+def undo_pick(db: Any, uid: str, scan_id: str, *, now: dt.datetime | None = None) -> Undo | None:
+    """"Not {name}?": take back [uid]'s pick of [scan_id] and all it counted, or
+    None when there is nothing [uid] may take back. Only their own yes pick,
+    still waiting for review, and made less than [UNDO_TTL] ago.
+
+    Deletes the confirmation; takes back the meet this pick made (its points,
+    the first-meet bonus and the owner's) and the dog board count it made (the
+    mark goes back to what it was); gives back the day's confirmation it used;
+    and opens the scan's offer again for what is left of its ten minutes, unless
+    a newer scan's offer is there now. About 9 reads and up to 7 writes, in one
+    transaction: a meet landing on the same score meanwhile is never lost, and
+    two undos at once take it back once."""
+    now = now or dt.datetime.now(dt.UTC)
+    return _in_transaction(db, lambda tx: _undo_pick(db, tx, uid, scan_id, now))
+
+
+def _in_transaction(db: Any, work: Any) -> Any:
+    """[work](transaction) in a Firestore transaction, retried on contention (all
+    reads before the first write). The tests' fake brings its own."""
+    fake = getattr(db, "run_transaction", None)
+    if fake is not None:
+        return fake(work)
+    from google.cloud import firestore as gcf  # the Admin SDK's own client
+
+    return gcf.transactional(work)(db.transaction())
+
+
+def _undo_pick(db: Any, tx: Any, uid: str, scan_id: str, now: dt.datetime) -> Undo | None:
+    def read(ref: Any) -> dict[str, Any] | None:
+        snap = ref.get(transaction=tx)
+        return (snap.to_dict() or {}) if snap.exists else None
+
+    # Every read first: a transaction refuses a read after a write.
+    conf_ref = db.collection("scanConfirmations").document(scan_id)
+    conf = read(conf_ref) or {}
+    dog_id, at = conf.get("dogId"), conf.get("createdAt")
+    if (
+        not uid
+        or conf.get("confirmerUid") != uid
+        or conf.get("answer") != "yes"
+        or not isinstance(conf.get("pick"), dict)
+        or conf.get("status") != "pending"  # reviewed: it may be teaching already
+        or not isinstance(dog_id, str)
+        or not isinstance(at, dt.datetime)
+        or not dt.timedelta(0) <= now - at <= UNDO_TTL
+    ):
+        return None
+    meet_ref = db.collection("meets").document(f"{uid}_{dog_id}")
+    meet = read(meet_ref)
+    if meet is not None and meet.get("scanId") != scan_id:
+        meet = None  # met before: that meet stays
+    mine_ref = db.collection("scores").document(uid)
+    owner = conf.get("ownerUid")
+    if not (isinstance(owner, str) and owner and owner != uid):
+        owner = None
+    theirs_ref = db.collection("scores").document(owner) if owner else None
+    mine = read(mine_ref) if meet is not None else None
+    theirs = read(theirs_ref) if meet is not None and theirs_ref is not None else None
+    mark_ref = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
+    mark = read(mark_ref)
+    if mark is not None and mark.get("scanId") != scan_id:
+        mark = None  # counted by another scan: not this pick's
+    score_ref = db.collection("dogScores").document(dog_id)
+    score = read(score_ref) if mark is not None else None
+    quota_ref = db.collection("confirmQuota").document(uid)
+    quota = read(quota_ref)
+    pending_ref = db.collection("pendingMeets").document(uid)
+    pending = read(pending_ref)
+    receipt = read(db.collection("scanReceipts").document(scan_id)) or {}
+    scanned = receipt.get("createdAt")
+    if not isinstance(scanned, dt.datetime) or scanned > at:
+        scanned = at
+
+    tx.delete(conf_ref)
+    taken = 0
+    if meet is not None:
+        taken = MEET + (FIRST_MEET if meet.get("first") else 0)
+        tx.delete(meet_ref)
+        tx.set(mine_ref, unbumped(mine, meet.get("week"), now, points=taken, met=1))
+        if theirs_ref is not None:
+            tx.set(theirs_ref, unbumped(theirs, meet.get("week"), now, points=MET_YOUR_DOG))
+    if mark is not None:
+        prev = mark.get("prev")
+        if isinstance(prev, dict) and prev:
+            tx.set(mark_ref, prev)
+        else:
+            tx.delete(mark_ref)
+        if score is not None:
+            same_week = score.get("weekKey") == mark.get("week")
+            score["scans"] = max(0, int(score.get("scans") or 0) - 1)
+            if same_week:
+                score["weekScans"] = max(0, int(score.get("weekScans") or 0) - 1)
+            score["updatedAt"] = now
+            tx.set(score_ref, score)
+    if quota is not None and quota.get("last") == scan_id and int(quota.get("count") or 0) > 0:
+        tx.set(quota_ref, {**quota, "count": int(quota["count"]) - 1})
+    # The pick closed the offer. Open it again only for this scan, and only for the
+    # rest of the ten minutes from the scan itself (its receipt's time, which no
+    # pick moves): a newer scan's offer stays, and pick, undo, pick, undo never
+    # keeps a scan open longer than its first offer.
+    if (pending is None or pending.get("scanId") == scan_id) and now - scanned <= OFFER_TTL:
+        tx.set(pending_ref, {"dogIds": [], "at": scanned, "scanId": scan_id})
+    return Undo(dog_id=dog_id, points=taken)
 
 
 def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> Offer | None:
@@ -392,7 +565,7 @@ def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
 
 def refresh_name(db: Any, uid: str, *, now: dt.datetime | None = None) -> None:
     """Copy [uid]'s current display name onto their score (PUT /v1/board/me after
-    a rename). Since round 7 a name always shows (ADR-0044); nothing to choose."""
+    a rename or the app's first-launch name check). Nobody is hidden (R12)."""
     now = now or dt.datetime.now(dt.UTC)
     ref = db.collection("scores").document(uid)
     score = bumped(_data(ref), now, name=_name_of(db, uid))

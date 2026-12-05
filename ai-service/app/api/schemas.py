@@ -233,6 +233,26 @@ class MeetResponse(BaseModel):
     dog: DogTally | None = None
 
 
+class UndoRequest(BaseModel):
+    """POST /v1/meets/undo body ("Not {name}?", round 8): the pick scan to take back."""
+
+    model_config = _CAMEL
+
+    scan_id: str = Field(alias="scanId", min_length=1, max_length=128)
+
+
+class UndoResponse(BaseModel):
+    """``undone`` is false when there was nothing the caller may take back (not
+    their pick, more than ten minutes ago, reviewed already, or gone): one
+    answer, so it says nothing about why. ``points`` is what the picker lost."""
+
+    model_config = _CAMEL
+
+    undone: bool
+    dog_id: str | None = Field(default=None, alias="dogId")
+    points: int = 0
+
+
 class BoardMeRequest(BaseModel):
     """PUT /v1/board/me body. Ignored since ADR-0044 (names always show); an old
     build still sends ``showName``."""

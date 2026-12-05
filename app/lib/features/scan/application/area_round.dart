@@ -170,12 +170,18 @@ final areaRoundProvider = Provider<AreaRoundBuilder>((ref) {
       metAt: area.metAt,
       areaMode: true,
     ));
+    final shown = {for (final d in options) d.id};
     return PickRound(
       offer: offer,
       options: options,
       place: place,
       complete: area.complete,
       ticketLater: ticketLater,
+      metres: {
+        for (final pin in area.pins)
+          if (shown.contains(pin.dogId))
+            pin.dogId: metresToGeohash(pin.cell, (lat: here.lat, lon: here.lon)),
+      },
     );
   };
 });

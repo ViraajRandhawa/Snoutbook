@@ -23,6 +23,10 @@ scan's id is remembered the same ten minutes (not its dogs: which dogs are aroun
 says where the person is), and ``POST /v1/meets`` counts only when that scan's pick
 is stored, names that dog and scored below a near copy. One meet per scan.
 
+"Not {name}?" (round 8): ``POST /v1/meets/undo`` takes the person's own pick
+back within ten minutes, with everything it counted, and opens the scan's offer
+again (``scoreboard.undo_pick``).
+
 A failure of any of this never fails the scan: the scan's answer is the
 product, the points are a bonus.
 """
@@ -44,6 +48,8 @@ from app.api.schemas import (
     MeetRequest,
     MeetResponse,
     MeetSlip,
+    UndoRequest,
+    UndoResponse,
 )
 from app.deps import AuthedUid, PipelineDep
 from app.pipeline.base import Pipeline
@@ -160,7 +166,7 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
     from the dogs around. It is a meet (once per person per dog) and one count on
     the dog board (once per person per dog per day). One scan counts once."""
     meet = board.record_meet(uid, dog_id, owner, scan_id)
-    tally = board.record_dog_scan(uid, dog_id)
+    tally = board.record_dog_scan(uid, dog_id, scan_id)
     board.close_offer(uid)
     dog = (
         None
@@ -170,12 +176,26 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
     return MeetResponse(meet=_slip(meet), dog=dog)
 
 
+@router.post("/meets/undo", response_model=UndoResponse)
+async def undo_meet(body: UndoRequest, board: BoardDep, uid: AuthedUid) -> UndoResponse:
+    """"Not {name}?": take back the caller's own pick of this scan, made less than
+    ten minutes ago and not yet reviewed, with its meet, its points (theirs, the
+    first-meet bonus, the owner's) and its count on the dog board, and open the
+    scan's offer again. Anything else is ``undone: false`` (200), and the pick
+    stands. A Firestore failure is the usual 500: nothing was taken back."""
+    undo = board.undo_pick(uid, body.scan_id)
+    if undo is None:
+        return UndoResponse(undone=False)
+    return UndoResponse(undone=True, dogId=undo.dog_id, points=undo.points)
+
+
 @router.put("/board/me", response_model=BoardMeResponse)
 async def refresh_my_name(
     board: BoardDep, uid: AuthedUid, body: BoardMeRequest | None = None
 ) -> BoardMeResponse:
-    """Copy the caller's current display name onto the board (after a rename).
-    Since round 7 everyone shows by name (ADR-0044): an old build's ``showName``
-    is accepted and ignored, and the answer is always ``showName: true``."""
+    """Copy the caller's current display name onto the board (after a rename,
+    and after the app's launch name check, R12). Nobody can hide: an old
+    build's ``showName`` is accepted and ignored, and the answer is always
+    ``showName: true``."""
     board.refresh_name(uid)
     return BoardMeResponse(showName=True)

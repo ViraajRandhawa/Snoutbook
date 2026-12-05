@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/images/lost_photo.dart';
+import '../../../core/motion/haptics.dart';
 import '../../my_dogs/application/home_fixup.dart';
 import '../../notifications/application/push_service.dart';
 import '../application/tab_reset.dart';
 
-import 'name_notice_card.dart';
-import 'policy_notice_card.dart';
+import '../application/policy_notice.dart';
+import 'name_sheet.dart';
 import 'shell_menu.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
@@ -54,9 +57,19 @@ class ShellTabScope extends InheritedWidget {
       oldWidget.index != index || oldWidget.cover != cover;
 }
 
+/// Opens Add dog, the full-screen modal over the tabs (round 8, G3): first
+/// makes sure the person has a name to add it under (R12).
+Future<void> openAddDog(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (!await ensureDisplayNameIn(context, container)) return;
+  if (context.mounted) unawaited(GoRouter.of(context).push('/register'));
+}
+
 /// The frame every main screen sits in: the active tab's screen, with the
 /// bottom menu under it. Pushed screens go on the root navigator and cover
-/// this frame, menu included.
+/// this frame, menu included. Nothing ever sits over the content or the menu
+/// (round 8, G4): a changed policy is a dot on You and a row in Settings, a
+/// missing name a one-time sheet ([NameGate]).
 class MainShell extends ConsumerWidget {
   const MainShell({required this.navigationShell, super.key});
 
@@ -78,33 +91,33 @@ class MainShell extends ConsumerWidget {
       }
     });
     ref.listen(lostPhotoProvider, (_, photo) {
-      if (photo != null) GoRouter.of(context).go('/register');
+      if (photo != null) unawaited(GoRouter.of(context).push('/register'));
     });
     final index = navigationShell.currentIndex;
     return ShellTabScope(
       index: index,
       // This build sits under the root shell route, not a tab's own route.
       cover: ModalRoute.of(context)?.secondaryAnimation,
-      child: Scaffold(
-        body: navigationShell,
-        bottomNavigationBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const PolicyNoticeCard(),
-            NameNoticeCard(
-              onOpenSettings: () => navigationShell.goBranch(ShellTab.you),
-            ),
-            ShellMenu(
-              currentIndex: index,
-              onSelect: (i) {
-                final again = i == index;
-                // Tapping the tab you are on returns it to its first screen,
-                // then tells that screen to return to its default state.
-                navigationShell.goBranch(i, initialLocation: again);
-                if (again) ref.read(tabResetProvider.notifier).reset(i);
-              },
-            ),
-          ],
+      child: NameGate(
+        child: Scaffold(
+          body: navigationShell,
+          bottomNavigationBar: ShellMenu(
+            currentIndex: index,
+            badges: {if (ref.watch(policyNoticeProvider)) ShellTab.you},
+            onSelect: (i) {
+              Haptics.selection();
+              // Add dog is an action, not a place: it presents over the tabs.
+              if (i == ShellTab.addDog) {
+                unawaited(openAddDog(context));
+                return;
+              }
+              final again = i == index;
+              // Tapping the tab you are on returns it to its first screen,
+              // then tells that screen to return to its default state.
+              navigationShell.goBranch(i, initialLocation: again);
+              if (again) ref.read(tabResetProvider.notifier).reset(i);
+            },
+          ),
         ),
       ),
     );

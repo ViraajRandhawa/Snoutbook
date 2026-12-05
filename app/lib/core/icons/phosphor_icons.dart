@@ -24,6 +24,8 @@ abstract final class PhosphorIcons {
       const IconData(0xea31, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData clock() =>
       const IconData(0xea42, fontFamily: 'PhosphorRegular', matchTextDirection: true);
+  static IconData crown() =>
+      const IconData(0xea79, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData crosshair() =>
       const IconData(0xea76, fontFamily: 'PhosphorRegular', matchTextDirection: true);
   static IconData dog() =>

@@ -183,6 +183,7 @@ def test_meets_need_sign_in() -> None:
     c = TestClient(app)
     assert c.post("/v1/meets", json={"dogId": "d1"}).status_code == 401
     assert c.put("/v1/board/me", json={"showName": True}).status_code == 401
+    assert c.post("/v1/meets/undo", json={"scanId": "s1"}).status_code == 401
 
 
 # --- adds and names -----------------------------------------------------------

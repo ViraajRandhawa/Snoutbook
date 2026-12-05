@@ -56,15 +56,22 @@ class IdTag extends StatelessWidget {
 /// −1.5°, with a highlighter tape strip across the top edge. The only shadow
 /// in the app. Lists and thumbnails stay plain 2 pt squares.
 class TapedPhoto extends StatelessWidget {
-  const TapedPhoto({required this.photo, super.key});
+  const TapedPhoto({
+    required this.photo,
+    this.padding = const EdgeInsets.all(20),
+    super.key,
+  });
 
   final Widget photo;
+
+  /// Room around the tilted mount and its tape; less in a grid tile.
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: padding,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
