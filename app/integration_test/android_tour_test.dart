@@ -156,6 +156,10 @@ class _Pins implements MapPinRepository {
     if (fails) throw Exception('tour: no network');
     return [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
   }
+
+  /// What the Near you list asks.
+  @override
+  Future<List<MapPin>> allPinsIn(String prefix) => pinsIn(prefix);
   @override
   Stream<MapPin?> watchPin(String dogId) =>
       Stream.value(_pins.where((p) => p.dogId == dogId).firstOrNull);
@@ -414,7 +418,14 @@ void main() {
     ]) {
       router().go(path);
       if (path == '/map') await strip('dogs? near you');
-      await shot(name, settle: path == '/map' ? 8000 : 3000);
+      if (path == '/near') {
+        expect(
+            await until(() => find.textContaining('Bruno').evaluate().isNotEmpty),
+            isTrue,
+            reason: 'the Near you list never showed the dogs');
+      }
+      // The map's tiles and pin letters come over the network.
+      await shot(name, settle: path == '/map' ? 20000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
 
