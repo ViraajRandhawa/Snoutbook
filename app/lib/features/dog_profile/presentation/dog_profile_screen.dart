@@ -11,6 +11,8 @@ import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/key_frame.dart';
 import '../../../core/format/dog_id.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
@@ -56,18 +58,85 @@ final registrantNameProvider = FutureProvider.family<String?, String>(
 /// DOG PROFILE (S-08, F-006). The "Meet" in See → Scan → Meet: everything
 /// registration captured, presented as someone worth meeting — plus the
 /// registrant's editing surface, invisible to everyone else.
-class DogProfileScreen extends ConsumerWidget {
+///
+/// No "Dog profile" title (round 8, G7): the dog's name under the photo is
+/// the page's large title, and it moves into the bar once it scrolls under it.
+class DogProfileScreen extends ConsumerStatefulWidget {
   const DogProfileScreen({super.key, required this.dogId});
 
   final String dogId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final dog = ref.watch(dogByIdProvider(dogId));
+  ConsumerState<DogProfileScreen> createState() => _DogProfileScreenState();
+}
+
+class _DogProfileScreenState extends ConsumerState<DogProfileScreen> {
+  final _scroll = ScrollController();
+  final _nameKey = GlobalKey();
+
+  /// Whether the name in the page has gone under the bar.
+  final _nameUnderBar = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_check);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _nameUnderBar.dispose();
+    super.dispose();
+  }
+
+  bool _checkQueued = false;
+
+  /// A scroll is heard before its frame is laid out, so the name is measured
+  /// after the frame, once per frame.
+  void _check() {
+    if (_checkQueued) return;
+    _checkQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkQueued = false;
+      _measure();
+    });
+  }
+
+  void _measure() {
+    final box = _nameKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !mounted) return;
+    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    final bar = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    _nameUnderBar.value = bottom <= bar;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dog = ref.watch(dogByIdProvider(widget.dogId));
+    final name = dog.value?.name;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Dog profile'),
+        centerTitle: true,
+        title: ValueListenableBuilder<bool>(
+          valueListenable: _nameUnderBar,
+          builder: (context, under, _) => AnimatedSwitcher(
+            duration: AppMotion.durationOf(context, AppSprings.quick),
+            child: under && name != null
+                ? Text(
+                    name,
+                    key: const Key('dog-bar-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineSmall
+                        ?.copyWith(fontSize: 20),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
         actions: [
           if (dog.value case final d?) ...[
             OwnerDogMenu(dog: d, leaveOnRemove: true),
@@ -75,7 +144,11 @@ class DogProfileScreen extends ConsumerWidget {
           ],
         ],
       ),
-      body: DogProfileBody(dogId: dogId),
+      body: DogProfileBody(
+        dogId: widget.dogId,
+        scrollController: _scroll,
+        nameKey: _nameKey,
+      ),
     );
   }
 }
@@ -84,10 +157,18 @@ class DogProfileScreen extends ConsumerWidget {
 /// sheet (Snoutbook 6), which hands in its drag [scrollController] so the
 /// sheet moves with the scroll.
 class DogProfileBody extends ConsumerWidget {
-  const DogProfileBody({super.key, required this.dogId, this.scrollController});
+  const DogProfileBody({
+    super.key,
+    required this.dogId,
+    this.scrollController,
+    this.nameKey,
+  });
 
   final String dogId;
   final ScrollController? scrollController;
+
+  /// On the dog's name, so the screen can tell when it scrolls under the bar.
+  final Key? nameKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -118,16 +199,18 @@ class DogProfileBody extends ConsumerWidget {
               title: 'We couldn’t find this dog.',
               subtitle: 'The link may be old, or the profile was archived.',
             ))
-          : _Profile(dog: d, scrollController: scrollController),
+          : _Profile(
+              dog: d, scrollController: scrollController, nameKey: nameKey),
     );
   }
 }
 
 class _Profile extends ConsumerWidget {
-  const _Profile({required this.dog, this.scrollController});
+  const _Profile({required this.dog, this.scrollController, this.nameKey});
 
   final Dog dog;
   final ScrollController? scrollController;
+  final Key? nameKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -161,6 +244,7 @@ class _Profile extends ConsumerWidget {
                     children: [
                       Flexible(
                         child: Text(dog.name,
+                            key: nameKey,
                             style: theme.textTheme.displaySmall),
                       ),
                       if (dog.isArchived) ...[
@@ -305,10 +389,11 @@ class _GalleryState extends ConsumerState<_Gallery> {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
     final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes == null) return;
-    await ref
+    if (bytes == null || !mounted) return;
+    // A failed upload says so, with the warning haptic (spec §4).
+    await _save(() => ref
         .read(dogRepositoryProvider)
-        .addBodyPhotos(widget.dog.id, [bytes], uploadedBy: me.uid);
+        .addBodyPhotos(widget.dog.id, [bytes], uploadedBy: me.uid));
   }
 
   /// The frame [doc] has now: its own, else (the key photo of a dog from
@@ -364,6 +449,7 @@ class _GalleryState extends ConsumerState<_Gallery> {
       return true;
     } catch (_) {
       if (mounted) {
+        Haptics.warning();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text("That didn't save. Try again.")));
       }
@@ -754,6 +840,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
+        Haptics.warning();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               content: Text(
@@ -866,9 +953,12 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
                 FilterChip(
                   label: Text(_Profile._tagLabel(tag)),
                   selected: _tags.contains(tag),
-                  onSelected: (_) => setState(() {
-                    _tags.contains(tag) ? _tags.remove(tag) : _tags.add(tag);
-                  }),
+                  onSelected: (_) {
+                    Haptics.selection();
+                    setState(() {
+                      _tags.contains(tag) ? _tags.remove(tag) : _tags.add(tag);
+                    });
+                  },
                 ),
             ],
           ),

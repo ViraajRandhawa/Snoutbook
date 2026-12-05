@@ -107,13 +107,16 @@ class AiFailoverClient extends http.BaseClient {
   }
 
   /// A write the Pi may already have committed when its reply is lost:
-  /// `POST /v1/meets`. Sending it to Modal after a timeout would get
-  /// `meet: null` ("met before") and the user would lose the slip, so it falls
+  /// `POST /v1/meets` and `POST /v1/meets/undo`. Sending one to Modal after a
+  /// timeout would get `meet: null` ("met before") or `undone: false` and the
+  /// user would lose the slip or be told the undo failed, so it falls
   /// back only when the Pi certainly did nothing: a connection error, or the
   /// Pi's 503, which it gives before it starts any work. Index writes are
   /// idempotent and `PUT /v1/board/me` sets a flag, so both fall back as usual.
   static bool isUnsafeToRepeat(http.BaseRequest request) =>
-      request.method == 'POST' && request.url.path.endsWith('/v1/meets');
+      request.method == 'POST' &&
+      (request.url.path.endsWith('/v1/meets') ||
+          request.url.path.endsWith('/v1/meets/undo'));
 
   AiBackend? _lastChoice;
 

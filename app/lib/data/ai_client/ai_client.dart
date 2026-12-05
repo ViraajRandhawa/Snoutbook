@@ -497,6 +497,25 @@ class AiClient {
     );
   }
 
+  /// "Not {name}?" (round 8, `POST /v1/meets/undo`): takes back the caller's
+  /// own pick of [scanId], with its meet and points, and opens the scan again.
+  /// False when there was nothing to take back (another person's pick, over
+  /// ten minutes old, or reviewed already): the pick stands. Throws
+  /// [AiClientException] when the service can't be reached.
+  Future<bool> undoPick(String scanId, {int warmupAttempt = 0}) async {
+    final response =
+        await _sendJson('POST', '/v1/meets/undo', {'scanId': scanId});
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return undoPick(scanId, warmupAttempt: warmupAttempt + 1);
+    }
+    if (response.statusCode != 200) {
+      throw AiClientException('Undo failed (${response.statusCode})');
+    }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return body['undone'] == true;
+  }
+
   /// Copies the caller's display name onto their pack-board score again
   /// (`PUT /v1/board/me`; the service ignores the body). Called after the
   /// name changes in Settings.

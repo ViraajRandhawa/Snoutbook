@@ -154,6 +154,14 @@ void main() {
       expect(piSeen, isEmpty);
     });
 
+    test('"Not {name}?" is never sent twice either', () async {
+      piAnswer = (_) => Completer<http.Response>().future;
+      await expectLater(
+          client.post(Uri.parse('$_pi/v1/meets/undo'), body: '{"scanId":"s1"}'),
+          throwsA(isA<TimeoutException>()));
+      expect(modalSeen, isEmpty);
+    });
+
     test('other writes still fall back on a timeout', () async {
       piAnswer = (_) => Completer<http.Response>().future;
       final r = await client.put(Uri.parse('$_pi/v1/board/me'), body: '{"showName":true}');

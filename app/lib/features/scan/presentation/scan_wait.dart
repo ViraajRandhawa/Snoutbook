@@ -12,14 +12,16 @@ import '../../../core/widgets/decode_width.dart';
 /// something captivating so we can make the app feel not stuck").
 ///
 /// The photo is "read" by a highlighter sweep inside viewfinder corners, a
-/// trail of paw prints sniffs along under it, and a status line changes over
-/// time. Two honesty rules hold it together:
+/// trail of paw prints sniffs along under it, and ONE status line changes over
+/// time (round 8, S6: no paragraphs under it). Two honesty rules hold it
+/// together:
 ///  * **No progress numbers.** The app cannot know how far along the service
 ///    is, so nothing here counts up or fills. The lines describe what the
 ///    service does, in its order, on a clock, not a progress report.
 ///  * **A slow wait says why it may be slow.** The service sleeps when idle
-///    and a cold start takes about 15 s (ADR-0024); from [coldAfter] on the
-///    screen says so as a possibility, never as a fact it cannot know.
+///    and a cold start takes about 15 s (ADR-0024). A warm scan is back well
+///    inside [coldAfter], so a wait that reaches it reads "Waking up the
+///    matcher…", and one past [slowAfter] admits it is taking longer.
 ///
 /// With Reduce Motion on, the sweep and the paws hold still and the lines
 /// swap without a fade; the words still change, so the wait never looks stuck.
@@ -31,21 +33,21 @@ class ScanWaitView extends StatefulWidget {
   /// The status lines and when each one starts.
   static const steps = <(Duration, String)>[
     (Duration.zero, 'Looking for the dog…'),
-    (Duration(milliseconds: 2500), 'Reading their face and coat…'),
-    (Duration(seconds: 5), 'Comparing with dogs we know…'),
-    (coldAfter, 'Still checking…'),
+    (Duration(seconds: 2), 'Reading their face and coat…'),
+    (coldAfter, coldLine),
+    (Duration(seconds: 10), 'Comparing with dogs we know…'),
+    (Duration(seconds: 16), 'Still checking…'),
+    (slowAfter, slowLine),
   ];
 
-  /// When the cold-start note appears.
-  static const coldAfter = Duration(seconds: 9);
+  /// When the line says the matcher may be asleep.
+  static const coldAfter = Duration(seconds: 4);
 
-  /// When the note admits it is taking longer than usual.
+  /// When the line admits it is taking longer than usual.
   static const slowAfter = Duration(seconds: 25);
 
-  static const coldNote = 'Our matcher sleeps when nobody is scanning. '
-      'Waking it can take 15 seconds or so.';
-  static const slowNote = 'This is taking longer than usual. Thanks for '
-      'waiting.';
+  static const coldLine = 'Waking up the matcher…';
+  static const slowLine = 'Taking longer than usual…';
 
   @override
   State<ScanWaitView> createState() => _ScanWaitViewState();
@@ -99,11 +101,6 @@ class _ScanWaitViewState extends State<ScanWaitView>
     final line = ScanWaitView.steps
         .lastWhere((step) => _elapsed >= step.$1)
         .$2;
-    final note = _elapsed >= ScanWaitView.slowAfter
-        ? ScanWaitView.slowNote
-        : _elapsed >= ScanWaitView.coldAfter
-            ? ScanWaitView.coldNote
-            : null;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -176,15 +173,6 @@ class _ScanWaitViewState extends State<ScanWaitView>
                   ),
                 ),
               ),
-              if (note != null) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  note,
-                  key: const Key('scan-wait-note'),
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: t.inkMuted),
-                ),
-              ],
             ],
           ),
         ),

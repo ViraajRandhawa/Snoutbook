@@ -186,9 +186,14 @@ class PickRound {
     this.place,
     this.complete = true,
     this.ticketLater,
+    this.metres = const {},
   });
 
   final PickOffer offer;
+
+  /// Round 8: how far each pinned option's pin is from where the dog was
+  /// seen, by dog id, for the tile's "120 M". Absent for a dog with no pin.
+  final Map<String, double> metres;
 
   /// Round 7: the label ticket, still on its way while the person chooses.
   /// Null on a round-6 answer, where [PickOffer.ticket] came with the offer.
@@ -238,6 +243,7 @@ class PickRound {
         place: place,
         complete: complete,
         ticketLater: ticketLater,
+        metres: metres,
       );
 }
 
