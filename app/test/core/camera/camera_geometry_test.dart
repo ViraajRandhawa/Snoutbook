@@ -77,8 +77,16 @@ void main() {
       expect(p.accuracyMetres, 12);
     });
 
-    test('no accuracy is 0', () {
-      expect(libraryPlace({'lat': 1.5, 'lng': 2.5})!.accuracyMetres, 0);
+    test('missing or invalid accuracy is unknown, never exact', () {
+      for (final raw in [
+        {'lat': 1.5, 'lng': 2.5},
+        {'lat': 1.5, 'lng': 2.5, 'accuracy': -1},
+        {'lat': 1.5, 'lng': 2.5, 'accuracy': double.nan},
+      ]) {
+        final p = libraryPlace(raw)!;
+        expect(p.accuracyMetres, double.infinity);
+        expect(p.isExact, isFalse);
+      }
     });
 
     test('missing, null island and impossible places are no place', () {

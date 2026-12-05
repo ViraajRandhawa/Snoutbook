@@ -26,9 +26,7 @@ abstract final class AlbumWords {
   static const recentPhotos = 'Recent photos';
   static const allPhotos = 'All photos';
   static const manage = 'Manage';
-  static const limited = 'Snoutbook sees only the photos you picked.';
   static const allowPhotos = 'Allow Photos';
-  static const noPhotos = 'Snoutbook can show your recent dog photos here.';
 }
 
 /// The Add Dog opener (spec 3.3, Vortex's pick B): title "New dog", a grid
@@ -71,7 +69,9 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
   final Set<String> _loading = {};
 
   LibraryAccess? _access;
-  List<LibraryPhoto> _photos = const [];
+
+  /// Null until the library has answered: placeholder tiles meanwhile.
+  List<LibraryPhoto>? _photos;
   bool _asked = false;
   AppLifecycleListener? _lifecycle;
   final GlobalKey<LiveCameraTileState> _live = GlobalKey();
@@ -84,8 +84,11 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
   void initState() {
     super.initState();
     unawaited(_refresh(ask: true));
-    // Back from Settings (Allow Photos) or the limited picker: look again.
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_refresh()));
+    // Back from Settings (Allow Photos): look again, but only if access
+    // changed; any other app switch keeps the grid as it is.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_refresh(onlyIfChanged: true)),
+    );
   }
 
   @override
@@ -94,18 +97,33 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
     super.dispose();
   }
 
-  Future<void> _refresh({bool ask = false}) async {
+  /// Each look at the library; an older one's answers are dropped.
+  int _look = 0;
+
+  Future<void> _refresh({bool ask = false, bool onlyIfChanged = false}) async {
     var access = await _library.status();
+    if (onlyIfChanged && access == _access) return;
     // Ask once, when the page first opens (spec 3.3).
     if (ask && !_asked && access == LibraryAccess.notDetermined) {
       _asked = true;
       access = await _library.request();
     }
-    final photos = access.canRead ? await _library.recent() : const <LibraryPhoto>[];
+    final look = ++_look;
     if (!mounted) return;
+    setState(() => _access = access);
+    // Thumbnails first, at once; Vision's dog flags follow (review r1 #1).
+    final photos = access.canRead ? await _library.recent() : const <LibraryPhoto>[];
+    if (!mounted || look != _look) return;
+    setState(() => _photos = photos);
+    final unchecked = [for (final p in photos) if (p.dog == null) p.id];
+    if (unchecked.isEmpty) return;
+    final flags = await _library.dogFlags(unchecked);
+    if (!mounted || look != _look || flags.isEmpty) return;
     setState(() {
-      _access = access;
-      _photos = photos;
+      _photos = [
+        for (final p in _photos ?? const <LibraryPhoto>[])
+          flags.containsKey(p.id) ? p.withDog(flags[p.id]) : p,
+      ];
     });
   }
 
@@ -254,13 +272,15 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
     }
     if (access == LibraryAccess.unsupported) return _noLibrary(live, allowPhotos: false);
 
-    final dogs = _photos.where((p) => p.dog).toList();
-    // No dog photos found: the newest photos instead (spec 3.3).
-    final shown = dogs.isNotEmpty ? dogs : _photos;
+    final photos = _photos;
+    final dogs = [for (final p in photos ?? const <LibraryPhoto>[]) if (p.dog ?? false) p];
+    // No dog photos (yet): the newest photos instead (spec 3.3). Dogs found
+    // later take their place.
     return _grid(
       live: live,
       caption: dogs.isNotEmpty ? AlbumWords.dogPhotos : AlbumWords.recentPhotos,
-      photos: shown,
+      photos: dogs.isNotEmpty ? dogs : photos ?? const [],
+      placeholders: photos == null ? 8 : 0,
       limited: access == LibraryAccess.limited,
     );
   }
@@ -269,27 +289,29 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
     required Widget live,
     required String? caption,
     required List<LibraryPhoto> photos,
+    int placeholders = 0,
     bool limited = false,
   }) {
     final t = context.snout;
     final mono = Theme.of(context).textTheme.labelMedium ?? const TextStyle();
     return CustomScrollView(
       slivers: [
-        if (limited)
-          SliverToBoxAdapter(
-            child: _Row(
-              text: AlbumWords.limited,
-              action: AlbumWords.manage,
-              onPressed: () async {
-                if (await _library.manage()) await _refresh();
-              },
-            ),
-          ),
         if (caption != null)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: EdgeInsets.fromLTRB(16, limited ? 4 : 12, limited ? 8 : 16, limited ? 0 : 8),
             sliver: SliverToBoxAdapter(
-              child: Text(caption, style: mono.copyWith(color: t.inkMuted)),
+              child: Row(
+                children: [
+                  Expanded(child: Text(caption, style: mono.copyWith(color: t.inkMuted))),
+                  if (limited)
+                    TextButton(
+                      onPressed: () async {
+                        if (await _library.manage()) await _refresh();
+                      },
+                      child: const Text(AlbumWords.manage),
+                    ),
+                ],
+              ),
             ),
           ),
         SliverPadding(
@@ -314,11 +336,13 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
                 _PhotoTile(
                   key: ValueKey('library:${p.id}'),
                   thumb: p.thumb,
-                  label: p.dog ? 'Dog photo' : 'Photo',
+                  label: (p.dog ?? false) ? 'Dog photo' : 'Photo',
                   number: _picked[p.id] == null ? null : _numberOf(_picked[p.id]!),
                   loading: _loading.contains(p.id),
                   onTap: () => unawaited(_toggleLibrary(p)),
                 ),
+              for (var i = 0; i < placeholders; i++)
+                ColoredBox(key: ValueKey('placeholder:$i'), color: t.skeleton),
               _AllPhotosTile(onTap: _chooseMore),
             ]),
           ),
@@ -358,11 +382,10 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
           ),
         if (allowPhotos)
           _Row(
-            text: AlbumWords.noPhotos,
             action: AlbumWords.allowPhotos,
             onPressed: () => unawaited(AppSettings.openAppSettings()),
           ),
-        _Row(text: null, action: CameraWords.choosePhoto, onPressed: _chooseMore),
+        _Row(action: CameraWords.choosePhoto, onPressed: _chooseMore),
       ],
     );
   }
@@ -599,29 +622,21 @@ class _AllPhotosTile extends StatelessWidget {
   }
 }
 
-/// A line of text with one action at the end (Manage, Allow Photos, Choose a
+/// One action on a line of its own, at the end (Allow Photos, Choose a
 /// photo).
 class _Row extends StatelessWidget {
-  const _Row({required this.text, required this.action, required this.onPressed});
+  const _Row({required this.action, required this.onPressed});
 
-  final String? text;
   final String action;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.snout;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: text == null
-                ? const SizedBox.shrink()
-                : Text(text!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: t.inkMuted)),
-          ),
-          TextButton(onPressed: onPressed, child: Text(action)),
-        ],
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(onPressed: onPressed, child: Text(action)),
       ),
     );
   }

@@ -119,7 +119,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       settings: const RouteSettings(name: 'scan-result'),
       builder: (context) => Consumer(
         builder: (context, ref, _) => Scaffold(
-          appBar: AppBar(title: const Text('Scan')),
+          // Back chevron only: the page under it titles itself ("Which dog?").
+          appBar: AppBar(),
           body: SafeArea(
             child: _ScanBody(
               photo: photo,

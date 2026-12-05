@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -24,7 +25,7 @@ class _Harness {
   var cancelled = 0;
 }
 
-Future<_Harness> _pump(WidgetTester tester, FakeDogLibrary library) async {
+Future<_Harness> _pump(WidgetTester tester, FakeDogLibrary library, {bool settle = true}) async {
   tester.view
     ..physicalSize = const Size(390 * 3, 844 * 3)
     ..devicePixelRatio = 3;
@@ -41,7 +42,12 @@ Future<_Harness> _pump(WidgetTester tester, FakeDogLibrary library) async {
       ),
     ),
   ));
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump();
+  }
   return h;
 }
 
@@ -100,6 +106,33 @@ void main() {
     await _pump(tester, FakeDogLibrary(photos: [_photo('x', dog: false)]));
     expect(find.text(AlbumWords.recentPhotos), findsOneWidget);
     expect(find.byKey(const ValueKey('library:x')), findsOneWidget);
+  });
+
+  testWidgets('first open: thumbnails at once, dog photos once Vision answers', (tester) async {
+    final gate = Completer<void>();
+    final library = FakeDogLibrary(
+      photos: [_photo('a'), _photo('cat', dog: false)],
+    )
+      ..unchecked = true
+      ..flagsGate = gate;
+    await _pump(tester, library, settle: false);
+    expect(find.text(AlbumWords.recentPhotos), findsOneWidget);
+    expect(find.byKey(const ValueKey('library:a')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library:cat')), findsOneWidget,
+        reason: 'all thumbnails show while dogs are still being looked for');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(library.flagCalls, 1);
+    expect(find.text(AlbumWords.dogPhotos), findsOneWidget);
+    expect(find.byKey(const ValueKey('library:cat')), findsNothing);
+  });
+
+  testWidgets('known dog flags: no Vision call', (tester) async {
+    final library = FakeDogLibrary(photos: [_photo('a'), _photo('cat', dog: false)]);
+    await _pump(tester, library);
+    expect(library.flagCalls, 0);
+    expect(find.text(AlbumWords.dogPhotos), findsOneWidget);
   });
 
   testWidgets('asks for Photos once on open; denied shows Allow Photos', (tester) async {
