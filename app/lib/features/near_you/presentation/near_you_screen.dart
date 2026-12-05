@@ -135,7 +135,12 @@ class _List extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(myPositionProvider);
       // Awaited, so the spinner stays until the list is in.
-      await ref.refresh(nearDogsProvider(here).future);
+      ref.invalidate(nearDogsProvider(here));
+      try {
+        await ref.read(nearDogsProvider(here).future);
+      } catch (_) {
+        // The list itself shows the error.
+      }
     }
 
     return RefreshIndicator(
