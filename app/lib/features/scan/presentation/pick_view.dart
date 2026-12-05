@@ -304,7 +304,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               : HomeSource.pin,
       scanId: _recorded ? _scanId : null,
     ));
-    context.go('/register');
+    unawaited(context.push('/register'));
   }
 
   /// The first pick explains what it keeps; later ones go straight through.

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/decode_width.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../board/application/area_dogs.dart';
@@ -200,7 +201,11 @@ class _Thumb extends StatelessWidget {
         return ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: Image.memory(base64Decode(encoded),
-              width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+              width: size,
+              height: size,
+              cacheWidth: decodeWidth(context, size),
+              fit: BoxFit.cover,
+              gaplessPlayback: true),
         );
       } on FormatException {
         // Falls through to the placeholder.

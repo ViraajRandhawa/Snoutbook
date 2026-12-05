@@ -216,7 +216,9 @@ Widget _crop(ScanConfirmation item, SnoutTokens t) => AspectRatio(
         borderRadius: BorderRadius.circular(2),
         child: item.crop == null
             ? ColoredBox(color: t.raised)
-            : Image.memory(item.crop!, fit: BoxFit.cover, gaplessPlayback: true),
+            // Half a phone wide at most: decoded small (spec G13).
+            : Image.memory(item.crop!,
+                cacheWidth: 600, fit: BoxFit.cover, gaplessPlayback: true),
       ),
     );
 
