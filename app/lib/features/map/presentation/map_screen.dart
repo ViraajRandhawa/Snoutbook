@@ -171,6 +171,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Future<void> _onIdle(MapViewport v) async {
     if (!mounted) return;
     _viewport = v;
+    // Every stop counts, one that asks nothing too: an earlier, slower query
+    // must not put its answer over the strip for where the map is now.
+    final load = ++_load;
     final cells = _cache.cellsFor(
         (south: v.south, west: v.west, north: v.north, east: v.east));
     if (cells == null) {
@@ -183,7 +186,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
       setState(() => _state = _PinsState.ready);
       return;
     }
-    final load = ++_load;
     setState(() => _state = _PinsState.loading);
     final repo = ref.read(mapPinRepositoryProvider);
     try {
@@ -192,11 +194,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       for (var i = 0; i < stale.length; i++) {
         _cache.put(stale[i], results[i], now);
       }
-      if (load != _load) return;
       setState(() {
         _pinList = List.unmodifiable(_cache.pins);
         _drawnAt = now;
-        _state = _PinsState.ready;
+        if (load == _load) _state = _PinsState.ready;
       });
     } catch (_) {
       if (mounted && load == _load) {
@@ -367,7 +368,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       appBar: AppBar(
         title: const Text('Map'),
         actions: [
-          // Round 7: the list of dogs near you is this tab's first screen.
+          // The same dogs as a list, nearest first.
           TextButton.icon(
             key: const Key('map-open-list'),
             onPressed: () => context.go('/near'),

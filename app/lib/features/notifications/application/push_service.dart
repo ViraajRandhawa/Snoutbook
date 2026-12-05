@@ -46,6 +46,9 @@ class PushService {
   static const _topicsKey = 'push.topics';
   static const _tokenKey = 'push.token';
 
+  /// How long a screen waits for FCM and Firestore.
+  static const _patience = Duration(seconds: 5);
+
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
 
@@ -79,7 +82,9 @@ class PushService {
     await p.setBool(_kindKey(uid, 'nearSeen'), next.nearSeen);
     await p.setBool(_kindKey(uid, 'dogScanned'), next.dogScanned);
     await p.setBool(_askedKey(uid), true);
-    await sync(uid);
+    // Offline, a Firestore write only finishes when the server has it: the
+    // choice is saved, so don't hold the switch for that.
+    await sync(uid).timeout(_patience, onTimeout: () {});
     return true;
   }
 
@@ -151,7 +156,9 @@ class PushService {
   }
 
   /// Before signing out, while the account may still write its token doc.
-  Future<void> signOut(String uid) => _clear(uid: uid);
+  /// Gives up after a few seconds, so being offline can't hold up sign-out.
+  Future<void> signOut(String uid) =>
+      _clear(uid: uid).timeout(_patience, onTimeout: () {});
 
   /// After the account's data is gone (its token doc with it).
   Future<void> forget() => _clear();

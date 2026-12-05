@@ -29,6 +29,11 @@ class MapPinRepository {
         .where('cell', isLessThan: '$prefix{')
         .limit(queryLimit)
         .get();
+    // Offline, an empty cache answers instead of failing: that is "couldn't
+    // load", not "no dogs here".
+    if (snap.metadata.isFromCache && snap.docs.isEmpty) {
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+    }
     return [
       for (final doc in snap.docs) ?MapPin.fromMap(doc.id, doc.data()),
     ];

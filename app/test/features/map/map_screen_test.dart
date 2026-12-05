@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,14 +39,20 @@ class _FakeLocation implements MapLocation {
 }
 
 class _FakePins implements MapPinRepository {
-  _FakePins(this.pins);
+  _FakePins(this.pins, {this.fails = false});
 
   final List<MapPin> pins;
+  final bool fails;
+
+  /// When set, queries wait for it.
+  Completer<void>? gate;
   final asked = <String>[];
 
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     asked.add(prefix);
+    if (gate case final gate?) await gate.future;
+    if (fails) throw Exception('no network');
     return [for (final p in pins) if (p.cell.startsWith(prefix)) p];
   }
 
@@ -84,6 +92,8 @@ void main() {
   late DogMapProps props;
   late List<Uri> opened;
 
+  const mapKey = Key('fake-map');
+
   Future<void> open(
     WidgetTester tester,
     _FakeLocation location, [
@@ -117,7 +127,7 @@ void main() {
             ),
             mapBuilder: (p) {
               props = p;
-              return const SizedBox.expand();
+              return const SizedBox.expand(key: mapKey);
             },
           ),
         ),
@@ -199,6 +209,38 @@ void main() {
     expect(find.text('NO DOGS HERE YET'), findsOneWidget);
     expect(find.text('Register a street dog and it shows up here.'),
         findsOneWidget);
+  });
+
+  testWidgets('dogs that fail to load: one strip on top, the map stays',
+      (tester) async {
+    await open(
+        tester, _FakeLocation(MapAccess.granted), _FakePins([], fails: true));
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('SORRY, WE COULDN’T LOAD THE DOGS HERE'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byKey(mapKey), findsOneWidget);
+    // The map keeps the screen; the strip only covers its top.
+    final map = tester.getRect(find.byKey(mapKey));
+    expect(tester.getRect(find.text('Try again')).bottom,
+        lessThan(map.top + map.height / 4));
+  });
+
+  testWidgets('a slow query that fails after the map moved on says nothing',
+      (tester) async {
+    final pins = _FakePins([], fails: true)..gate = Completer<void>();
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    props.onIdle((south: -80, west: -170, north: 80, east: 170, zoom: 1));
+    await tester.pump();
+    pins.gate!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('ZOOM IN TO SEE DOGS'), findsOneWidget);
   });
 
   testWidgets('zoomed out to a city, dogs still show from one coarse query',

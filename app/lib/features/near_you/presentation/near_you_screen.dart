@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -50,9 +51,18 @@ String seenLabel(DateTime seenAt, DateTime now) {
   return 'seen ${days ~/ 30} months ago';
 }
 
-/// DOGS NEAR YOU (round 7): the first screen after sign-in. The dogs of the
-/// phone's ~4.9 km cell and the eight around it, nearest first; a tap opens
-/// the dog. The map is one tap away.
+/// Opens the phone's settings page for location; tests watch it instead.
+final openLocationSettingsProvider =
+    Provider<Future<void> Function(MapAccess)>((ref) => (access) =>
+        AppSettings.openAppSettings(
+          type: access == MapAccess.serviceOff
+              ? AppSettingsType.location
+              : AppSettingsType.settings,
+        ));
+
+/// DOGS NEAR YOU (round 7): the list behind the map's List button. The dogs of
+/// the phone's ~4.9 km cell and the eight around it, nearest first; a tap
+/// opens the dog. The map is one tap away.
 class NearYouScreen extends ConsumerWidget {
   const NearYouScreen({super.key, this.now});
 
@@ -84,9 +94,9 @@ class NearYouScreen extends ConsumerWidget {
           Expanded(
             child: position.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => _NoLocation(onAllow: () => _allow(ref)),
+              error: (_, _) => _noLocation(ref),
               data: (here) => here == null
-                  ? _NoLocation(onAllow: () => _allow(ref))
+                  ? _noLocation(ref)
                   : _List(here: here, now: (now ?? DateTime.now)()),
             ),
           ),
@@ -95,8 +105,18 @@ class NearYouScreen extends ConsumerWidget {
     );
   }
 
+  Widget _noLocation(WidgetRef ref) => _NoLocation(
+        onAllow: () => _allow(ref),
+        onResume: () => ref.invalidate(myPositionProvider),
+      );
+
   Future<void> _allow(WidgetRef ref) async {
-    await ref.read(mapLocationProvider).access(ask: true);
+    final access = await ref.read(mapLocationProvider).access(ask: true);
+    // The phone won't ask again: only its settings can turn this on.
+    if (access == MapAccess.deniedForever || access == MapAccess.serviceOff) {
+      await ref.read(openLocationSettingsProvider)(access);
+      return;
+    }
     ref.invalidate(myPositionProvider);
   }
 }
@@ -114,7 +134,13 @@ class _List extends ConsumerWidget {
     final dogs = ref.watch(nearDogsProvider(here));
     Future<void> refresh() async {
       ref.invalidate(myPositionProvider);
+      // Awaited, so the spinner stays until the list is in.
       ref.invalidate(nearDogsProvider(here));
+      try {
+        await ref.read(nearDogsProvider(here).future);
+      } catch (_) {
+        // The list itself shows the error.
+      }
     }
 
     return RefreshIndicator(
@@ -225,10 +251,32 @@ class _Empty extends StatelessWidget {
       );
 }
 
-class _NoLocation extends StatelessWidget {
-  const _NoLocation({required this.onAllow});
+class _NoLocation extends StatefulWidget {
+  const _NoLocation({required this.onAllow, required this.onResume});
 
   final VoidCallback onAllow;
+
+  /// Back from the phone's settings: look again.
+  final VoidCallback onResume;
+
+  @override
+  State<_NoLocation> createState() => _NoLocationState();
+}
+
+class _NoLocationState extends State<_NoLocation> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => widget.onResume());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -240,7 +288,7 @@ class _NoLocation extends StatelessWidget {
           const SizedBox(height: AppSpace.m),
           FilledButton.icon(
             key: const Key('near-allow-location'),
-            onPressed: onAllow,
+            onPressed: widget.onAllow,
             icon: Icon(PhosphorIcons.mapPin()),
             label: const Text('Allow location'),
           ),

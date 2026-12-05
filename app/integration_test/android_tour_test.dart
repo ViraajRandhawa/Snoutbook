@@ -39,12 +39,16 @@ import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/map/presentation/map_share.dart';
 import 'package:pawid/features/scan/application/pick_note_seen.dart';
 import 'package:pawid/features/scan/presentation/ask_place.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 
@@ -131,6 +135,9 @@ class _Dogs implements DogRepository {
 }
 
 class _Pins implements MapPinRepository {
+  _Pins({this.fails = false});
+
+  final bool fails;
   final _pins = [
     for (final d in _dogs)
       MapPin(
@@ -145,14 +152,33 @@ class _Pins implements MapPinRepository {
   ];
 
   @override
-  Future<List<MapPin>> pinsIn(String prefix) async =>
-      [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
+  Future<List<MapPin>> pinsIn(String prefix) async {
+    if (fails) throw Exception('tour: no network');
+    return [for (final p in _pins) if (p.cell.startsWith(prefix)) p];
+  }
+
+  /// What the Near you list asks.
+  @override
+  Future<List<MapPin>> allPinsIn(String prefix) => pinsIn(prefix);
   @override
   Stream<MapPin?> watchPin(String dogId) =>
       Stream.value(_pins.where((p) => p.dogId == dogId).firstOrNull);
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnsupportedError('the tour never writes pins');
+}
+
+/// The emulator has no fix of its own: without this the map and the list are
+/// still loading when their pictures are taken.
+class _Here implements MapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+  @override
+  Future<({double lat, double lon})?> roughPosition() async =>
+      (lat: _lat, lon: _lon);
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('the tour never pins a dog');
 }
 
 class _Users implements UserRepository {
@@ -173,13 +199,19 @@ class _Age implements AgeConfirmationRepository {
   Future<void> confirm(String uid) async {}
 }
 
-Widget _app({AppUser? user, bool adult = true, String? policyDate}) => ProviderScope(
+Widget _app(
+        {AppUser? user,
+        bool adult = true,
+        String? policyDate,
+        bool pinsFail = false}) =>
+    ProviderScope(
       key: UniqueKey(),
       overrides: [
         authRepositoryProvider
             .overrideWithValue(FakeAuthRepository(initialUser: user)),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
-        mapPinRepositoryProvider.overrideWithValue(_Pins()),
+        mapPinRepositoryProvider.overrideWithValue(_Pins(fails: pinsFail)),
+        mapLocationProvider.overrideWithValue(_Here()),
         userRepositoryProvider.overrideWithValue(_Users()),
         ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
         if (policyDate != null)
@@ -300,6 +332,24 @@ void main() {
       await ask('SHOT $name');
     }
 
+    // The map's strip says [what], once the map is up: its style and tiles
+    // come over the network and are drawn in software here. On failure the
+    // reason lists what the page did say.
+    Future<void> strip(String what) async {
+      // The strip prints in capitals.
+      final pattern = RegExp(what, caseSensitive: false);
+      final said = await until(
+          () => find.textContaining(pattern).evaluate().isNotEmpty,
+          ms: 90000);
+      if (!said) await ask('SHOT map-strip-missing');
+      expect(said, isTrue,
+          reason: 'the map strip never said $what; on screen: '
+              '${[
+            for (final w in find.byType(Text).evaluate())
+              (w.widget as Text).data
+          ].nonNulls.join(' | ')}');
+    }
+
     Future<void> night(bool on) async {
       await ask('NIGHT ${on ? 'on' : 'off'}');
       final want = on ? Brightness.dark : Brightness.light;
@@ -349,7 +399,10 @@ void main() {
 
     // Signed in, adult.
     await tester.pumpWidget(_app(user: _me));
+    // The shot waits for the app to get past the splash gate.
     await shot('05-scan', settle: 5000);
+    expect(find.byType(ScanScreen), findsOneWidget,
+        reason: 'the app did not open on the scanner');
     await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
     await shot('05b-policy-notice', settle: 5000);
     await tester.tap(find.text('Our Privacy Policy has changed'));
@@ -358,14 +411,40 @@ void main() {
     await wait(3000);
     for (final (path, name) in [
       ('/map', '06-map'),
+      ('/near', '06b-near-list'),
       ('/my-dogs', '07-my-dogs'),
       ('/register', '08-register'),
       ('/settings', '09-settings'),
     ]) {
       router().go(path);
-      await shot(name, settle: path == '/map' ? 8000 : 3000);
+      if (path == '/map') await strip('dogs? near you');
+      if (path == '/near') {
+        expect(
+            await until(() => find.textContaining('Bruno').evaluate().isNotEmpty),
+            isTrue,
+            reason: 'the Near you list never showed the dogs');
+      }
+      // The map's tiles and pin letters come over the network.
+      await shot(name, settle: path == '/map' ? 20000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
+
+    // The tab itself opens on the map, from the list too.
+    router().go('/near');
+    await wait(1500);
+    await tester.tap(find.text('NEAR YOU'));
+    await wait(3000);
+    expect(find.byType(MapScreen), findsOneWidget,
+        reason: 'the Near you tab did not open on the map');
+
+    // The dogs fail to load: the strip says so and the map stays.
+    await tester.pumpWidget(_app(user: _me, pinsFail: true));
+    await wait(3000);
+    router().go('/map');
+    await strip('Sorry, we couldn’t load the dogs here');
+    await shot('06c-map-load-failed');
+    await tester.pumpWidget(_app(user: _me));
+    await wait(3000);
 
     router().go('/my-dogs');
     await wait(1500);
@@ -426,5 +505,18 @@ void main() {
     await shot('21-ask-place', settle: 8000);
     await tester.pumpWidget(_pick(dark: true));
     await shot('22-dark-pick', settle: 3000);
+
+    // Register's map switch, on its own: the tour can't take the photos that
+    // lead to the wizard's last step.
+    await tester.pumpWidget(_pick(
+        page: Scaffold(
+      appBar: AppBar(title: const Text('Add a dog')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: MapShowToggle(
+            kind: DogKind.street, value: true, onChanged: (_) {}),
+      ),
+    )));
+    await shot('23-register-map-switch');
   });
 }
