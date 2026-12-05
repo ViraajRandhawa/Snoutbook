@@ -327,6 +327,22 @@ void main() {
       await ask('SHOT $name');
     }
 
+    // The map's strip says [what], once the map is up: its style and tiles
+    // come over the network and are drawn in software here. On failure the
+    // reason lists what the page did say.
+    Future<void> strip(Pattern what) async {
+      final said = await until(
+          () => find.textContaining(what).evaluate().isNotEmpty,
+          ms: 90000);
+      if (!said) await ask('SHOT map-strip-missing');
+      expect(said, isTrue,
+          reason: 'the map strip never said $what; on screen: '
+              '${[
+            for (final w in find.byType(Text).evaluate())
+              (w.widget as Text).data
+          ].nonNulls.join(' | ')}');
+    }
+
     Future<void> night(bool on) async {
       await ask('NIGHT ${on ? 'on' : 'off'}');
       final want = on ? Brightness.dark : Brightness.light;
@@ -394,15 +410,7 @@ void main() {
       ('/settings', '09-settings'),
     ]) {
       router().go(path);
-      if (path == '/map') {
-        expect(
-            await until(() => find
-                .textContaining(RegExp(r'dogs? near you'))
-                .evaluate()
-                .isNotEmpty),
-            isTrue,
-            reason: 'the map strip never counted the dogs');
-      }
+      if (path == '/map') await strip(RegExp(r'dogs? near you'));
       await shot(name, settle: path == '/map' ? 8000 : 3000);
       if (path == '/settings') await scrollShots('09-settings-scroll', 4);
     }
@@ -419,13 +427,7 @@ void main() {
     await tester.pumpWidget(_app(user: _me, pinsFail: true));
     await wait(3000);
     router().go('/map');
-    expect(
-        await until(() => find
-            .text('Sorry, we couldn’t load the dogs here')
-            .evaluate()
-            .isNotEmpty),
-        isTrue,
-        reason: 'the map strip never said the dogs failed to load');
+    await strip('Sorry, we couldn’t load the dogs here');
     await shot('06c-map-load-failed');
     await tester.pumpWidget(_app(user: _me));
     await wait(3000);
