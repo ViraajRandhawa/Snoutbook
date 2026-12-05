@@ -361,9 +361,10 @@ void main() {
 
     // Signed in, adult.
     await tester.pumpWidget(_app(user: _me));
+    // The shot waits for the app to get past the splash gate.
+    await shot('05-scan', settle: 5000);
     expect(find.byType(ScanScreen), findsOneWidget,
         reason: 'the app did not open on the scanner');
-    await shot('05-scan', settle: 5000);
     await tester.pumpWidget(_app(user: _me, policyDate: '2026-12-05'));
     await shot('05b-policy-notice', settle: 5000);
     await tester.tap(find.text('Our Privacy Policy has changed'));
