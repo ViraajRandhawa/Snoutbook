@@ -31,14 +31,11 @@ enum NameStatus {
 /// other way left the board behind ("nanaki" there, "derek" in the app).
 class DisplayNames {
   DisplayNames({
-    required AuthRepository auth,
-    required UserRepository users,
-    required Future<void> Function() refreshBoard,
+    required this._auth,
+    required this._users,
+    required this._refreshBoard,
     Future<SharedPreferences> Function()? prefs,
-  })  : _auth = auth,
-        _users = users,
-        _refreshBoard = refreshBoard,
-        _prefs = prefs ?? SharedPreferences.getInstance;
+  }) : _prefs = prefs ?? SharedPreferences.getInstance;
 
   final AuthRepository _auth;
   final UserRepository _users;
