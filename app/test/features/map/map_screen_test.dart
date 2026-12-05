@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,11 +43,15 @@ class _FakePins implements MapPinRepository {
 
   final List<MapPin> pins;
   final bool fails;
+
+  /// When set, queries wait for it.
+  Completer<void>? gate;
   final asked = <String>[];
 
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     asked.add(prefix);
+    if (gate case final gate?) await gate.future;
     if (fails) throw Exception('no network');
     return [for (final p in pins) if (p.cell.startsWith(prefix)) p];
   }
@@ -220,6 +226,21 @@ void main() {
     final map = tester.getRect(find.byKey(mapKey));
     expect(tester.getRect(find.text('Try again')).bottom,
         lessThan(map.top + map.height / 4));
+  });
+
+  testWidgets('a slow query that fails after the map moved on says nothing',
+      (tester) async {
+    final pins = _FakePins([], fails: true)..gate = Completer<void>();
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    props.onIdle((south: -80, west: -170, north: 80, east: 170, zoom: 1));
+    await tester.pump();
+    pins.gate!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('ZOOM IN TO SEE DOGS'), findsOneWidget);
   });
 
   testWidgets('zoomed out to a city, dogs still show from one coarse query',
