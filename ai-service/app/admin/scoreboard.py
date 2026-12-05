@@ -33,8 +33,10 @@ Records:
   the dog board (ADR-0044): how many people picked the dog in a quiz, at most
   once per person per day (India time). No place: the app builds its area board
   from the map pins it already reads.
-- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at}``, the last day
-  [uid] counted for [dogId]; the once-a-day guard and "others this week".
+- ``dogScanDays/{dogId}_{uid}``: ``{dogId, uid, day, week, at, scanId?, prev?}``,
+  the last day [uid] counted for [dogId]; the once-a-day guard and "others this
+  week". ``scanId`` is the pick that counted it and ``prev`` the mark it replaced,
+  so "Not {name}?" can put the mark back as it was.
 - ``scores/{uid}``: ``{points, met, added, weekKey, weekPoints, weekMet,
   weekAdded, name?, hadHiddenName?, addDay, addDayCount, updatedAt}``. ``name``
   is the person's own name (``users/{uid}.displayName``), copied on every write
@@ -42,6 +44,12 @@ Records:
   never named themselves has no ``name`` and no row. ``hadHiddenName`` marks someone
   who had kept their name off the board before (the old ``showName`` flag, which
   the first write after round 7 removes) so the app can tell them once.
+
+"Not {name}?" (round 8): for ten minutes after a pick, the picker can take it
+back (``undo_pick``). The confirmation is deleted, and with it whatever that pick
+counted: the meet and all its points (theirs, the first-meet bonus, the owner's),
+the dog board's count and its once-a-day mark. The offer opens again so the next
+pick of the same scan counts as if it were the first.
 
 It never reads or logs photos, notes or places: only ids, counts and display
 names.
@@ -86,6 +94,18 @@ class DogScan:
 
     week_pickers: int
     first_this_week: bool
+
+
+# "Not {name}?" stays for as long as an offer would.
+UNDO_TTL = OFFER_TTL
+
+
+@dataclass(frozen=True)
+class Undo:
+    """What one "Not {name}?" took back: the dog and the picker's points."""
+
+    dog_id: str
+    points: int
 
 
 @dataclass(frozen=True)
@@ -354,7 +374,12 @@ def dog_on_board(dog: dict[str, Any] | None) -> bool:
 
 
 def record_dog_scan(
-    db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None
+    db: Any,
+    uid: str,
+    dog_id: str,
+    *,
+    scan_id: str | None = None,
+    now: dt.datetime | None = None,
 ) -> DogScan | None:
     """Count [uid]'s pick of [dog_id] on the dog board (ADR-0044), or None when it
     counts nothing: not an active dog, their own dog, or counted today already.
@@ -369,7 +394,8 @@ def record_dog_scan(
         return None
     day, week = day_key(now), week_key(now)
     mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
-    if (_data(mark) or {}).get("day") == day:
+    before = _data(mark)
+    if (before or {}).get("day") == day:
         return None
     this_week = (
         db.collection("dogScanDays")
@@ -383,7 +409,12 @@ def record_dog_scan(
     score = _data(ref) or {}
     same_week = score.get("weekKey") == week
     batch = db.batch()
-    batch.set(mark, {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now})
+    record: dict[str, Any] = {"dogId": dog_id, "uid": uid, "day": day, "week": week, "at": now}
+    if scan_id is not None:
+        record["scanId"] = scan_id
+        if before:  # one step back is all an undo needs
+            record["prev"] = {k: v for k, v in before.items() if k not in ("prev", "scanId")}
+    batch.set(mark, record)
     batch.set(
         ref,
         {
@@ -396,6 +427,92 @@ def record_dog_scan(
     )
     batch.commit()
     return DogScan(week_pickers=others, first_this_week=others == 0)
+
+
+def unbumped(score: dict[str, Any] | None, week: object, now: dt.datetime, *,
+             points: int = 0, met: int = 0) -> dict[str, Any]:
+    """[score] with a meet of [week] taken back: always from the all-time
+    numbers, from the week's only while it is still that week. Never below 0."""
+    s = dict(score or {})
+    same_week = s.get("weekKey") == week
+    for key, n in (("points", points), ("met", met)):
+        s[key] = max(0, int(s.get(key) or 0) - n)
+        if same_week:
+            week_name = "week" + key.capitalize()
+            s[week_name] = max(0, int(s.get(week_name) or 0) - n)
+    s["updatedAt"] = now
+    return s
+
+
+def undo_pick(db: Any, uid: str, scan_id: str, *, now: dt.datetime | None = None) -> Undo | None:
+    """"Not {name}?": take back [uid]'s pick of [scan_id] and all it counted, or
+    None when there is nothing [uid] may take back. Only their own yes pick,
+    still waiting for review, and made less than [UNDO_TTL] ago.
+
+    Deletes the confirmation; takes back the meet this pick made (its points,
+    the first-meet bonus and the owner's) and the dog board count it made (the
+    mark goes back to what it was); gives back the day's confirmation it used;
+    and opens the offer again, so the person can pick again from the same scan.
+    About 6 reads and up to 7 writes, in one batch."""
+    now = now or dt.datetime.now(dt.UTC)
+    conf_ref = db.collection("scanConfirmations").document(scan_id)
+    conf = _data(conf_ref) or {}
+    dog_id, at = conf.get("dogId"), conf.get("createdAt")
+    if (
+        not uid
+        or conf.get("confirmerUid") != uid
+        or conf.get("answer") != "yes"
+        or not isinstance(conf.get("pick"), dict)
+        or conf.get("status") != "pending"  # reviewed: it may be teaching already
+        or not isinstance(dog_id, str)
+        or not isinstance(at, dt.datetime)
+        or not dt.timedelta(0) <= now - at <= UNDO_TTL
+    ):
+        return None
+
+    batch = db.batch()
+    batch.delete(conf_ref)
+    taken = 0
+    meet_ref = db.collection("meets").document(f"{uid}_{dog_id}")
+    meet = _data(meet_ref)
+    if meet is not None and meet.get("scanId") == scan_id:
+        taken = MEET + (FIRST_MEET if meet.get("first") else 0)
+        batch.delete(meet_ref)
+        mine = db.collection("scores").document(uid)
+        batch.set(mine, unbumped(_data(mine), meet.get("week"), now, points=taken, met=1))
+        owner = conf.get("ownerUid")
+        if isinstance(owner, str) and owner and owner != uid:
+            theirs = db.collection("scores").document(owner)
+            batch.set(theirs, unbumped(_data(theirs), meet.get("week"), now, points=MET_YOUR_DOG))
+
+    mark_ref = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
+    mark = _data(mark_ref)
+    if mark is not None and mark.get("scanId") == scan_id:
+        prev = mark.get("prev")
+        if isinstance(prev, dict) and prev:
+            batch.set(mark_ref, prev)
+        else:
+            batch.delete(mark_ref)
+        ref = db.collection("dogScores").document(dog_id)
+        score = _data(ref)
+        if score is not None:
+            same_week = score.get("weekKey") == mark.get("week")
+            score["scans"] = max(0, int(score.get("scans") or 0) - 1)
+            if same_week:
+                score["weekScans"] = max(0, int(score.get("weekScans") or 0) - 1)
+            score["updatedAt"] = now
+            batch.set(ref, score)
+
+    quota_ref = db.collection("confirmQuota").document(uid)
+    quota = _data(quota_ref)
+    if quota is not None and quota.get("last") == scan_id and int(quota.get("count") or 0) > 0:
+        batch.set(quota_ref, {**quota, "count": int(quota["count"]) - 1})
+
+    batch.set(
+        db.collection("pendingMeets").document(uid), {"dogIds": [], "at": now, "scanId": scan_id}
+    )
+    batch.commit()
+    return Undo(dog_id=dog_id, points=taken)
 
 
 def find_offer(db: Any, uid: str, dog_id: str, *, now: dt.datetime | None = None) -> Offer | None:

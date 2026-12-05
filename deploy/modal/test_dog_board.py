@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pytest
+
 from recount_scores import recount_scores
-from scoreboard import area_picked, picked, record_dog_scan
+from scoreboard import area_picked, close_offer, find_offer, picked, record_dog_scan, record_meet, undo_pick
 from test_pack_board import NOW, _dog
 from test_purge_deleted import FakeDB
 
@@ -151,3 +153,128 @@ def test_a_dry_run_upkeep_counts_and_writes_nothing() -> None:
     report = recount_scores(db, now=NOW, dry_run=True)
     assert (report.dogs_changed, report.scan_days_pruned, report.push_limits_pruned) == (1, 1, 1)
     assert db.docs == before
+
+
+# --- "Not {name}?" (round 8) -----------------------------------------------------
+
+MIN = dt.timedelta(minutes=1)
+
+
+def _counted_pick(db: FakeDB, scan_id: str, uid: str, dog: str, at: dt.datetime) -> None:
+    """What a counted area pick leaves: the stored pick, its quota, the meet and the
+    dog board count (the route's order), the offer closed."""
+    _area_pick(db, scan_id, uid, dog, ownerUid="u-owner", createdAt=at)
+    db.put(f"confirmQuota/{uid}", day="2026-11-21", count=3, last=scan_id)
+    record_meet(db, uid, dog, "u-owner", scan_id=scan_id, now=at)
+    record_dog_scan(db, uid, dog, scan_id=scan_id, now=at)
+    close_offer(db, uid)
+
+
+def _named(db: FakeDB) -> None:
+    for uid in ("u-a", "u-b", "u-owner"):
+        db.put(f"users/{uid}", displayName=f"Person {uid[-1]}")
+
+
+def test_not_name_takes_back_the_pick_and_everything_it_counted() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    assert db.docs["scores/u-a"]["points"] == 15 and db.docs["scores/u-owner"]["points"] == 3
+
+    undo = undo_pick(db, "u-a", "s1", now=NOW + 5 * MIN)
+    assert undo is not None and (undo.dog_id, undo.points) == ("d1", 15)
+    assert "scanConfirmations/s1" not in db.docs and "meets/u-a_d1" not in db.docs
+    me, owner = db.docs["scores/u-a"], db.docs["scores/u-owner"]
+    assert (me["points"], me["met"], me["weekPoints"], me["weekMet"]) == (0, 0, 0, 0)
+    assert (owner["points"], owner["weekPoints"]) == (0, 0)
+    assert me["name"] == "Person a"  # the row keeps its name
+    assert "dogScanDays/d1_u-a" not in db.docs
+    s = db.docs["dogScores/d1"]
+    assert (s["scans"], s["weekScans"]) == (0, 0)
+    assert db.docs["confirmQuota/u-a"]["count"] == 2  # the day's confirmation back
+    found = find_offer(db, "u-a", "any", now=NOW + 6 * MIN)
+    assert found is not None and found.scan_id == "s1"
+
+    # Picked again from the same scan, it counts as the first pick did.
+    _counted_pick(db, "s1", "u-a", "d1", NOW + 6 * MIN)
+    assert db.docs["meets/u-a_d1"]["first"] is True
+    assert db.docs["scores/u-a"]["points"] == 15
+    assert db.docs["dogScores/d1"]["scans"] == 1
+
+
+def test_not_name_puts_back_the_dog_marks_earlier_day() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    record_dog_scan(db, "u-a", "d1", scan_id="s0", now=NOW - DAY)  # Friday
+    yesterday = dict(db.docs["dogScanDays/d1_u-a"])
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    assert db.docs["dogScanDays/d1_u-a"]["prev"]["day"] == "2026-11-20"
+    assert undo_pick(db, "u-a", "s1", now=NOW + MIN) is not None
+    mark = db.docs["dogScanDays/d1_u-a"]
+    assert mark == {k: v for k, v in yesterday.items() if k != "scanId"}
+    s = db.docs["dogScores/d1"]
+    assert (s["scans"], s["weekScans"]) == (1, 1)
+
+
+def test_not_name_on_a_dog_met_before_keeps_that_meet() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    record_meet(db, "u-a", "d1", "u-owner", scan_id="s0", now=NOW - DAY)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)  # met before: no new meet
+    before = db.docs["scores/u-a"]["points"]
+    undo = undo_pick(db, "u-a", "s1", now=NOW + MIN)
+    assert undo is not None and undo.points == 0
+    assert db.docs["meets/u-a_d1"]["scanId"] == "s0"
+    assert db.docs["scores/u-a"]["points"] == before == 15
+    assert db.docs["dogScores/d1"]["scans"] == 0
+
+
+def test_a_score_taken_back_never_goes_below_zero() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    db.docs["scores/u-a"]["points"] = 4  # a recount in between: never below 0
+    assert undo_pick(db, "u-a", "s1", now=NOW + MIN) is not None
+    assert db.docs["scores/u-a"]["points"] == 0
+
+
+def test_not_name_in_a_new_week_leaves_the_new_weeks_numbers_alone() -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    sunday_late = dt.datetime(2026, 11, 22, 18, 25, tzinfo=dt.UTC)  # 23:55 IST
+    _counted_pick(db, "s1", "u-a", "d1", sunday_late)
+    monday = sunday_late + 6 * MIN
+    db.docs["scores/u-a"].update(weekKey="2026-W48", weekPoints=7, weekMet=1)
+    assert undo_pick(db, "u-a", "s1", now=monday) is not None
+    me = db.docs["scores/u-a"]
+    assert (me["points"], me["weekPoints"], me["weekMet"]) == (0, 7, 1)
+
+
+@pytest.mark.parametrize(
+    ("uid", "over", "after"),
+    [
+        ("u-b", {}, 5 * MIN),  # someone else's pick
+        ("u-a", {}, 11 * MIN),  # too late
+        ("u-a", {}, -MIN),  # from the future
+        ("u-a", {"status": "approved"}, MIN),  # reviewed already
+        ("u-a", {"answer": "none"}, MIN),
+        ("u-a", {"pick": None}, MIN),
+        ("u-a", {"createdAt": None}, MIN),
+    ],
+    ids=["theirs", "late", "future", "reviewed", "none", "no-pick", "no-time"],
+)
+def test_not_name_takes_back_nothing_it_may_not(uid: str, over: dict, after: dt.timedelta) -> None:
+    db = FakeDB()
+    _dog(db, "d1")
+    _named(db)
+    _counted_pick(db, "s1", "u-a", "d1", NOW)
+    db.docs["scanConfirmations/s1"].update(over)
+    before = {k: dict(v) for k, v in db.docs.items()}
+    assert undo_pick(db, uid, "s1", now=NOW + after) is None
+    assert db.docs == before
+    assert undo_pick(db, "u-a", "missing", now=NOW + MIN) is None

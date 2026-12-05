@@ -196,7 +196,7 @@ The dog board ([ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md)): `{ s
 
 ## dogScanDays/{dogId}_{uid}
 
-`{ dogId, uid, day, week, at }`: the last day `uid` counted for `dogId`, used for the once-a-day guard and for "others this week". Service only, no client access. Deleted by the daily recount 8 days after `at`.
+`{ dogId, uid, day, week, at, scanId?, prev? }`: the last day `uid` counted for `dogId`, used for the once-a-day guard and for "others this week". `scanId` is the pick that counted it and `prev` the mark it replaced (without its own `prev`), so `POST /v1/meets/undo` can put it back. Service only, no client access. Deleted by the daily recount 8 days after `at`.
 
 ## pushTokens/{uid}
 
