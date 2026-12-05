@@ -218,7 +218,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
             switchOutCurve: Curves.easeIn,
             layoutBuilder: (current, previous) => Stack(
               alignment: Alignment.topCenter,
-              children: [...previous, if (current != null) current],
+              children: [...previous, ?current],
             ),
             transitionBuilder: (child, animation) {
               final fade = FadeTransition(opacity: animation, child: child);

@@ -11,6 +11,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
@@ -621,7 +622,7 @@ int? _percent(double? score) =>
     score == null ? null : ((score * 100).round()).clamp(0, 100);
 
 Widget _registerButton(BuildContext context) => FilledButton.icon(
-      onPressed: () => context.go('/register'),
+      onPressed: () => context.push('/register'),
       icon: Icon(PhosphorIcons.heart()),
       label: const Text('Register this dog'),
     );
@@ -664,6 +665,7 @@ class _PhotoHeader extends StatelessWidget {
               aspectRatio: 4 / 3,
               child: Image.memory(
                 photo,
+                cacheWidth: decodeWidth(context),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 semanticLabel: 'The photo you just took',

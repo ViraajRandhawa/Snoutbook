@@ -14,6 +14,7 @@ import '../../../core/format/dog_id.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
+import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/choice_field.dart';
@@ -523,6 +524,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
         return AspectRatio(
           aspectRatio: 4 / 3,
           child: Image.memory(bytes,
+              cacheWidth: decodeWidth(context),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => _broken),
@@ -553,6 +555,7 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
         }
         return Image.network(
           resolved,
+          cacheWidth: decodeWidth(context),
           fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => _broken,

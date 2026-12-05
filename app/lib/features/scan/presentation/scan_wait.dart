@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/decode_width.dart';
 
 /// The wait while a scan is checked (Vortex, 2026-11-16: "cover that with
 /// something captivating so we can make the app feel not stuck").
@@ -114,6 +115,7 @@ class _ScanWaitViewState extends State<ScanWaitView>
             children: [
               Image.memory(
                 widget.photo,
+                cacheWidth: decodeWidth(context),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 semanticLabel: 'The photo you just took',
