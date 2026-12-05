@@ -260,12 +260,16 @@ void main() {
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
       expect(find.text('Bruno'), findsOneWidget);
 
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+        await tester.pumpAndSettle();
+      }
       expect(find.byKey(const Key('dog-bar-title')), findsOneWidget);
 
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 1200));
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
     });
 

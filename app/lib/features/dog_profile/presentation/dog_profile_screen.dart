@@ -90,7 +90,20 @@ class _DogProfileScreenState extends ConsumerState<DogProfileScreen> {
     super.dispose();
   }
 
+  bool _checkQueued = false;
+
+  /// A scroll is heard before its frame is laid out, so the name is measured
+  /// after the frame, once per frame.
   void _check() {
+    if (_checkQueued) return;
+    _checkQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkQueued = false;
+      _measure();
+    });
+  }
+
+  void _measure() {
     final box = _nameKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !mounted) return;
     final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
