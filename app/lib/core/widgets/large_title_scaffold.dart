@@ -1,0 +1,109 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../theme/snout_tokens.dart';
+
+/// A screen with an iOS large title (round 8 spec G6): the title sits in the
+/// content in Instrument Serif 34 and collapses into a centred serif 20 title in
+/// the bar as you scroll. The back chevron appears by itself on pushed screens.
+///
+/// Scrolling bounces on every platform (spec §4). Pass [onRefresh] for the iOS
+/// pull-to-refresh spinner.
+class LargeTitleScaffold extends StatelessWidget {
+  const LargeTitleScaffold({
+    super.key,
+    required this.title,
+    required this.slivers,
+    this.leading,
+    this.trailing,
+    this.onRefresh,
+    this.controller,
+    this.bottom,
+    this.titleKey,
+  });
+
+  final String title;
+  final List<Widget> slivers;
+
+  /// Replaces the automatic back chevron (e.g. a Cancel button).
+  final Widget? leading;
+
+  /// Bar buttons at the trailing edge (e.g. the Settings gear).
+  final Widget? trailing;
+
+  final Future<void> Function()? onRefresh;
+  final ScrollController? controller;
+
+  /// Pinned under the scroll view (e.g. your own board row).
+  final Widget? bottom;
+
+  final Key? titleKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final scroll = CustomScrollView(
+      controller: controller,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        // Titles grow with Dynamic Type up to twice the size, no further.
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 2,
+          child: CupertinoSliverNavigationBar(
+            largeTitle: Text(title, key: titleKey),
+            leading: leading,
+            trailing: trailing,
+            backgroundColor: t.paper,
+            border: Border(bottom: BorderSide(color: t.rule, width: 0.5)),
+            // Several tabs each hold a bar; no shared hero between them.
+            transitionBetweenRoutes: false,
+          ),
+        ),
+        if (onRefresh != null)
+          CupertinoSliverRefreshControl(onRefresh: onRefresh),
+        ...slivers,
+      ],
+    );
+    return Scaffold(
+      backgroundColor: t.paper,
+      body: bottom == null
+          ? scroll
+          : Stack(
+              children: [
+                scroll,
+                Positioned(left: 0, right: 0, bottom: 0, child: bottom!),
+              ],
+            ),
+    );
+  }
+}
+
+/// A 44 pt bar button with an icon, for [LargeTitleScaffold.trailing].
+class BarIconButton extends StatelessWidget {
+  const BarIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(44, 44),
+        onPressed: onPressed,
+        child: Icon(icon, color: context.snout.ink, size: 24),
+      ),
+    );
+  }
+}
