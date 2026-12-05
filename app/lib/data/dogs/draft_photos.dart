@@ -30,9 +30,14 @@ abstract class DraftPhotoStore {
 }
 
 /// The draft store, or null where the dog repository has none (the test
-/// fakes): then no photo is sent early and Register writes them all, as
-/// before ADR-0045.
+/// fakes) or cannot be made (widget tests with no Firebase app): then no
+/// photo is sent early and Register writes them all, as before ADR-0045.
 final draftPhotoStoreProvider = Provider<DraftPhotoStore?>((ref) {
-  final dogs = ref.watch(dogRepositoryProvider);
+  final DogRepository dogs;
+  try {
+    dogs = ref.watch(dogRepositoryProvider);
+  } catch (_) {
+    return null;
+  }
   return dogs is DraftPhotoStore ? dogs as DraftPhotoStore : null;
 });
