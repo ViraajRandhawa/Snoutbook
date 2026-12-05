@@ -7,6 +7,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
 import 'package:pawid/features/map/application/my_position.dart';
+import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 
 class _Pins implements MapPinRepository {
@@ -19,6 +20,16 @@ class _Pins implements MapPinRepository {
         for (final p in pins)
           if (p.cell.startsWith(prefix)) p,
       ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _Refused implements MapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async =>
+      MapAccess.deniedForever;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -87,6 +98,24 @@ void main() {
     await _pump(tester, here: _here);
     expect(find.text('No dogs on the map around you yet.'), findsOneWidget);
     expect(find.byKey(const Key('near-register')), findsOneWidget);
+  });
+
+  testWidgets('location refused for good: the button opens Settings',
+      (tester) async {
+    final opened = <MapAccess>[];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        myPositionProvider.overrideWith((ref) async => null),
+        mapLocationProvider.overrideWithValue(_Refused()),
+        openLocationSettingsProvider
+            .overrideWithValue((access) async => opened.add(access)),
+      ],
+      child: MaterialApp(theme: buildDarkTheme(), home: const NearYouScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('near-allow-location')));
+    await tester.pumpAndSettle();
+    expect(opened, [MapAccess.deniedForever]);
   });
 
   testWidgets('no location: asks for it', (tester) async {
