@@ -550,7 +550,7 @@ class _WalkCard extends StatelessWidget {
                 '${fromDog ? 'From ${walk.stops.first.name}, as we couldn’t '
                         'find you. ' : 'From where you are. '}'
                 'Each stop is where the dog’s person put its pin. The dog '
-                'is usually somewhere in the 200 m circle around it: look '
+                'is usually somewhere in the 100 m circle around it: look '
                 'around when you get there.',
                 style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
               ),

@@ -106,14 +106,14 @@ void main() {
     }
   });
 
-  test('the circle is 200 m round the pin, closed, 64 points', () {
+  test('the circle is 100 m round the pin, closed, 64 points', () {
     const lat = 12.9719, lon = 77.6412;
     final ring = circleRing(lat, lon);
-    expect(kPinAreaMetres, 200);
+    expect(kPinAreaMetres, 100);
     expect(ring, hasLength(65));
     expect(ring.first, ring.last);
     for (final p in ring) {
-      expect(metres(lat, lon, p[1], p[0]), closeTo(200, 1));
+      expect(metres(lat, lon, p[1], p[0]), closeTo(100, 1));
     }
   });
 

@@ -58,9 +58,9 @@ class MapShowToggle extends StatelessWidget {
 
 String mapShareHint(DogKind kind) => switch (kind) {
       DogKind.street => 'The pin marks the spot you choose. Others see a '
-          '200 m circle around it.',
+          '100 m circle around it.',
       DogKind.pet => 'Off unless you choose. The pin marks the spot you '
-          'choose, with a 200 m circle around it. You can pin a park they '
+          'choose, with a 100 m circle around it. You can pin a park they '
           'go to instead of home.',
     };
 
@@ -92,7 +92,7 @@ Future<bool> confirmPetOnMap(BuildContext context) async {
               ),
               const SizedBox(height: AppSpace.m),
               Text(
-                'The pin marks the spot you choose, with a 200 m circle '
+                'The pin marks the spot you choose, with a 100 m circle '
                 'around it, for anyone signed in to Snoutbook to see. If you '
                 'pin your home, people can find it. You can pin a park or '
                 'street you walk your pet in instead.',

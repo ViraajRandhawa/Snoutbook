@@ -31,7 +31,8 @@ void main() {
     });
 
     test('nearby points share a cell, distant ones do not', () {
-      // ~200 m apart: the whole point of a 4.9 km cell is that this collapses.
+      // A couple of hundred metres apart: the whole point of a 4.9 km cell
+      // is that this collapses.
       expect(
         encodeGeohash(bengaluruLat, bengaluruLon),
         encodeGeohash(bengaluruLat + 0.001, bengaluruLon + 0.001),

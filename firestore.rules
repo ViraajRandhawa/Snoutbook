@@ -452,7 +452,7 @@ service cloud.firestore {
     // --- Map pins (mapPins/{dogId}, ADR-0023) ---------------------------
     // What the dog map shows and nothing else. The cell IS the position: the
     // spot the person chose, as a geohash-8 cell (~38 x 19 m) for both kinds
-    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 200 m
+    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 100 m
     // circle around it. Older builds wrote geohash-7 (street) and geohash-6
     // (pet), still accepted so they keep working. The length check is where
     // the precision is enforced: a longer cell is a finer position and is

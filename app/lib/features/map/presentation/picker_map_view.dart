@@ -32,7 +32,7 @@ class PickerMapProps {
   final double startZoom;
   final PickerGoTo? goTo;
 
-  /// The picked spot, where the pin is: a 200 m circle is drawn
+  /// The picked spot, where the pin is: a 100 m circle is drawn
   /// around it, as others will see it ([ADR-0033]); null when there is no pin
   /// yet.
   final LatLon? centre;

@@ -584,9 +584,9 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
         const SizedBox(height: 4),
         Text(
           widget.kind == DogKind.street
-              ? 'The pin marks the spot you choose. Others see a 200 m '
+              ? 'The pin marks the spot you choose. Others see a 100 m '
                   'circle around it.'
-              : 'The pin marks the spot you choose. Others see a 200 m '
+              : 'The pin marks the spot you choose. Others see a 100 m '
                   'circle around it. You can pin a park they go to instead '
                   'of home.',
           style: muted,
