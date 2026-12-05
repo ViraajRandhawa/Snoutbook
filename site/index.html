@@ -23,7 +23,8 @@
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/InstrumentSerif-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/img/shots/dog.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="preload" href="/img/shots/dog.webp" as="image" type="image/webp" fetchpriority="high" media="(prefers-color-scheme: light)">
+<link rel="preload" href="/img/shots/dog-dark.webp" as="image" type="image/webp" fetchpriority="high" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="home">
@@ -46,8 +47,8 @@
       <p class="small">Free. No ads, no tracking. For people 18 and over.</p>
     </div>
     <div class="shots">
-      <figure class="shot" style="--d:.15s"><div class="print"><img src="/img/shots/dog.webp" width="320" height="652" alt="A dog's page in Snoutbook: photos, name and where the dog lives." fetchpriority="high"></div></figure>
-      <figure class="shot r" style="--w:240px;--d:.45s"><div class="print"><img src="/img/shots/mydogs.webp" width="320" height="652" alt="My dogs: the dogs you added, each with a taped photo." loading="lazy"></div></figure>
+      <figure class="shot" style="--d:.15s"><div class="print"><picture><source srcset="/img/shots/dog-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/dog.webp" width="320" height="652" alt="A dog's page in Snoutbook: photos, name and where the dog lives." fetchpriority="high"></picture></div></figure>
+      <figure class="shot r" style="--w:240px;--d:.45s"><div class="print"><picture><source srcset="/img/shots/mydogs-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/mydogs.webp" width="320" height="652" alt="My dogs: the dogs you added, each with a taped photo." loading="lazy"></picture></div></figure>
     </div>
   </div>
 
@@ -57,19 +58,19 @@
     <div class="steps">
       <div class="step">
         <span class="num">01</span>
-        <figure class="shot"><div class="print"><img src="/img/shots/scan.webp" width="320" height="652" alt="The Snoutbook camera with a dog in frame." loading="lazy"></div></figure>
+        <figure class="shot"><div class="print"><picture><source srcset="/img/shots/scan-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/scan.webp" width="320" height="652" alt="The Snoutbook camera with a dog in frame." loading="lazy"></picture></div></figure>
         <h3>Point</h3>
         <p>The camera spots the dog for you.</p>
       </div>
       <div class="step">
         <span class="num mint">02</span>
-        <figure class="shot r"><div class="print"><img src="/img/shots/pick.webp" width="320" height="652" alt="Which dog? A grid of dogs that live nearby." loading="lazy"></div></figure>
+        <figure class="shot r"><div class="print"><picture><source srcset="/img/shots/pick-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/pick.webp" width="320" height="652" alt="Which dog? A grid of dogs that live nearby." loading="lazy"></picture></div></figure>
         <h3>Pick</h3>
         <p>See the dogs that live nearby. Tap the one you met.</p>
       </div>
       <div class="step">
         <span class="num tomato">03</span>
-        <figure class="shot"><div class="print"><img src="/img/shots/added.webp" width="320" height="652" alt="A new dog added to the book, with points." loading="lazy"></div></figure>
+        <figure class="shot"><div class="print"><picture><source srcset="/img/shots/added-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/added.webp" width="320" height="652" alt="A new dog added to the book, with points." loading="lazy"></picture></div></figure>
         <h3>New dog?</h3>
         <p>Two photos and a name, and they're in the book.</p>
       </div>
@@ -112,7 +113,7 @@
         <span class="pop p1">+10</span>
         <span class="pop p2">+5</span>
         <span class="pop p3">#1</span>
-        <figure class="shot r" style="--w:270px"><div class="print"><img src="/img/shots/board.webp" width="320" height="652" alt="The pack board: the top three in rings, then everyone else." loading="lazy"></div></figure>
+        <figure class="shot r" style="--w:270px"><div class="print"><picture><source srcset="/img/shots/board-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp"><img src="/img/shots/board.webp" width="320" height="652" alt="The pack board: the top three in rings, then everyone else." loading="lazy"></picture></div></figure>
       </div>
       <div>
         <p class="entry">The pack board</p>

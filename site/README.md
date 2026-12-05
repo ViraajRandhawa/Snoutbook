@@ -18,7 +18,8 @@ no build step, no JavaScript, no third-party requests (fonts are self-hosted). H
 repositories, six of the app's own dogs with metadata-free photos (`app/integration_test/site_dogs.dart`,
 made by `.github/scripts/site-dogs.py`), made-up names on the pack board. Download the
 `snoutbook-site-shots-<build>` artifact, then for each picture used: crop the status bar off if wanted,
-scale to 640 px wide and save as WebP, e.g.
+scale to 640 px wide and save as WebP, the light picture as `<name>.webp` and the dark one as
+`<name>-dark.webp` (the page shows the one matching the visitor's light/dark setting), e.g.
 `ffmpeg -i dog-light.png -vf scale=640:-2 -c:v libwebp -quality 80 img/shots/dog.webp`. Keep the `width`
 and `height` attributes in `index.html` equal to the files' sizes, and keep the alt text describing what the
 screen shows.
