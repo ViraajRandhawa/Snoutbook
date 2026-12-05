@@ -45,8 +45,10 @@ import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/map/data/map_location.dart';
-import 'package:pawid/features/scan/application/pick_note_seen.dart';
+import 'package:pawid/features/register/presentation/celebration.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
+import 'package:pawid/features/scan/presentation/scan_wait.dart';
+import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/main.dart';
 
 import '../test/fakes/fake_board_repository.dart';
@@ -212,6 +214,8 @@ Widget _scope(Widget child) => ProviderScope(
         userRepositoryProvider.overrideWithValue(_Users()),
         ageConfirmationRepositoryProvider.overrideWithValue(_Age()),
         boardRepositoryProvider.overrideWithValue(_board),
+        // No "policy changed" dot on You in the website's pictures.
+        policyDateProvider.overrideWithValue(kPolicyDatePlaceholder),
         confirmationRepositoryProvider
             .overrideWithValue(FakeConfirmationRepository()),
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -245,21 +249,54 @@ PickRound get _round => PickRound(
       topName: siteDogs.first.name,
     );
 
-Widget _pick({required bool dark}) => _scope(MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: dark ? buildDarkTheme() : buildLightTheme(),
-        builder: (context, child) =>
-            NotebookPaper(child: child ?? const SizedBox.shrink()),
-        home: Scaffold(
-          body: SafeArea(
-            child: ScanResultView(
-              photo: Uint8List.fromList(_scanned),
-              result: ScanResult(outcome: ScanOutcome.noMatch, round: _round),
-              onReset: () {},
-            ),
-          ),
-        ),
-      ));
+/// One screen on its own, on the notebook page, for the moments the app only
+/// reaches through the camera or the AI service.
+Widget _alone(Widget page, {required bool dark, bool bar = false}) =>
+    _scope(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: dark ? buildDarkTheme() : buildLightTheme(),
+      builder: (context, child) =>
+          NotebookPaper(child: child ?? const SizedBox.shrink()),
+      home: Scaffold(
+        appBar: bar ? AppBar() : null,
+        body: SafeArea(child: page),
+      ),
+    ));
+
+/// Step 1: the photo just taken, while the app looks for the dog (the
+/// simulator has no camera to show).
+Widget _scan({required bool dark}) => _alone(
+    ScanWaitView(photo: Uint8List.fromList(_scanned)),
+    dark: dark,
+    bar: true);
+
+/// Step 2: which dog is it? A tap on a dog is the pick (round 8).
+Widget _pick({required bool dark}) => _alone(
+    ScanResultView(
+      photo: Uint8List.fromList(_scanned),
+      result: ScanResult(outcome: ScanOutcome.noMatch, round: _round),
+      onReset: () {},
+    ),
+    dark: dark,
+    bar: true);
+
+/// Step 3: a new dog in the book, the celebration (round 8, spec 3.6).
+Widget _added({required bool dark}) {
+  final d = siteDogs[1];
+  return _scope(MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: dark ? buildDarkTheme() : buildLightTheme(),
+    home: CelebrationScreen(
+      dogId: d.id,
+      dogName: d.name,
+      keyPhoto: base64Decode(d.jpeg),
+      keyFrame: KeyFrame.fromCrop(d.crop),
+      onOpenDog: () {},
+      onAddAnother: () {},
+      onDone: () {},
+    ),
+  ));
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -327,8 +364,6 @@ void main() {
         ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
             .read(routerProvider);
 
-    await const PickNoteSeen(CacheNoteMark()).save(_me.uid);
-
     for (final dark in [false, true]) {
       final mode = dark ? 'dark' : 'light';
       await night(dark);
@@ -351,8 +386,13 @@ void main() {
         await shot('map-$mode', settle: 15000);
       });
       await section('board-$mode', () async {
-        router().go('/settings');
-        await shot('you-$mode', settle: 3000);
+        router().go('/you');
+        await shot('board-$mode', settle: 3000);
+      });
+
+      await section('scan-$mode', () async {
+        await tester.pumpWidget(_scan(dark: dark));
+        await shot('scan-$mode', settle: 2500);
       });
 
       await section('pick-$mode', () async {
@@ -361,9 +401,12 @@ void main() {
         await tester.pumpWidget(_pick(dark: dark));
         await shot('pick-$mode', settle: 3000);
         await tester.tap(option(siteDogs.first.name));
-        await shot('pick-chosen-$mode');
-        await tester.tap(find.textContaining('It’s ${siteDogs.first.name}'));
         await shot('pick-reveal-$mode', settle: 3000);
+      });
+      await section('added-$mode', () async {
+        // After the photo drops, the stamp, the points and the confetti.
+        await tester.pumpWidget(_added(dark: dark));
+        await shot('added-$mode', settle: 4500);
       });
     }
     await night(false);
