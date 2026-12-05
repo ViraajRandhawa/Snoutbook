@@ -257,7 +257,9 @@ class Settings(BaseSettings):
     receipt_ttl_hours: int = 24
 
     # --- Picks (ADR-0038) ---
-    # Most dogs of the 9-cell area a pick=1 scan returns and lets the person pick.
+    # Most dogs (a count, not metres: the 100 m circle of ADR-0048 does not
+    # touch it; reviewed in round 8) of the 9-cell area a pick=1 scan returns
+    # and lets the person pick.
     # Over it, the scan's own cell comes first and the rest is cut at random.
     area_cap: int = 200
     # A pick=2 scan (ADR-0044) is not cut at random: the app ranks the area by

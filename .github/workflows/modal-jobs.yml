@@ -30,4 +30,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest==9.1.1
-      - run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_dog_board.py test_push.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py test_draft_photos.py test_account_leftovers.py test_resync_names.py
+      - run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_dog_board.py test_push.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py test_draft_photos.py test_account_leftovers.py test_resync_names.py test_place_audit.py

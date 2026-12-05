@@ -89,6 +89,26 @@ service cloud.firestore {
                && optStr(d, 'city', 60)
                && (!('homeSource' in d)
                    || d.homeSource in ['area', 'pin', 'here', 'checked'])
+               // How far the place can be trusted (round 8, ADR-0047): its
+               // source, and the confidence that source always has, together
+               // or not at all. The evidence is the other side of a conflict:
+               // a source and a geohash-5 cell, never finer.
+               && ('placeSource' in d) == ('placeConfidence' in d)
+               && (!('placeSource' in d)
+                   || (d.placeSource in ['here', 'photo', 'pinned', 'typed',
+                                         'upload', 'conflict']
+                       && d.placeConfidence
+                            == {'here': 'high', 'photo': 'high',
+                                'pinned': 'high', 'typed': 'medium',
+                                'upload': 'low', 'conflict': 'low'}[d.placeSource]))
+               && (!('placeEvidence' in d)
+                   || (d.placeEvidence is map
+                       && d.placeEvidence.keys().hasOnly(['source', 'geohash'])
+                       && d.placeEvidence.keys().hasAll(['source', 'geohash'])
+                       && d.placeEvidence.source in ['here', 'photo', 'pinned',
+                                                     'typed', 'upload']
+                       && d.placeEvidence.geohash is string
+                       && d.placeEvidence.geohash.size() == 5))
                // The registrant's own breed answer (F-009). Shape only — rules
                // can't hold the display vocabulary (it lives in the app and the
                // AI service), and a stale client sending a label a newer build
@@ -144,6 +164,17 @@ service cloud.firestore {
                       : after.get('archivedAt', null) == before.get('archivedAt', null));
       }
 
+      // A conflict's evidence is about the place it was weighed against
+      // (ADR-0047). When the place moves, the old evidence goes: an update
+      // that moves approxLocation may not carry placeEvidence over unchanged.
+      // Answering a conflict that moves the place stores the other side,
+      // which is new evidence, so it still passes.
+      function evidenceFollowsPlace(before, after) {
+        return !('placeEvidence' in after)
+               || after.get('approxLocation', null) == before.get('approxLocation', null)
+               || after.placeEvidence != before.get('placeEvidence', null);
+      }
+
       // Who may see a dog (ADR-0030, superseding ADR-0012's "dogs are public"
       // for dogs that aren't active): an active dog, anyone; an archived dog,
       // only its registrant. A deleted dog's tombstone (status 'deleted',
@@ -164,6 +195,7 @@ service cloud.firestore {
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
@@ -192,12 +224,14 @@ service cloud.firestore {
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt', 'updatedAt',
                           'breedEstimate', 'archivedAt'])
                     && archiveStampOk(resource.data, request.resource.data)
+                    && evidenceFollowsPlace(resource.data, request.resource.data)
                     && validDogShape(request.resource.data)
                     && pinInStep(request.resource.data);
 
@@ -452,7 +486,7 @@ service cloud.firestore {
     // --- Map pins (mapPins/{dogId}, ADR-0023) ---------------------------
     // What the dog map shows and nothing else. The cell IS the position: the
     // spot the person chose, as a geohash-8 cell (~38 x 19 m) for both kinds
-    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 200 m
+    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 100 m
     // circle around it. Older builds wrote geohash-7 (street) and geohash-6
     // (pet), still accepted so they keep working. The length check is where
     // the precision is enforced: a longer cell is a finer position and is

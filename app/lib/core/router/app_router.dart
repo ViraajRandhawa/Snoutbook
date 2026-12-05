@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -117,11 +117,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          // Add dog is an action, not a place (round 8, G3): its tab presents
+          // `/register` over the tabs. The branch stays, empty, so the tab
+          // indexes ([ShellTab]) don't move; nothing ever goes to it.
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/register',
-                builder: (context, state) => const RegisterScreen(),
+                path: '/add-dog-tab',
+                redirect: (context, state) => '/scan',
               ),
             ],
           ),
@@ -164,6 +167,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/review',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const SightingsReviewScreen(),
+      ),
+      // Add dog: a full-screen modal over the tabs (album or camera ->
+      // Details -> celebration). Always pushed, so Cancel and Done return to
+      // where it was opened from.
+      GoRoute(
+        path: '/register',
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => CupertinoPage<void>(
+          key: state.pageKey,
+          name: kAddDogRouteName,
+          fullscreenDialog: true,
+          child: const RegisterScreen(),
+        ),
       ),
       GoRoute(
         path: '/dog/:dogId',

@@ -97,8 +97,7 @@ class MapPinRepository {
             thumb: mapThumbFromHero(dog.photoBase64),
           ))
       ..update(_db.collection('dogs').doc(dog.id), {
-        'approxLocation': {'geohash': place.geohash},
-        'homeSource': place.source,
+        ...place.dogFields(),
         // Rules require the server stamp on every dog update.
         'updatedAt': FieldValue.serverTimestamp(),
         if (areaLabel != null)

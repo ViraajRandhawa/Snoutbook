@@ -32,7 +32,7 @@ class PickerMapProps {
   final double startZoom;
   final PickerGoTo? goTo;
 
-  /// The picked spot, where the pin is: a 200 m circle is drawn
+  /// The picked spot, where the pin is: a 100 m circle is drawn
   /// around it, as others will see it ([ADR-0033]); null when there is no pin
   /// yet.
   final LatLon? centre;
@@ -156,8 +156,8 @@ class _PickerMapViewState extends State<PickerMapView> {
       // As on the dog map: no annotation layers of the plugin's.
       annotationOrder: const [],
       trackCameraPosition: true,
-      // The picker sits in a scrolling form: the map, not the page, takes a
-      // drag that starts on it.
+      // The picker fills its own full-screen sheet (round 8), with nothing
+      // scrolling under it: the map takes every drag that starts on it.
       gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{
         Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
       },
