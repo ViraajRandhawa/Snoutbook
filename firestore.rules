@@ -89,6 +89,26 @@ service cloud.firestore {
                && optStr(d, 'city', 60)
                && (!('homeSource' in d)
                    || d.homeSource in ['area', 'pin', 'here', 'checked'])
+               // How far the place can be trusted (round 8, ADR-0047): its
+               // source, and the confidence that source always has, together
+               // or not at all. The evidence is the other side of a conflict:
+               // a source and a geohash-5 cell, never finer.
+               && ('placeSource' in d) == ('placeConfidence' in d)
+               && (!('placeSource' in d)
+                   || (d.placeSource in ['here', 'photo', 'pinned', 'typed',
+                                         'upload', 'conflict']
+                       && d.placeConfidence
+                            == {'here': 'high', 'photo': 'high',
+                                'pinned': 'high', 'typed': 'medium',
+                                'upload': 'low', 'conflict': 'low'}[d.placeSource]))
+               && (!('placeEvidence' in d)
+                   || (d.placeEvidence is map
+                       && d.placeEvidence.keys().hasOnly(['source', 'geohash'])
+                       && d.placeEvidence.keys().hasAll(['source', 'geohash'])
+                       && d.placeEvidence.source in ['here', 'photo', 'pinned',
+                                                     'typed', 'upload']
+                       && d.placeEvidence.geohash is string
+                       && d.placeEvidence.geohash.size() == 5))
                // The registrant's own breed answer (F-009). Shape only — rules
                // can't hold the display vocabulary (it lives in the app and the
                // AI service), and a stale client sending a label a newer build
@@ -164,6 +184,7 @@ service cloud.firestore {
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',
@@ -192,6 +213,7 @@ service cloud.firestore {
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
                           'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
                           'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
                           'keyPhotoCrop', 'keyPhotoFocus',

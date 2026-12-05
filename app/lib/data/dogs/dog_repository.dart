@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
 import '../../core/location/geohash.dart' show kGeohashPrecision;
+import '../../core/location/place_trust.dart';
 import '../../core/images/key_frame.dart';
 import '../ai_client/ai_client.dart';
 import '../map/map_pin.dart';
@@ -69,7 +70,8 @@ class DogDraft {
     this.bodyPhotos = const [],
     this.geohash,
     this.pinCell,
-    this.homeSource,
+    this.placeSource,
+    this.placeEvidence,
     this.dogId,
     this.keyFrame,
     this.photoFrames = const [],
@@ -99,7 +101,8 @@ class DogDraft {
         bodyPhotos: bodyPhotos,
         geohash: geohash,
         pinCell: pinCell,
-        homeSource: homeSource,
+        placeSource: placeSource,
+        placeEvidence: placeEvidence,
         dogId: dogId,
         keyFrame: keyFrame,
         photoFrames: photoFrames,
@@ -137,9 +140,15 @@ class DogDraft {
   /// (geohash-7 street, geohash-6 pet), or null to leave it off (ADR-0023).
   final String? pinCell;
 
-  /// How the place was set (`HomeSource`: area, pin or here), stored as the
-  /// dog's `homeSource` with [geohash].
-  final String? homeSource;
+  /// Where the place came from (ADR-0047), stored with [geohash] as the
+  /// dog's `placeSource` and `placeConfidence`.
+  final PlaceSource? placeSource;
+
+  /// The losing or open side of a conflict, stored as `placeEvidence`.
+  final PlaceEvidence? placeEvidence;
+
+  /// The round 3 `homeSource` written alongside, for older builds.
+  String? get homeSource => placeSource?.legacyHomeSource;
 }
 
 const _idChars =
@@ -256,13 +265,53 @@ abstract class DogRepository {
 /// characters go on the public dog document; the full cell only on the map
 /// pin, which signed-in people alone can read.
 class HomePlace {
-  const HomePlace({required this.cell, required this.source});
+  const HomePlace(
+      {required this.cell,
+      required this.source,
+      this.placeSource,
+      this.evidence});
 
   final String cell;
+
+  /// The round 3 `HomeSource` (area, pin, here, checked).
   final String source;
 
+  /// Where the place came from (ADR-0047), when the caller knows; else it is
+  /// read from [source].
+  final PlaceSource? placeSource;
+
+  /// A conflict's other side, kept as `placeEvidence`.
+  final PlaceEvidence? evidence;
+
   String get geohash => cell.substring(0, kGeohashPrecision);
+
+  PlaceSource get trust =>
+      placeSource ?? PlaceSource.ofLegacy(source, hasPlace: true)!;
+
+  /// The dog fields a new place sets: the ~5 km cell, the round 3
+  /// `homeSource` as given and the round 8 trust. An edit that has no
+  /// evidence removes any older evidence, which was about the old place.
+  Map<String, Object> dogFields() => {
+        'approxLocation': {'geohash': geohash},
+        ...placeTrustFields(trust, evidence, removeEvidence: true),
+        'homeSource': source,
+      };
 }
+
+/// The trust fields of a dog (ADR-0047): `placeSource`, its
+/// `placeConfidence`, the older `homeSource`, and `placeEvidence` when there
+/// is any ([removeEvidence]: delete it when there is none, for updates).
+Map<String, Object> placeTrustFields(PlaceSource source, PlaceEvidence? evidence,
+        {bool removeEvidence = false}) =>
+    {
+      'homeSource': source.legacyHomeSource,
+      'placeSource': source.name,
+      'placeConfidence': source.confidence.name,
+      if (evidence != null)
+        'placeEvidence': evidence.toMap()
+      else if (removeEvidence)
+        'placeEvidence': FieldValue.delete(),
+    };
 
 /// The real repository — the only layer that talks to Firestore for dogs.
 /// Returns domain [Dog]s, never `DocumentSnapshot`s (frontend.md). AI-written
@@ -381,8 +430,8 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
       ..._detailFields(draft.details),
       'status': 'active',
       if (draft.geohash != null) 'approxLocation': {'geohash': draft.geohash},
-      if (draft.geohash != null && draft.homeSource != null)
-        'homeSource': draft.homeSource,
+      if (draft.geohash != null && draft.placeSource != null)
+        ...placeTrustFields(draft.placeSource!, draft.placeEvidence),
       // Denormalized hero for list cards; the full gallery lives in photo docs.
       // A *thumbnail*, never the full photo — see BUG-015 and `makeThumbnail`.
       // The old comment here claimed the full photo could fail the batch
@@ -573,10 +622,7 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
         'notes': FieldValue.delete(),
       if (details.breedLabel == null || details.breedLabel!.isEmpty)
         'breedLabel': FieldValue.delete(),
-      if (place != null) ...{
-        'approxLocation': {'geohash': place.geohash},
-        'homeSource': place.source,
-      },
+      if (place != null) ...place.dogFields(),
     });
 
     // The rules refuse a dog edit that leaves its pin out of step. A new kind
@@ -616,6 +662,8 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     final dogRef = _dogs.doc(dogId);
     if (place == null) {
       await dogRef.update({
+        // The owner vouched for the place it has.
+        ...placeTrustFields(PlaceSource.pinned, null),
         'homeSource': HomeSource.checked,
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -627,8 +675,7 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     final dog = docs[1].data() ?? const <String, dynamic>{};
     final batch = _db.batch()
       ..update(dogRef, {
-        'approxLocation': {'geohash': place.geohash},
-        'homeSource': place.source,
+        ...place.dogFields(),
         'updatedAt': FieldValue.serverTimestamp(),
         if (areaLabel != null)
           'areaLabel': areaLabel.isEmpty ? FieldValue.delete() : areaLabel,

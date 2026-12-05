@@ -1565,6 +1565,94 @@ async function main() {
     })
   );
 
+  // Place trust (round 8, ADR-0047): source + its fixed confidence, and a
+  // conflict's other side as a coarse cell only.
+  console.log('\n— Place trust —');
+  await expectAllowed('register with placeSource here (high) and evidence', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      homeSource: 'here',
+      approxLocation: { geohash: 'ttnfv' },
+      placeSource: 'here',
+      placeConfidence: 'high',
+      placeEvidence: { source: 'photo', geohash: 'tunkx' },
+    })
+  );
+  await expectAllowed('register with an open conflict (low)', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'),
+      approxLocation: { geohash: 'ttnfv' },
+      placeSource: 'conflict',
+      placeConfidence: 'low',
+      placeEvidence: { source: 'photo', geohash: 'tunkx' },
+    })
+  );
+  for (const [source, confidence] of [
+    ['typed', 'high'], ['upload', 'medium'], ['here', 'low'], ['conflict', 'high'],
+  ]) {
+    await expectDenied(`placeSource ${source} with confidence ${confidence} rejected`, () =>
+      addDoc(collection(bob, 'dogs'), {
+        ...validDog('bob'), placeSource: source, placeConfidence: confidence,
+      })
+    );
+  }
+  await expectDenied('a placeSource outside the six rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'), placeSource: 'gps', placeConfidence: 'high',
+    })
+  );
+  await expectDenied('placeSource without placeConfidence rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), placeSource: 'typed' })
+  );
+  await expectDenied('placeConfidence without placeSource rejected', () =>
+    addDoc(collection(bob, 'dogs'), { ...validDog('bob'), placeConfidence: 'high' })
+  );
+  await expectDenied('evidence finer than a 5 km cell rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'), placeSource: 'pinned', placeConfidence: 'high',
+      placeEvidence: { source: 'photo', geohash: 'tunkxq' },
+    })
+  );
+  await expectDenied('evidence with coordinates rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'), placeSource: 'pinned', placeConfidence: 'high',
+      placeEvidence: { source: 'photo', geohash: 'tunkx', lat: 11.9, lon: 92.9 },
+    })
+  );
+  await expectDenied('evidence whose source is a conflict rejected', () =>
+    addDoc(collection(bob, 'dogs'), {
+      ...validDog('bob'), placeSource: 'pinned', placeConfidence: 'high',
+      placeEvidence: { source: 'conflict', geohash: 'tunkx' },
+    })
+  );
+  await expectAllowed('owner answers the conflict: pinned, evidence kept', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'ttnfv' },
+      homeSource: 'pin',
+      placeSource: 'pinned',
+      placeConfidence: 'high',
+      placeEvidence: { source: 'photo', geohash: 'tunkx' },
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectAllowed('owner moves the place: evidence removed', () =>
+    updateDoc(doc(alice, 'dogs', 'dog-alice'), {
+      approxLocation: { geohash: 'tdr1w' },
+      homeSource: 'pin',
+      placeSource: 'pinned',
+      placeConfidence: 'high',
+      placeEvidence: deleteField(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await expectDenied('someone else cannot set another owner’s place trust', () =>
+    updateDoc(doc(bob, 'dogs', 'dog-alice'), {
+      placeSource: 'pinned',
+      placeConfidence: 'high',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
   // The pack board (ADR-0031): only the AI service writes points.
   console.log('\n— The pack board —');
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
