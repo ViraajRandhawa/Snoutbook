@@ -25,6 +25,10 @@ on:
         description: "Upload to App Store Connect (off = build and sign only)"
         type: boolean
         default: true
+      shots:
+        description: "Also take the website's app pictures on an iPhone simulator (adds ~15 min)"
+        type: boolean
+        default: false
   pull_request:
     paths: ["app/**", "tools/fixtures/**", ".github/workflows/ios-testflight.yml"]
   push:
@@ -244,3 +248,20 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -rf "$HOME/.appstoreconnect/private_keys" "$RUNNER_TEMP/ipa"
+
+      # The website's pictures of the app (site/img/shots, R16): a debug build
+      # on an iPhone simulator with fake repositories and six of the app's own
+      # dogs (integration_test/site_shots_test.dart). Runs after the signed
+      # build and its upload, and needs no signing; nothing it does reaches
+      # Firebase or App Store Connect.
+      - name: Take the website's app pictures (iPhone simulator)
+        if: inputs.shots
+        working-directory: .
+        run: ./.github/scripts/site-shots.sh "$RUNNER_TEMP/site-shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.shots
+        with:
+          name: snoutbook-site-shots-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/site-shots
+          retention-days: 14
