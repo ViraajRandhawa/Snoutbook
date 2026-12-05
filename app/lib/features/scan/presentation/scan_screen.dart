@@ -1,18 +1,20 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/camera/camera_shot.dart';
+import '../../../core/camera/snout_camera.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/location/scan_place.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../application/scan_controller.dart';
 import 'ask_place.dart';
-import 'scan_camera_view.dart';
 import 'scan_result_view.dart';
 import 'scan_wait.dart';
 
@@ -25,9 +27,14 @@ const _Where _camera =
 /// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
 /// photo is scanned — the product's reason to exist.
 ///
+/// The camera is full-bleed with camera chrome only (round 8, spec 3.1 / S4);
+/// the scan's wait and result are their own page pushed over it (G2), so a
+/// swipe back is "scan again" and the camera lets go while it is covered.
+///
 /// Two honesty notes that outrank any UI polish here:
-///  1. Capture is **manual**: nothing on-device detects a dog, so the person
-///     decides when to shoot (see `scan_camera_view.dart`).
+///  1. Capture is **manual**: on iPhone the live chip says whether Apple
+///     Vision sees a dog in frame, but it never shoots by itself, and on
+///     Android there is no chip at all — the person decides when to shoot.
 ///  2. Recognition is **real** (F-011: the photo is sent to the deployed AI
 ///     service and matched against registered dogs' embeddings) but its
 ///     accuracy is **not yet validated** on the target population — thresholds
@@ -56,6 +63,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   _Where _where = _camera;
   AppLifecycleListener? _lifecycle;
 
+  /// The wait/result page while it is up.
+  Route<void>? _result;
+
   @override
   void initState() {
     super.initState();
@@ -81,8 +91,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  Future<void> _onCaptured(Uint8List bytes) =>
-      _scan(bytes, _camera);
+  void _onCaptured(CameraShot shot) => unawaited(_scan(shot.bytes, _camera));
 
   Future<void> _scan(
     Uint8List bytes,
@@ -93,6 +102,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       _photo = bytes;
       _where = where;
     });
+    _showResult(bytes);
     await ref.read(scanControllerProvider.notifier).analyze(
           bytes,
           place: where.place,
@@ -100,6 +110,55 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           askPlace: _askPlace,
           source: where.source,
         );
+  }
+
+  /// Pushes the wait/result page for [photo] over the camera (once).
+  void _showResult(Uint8List photo) {
+    if (_result != null) return;
+    final route = CupertinoPageRoute<void>(
+      settings: const RouteSettings(name: 'scan-result'),
+      builder: (context) => Consumer(
+        builder: (context, ref, _) => Scaffold(
+          appBar: AppBar(title: const Text('Scan')),
+          body: SafeArea(
+            child: _ScanBody(
+              photo: photo,
+              state: ref.watch(scanControllerProvider),
+              onReset: _closeResult,
+              onCheckAnyway: _checkAnyway,
+              // Only a camera scan can be a meet (ADR-0031).
+              onConfirmMeet: _where.source == ScanSource.camera
+                  ? ref.read(aiClientProvider).confirmMeet
+                  : null,
+              onConfirmPick: _where.source == ScanSource.camera
+                  ? ref.read(aiClientProvider).confirmPick
+                  : null,
+              onChoosePlace: _choosePlace,
+            ),
+          ),
+        ),
+      ),
+    );
+    _result = route;
+    // Swiped or tapped back, or closed by "Scan again": a fresh scan.
+    unawaited(Navigator.of(context).push(route).whenComplete(() {
+      if (identical(_result, route)) _reset();
+    }));
+  }
+
+  /// Takes the result page away ("Scan again", the Scan tab tapped again).
+  void _closeResult() {
+    final route = _result;
+    if (route == null) return;
+    final navigator = route.navigator;
+    if (navigator != null && route.isActive) {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+    _reset();
   }
 
   /// Neither the phone nor the photo says where the dog was.
@@ -154,54 +213,23 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   }
 
   void _reset() {
+    _result = null;
     ref.read(scanControllerProvider.notifier).reset();
-    setState(() => _photo = null);
+    if (mounted) setState(() => _photo = null);
+    _warmUp();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(scanControllerProvider);
     // Tapping Scan again starts a fresh scan, whatever is showing.
-    ref.onTabReset(ShellTab.scan, () {
-      if (_photo != null) _reset();
-    });
+    ref.onTabReset(ShellTab.scan, _closeResult);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Scan')),
-      body: SafeArea(
-        child: Padding(
-          // The camera sits inside the margins; a scan's photo runs edge to
-          // edge (design C).
-          padding: _photo == null
-              ? const EdgeInsets.fromLTRB(
-                  AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.l)
-              : EdgeInsets.zero,
-          child: Column(
-            children: [
-              Expanded(
-                child: _photo == null
-                    ? ScanCameraView(
-                        onCaptured: _onCaptured,
-                        onPickGallery: _pickFromGallery,
-                      )
-                    : _ScanBody(
-                        photo: _photo!,
-                        state: state,
-                        onReset: _reset,
-                        onCheckAnyway: _checkAnyway,
-                        // Only a camera scan can be a meet (ADR-0031).
-                        onConfirmMeet: _where.source == ScanSource.camera
-                            ? ref.read(aiClientProvider).confirmMeet
-                            : null,
-                        onConfirmPick: _where.source == ScanSource.camera
-                            ? ref.read(aiClientProvider).confirmPick
-                            : null,
-                        onChoosePlace: _choosePlace,
-                      ),
-              ),
-            ],
-          ),
-        ),
+      backgroundColor: Colors.black,
+      body: SnoutCamera(
+        mode: CameraMode.scan,
+        onCaptured: _onCaptured,
+        onPickGallery: () => unawaited(_pickFromGallery()),
       ),
     );
   }
