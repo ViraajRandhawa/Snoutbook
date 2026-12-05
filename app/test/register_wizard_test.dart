@@ -71,8 +71,6 @@ class _PinHere implements MapLocation {
 }
 
 const _indiranagar = (lat: 12.9719, lon: 77.6412);
-final _streetCell =
-    encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 8);
 
 /// The phone's geocoder: knows Indiranagar, nothing else.
 class _Geocoder implements AreaGeocoder {
@@ -175,9 +173,8 @@ class _NoLocation implements LocationService {
 }
 
 class _FakeDogRepository implements DogRepository {
-  _FakeDogRepository({this.failFirstRegister = false});
-
-  bool failFirstRegister;
+  /// The first Register fails as if offline (AC6).
+  bool failFirstRegister = false;
   final List<DogDraft> registered = [];
 
   /// Photos after this many are "lost" (a later write failed).
