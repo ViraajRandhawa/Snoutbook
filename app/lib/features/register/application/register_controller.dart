@@ -4,6 +4,7 @@ import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import 'photo_upload_queue.dart';
 import 'register_wizard_controller.dart';
 
 /// Drives the registration submit (S-07d confirm). `AsyncValue<void>` so the
@@ -37,6 +38,7 @@ class RegisterController extends AsyncNotifier<void> {
     state = const AsyncLoading<void>();
     try {
       final dogs = ref.read(dogRepositoryProvider);
+      final uploads = ref.read(photoUploadQueueProvider);
       final draftId = draft.dogId;
       // A retry of a draft that may already be saved (an earlier attempt can
       // fail here after the server has the batch). One read, and only on a
@@ -45,20 +47,32 @@ class RegisterController extends AsyncNotifier<void> {
           !_tried.add(draftId) &&
           await dogs.getDog(draftId) != null) {
         state = const AsyncData<void>(null);
+        uploads.registered(draftId);
         _finish(draft, draftId);
         return draftId;
       }
+
+      // The photos were sent as they were picked (ADR-0045): wait only for
+      // those still on their way. A photo that could not be sent comes back
+      // null and is written below, as before early upload.
+      final uploaded = draftId == null
+          ? const <String?>[]
+          : await uploads.settle(draftId, draft.bodyPhotos,
+              onUploaded: (n) =>
+                  progress.set((saved: n, total: draft.bodyPhotos.length)));
 
       // The dog's place is the one picked in the wizard, never where the
       // phone is at this moment (round 3: people register dogs they are not
       // standing next to).
       final id = await dogs.registerDog(
-        draft,
+        draft.withUploaded(uploaded,
+            strays: draftId == null ? const [] : uploads.strays(draftId, uploaded)),
         registeredBy: user.uid,
         onPhotoSaved: (saved, total) =>
             progress.set((saved: saved, total: total)),
       );
       state = const AsyncData<void>(null);
+      uploads.registered(id);
       _finish(draft, id);
       return id;
     } catch (error, stack) {

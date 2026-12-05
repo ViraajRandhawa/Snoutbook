@@ -138,6 +138,14 @@
       ]
     },
     {
+      "_comment": "Early upload (ADR-0045): the upkeep job (deploy/modal/draft_photos.py) finds draft photos left behind with a collection-group query on draft == true. Only drafts carry the field.",
+      "collectionGroup": "photos",
+      "fieldPath": "draft",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "_comment": "Account deletion (F-014) blanks and de-attributes a leaving user's comments, which live under each dog (dogs/{dogId}/comments). Finding them all needs a collection-group query on authorId. Without this override the query fails with FailedPrecondition at the exact moment a user is trying to leave (BUG-001 was the same shape). It also needs the matching /{path=**}/comments read rule in firestore.rules.",
       "collectionGroup": "comments",
       "fieldPath": "authorId",

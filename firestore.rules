@@ -295,6 +295,73 @@ service cloud.firestore {
         allow delete: if signedIn()
                       && get(/databases/$(database)/documents/dogs/$(dogId))
                            .data.registeredBy == request.auth.uid;
+
+        // --- Early upload (ADR-0045) ---------------------------------------
+        // The wizard sends each photo as it is picked, as a draft under the
+        // dog id it made itself, before the dog exists. Nobody can read a
+        // draft: the read rule above needs the dog (dogVisible). The AI
+        // service never indexes one, and the upkeep job deletes any left
+        // after a day (deploy/modal/draft_photos.py).
+        function dogDoc() {
+          return /databases/$(database)/documents/dogs/$(dogId);
+        }
+
+        function isOwnDraft() {
+          return resource.data.get('draft', false) == true
+                 && resource.data.uploadedBy == request.auth.uid;
+        }
+
+        // Exactly the fields Register would write, plus the mark. Body photos
+        // only, inline only (TD-BETA-PHOTO), the same 900,000-char cap.
+        function validDraft(d) {
+          return d.keys().hasOnly(
+                   ['type', 'uploadedBy', 'createdAt', 'inlineData', 'draft'])
+                 && d.keys().hasAll(
+                   ['type', 'uploadedBy', 'createdAt', 'inlineData', 'draft'])
+                 && d.type == 'body'
+                 && d.draft == true
+                 && d.uploadedBy == request.auth.uid
+                 && d.createdAt == request.time
+                 && d.inlineData is string
+                 && d.inlineData.size() > 0
+                 && d.inlineData.size() <= 900000;
+        }
+
+        // A draft, only while there is no dog with this id: never into a
+        // dog that exists, so never into someone else's.
+        allow create: if signedIn()
+                      && !exists(dogDoc())
+                      && validDraft(request.resource.data);
+
+        // The same draft sent again (a retry), by the one who sent it.
+        allow update: if signedIn()
+                      && !exists(dogDoc())
+                      && isOwnDraft()
+                      && validDraft(request.resource.data);
+
+        // Register: in the dog's own batch its registrant makes their drafts
+        // the dog's photos. Only the mark goes and a frame may be set; the
+        // photo itself can't change.
+        allow update: if signedIn()
+                      && isOwnDraft()
+                      && getAfter(dogDoc()).data.registeredBy == request.auth.uid
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['draft', 'crop'])
+                      && !('draft' in request.resource.data)
+                      && validPhotoCrop(request.resource.data);
+
+        // A photo removed in the wizard, or a wizard left: the sender deletes
+        // their own draft. A photo no longer a draft is not touched by this.
+        allow delete: if signedIn() && isOwnDraft();
+
+        // Register also deletes the drafts of photos removed or replaced
+        // whose own delete may not have landed (bad Wi-Fi), so none is left
+        // under the dog once it is public. One that did land is nothing to
+        // delete: allowed, only for the dog's own registrant, so the batch
+        // does not fail on it.
+        allow delete: if signedIn()
+                      && resource == null
+                      && getAfter(dogDoc()).data.registeredBy == request.auth.uid;
       }
 
       // --- Comments (dogs/{dogId}/comments/{commentId}, F-016, ADR-0021) -
