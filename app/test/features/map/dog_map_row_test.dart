@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart' show HomePlace;
@@ -103,7 +104,7 @@ void main() {
   testWidgets('switching on asks where the dog lives and puts the pin there, '
       'with its area, in one go', (tester) async {
     await pump(tester, _moti(area: 'Indiranagar', city: 'Bengaluru'));
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(PencilSwitch));
     await tester.pumpAndSettle();
     expect(find.text('Area or street'), findsOneWidget,
         reason: 'the full-screen map sheet');
@@ -123,7 +124,7 @@ void main() {
   testWidgets('nothing is placed until there is a place, or if you back out',
       (tester) async {
     await pump(tester, _moti());
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(PencilSwitch));
     await tester.pumpAndSettle();
     final done = tester.widget<CupertinoButton>(
         find.byKey(const Key('place-done')));
@@ -181,7 +182,7 @@ void main() {
       seenAt: DateTime.now(),
     );
     await pump(tester, _moti(), pin: pin);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(PencilSwitch));
     await tester.pumpAndSettle();
     expect(pins.removed, ['moti']);
     expect(pins.placed, isEmpty);

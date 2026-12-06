@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/snout_tokens.dart';
+import 'pencil_switch.dart';
 
 /// Every on/off choice in the app (round 7): one plain full-width row, no card
-/// or outline, the label on the left, a high-contrast switch of the usual size
-/// on the right, and, when given, one line under the label that says what the
-/// choice is now ("Shown on the map" / "Hidden from the map"), so nobody has to
-/// read the switch's colour to know. Rows whose label already says it leave
+/// or outline, the label on the left, a [PencilSwitch] (R9-10) on the right,
+/// and, when given, one line under the label that says what the choice is now
+/// ("Shown on the map" / "Hidden from the map"), so nobody has to read the
+/// switch's colour to know. Rows whose label already says it leave
 /// the line out (the notification kinds, R9-5).
 ///
 /// Never put one inside a collapsed section.
@@ -101,16 +102,11 @@ class ToggleRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpace.s),
-                    Switch(
+                    PencilSwitch(
                       key: switchKey,
                       value: value,
                       onChanged: enabled ? onChanged : null,
-                      activeThumbColor: t.onInk,
-                      activeTrackColor: t.ink,
-                      inactiveThumbColor: t.ink,
-                      inactiveTrackColor: t.paper,
-                      trackOutlineColor: WidgetStatePropertyAll(t.ink),
-                      trackOutlineWidth: const WidgetStatePropertyAll(2),
+                      seed: label,
                     ),
                   ],
                 ),
