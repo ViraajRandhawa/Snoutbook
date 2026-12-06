@@ -12,6 +12,8 @@ import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/key_photo_framer.dart' show FramedPhoto;
+import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
@@ -218,10 +220,8 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         ? const Score()
         : ref.watch(myScoreProvider(user.uid)).value ?? const Score();
     final page = Scaffold(
-      backgroundColor: t.paper,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        backgroundColor: t.paper,
         actions: [
           TextButton(
             key: const Key('celebration-done'),
@@ -293,8 +293,9 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         ],
       ),
     );
-    if (!_reduced) return page;
-    return FadeTransition(opacity: _fade, child: page);
+    final paper = NotebookPaper(child: page);
+    if (!_reduced) return paper;
+    return FadeTransition(opacity: _fade, child: paper);
   }
 
   Widget _photo(SnoutTokens t) {
@@ -361,13 +362,16 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         scale: Tween<double>(begin: 1.6, end: 1).animate(_stamp),
         child: FadeTransition(
           opacity: _stamp,
-          child: Container(
+          // Stamped by hand: a doubled pencil box in tomato ink (R9-10).
+          child: PencilBorder(
             key: const Key('celebration-stamp'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              border: Border.all(color: t.tomatoInk, width: 1.5),
-              borderRadius: BorderRadius.circular(3),
-            ),
+            seed: 'stamp-${widget.dogId}',
+            shape: PencilShape.rect,
+            color: t.tomatoInk,
+            width: 2,
+            radius: 3,
+            wobble: 0.06,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Text(
               'ENTRY ${entryCode(widget.dogId)}',
               style: text.labelMedium?.copyWith(
@@ -404,20 +408,34 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
           builder: (context, _) {
             final v = from +
                 (to - from) * Curves.easeOut.transform(_fill.value);
-            return Container(
+            // A pencil loop with the highlighter filling it, like the
+            // rank ladder (R9-10).
+            return CustomPaint(
               key: const Key('celebration-level-bar'),
-              height: 8,
-              decoration: BoxDecoration(
-                color: t.rule,
-                borderRadius: BorderRadius.circular(4),
+              foregroundPainter: PencilPainter(
+                seed: 'level-bar',
+                color: t.ink,
+                shape: PencilShape.stadium,
+                width: 1.4,
+                radius: 7,
               ),
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: v,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.highlighter,
-                    borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 14,
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      key: const Key('celebration-level-fill'),
+                      widthFactor: v,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.highlighter,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -438,7 +456,6 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
   }
 
   Widget _board(SnoutTokens t, TextTheme text, BoardStrip strip) {
-    const rowHeight = 48.0;
     final uid = ref.read(currentUserProvider)?.uid;
     final rows = strip.rows;
     final me = rows.indexWhere((r) => r.uid == uid);
@@ -459,30 +476,83 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             key: const Key('celebration-rank'),
             style: text.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        SizedBox(
-          height: rowHeight * rows.length,
-          child: Stack(
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                AnimatedPositioned(
-                  key: ValueKey('strip-${rows[i].uid}'),
-                  duration: AppMotion.durationOf(context, AppSprings.bouncy),
-                  curve: AppMotion.curveOf(context, AppSprings.bouncy),
-                  top: slot(i) * rowHeight,
-                  left: 0,
-                  right: 0,
-                  height: rowHeight,
-                  child: _stripRow(t, text,
-                      rank: firstRank + slot(i),
-                      name: rows[i].name,
-                      points: rows[i].points,
-                      you: rows[i].uid == uid),
-                ),
-            ],
-          ),
-        ),
+        // Names are never cut (R9-3): a long one wraps and its row grows.
+        LayoutBuilder(builder: (context, box) {
+          final heights = [
+            for (final r in rows)
+              _stripRowHeight(context, text, box.maxWidth,
+                  name: r.name, points: r.points, you: r.uid == uid),
+          ];
+          // Which row sits in each slot, to stack the slots' heights.
+          final inSlot = List<int>.filled(rows.length, 0);
+          for (var i = 0; i < rows.length; i++) {
+            inSlot[slot(i)] = i;
+          }
+          double top(int s) {
+            var y = 0.0;
+            for (var k = 0; k < s; k++) {
+              y += heights[inSlot[k]];
+            }
+            return y;
+          }
+
+          return SizedBox(
+            height: heights.fold<double>(0, (a, h) => a + h),
+            child: Stack(
+              children: [
+                for (var i = 0; i < rows.length; i++)
+                  AnimatedPositioned(
+                    key: ValueKey('strip-${rows[i].uid}'),
+                    duration:
+                        AppMotion.durationOf(context, AppSprings.bouncy),
+                    curve: AppMotion.curveOf(context, AppSprings.bouncy),
+                    top: top(slot(i)),
+                    left: 0,
+                    right: 0,
+                    height: heights[i],
+                    child: _stripRow(t, text,
+                        rank: firstRank + slot(i),
+                        name: rows[i].name,
+                        points: rows[i].points,
+                        you: rows[i].uid == uid),
+                  ),
+              ],
+            ),
+          );
+        }),
       ],
     );
+  }
+
+  static const _rowHeight = 48.0;
+
+  /// The strip row's text styles, shared by the row and its measuring.
+  static TextStyle? _nameStyle(TextTheme text, {required bool you}) =>
+      text.bodyLarge
+          ?.copyWith(fontWeight: you ? FontWeight.w600 : FontWeight.w400);
+
+  /// A row is 48 pt, taller when its name wraps onto more lines.
+  double _stripRowHeight(BuildContext context, TextTheme text, double width,
+      {required String name, required int points, required bool you}) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    final pts = TextPainter(
+      text: TextSpan(text: '$points PTS', style: text.labelMedium),
+      textScaler: scaler,
+      textDirection: dir,
+    )..layout();
+    // Padding, rank column, ringed face and the gap before the name; 2 pt
+    // spare so a rounding difference never costs the name a line.
+    final room = width - 2 * AppSpace.s - 32 - 34 - AppSpace.s - pts.width - 2;
+    final label = TextPainter(
+      text: TextSpan(text: name, style: _nameStyle(text, you: you)),
+      textScaler: scaler,
+      textDirection: dir,
+    )..layout(maxWidth: math.max(1, room));
+    final height = math.max(_rowHeight, label.height + 16);
+    pts.dispose();
+    label.dispose();
+    return height;
   }
 
   Widget _stripRow(SnoutTokens t, TextTheme text,
@@ -491,12 +561,9 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
       required int points,
       required bool you}) {
     final ink = you ? t.onHighlighter : t.ink;
-    return Container(
+    // Your row is swiped with the highlighter, rough ends and all (R9-10).
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.s),
-      decoration: BoxDecoration(
-        color: you ? t.highlighter : null,
-        borderRadius: BorderRadius.circular(6),
-      ),
       child: Row(
         children: [
           SizedBox(
@@ -504,20 +571,33 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             child: Text('#$rank',
                 style: text.labelMedium?.copyWith(color: ink)),
           ),
-          InitialDisc(name: name, size: 28),
+          // A pencil ring round each face on the strip (R9-10).
+          PencilBorder(
+            key: Key('celebration-ring-$name'),
+            seed: 'av-$name',
+            shape: PencilShape.circle,
+            color: you ? t.onHighlighter : t.inkMuted,
+            width: 1.3,
+            passes: 1,
+            padding: const EdgeInsets.all(3),
+            child: InitialDisc(name: name, size: 28, border: false),
+          ),
           const SizedBox(width: AppSpace.s),
           Expanded(
             child: Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyLarge?.copyWith(
-                    color: ink,
-                    fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
+                style: _nameStyle(text, you: you)?.copyWith(color: ink)),
           ),
           Text('$points PTS',
               style: text.labelMedium?.copyWith(color: ink)),
         ],
       ),
+    );
+    if (!you) return row;
+    return PencilBand(
+      key: const Key('celebration-me-band'),
+      seed: 'me-row',
+      color: t.highlighter,
+      child: row,
     );
   }
 }
@@ -546,21 +626,32 @@ class _Confetti extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final p = progress.value;
     if (p <= 0 || p >= 1) return;
-    final paint = Paint()
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
+    final paint = Paint();
     for (var i = 0; i < _pieces.length; i++) {
       final c = _pieces[i];
       // Thrown up from a third of the way down, gravity pulls them through.
       final x = (c.x + c.vx * p) * size.width;
       final y = size.height * (0.32 + c.vy * p + 1.4 * p * p);
       final a = c.angle + c.spin * p;
-      final d = Offset(math.cos(a), math.sin(a)) * (c.len / 2);
       paint.color = colors[i % colors.length]
           .withValues(alpha: (1 - p * p).clamp(0.0, 1.0));
-      canvas.drawLine(Offset(x, y) - d, Offset(x, y) + d, paint);
+      // Each piece a short highlighter stroke with torn ends (R9-10).
+      canvas
+        ..save()
+        ..translate(x, y)
+        ..rotate(a)
+        ..translate(-c.len / 2, -_thick / 2)
+        ..drawPath(_bands[i], paint)
+        ..restore();
     }
   }
+
+  static const _thick = 5.0;
+
+  static final _bands = [
+    for (var i = 0; i < _pieces.length; i++)
+      Pencil.band(Size(_pieces[i].len, _thick), seed: 'confetti-$i'),
+  ];
 
   @override
   bool shouldRepaint(_Confetti old) => false;

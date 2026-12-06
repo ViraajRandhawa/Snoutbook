@@ -1,0 +1,68 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/features/map/presentation/dog_sheet.dart';
+
+const _long = 'Sreenivasaraghavan Lakshminarayanan Iyer';
+
+Widget _sheet(String name, {double textScale = 1}) => MaterialApp(
+      theme: buildLightTheme(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: DogSheet(
+          dogId: 'd1',
+          name: name,
+          onClose: () {},
+          bodyBuilder: (id, controller) => ListView(
+              controller: controller, children: const [Text('body')]),
+        ),
+      ),
+    );
+
+void main() {
+  final name = find.byKey(const Key('dog-sheet-name'));
+  final open = find.byKey(const Key('dog-sheet-open'));
+
+  for (final scale in [1.0, 1.5]) {
+    testWidgets(
+        'a 40-character name shows whole in the sheet header at ${scale}x',
+        (tester) async {
+      // An iPhone's width (R9-3: names are never cut).
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      expect(_long.length, 40);
+      await tester.pumpWidget(_sheet(_long, textScale: scale));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text(_long), findsOneWidget,
+          reason: 'never "Sreenivasaraghavan La..."');
+      final text = tester.widget<Text>(name);
+      expect(text.maxLines, isNull);
+      expect(text.overflow, isNull);
+      // Wrapped, not clipped, and the link moved under it.
+      final para = tester.renderObject<RenderBox>(name);
+      final line = tester.renderObject<RenderBox>(find.text('Open full profile'));
+      expect(para.size.height, greaterThan(line.size.height * 1.5));
+      expect(para.size.height,
+          closeTo(para.getMinIntrinsicHeight(para.size.width), 0.5));
+      expect(tester.getTopLeft(open).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(name).dy - 1));
+      expect(find.byTooltip('Close'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a short name keeps one row: name, link, close', (tester) async {
+    await tester.pumpWidget(_sheet('Moti'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(open).dy,
+        closeTo(tester.getCenter(name).dy, 2));
+    expect(tester.getCenter(find.byTooltip('Close')).dy,
+        closeTo(tester.getCenter(name).dy, 2));
+  });
+}

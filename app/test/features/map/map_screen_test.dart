@@ -16,6 +16,7 @@ import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
+import 'package:pawid/core/widgets/notebook/pencil.dart';
 
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
@@ -400,6 +401,11 @@ void main() {
       await openWithMoti(tester);
       props.onPinTap('moti');
       await tester.pumpAndSettle();
+      // R9-10: the close mark is drawn in pencil.
+      final close = tester.widget<PencilGlyphIcon>(find.descendant(
+          of: find.byTooltip('Close'),
+          matching: find.byType(PencilGlyphIcon)));
+      expect(close.glyph, PencilGlyph.close);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dog-sheet')), findsNothing);

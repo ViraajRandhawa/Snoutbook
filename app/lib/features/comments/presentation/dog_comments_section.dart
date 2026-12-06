@@ -5,6 +5,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/comments/dog_comment.dart';
 import '../../auth/application/auth_controller.dart';
@@ -116,26 +117,45 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
         ),
         if (me != null && !widget.readOnly) ...[
           const SizedBox(height: AppSpace.s),
-          TextField(
-            controller: _input,
-            minLines: 1,
-            maxLines: 4,
-            maxLength: kMaxCommentLength,
-            textCapitalization: TextCapitalization.sentences,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            decoration: InputDecoration(
-              hintText: 'Add a comment',
-              errorText: _error,
-              errorMaxLines: 2,
-              counterText: '',
-              suffixIcon: IconButton(
-                tooltip: 'Post',
-                icon: Icon(PhosphorIcons.paperPlaneRight()),
-                onPressed: _posting ? null : _post,
+          // A pencil line to write on and Post in a pencil edge (R9-10):
+          // the field's line and the button's edge come from the theme.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: kMaxCommentLength,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Add a comment',
+                    errorText: _error,
+                    errorMaxLines: 2,
+                    counterText: '',
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: AppSpace.s),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: OutlinedButton(
+                  key: const Key('comment-post'),
+                  // Narrower than the theme's: it sits beside the field.
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    minimumSize: const Size(44, 44),
+                  ),
+                  onPressed: _posting ? null : _post,
+                  child: const Text('Post'),
+                ),
+              ),
+            ],
           ),
         ],
       ],
@@ -166,18 +186,33 @@ class _CommentTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final quiet = text.bodyMedium?.copyWith(color: context.snout.inkMuted);
-    // A journal line: a mono stamp (date · author), then the body, hairline below.
+    // A journal line: a mono stamp (date · author), then the body, hairline
+    // below; the author's initial in a pencil ring beside it (R9-10).
     return InkWell(
       onLongPress: comment.isDeleted || !canAct
           ? null
           : () => _showActions(context, ref),
-      child: JournalLine(
-        stamp: '${commentDateLabel(comment.createdAt)} · $_name',
-        child: comment.isDeleted
-            ? Text('Comment deleted.',
-                style: quiet?.copyWith(fontStyle: FontStyle.italic))
-            : Text(comment.body,
-                style: text.bodyLarge?.copyWith(height: 1.45)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 10, right: 10),
+            child: CommentInitial(
+              name: _name,
+              seed: comment.authorId ?? _name,
+            ),
+          ),
+          Expanded(
+            child: JournalLine(
+              stamp: '${commentDateLabel(comment.createdAt)} · $_name',
+              child: comment.isDeleted
+                  ? Text('Comment deleted.',
+                      style: quiet?.copyWith(fontStyle: FontStyle.italic))
+                  : Text(comment.body,
+                      style: text.bodyLarge?.copyWith(height: 1.45)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -248,6 +283,41 @@ class _CommentTile extends ConsumerWidget {
   static void _say(BuildContext context, String message) =>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// The author's initial in a pencil ring, seeded by the author so their ring
+/// is the same on every comment. Decoration only: the stamp says the name.
+class CommentInitial extends StatelessWidget {
+  const CommentInitial({required this.name, required this.seed, super.key});
+
+  final String name;
+  final Object seed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final initial = name.trim().isEmpty ? '?' : name.trim().characters.first;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: 34,
+        child: PencilBorder(
+          seed: 'comment-${seed.toString()}',
+          shape: PencilShape.circle,
+          color: t.inkMuted,
+          width: 1.3,
+          child: Center(
+            child: Text(
+              initial.toUpperCase(),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: t.ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 const _months = <String>[

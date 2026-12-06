@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 
 // How a dog's photos show they swipe (round 9, R9-6). Vortex opened a dog's
 // sheet and couldn't tell there were more photos. Four cues, no words: the
@@ -43,21 +44,26 @@ double photoPageFraction(double width, int count) {
   return (page.clamp(least, width) / width).toDouble();
 }
 
-/// Page dots and the count under the print: the page's dot is a longer
-/// ink dash, the others faint; then "1/4" in the mono label face. A dot
-/// takes you to its photo. VoiceOver hears "Photo 1 of 4" and can swipe up
-/// and down through them.
+/// Page dots and the count under the print, in pencil (round 9, R9-10):
+/// the other photos are small single-pass rings in the muted ink, the one
+/// you are on a short loop filled with ink; then "1/4" in the mono label
+/// face, plain text. A dot takes you to its photo. VoiceOver hears "Photo 1
+/// of 4" and can swipe up and down through them.
 class PhotoPageCues extends StatelessWidget {
   const PhotoPageCues({
     required this.count,
     required this.page,
     required this.onSelect,
+    this.seed = 'photos',
     super.key,
   });
 
   final int count;
   final int page;
   final ValueChanged<int> onSelect;
+
+  /// Seeds the pencil (the dog's id): each dot keeps its own wobble.
+  final Object seed;
 
   @override
   Widget build(BuildContext context) {
@@ -81,21 +87,35 @@ class PhotoPageCues extends StatelessWidget {
                 key: Key('photo-dot-$i'),
                 behavior: HitTestBehavior.opaque,
                 onTap: i == page ? null : () => onSelect(i),
-                // 19 pt above and below the 6 pt dot: a 44 pt tall target
-                // (HIG), with no visual change.
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 3, vertical: 19),
-                  child: AnimatedContainer(
-                    duration: duration,
-                    curve: Curves.easeOutCubic,
-                    width: i == page ? 16 : 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: i == page
-                          ? t.ink
-                          : t.ink.withValues(alpha: 0.28),
-                      borderRadius: BorderRadius.circular(3),
+                // A 44 pt tall target (HIG) around a dot of about 6 pt.
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        // The stroke sits 1.5 × its width inside the box:
+                        // a ring about 6 pt across, a loop about 15 × 6.
+                        width: i == page ? 20 : 10,
+                        height: i == page ? 11 : 10,
+                        child: CustomPaint(
+                          painter: i == page
+                              ? PencilPainter(
+                                  seed: '$seed-dot-$i',
+                                  color: t.ink,
+                                  shape: PencilShape.stadium,
+                                  fill: t.ink,
+                                )
+                              : PencilPainter(
+                                  seed: '$seed-dot-$i',
+                                  color: t.inkMuted,
+                                  width: 1.3,
+                                  passes: 1,
+                                ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

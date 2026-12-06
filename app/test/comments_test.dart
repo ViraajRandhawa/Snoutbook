@@ -341,7 +341,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'Fed him today');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       expect(find.text('Comment rules'), findsOneWidget);
       expect(find.textContaining(kCommentsContactEmail), findsOneWidget);
@@ -352,7 +352,7 @@ void main() {
       expect(rules.agreed.keys, ['me']);
 
       await tester.enterText(find.byType(TextField), 'And again');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       expect(find.text('Comment rules'), findsNothing);
       expect(repo.posted.map((p) => p.body), ['Fed him today', 'And again']);
@@ -369,7 +369,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'Still here');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       expect(find.text('Comment rules'), findsOneWidget);
       expect(find.text('These rules are shown again every 12 months.'), findsOneWidget);
@@ -391,7 +391,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'Fed him');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       expect(find.text('Comment rules'), findsNothing);
       expect(repo.posted.single.body, 'Fed him');
@@ -402,7 +402,7 @@ void main() {
       await tester.pumpWidget(_app(repo, _section()));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Hello');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Not now'));
       await tester.tap(find.text('Not now'));
@@ -418,7 +418,7 @@ void main() {
           _app(repo, _section(), rules: rules));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'you chutiya');
-      await tester.tap(find.byTooltip('Post'));
+      await tester.tap(find.byKey(const Key('comment-post')));
       await tester.pumpAndSettle();
       expect(find.text(kFilteredCommentMessage), findsOneWidget);
       expect(repo.posted, isEmpty);

@@ -20,6 +20,7 @@ import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
@@ -813,14 +814,21 @@ class _AddTile extends StatelessWidget {
       child: InkWell(
         key: const Key('strip-add'),
         onTap: onTap,
-        child: Container(
-          width: _PhotoStrip.size,
-          height: _PhotoStrip.size,
-          decoration: BoxDecoration(
-            color: t.raised,
-            border: Border.all(color: t.rule),
+        // A dashed pencil box with a drawn plus: room for another (R9-10).
+        child: PencilBorder(
+          seed: 'strip-add',
+          shape: PencilShape.rect,
+          color: t.inkMuted,
+          width: 1.4,
+          passes: 1,
+          radius: 2,
+          dash: (6, 4),
+          child: SizedBox.square(
+            dimension: _PhotoStrip.size,
+            child: Center(
+              child: PencilGlyphIcon(PencilGlyph.plus, color: t.ink),
+            ),
           ),
-          child: Icon(PhosphorIcons.plus(), color: t.ink),
         ),
       ),
     );

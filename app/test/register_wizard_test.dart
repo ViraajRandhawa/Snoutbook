@@ -19,6 +19,7 @@ import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/location/geohash.dart';
+import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/core/location/place_trust.dart';
 import 'package:pawid/core/location/scan_place.dart';
@@ -1080,6 +1081,15 @@ void main() {
       expect(draft.bodyPhotos, hasLength(2));
       expect(draft.placeSource, PlaceSource.here);
       expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+      // R9-10: the stamp is a pencil box, the level bar a pencil loop.
+      final stamp = tester
+          .widget<PencilBorder>(find.byKey(const Key('celebration-stamp')));
+      expect(stamp.shape, PencilShape.rect);
+      expect(stamp.width, 2);
+      final bar = tester
+          .widget<CustomPaint>(find.byKey(const Key('celebration-level-bar')));
+      expect((bar.foregroundPainter! as PencilPainter).shape,
+          PencilShape.stadium);
 
       await tap(tester, find.byKey(const Key('celebration-done')));
       expect(find.byKey(const Key('open-add-dog')), findsOneWidget,
