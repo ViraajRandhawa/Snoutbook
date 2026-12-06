@@ -1274,20 +1274,27 @@ class Filmstrip extends StatelessWidget {
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: onAdd,
+                        // The app's pencil kit (R9-10): a dashed slot
+                        // with a drawn plus, like Pick's "New dog" tile.
                         child: SizedBox.square(
                           dimension: 56,
-                          child: CustomPaint(
-                            painter: CamPencilPainter(
-                              seed: 'cam-add-tile',
-                              color: t.inkMuted,
-                              shape: PencilShape.rect,
-                              width: 1.4,
-                              passes: 1,
-                              radius: 2,
-                              dash: 5,
-                              halo: false,
+                          child: PencilBorder(
+                            seed: 'cam-add-tile',
+                            color: t.inkMuted,
+                            shape: PencilShape.rect,
+                            width: 1.4,
+                            passes: 1,
+                            radius: 2,
+                            dash: const (5.0, 5.0),
+                            child: Center(
+                              child: PencilGlyphIcon(
+                                PencilGlyph.plus,
+                                size: 20,
+                                seed: 'cam-add',
+                                color: t.inkMuted,
+                                width: 2,
+                              ),
                             ),
-                            foregroundPainter: _PlusPainter(color: t.inkMuted),
                           ),
                         ),
                       ),
@@ -1312,30 +1319,6 @@ class Filmstrip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A drawn plus, 20 pt, in the middle.
-class _PlusPainter extends CustomPainter {
-  const _PlusPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    const r = 8.0;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    canvas
-      ..drawPath(Pencil.line(c + const Offset(0, -r), c + const Offset(0.5, r), seed: 'cam-add/v', jitter: 0.5), paint)
-      ..drawPath(Pencil.line(c + const Offset(-r, 0.4), c + const Offset(r, 0), seed: 'cam-add/h', jitter: 0.5), paint);
-  }
-
-  @override
-  bool shouldRepaint(_PlusPainter old) => old.color != color;
 }
 
 class _FlyIn extends StatefulWidget {
