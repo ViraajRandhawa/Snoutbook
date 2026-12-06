@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/board_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -51,7 +53,6 @@ Future<bool> showNameSheet(
   String prefill = '',
   String? note,
 }) async {
-  final t = context.snout;
   final saved = await showModalBottomSheet<bool>(
     context: context,
     useRootNavigator: true,
@@ -59,11 +60,12 @@ Future<bool> showNameSheet(
     isDismissible: false,
     enableDrag: false,
     useSafeArea: true,
-    backgroundColor: t.paper,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    // Grid paper, like every sheet (R9-1).
+    backgroundColor: Colors.transparent,
+    builder: (_) => NotebookPaper(
+      radius: sheetRadius,
+      child: NameSheet(uid: uid, prefill: prefill, note: note),
     ),
-    builder: (_) => NameSheet(uid: uid, prefill: prefill, note: note),
   );
   return saved ?? false;
 }

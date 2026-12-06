@@ -22,6 +22,7 @@ import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart' show ShellTab;
 import '../application/area_dogs.dart';
 import 'board_widgets.dart';
+import 'rank_ladder.dart';
 import 'you_header.dart';
 
 enum BoardTab { people, dogs }
@@ -104,7 +105,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       if (scope == DogScope.everywhere) {
         dogs = await board.topDogs(period, week: week);
       } else {
-        final ids = await ref.read(areaDogIdsProvider.future);
+        final ids = await _areaDogIds();
         noArea = ids == null;
         dogs = ids == null || ids.isEmpty
             ? const []
@@ -118,6 +119,18 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     } on Object {
       if (!mounted) return;
       setState(() => _errors.add(key));
+    }
+  }
+
+  /// The area's dog ids, held open until they arrive. Read alone, the
+  /// autoDispose provider is dropped at the end of the frame, long before the
+  /// phone has a position, and the board said it couldn't load (R9-4).
+  Future<List<String>?> _areaDogIds() async {
+    final sub = ref.listenManual(areaDogIdsProvider.future, (_, _) {});
+    try {
+      return await sub.read();
+    } finally {
+      sub.close();
     }
   }
 
@@ -203,11 +216,25 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       ),
       bottom: bar,
       slivers: [
+        // R9-2: you on a taped card, then the ranks across the page, then
+        // the board.
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.m, 14, AppSpace.m, 22),
+            child: YouHeader(
+              user: user,
+              score: mine,
+              rank: myRank,
+              rankLabel:
+                  _period == BoardPeriod.week ? 'THIS WEEK' : 'ALL TIME',
+            ),
+          ),
+        ),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
-                AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.l),
-            child: YouHeader(user: user, score: mine, rank: myRank),
+                AppSpace.m, 0, AppSpace.m, AppSpace.l),
+            child: RankLadder(points: mine.points),
           ),
         ),
         SliverToBoxAdapter(child: _controls(context)),
@@ -255,6 +282,19 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'THE BOARD',
+                style: Theme.of(context)
+                    .textTheme
+                    .labelMedium
+                    ?.copyWith(color: context.snout.inkMuted),
+              ),
+            ),
+          ),
           Row(
             children: [
               Expanded(

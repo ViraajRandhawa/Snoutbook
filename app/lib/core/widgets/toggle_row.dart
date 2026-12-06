@@ -5,8 +5,10 @@ import '../theme/snout_tokens.dart';
 
 /// Every on/off choice in the app (round 7): one plain full-width row, no card
 /// or outline, the label on the left, a high-contrast switch of the usual size
-/// on the right, and one line under the label that says what the choice is now ("Shown on the map" / "Hidden from
-/// the map"), so nobody has to read the switch's colour to know.
+/// on the right, and, when given, one line under the label that says what the
+/// choice is now ("Shown on the map" / "Hidden from the map"), so nobody has to
+/// read the switch's colour to know. Rows whose label already says it leave
+/// the line out (the notification kinds, R9-5).
 ///
 /// Never put one inside a collapsed section.
 class ToggleRow extends StatelessWidget {
@@ -15,8 +17,8 @@ class ToggleRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
-    required this.onText,
-    required this.offText,
+    this.onText,
+    this.offText,
     this.switchKey,
     this.busy = false,
   });
@@ -27,9 +29,9 @@ class ToggleRow extends StatelessWidget {
   /// Null disables the row.
   final ValueChanged<bool>? onChanged;
 
-  /// The state line while on, and while off.
-  final String onText;
-  final String offText;
+  /// The state line while on, and while off. Null: no line.
+  final String? onText;
+  final String? offText;
 
   /// For tests and the emulator tour.
   final Key? switchKey;
@@ -43,6 +45,7 @@ class ToggleRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final enabled = onChanged != null && !busy;
     final change = enabled ? () => onChanged!(!value) : null;
+    final state = value ? onText : offText;
     return MergeSemantics(
       child: Semantics(
         toggled: value,
@@ -66,6 +69,7 @@ class ToggleRow extends StatelessWidget {
                           Text(label,
                               style: text.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w600)),
+                          if (state != null || busy) ...[
                           const SizedBox(height: 2),
                           Row(
                             children: [
@@ -78,19 +82,21 @@ class ToggleRow extends StatelessWidget {
                                         strokeWidth: 2),
                                   ),
                                 ),
-                              Flexible(
-                                child: Text(
-                                  value ? onText : offText,
-                                  style: text.bodyMedium?.copyWith(
-                                    color: value ? t.mintInk : t.inkMuted,
-                                    fontWeight: value
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
+                              if (state != null)
+                                Flexible(
+                                  child: Text(
+                                    state,
+                                    style: text.bodyMedium?.copyWith(
+                                      color: value ? t.mintInk : t.inkMuted,
+                                      fontWeight: value
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
                                   ),
                                 ),
-                              ),
                             ],
                           ),
+                          ],
                         ],
                       ),
                     ),

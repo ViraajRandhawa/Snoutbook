@@ -10,6 +10,7 @@ import '../../../core/location/geohash.dart';
 import '../../../core/location/place_trust.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../data/map/map_pin.dart';
 import '../data/area_geocoder.dart';
 import '../data/map_location.dart';
@@ -453,15 +454,17 @@ Future<PickedLocation?> showPlaceSheet(
     Navigator.of(context, rootNavigator: true).push<PickedLocation>(
       CupertinoPageRoute(
         fullscreenDialog: true,
-        builder: (_) => PlaceSheet(
-          kind: kind,
-          dogName: dogName,
-          verb: verb,
-          startCell: startCell,
-          startSource: startSource,
-          startArea: startArea,
-          startCity: startCity,
-          mapBuilder: mapBuilder,
+        builder: (_) => NotebookPaper(
+          child: PlaceSheet(
+            kind: kind,
+            dogName: dogName,
+            verb: verb,
+            startCell: startCell,
+            startSource: startSource,
+            startArea: startArea,
+            startCity: startCity,
+            mapBuilder: mapBuilder,
+          ),
         ),
       ),
     );

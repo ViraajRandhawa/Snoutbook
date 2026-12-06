@@ -19,12 +19,17 @@ class _Push implements PushRepository {
   final saved = <(String, String, bool)>[];
   final removed = <(String, String)>[];
   int deletes = 0;
+  int requests = 0;
 
   @override
   Future<bool> allowed() async => asked && permission;
 
   @override
+  Future<bool> canAsk() async => !asked;
+
+  @override
   Future<bool> requestPermission() async {
+    requests++;
     asked = true;
     return permission;
   }
@@ -71,7 +76,7 @@ void main() {
 
   test('turning all on asks once, saves the token, and listens on 9 cells '
       'for each near kind', () async {
-    expect(await push.choose('u1', kPushAll), isTrue);
+    expect(await push.choose('u1', kPushAll, optIn: true), isTrue);
     expect(fake.asked, isTrue);
     expect(fake.saved, [('u1', 'tok-1', true)]);
     expect(fake.topics, {
@@ -85,15 +90,64 @@ void main() {
 
   test('a refused permission saves nothing and subscribes nothing', () async {
     fake.permission = false;
-    expect(await push.choose('u1', kPushAll), isFalse);
+    expect(await push.choose('u1', kPushAll, optIn: true), isFalse);
     expect(fake.topics, isEmpty);
     expect(fake.saved, isEmpty);
+    // Nothing saved: still never chose, so still the default.
+    expect(await push.kinds('u1'), kPushAll);
+  });
+
+  test('turning one kind off never asks the phone, even after a refusal',
+      () async {
+    // Never chose (all on), and the phone refused push long ago.
+    fake.permission = false;
+    fake.asked = true;
+    const next = (nearNew: false, nearSeen: true, dogScanned: true);
+    expect(await push.choose('u1', next), isTrue);
+    expect(await push.kinds('u1'), next);
+    expect(fake.requests, 0);
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
+    // Turning it back on does ask, and a refusal leaves it off.
+    expect(await push.choose('u1', kPushAll), isFalse);
+    expect(fake.requests, 1);
+    expect(await push.kinds('u1'), next);
+  });
+
+  // R9-5: every kind on by default, for new accounts and for anyone who never
+  // chose; an explicit off stays off.
+  test('someone who never chose has every kind on', () async {
+    expect(await push.kinds('u1'), kPushAll);
+    expect(await push.kinds('someone-else'), kPushAll);
+  });
+
+  test('an explicit off is never overwritten', () async {
+    await push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(await push.kinds('u1'),
+        (nearNew: false, nearSeen: true, dogScanned: true));
+    await push.choose('u1', kPushOff);
     expect(await push.kinds('u1'), kPushOff);
+    // Another account on the same phone still starts with everything on.
+    expect(await push.kinds('u2'), kPushAll);
+  });
+
+  test('"Not now" on the opt-in card counts as a choice: everything off',
+      () async {
+    await push.markAsked('u1');
+    expect(await push.kinds('u1'), kPushOff);
+  });
+
+  test('a phone that never allowed push gets no topics from the default',
+      () async {
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
   });
 
   test('a new cell moves the topics; an unchanged sync writes nothing',
       () async {
-    await push.choose('u1', kPushAll);
+    await push.choose('u1', kPushAll, optIn: true);
     await push.sync('u1');
     expect(fake.saved, hasLength(1));
 
@@ -113,7 +167,7 @@ void main() {
 
   test('one kind off drops only its topics; dogScanned goes to the doc',
       () async {
-    await push.choose('u1', kPushAll);
+    await push.choose('u1', kPushAll, optIn: true);
     await push.choose(
         'u1', (nearNew: true, nearSeen: false, dogScanned: false));
     expect(fake.topics, _topics('nearNew', 'tdr1v'));
@@ -122,13 +176,13 @@ void main() {
 
   test('all off, or signing out, unsubscribes everything and drops the token',
       () async {
-    await push.choose('u1', kPushAll);
+    await push.choose('u1', kPushAll, optIn: true);
     await push.choose('u1', kPushOff);
     expect(fake.topics, isEmpty);
     expect(fake.removed, [('u1', 'tok-1')]);
     expect(fake.deletes, 1);
 
-    await push.choose('u1', kPushAll);
+    await push.choose('u1', kPushAll, optIn: true);
     await push.signOut('u1');
     expect(fake.topics, isEmpty);
     expect(fake.removed, hasLength(2));
@@ -138,7 +192,7 @@ void main() {
   });
 
   test('a changed token is taken off the doc', () async {
-    await push.choose('u1', kPushAll);
+    await push.choose('u1', kPushAll, optIn: true);
     fake.tok = 'tok-2';
     await push.sync('u1');
     expect(fake.removed, [('u1', 'tok-1')]);
@@ -147,6 +201,7 @@ void main() {
 
   testWidgets('Settings: three switches, each changes only its kind',
       (tester) async {
+    fake.asked = true; // the phone already allows push
     await tester.pumpWidget(ProviderScope(
       overrides: [
         pushRepositoryProvider.overrideWithValue(fake),
@@ -162,15 +217,120 @@ void main() {
     expect(find.text('New dogs near you'), findsOneWidget);
     expect(find.text('Dogs seen near you'), findsOneWidget);
     expect(find.text('Your dog was scanned'), findsOneWidget);
-    expect(find.text('Off'), findsNWidgets(3));
+    // Never chose: all three on (R9-5), and no "On: ..." line under them.
+    for (final key in ['push-nearNew', 'push-nearSeen', 'push-dogScanned']) {
+      expect(tester.widget<Switch>(find.byKey(Key(key))).value, isTrue);
+    }
+    expect(find.textContaining('On:'), findsNothing);
+    expect(find.text('Off'), findsNothing);
+    // Allowed: no Allow button.
+    expect(find.byKey(const Key('push-allow')), findsNothing);
 
     await tester.tap(find.byKey(const Key('push-dogScanned')));
     await tester.pumpAndSettle();
     expect(await push.kinds('u1'),
-        (nearNew: false, nearSeen: false, dogScanned: true));
-    expect(find.text('On: when someone spots your dog'), findsOneWidget);
-    expect(fake.topics, isEmpty);
+        (nearNew: true, nearSeen: true, dogScanned: false));
+    expect(
+        tester.widget<Switch>(find.byKey(const Key('push-dogScanned'))).value,
+        isFalse);
+    expect(find.textContaining('On:'), findsNothing);
+    expect(find.text('Off'), findsNothing);
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+    expect(fake.saved, [('u1', 'tok-1', false)]);
+  });
+
+  testWidgets('Settings: a switch turned off stays off when push is refused',
+      (tester) async {
+    fake.permission = false;
+    fake.asked = true;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushRepositoryProvider.overrideWithValue(fake),
+        pushServiceProvider.overrideWithValue(push),
+        currentUserProvider.overrideWithValue(
+            const AppUser(uid: 'u1', displayName: 'Asha')),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: PushSettingsSection())),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('push-nearNew')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byKey(const Key('push-nearNew'))).value,
+        isFalse);
+    expect(await push.kinds('u1'),
+        (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(fake.requests, 0);
+    expect(find.textContaining('phone’s settings'), findsNothing);
+    expect(find.byKey(const Key('push-allow')), findsOneWidget);
+  });
+
+  Future<void> pumpSettings(WidgetTester tester, {void Function()? onOpen}) =>
+      tester.pumpWidget(ProviderScope(
+        overrides: [
+          pushRepositoryProvider.overrideWithValue(fake),
+          pushServiceProvider.overrideWithValue(push),
+          currentUserProvider.overrideWithValue(
+              const AppUser(uid: 'u1', displayName: 'Asha')),
+          openNotificationSettingsProvider
+              .overrideWithValue(() async {
+            onOpen?.call();
+          }),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+              body: SingleChildScrollView(child: PushSettingsSection())),
+        ),
+      ));
+
+  testWidgets('Settings: Allow notifications shows the prompt, then goes',
+      (tester) async {
+    var opened = 0;
+    await pumpSettings(tester, onOpen: () => opened++);
+    await tester.pumpAndSettle();
+    final allow = find.byKey(const Key('push-allow'));
+    expect(allow, findsOneWidget);
+    expect(find.text('Allow notifications'), findsOneWidget);
+    // Above the switches, and no line under them.
+    expect(tester.getTopLeft(allow).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('push-nearNew'))).dy));
+    expect(find.textContaining('settings'), findsNothing);
+
+    await tester.tap(allow);
+    await tester.pumpAndSettle();
+    expect(fake.requests, 1);
+    expect(opened, 0);
+    expect(allow, findsNothing);
+    // Never chose, so all on: push is brought in step at once.
+    expect(fake.topics, hasLength(18));
     expect(fake.saved, [('u1', 'tok-1', true)]);
+  });
+
+  testWidgets('Settings: refused before, Allow opens the phone\'s settings; '
+      'allowed there, it goes on return', (tester) async {
+    fake
+      ..asked = true
+      ..permission = false;
+    var opened = 0;
+    await pumpSettings(tester, onOpen: () => opened++);
+    await tester.pumpAndSettle();
+    final allow = find.byKey(const Key('push-allow'));
+    await tester.tap(allow);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(fake.requests, 0);
+    expect(allow, findsOneWidget);
+
+    // Allowed in the phone's settings, then back in the app.
+    fake.permission = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(allow, findsNothing);
   });
 
   testWidgets('the opt-in card asks once', (tester) async {
@@ -189,6 +349,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('push-opt-in')), findsNothing);
     expect(await push.kinds('u1'), kPushAll);
+    // Never chose, so already all on: Turn on still shows the phone's
+    // prompt, once, and push starts (review r2).
+    expect(fake.requests, 1);
     expect(fake.topics, hasLength(18));
+    expect(fake.saved, [('u1', 'tok-1', true)]);
   });
 }

@@ -1,14 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/motion/springs.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/count_up.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/notebook/pencil.dart';
+import '../../../core/widgets/notebook/tape.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
     show dogByIdProvider;
 
@@ -46,11 +45,13 @@ Color? placeColor(SnoutTokens t, int rank) => switch (rank) {
       _ => null,
     };
 
-/// The top three as round dials in one row (spec 3.7, Vortex's change of
-/// 12-05): 1st in the middle, 72 pt and raised, with a 2 pt yellow ring, a
-/// glow and a crown; 2nd (56 pt, mint) on the left, 3rd (52 pt, tomato) on the
-/// right. They scale in 80 ms apart on the bouncy spring, then the points
-/// count up and pop.
+/// The top three as hand-drawn dials in one row (R9-3,
+/// notes/r9-mockups/you.html): 1st in the middle, 112 pt, its pencil ring in
+/// highlighter under a TOP DOG tape; 2nd (mint) on the left and 3rd (tomato)
+/// on the right, 84 pt. Each ring is seeded by the name, so it is the same
+/// every time; a numbered badge sits on its foot. Names are whole and wrap.
+/// The dials scale in 80 ms apart and their rings draw themselves in (at once
+/// under Reduce Motion), then the points count up.
 class TopDials extends StatelessWidget {
   const TopDials({super.key, required this.entries});
 
@@ -63,12 +64,16 @@ class TopDials extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget at(int rank) {
-      if (rank > entries.length) return const Expanded(child: SizedBox());
+      // The winner's column is a quarter wider (1fr 1.25fr 1fr).
+      final flex = rank == 1 ? 5 : 4;
+      if (rank > entries.length) {
+        return Expanded(flex: flex, child: const SizedBox());
+      }
       final delay = Duration(milliseconds: 80 * _arrival[rank]!);
       return Expanded(
+        flex: flex,
         child: Padding(
-          // The winner stands higher than the other two.
-          padding: EdgeInsets.only(bottom: rank == 1 ? 22 : 0),
+          padding: const EdgeInsets.symmetric(horizontal: 3),
           child: Entrance.scale(
             delay: delay,
             child: _Dial(entry: entries[rank - 1], delay: delay),
@@ -77,10 +82,13 @@ class TopDials extends StatelessWidget {
       );
     }
 
-    return Row(
-      key: const Key('board-dials'),
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [at(2), at(1), at(3)],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        key: const Key('board-dials'),
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [at(2), at(1), at(3)],
+      ),
     );
   }
 }
@@ -96,23 +104,31 @@ class _Dial extends StatelessWidget {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     final rank = entry.rank;
-    final size = switch (rank) { 1 => 72.0, 2 => 56.0, _ => 52.0 };
-    final color = placeColor(t, rank)!;
     final first = rank == 1;
+    final size = first ? 112.0 : 84.0;
+    final inset = first ? 12.0 : 10.0;
+    final color = placeColor(t, rank)!;
+    final marked = first || entry.you;
+    final reduced = AppMotion.reduced(context);
+    final base = first
+        ? text.titleMedium?.copyWith(fontSize: 20, height: 25 / 20)
+        : text.titleMedium;
+    // The whole name, wrapping onto as many lines as it needs (R9-3); the
+    // winner's, and yours, marked in highlighter line by line.
     final name = Text(
       entry.name,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+      key: ValueKey('dial-name-$rank'),
       textAlign: TextAlign.center,
-      style: (first ? text.titleMedium : text.bodySmall)?.copyWith(
+      style: base?.copyWith(
         fontWeight: FontWeight.w600,
-        color: entry.you ? t.onHighlighter : t.ink,
+        color: marked ? t.onHighlighter : t.ink,
+        background: marked ? (Paint()..color = t.highlighter) : null,
       ),
     );
     return Semantics(
       button: entry.onTap != null,
-      label: 'Number $rank, ${entry.name}, ${entry.value} '
-          '${entry.unit == 'PTS' ? 'points' : 'scans'}',
+      label: 'Number $rank${first ? ', Top Dog' : ''}, ${entry.name}, '
+          '${entry.value} ${entry.unit == 'PTS' ? 'points' : 'scans'}',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -120,59 +136,55 @@ class _Dial extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                _Ring(
-                  color: color,
-                  width: first ? 2 : 1.25,
-                  glow: first,
-                  child: _Face(
-                    name: entry.name,
-                    size: size,
-                    dogId: entry.dogId,
+            if (first)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Tape(key: Key('dial-top-dog'), label: 'TOP DOG'),
+              ),
+            SizedBox.square(
+              dimension: size,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: EdgeInsets.all(inset),
+                      child: _Face(
+                        name: entry.name,
+                        size: size - 2 * inset,
+                        dogId: entry.dogId,
+                      ),
+                    ),
                   ),
-                ),
-                if (first)
+                  Positioned.fill(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: reduced ? 1.0 : 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 700),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, progress, _) => CustomPaint(
+                        painter: PencilPainter(
+                          seed: entry.dogId ?? entry.name,
+                          color: color,
+                          width: first ? 3.2 : 2.6,
+                          progress: progress,
+                        ),
+                      ),
+                    ),
+                  ),
                   Positioned(
-                    top: -15,
-                    child: _Sticker(
-                      key: const Key('dial-crown'),
-                      color: color,
-                      child: Icon(PhosphorIcons.crown(),
-                          size: 15, color: t.onHighlighter),
-                    ),
+                    left: (size - 28) / 2,
+                    bottom: -12,
+                    child: _Badge(rank: rank, color: color),
                   ),
-                Positioned(
-                  bottom: -9,
-                  child: _Sticker(
-                    color: color,
-                    child: Text(
-                      '$rank',
-                      style: text.labelSmall?.copyWith(
-                        color: t.onHighlighter,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: entry.you
-                  ? DecoratedBox(
-                      decoration: BoxDecoration(color: t.highlighter),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: name,
-                      ),
-                    )
-                  : name,
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: name,
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             CountUp(
               value: entry.value,
               suffix: ' ${entry.unit}',
@@ -187,97 +199,45 @@ class _Dial extends StatelessWidget {
   }
 }
 
-/// A small round sticker on a dial: the rank, or the winner's crown.
-class _Sticker extends StatelessWidget {
-  const _Sticker({super.key, required this.color, required this.child});
+/// The place number on a dial's foot: a disc in the place colour inside a
+/// thin pencil ring.
+class _Badge extends StatelessWidget {
+  const _Badge({required this.rank, required this.color});
 
+  final int rank;
   final Color color;
-  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-        padding: const EdgeInsets.symmetric(horizontal: 5),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: context.snout.paper, width: 2),
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return SizedBox.square(
+      dimension: 28,
+      child: CustomPaint(
+        painter: PencilPainter(
+          seed: rank * 97,
+          color: t.ink,
+          width: 1.3,
+          passes: 1,
+          fill: color,
+          fillInset: 0,
         ),
-        child: child,
-      );
-}
-
-/// The coloured ring round a dial. The winner's glows: three slow pulses,
-/// then it rests lit (a steady glow under Reduce Motion).
-class _Ring extends StatefulWidget {
-  const _Ring({
-    required this.color,
-    required this.width,
-    required this.glow,
-    required this.child,
-  });
-
-  final Color color;
-  final double width;
-  final bool glow;
-  final Widget child;
-
-  @override
-  State<_Ring> createState() => _RingState();
-}
-
-class _RingState extends State<_Ring> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  );
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started || !widget.glow) return;
-    _started = true;
-    if (AppMotion.reduced(context)) {
-      _pulse.value = 0.5;
-    } else {
-      // Three pulses up and down, ending at rest, so the screen goes still.
-      unawaited(_pulse.repeat(reverse: true, count: 6));
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _pulse,
-        child: widget.child,
-        builder: (context, child) {
-          final v = Curves.easeInOut.transform(_pulse.value);
-          return Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: widget.color, width: widget.width),
-              boxShadow: widget.glow
-                  ? [
-                      BoxShadow(
-                        color: widget.color.withValues(alpha: 0.25 + 0.3 * v),
-                        blurRadius: 10 + 10 * v,
-                        spreadRadius: 1 + v,
-                      ),
-                    ]
-                  : null,
+        child: Center(
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.2,
+            child: Text(
+              '$rank',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 14,
+                    height: 1,
+                    color: t.onHighlighter,
+                    fontWeight: FontWeight.w700,
+                  ),
             ),
-            child: child,
-          );
-        },
-      );
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A person's initial on a disc, or a dog's photo when the dial is a dog's.
@@ -304,11 +264,21 @@ class _Face extends ConsumerWidget {
 /// A round disc with [name]'s first letter; filled with [fill] (one of the
 /// highlighters, ink on it) or plain raised paper.
 class InitialDisc extends StatelessWidget {
-  const InitialDisc({super.key, required this.name, required this.size, this.fill});
+  const InitialDisc({
+    super.key,
+    required this.name,
+    required this.size,
+    this.fill,
+    this.border = true,
+  });
 
   final String name;
   final double size;
   final Color? fill;
+
+  /// The thin rule round an unfilled disc; off when a pencil ring is drawn
+  /// round it instead.
+  final bool border;
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +294,7 @@ class InitialDisc extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: fill ?? t.raised,
-        border: fill == null ? Border.all(color: t.rule) : null,
+        border: fill == null && border ? Border.all(color: t.rule) : null,
       ),
       child: ExcludeSemantics(
         child: Text(
@@ -340,8 +310,8 @@ class InitialDisc extends StatelessWidget {
   }
 }
 
-/// A board row from 4th place down: rank, disc, name with a small line under
-/// it, the number on the right. Yours is highlighted. Rows fade and rise in
+/// A board row from 4th place down: rank, disc in a pencil ring, the whole
+/// name with a small line under it, the number on the right. Yours is highlighted. Rows fade and rise in
 /// 20 ms apart (spec 3.7).
 class LedgerRow extends StatelessWidget {
   const LedgerRow({
@@ -392,18 +362,36 @@ class LedgerRow extends StatelessWidget {
                   child: Text('$rank',
                       style: text.labelMedium?.copyWith(color: muted)),
                 ),
-                InitialDisc(name: name, size: 32),
+                SizedBox.square(
+                  dimension: 40,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: InitialDisc(name: name, size: 32, border: false),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: PencilPainter(
+                            seed: name,
+                            color: ink,
+                            width: 1.3,
+                            passes: 1,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodyLarge?.copyWith(color: ink),
-                      ),
+                      // The whole name, wrapping (R9-3).
+                      Text(name, style: text.bodyLarge?.copyWith(color: ink)),
                       if (sub != null)
                         Text(sub!,
                             style: text.labelSmall?.copyWith(color: muted)),
@@ -445,10 +433,9 @@ class YouBar extends StatelessWidget {
         color: t.highlighter,
         border: Border(top: BorderSide(color: t.rule, width: 0.5)),
       ),
+      // The whole line, however long the name in it (R9-3): the bar grows.
       child: Text(
         line,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: Theme.of(context)
             .textTheme
             .labelMedium

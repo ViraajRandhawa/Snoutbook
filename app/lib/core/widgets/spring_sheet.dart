@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import '../theme/snout_tokens.dart';
+import 'notebook/notebook_paper.dart';
+
+/// The top corner radius of every sheet.
+const sheetRadius = 14.0;
 
 /// Builds a sheet's content. Give [scroll] to the sheet's one scrolling list
 /// (ListView, SingleChildScrollView, CustomScrollView): pulling that list
@@ -39,6 +43,8 @@ Future<T?> showSpringSheet<T>({
     // below its midpoint and fight the spring.
     enableDrag: false,
     showDragHandle: false,
+    // The sheet brings its own grid paper, which moves with the drag (R9-1).
+    backgroundColor: Colors.transparent,
     builder: (context) => SpringSheet(
       heightFactor: heightFactor,
       builder: builder,
@@ -226,7 +232,11 @@ class SpringSheetState extends State<SpringSheet>
             onVerticalDragUpdate: (d) => _dragBy(d.primaryDelta ?? 0),
             onVerticalDragEnd: (d) => _release(d.primaryVelocity ?? 0),
             onVerticalDragCancel: () => _release(0),
-            child: body,
+            child: NotebookPaper(
+              radius: sheetRadius,
+              // Rows' ink and tile colours paint on this, above the paper.
+              child: Material(type: MaterialType.transparency, child: body),
+            ),
           ),
         ),
       ),

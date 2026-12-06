@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -23,6 +24,9 @@ import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/presentation/policy_notice_card.dart'
     show kPolicyNoticeTitle;
 import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:pawid/core/router/app_router.dart';
+import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -687,6 +691,116 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('couldn’t reach Snoutbook'), findsOneWidget);
+  });
+
+  // R9-1: the grid paper on every screen, in light and dark. Each route is
+  // drawn for real and the grid's own colour counted in the middle of the
+  // screen: a screen that paints its own page colour (as LargeTitleScaffold
+  // did) hides it and counts 0.
+  group('the grid paper (R9-1)', () {
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
+    const shot = Key('grid-shot');
+
+    /// Pixels in [band] that are the grid's colour.
+    Future<int> gridPixels(WidgetTester tester, Color grid, Rect band) async {
+      final boundary =
+          tester.renderObject(find.byKey(shot)) as RenderRepaintBoundary;
+      final captured = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData();
+        final width = image.width;
+        image.dispose();
+        return (bytes!, width);
+      });
+      final (bytes, width) = captured!;
+      final argb = grid.toARGB32();
+      final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+      var n = 0;
+      for (var y = band.top.toInt(); y < band.bottom.toInt(); y++) {
+        for (var x = band.left.toInt(); x < band.right.toInt(); x++) {
+          final i = (y * width + x) * 4;
+          if ((bytes.getUint8(i) - r).abs() <= 3 &&
+              (bytes.getUint8(i + 1) - g).abs() <= 3 &&
+              (bytes.getUint8(i + 2) - b).abs() <= 3) {
+            n++;
+          }
+        }
+      }
+      return n;
+    }
+
+    for (final brightness in Brightness.values) {
+      final tokens = SnoutTokens.of(brightness);
+
+      testWidgets('signed in, every main screen shows it (${brightness.name})',
+          (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await pumpApp(
+          tester,
+          RepaintBoundary(
+            key: shot,
+            child: _app(
+              FakeAuthRepository(initialUser: me),
+              location: _NoMapLocation(),
+            ),
+          ),
+        );
+        final router =
+            ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
+                .read(routerProvider);
+        const middle = Rect.fromLTRB(0, 400, 810, 1400);
+        for (final path in [
+          '/near',
+          '/my-dogs',
+          '/you',
+          '/settings',
+          '/settings/about/safety',
+          '/settings/delete-account',
+          '/settings/review',
+        ]) {
+          router.go(path);
+          await settle(tester);
+          expect(
+            await gridPixels(tester, tokens.grid, middle),
+            greaterThan(1500),
+            reason: '$path shows no grid paper',
+          );
+          if (path == '/you') {
+            // The tab menu sits on the grid too, not on a fill of its own.
+            final menu = tester.getRect(find.byType(ShellMenu));
+            expect(
+              await gridPixels(tester, tokens.grid, menu),
+              greaterThan(200),
+              reason: 'the tab menu shows no grid paper',
+            );
+          }
+        }
+      });
+
+      testWidgets('signed out, sign-in and sign-up show it (${brightness.name})',
+          (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await pumpApp(
+          tester,
+          RepaintBoundary(key: shot, child: _app(FakeAuthRepository())),
+        );
+        final router =
+            ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
+                .read(routerProvider);
+        for (final path in ['/signin', '/signup']) {
+          router.go(path);
+          await settle(tester);
+          expect(
+            await gridPixels(
+                tester, tokens.grid, const Rect.fromLTRB(0, 0, 810, 1800)),
+            greaterThan(1500),
+            reason: '$path shows no grid paper',
+          );
+        }
+      });
+    }
   });
 }
 

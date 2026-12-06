@@ -19,6 +19,11 @@ abstract class PushRepository {
   /// Whether the phone currently lets Snoutbook notify, without asking.
   Future<bool> allowed();
 
+  /// Whether [requestPermission] would still show the phone's prompt: true
+  /// until the person has answered it once (after a refusal only the phone's
+  /// own settings can turn notifications on).
+  Future<bool> canAsk();
+
   /// This install's FCM token, or null when the phone can't get one (no
   /// network, no APNs on iOS yet).
   Future<String?> token();
@@ -70,6 +75,11 @@ class FirebasePushRepository implements PushRepository {
   @override
   Future<bool> allowed() async =>
       _granted(await _messaging.getNotificationSettings());
+
+  @override
+  Future<bool> canAsk() async =>
+      (await _messaging.getNotificationSettings()).authorizationStatus ==
+      AuthorizationStatus.notDetermined;
 
   @override
   Future<String?> token() async {

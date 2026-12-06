@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+
+import '../widgets/notebook/notebook_paper.dart';
 import 'notebook_type.dart';
 import 'snout_tokens.dart';
 
@@ -73,19 +76,21 @@ ThemeData _buildTheme(SnoutTokens t) {
     // Transparent: the grid paper behind the app shows through (main.dart).
     scaffoldBackgroundColor: Colors.transparent,
     extensions: [t],
-    // One feel on both phones (spec §4): iOS push with the edge swipe-back.
+    // One feel on both phones (spec §4): iOS push with the edge swipe-back,
+    // each page on its own grid paper (R9-1).
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: NotebookPageTransitionsBuilder(),
+        TargetPlatform.android: NotebookPageTransitionsBuilder(),
       },
     ),
     // The iOS bars, scroll glow-free bounce, in our fonts (spec G6).
     cupertinoOverrideTheme: NoDefaultCupertinoThemeData(
       brightness: t.brightness,
       primaryColor: t.ink,
-      barBackgroundColor: t.paper,
-      scaffoldBackgroundColor: t.paper,
+      // Frosted paper once content scrolls under a bar; clear at rest.
+      barBackgroundColor: t.paper.withValues(alpha: 0.92),
+      scaffoldBackgroundColor: Colors.transparent,
       textTheme: CupertinoTextThemeData(
         primaryColor: t.ink,
         textStyle: text.bodyLarge,
@@ -97,8 +102,19 @@ ThemeData _buildTheme(SnoutTokens t) {
     appBarTheme: AppBarTheme(
       // iOS: the inline title sits centred (spec G6).
       centerTitle: true,
-      backgroundColor: t.paper,
+      // Clear over the grid at rest; plain paper once content scrolls under
+      // it, so text never runs through the title (R9-1).
+      backgroundColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.scrolledUnder)
+            ? t.paper
+            : Colors.transparent,
+      ),
       surfaceTintColor: Colors.transparent,
+      // A clear bar can't tell the status bar which icons show on the
+      // paper, so say it: dark icons by day, light by night.
+      systemOverlayStyle: t.brightness == Brightness.light
+          ? SystemUiOverlayStyle.dark
+          : SystemUiOverlayStyle.light,
       foregroundColor: t.ink,
       elevation: 0,
       scrolledUnderElevation: 0,

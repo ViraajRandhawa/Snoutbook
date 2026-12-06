@@ -44,8 +44,8 @@ class ShellMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     return DecoratedBox(
+      // No fill: the menu sits on the page's grid paper (R9-1).
       decoration: BoxDecoration(
-        color: t.raised,
         border: Border(top: BorderSide(color: t.ink, width: 1.5)),
       ),
       child: SafeArea(
