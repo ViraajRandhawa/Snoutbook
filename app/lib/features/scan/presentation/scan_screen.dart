@@ -119,26 +119,28 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final route = CupertinoPageRoute<void>(
       settings: const RouteSettings(name: 'scan-result'),
       builder: (context) => Consumer(
-        builder: (context, ref, _) => NotebookPaper(child: Scaffold(
-          // Back chevron only: the page under it titles itself ("Which dog?").
-          appBar: AppBar(),
-          body: SafeArea(
-            child: _ScanBody(
-              photo: photo,
-              state: ref.watch(scanControllerProvider),
-              onReset: _closeResult,
-              onCheckAnyway: _checkAnyway,
-              // Only a camera scan can be a meet (ADR-0031).
-              onConfirmMeet: _where.source == ScanSource.camera
-                  ? ref.read(aiClientProvider).confirmMeet
-                  : null,
-              onConfirmPick: _where.source == ScanSource.camera
-                  ? ref.read(aiClientProvider).confirmPick
-                  : null,
-              onChoosePlace: _choosePlace,
+        builder: (context, ref, _) => NotebookPaper(
+          child: Scaffold(
+            // Back chevron only: the page under it titles itself ("Which dog?").
+            appBar: AppBar(),
+            body: SafeArea(
+              child: _ScanBody(
+                photo: photo,
+                state: ref.watch(scanControllerProvider),
+                onReset: _closeResult,
+                onCheckAnyway: _checkAnyway,
+                // Only a camera scan can be a meet (ADR-0031).
+                onConfirmMeet: _where.source == ScanSource.camera
+                    ? ref.read(aiClientProvider).confirmMeet
+                    : null,
+                onConfirmPick: _where.source == ScanSource.camera
+                    ? ref.read(aiClientProvider).confirmPick
+                    : null,
+                onChoosePlace: _choosePlace,
+              ),
             ),
           ),
-        )),
+        ),
       ),
     );
     _result = route;

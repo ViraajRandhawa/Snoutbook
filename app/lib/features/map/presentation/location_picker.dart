@@ -454,16 +454,18 @@ Future<PickedLocation?> showPlaceSheet(
     Navigator.of(context, rootNavigator: true).push<PickedLocation>(
       CupertinoPageRoute(
         fullscreenDialog: true,
-        builder: (_) => NotebookPaper(child: PlaceSheet(
-          kind: kind,
-          dogName: dogName,
-          verb: verb,
-          startCell: startCell,
-          startSource: startSource,
-          startArea: startArea,
-          startCity: startCity,
-          mapBuilder: mapBuilder,
-        )),
+        builder: (_) => NotebookPaper(
+          child: PlaceSheet(
+            kind: kind,
+            dogName: dogName,
+            verb: verb,
+            startCell: startCell,
+            startSource: startSource,
+            startArea: startArea,
+            startCity: startCity,
+            mapBuilder: mapBuilder,
+          ),
+        ),
       ),
     );
 

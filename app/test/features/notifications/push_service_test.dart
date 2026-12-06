@@ -349,6 +349,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('push-opt-in')), findsNothing);
     expect(await push.kinds('u1'), kPushAll);
+    // Never chose, so already all on: Turn on still shows the phone's
+    // prompt, once, and push starts (review r2).
+    expect(fake.requests, 1);
     expect(fake.topics, hasLength(18));
+    expect(fake.saved, [('u1', 'tok-1', true)]);
   });
 }
