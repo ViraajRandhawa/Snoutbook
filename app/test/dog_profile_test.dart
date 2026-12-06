@@ -421,12 +421,13 @@ void main() {
         final next = tester.getRect(find.byType(TapedPhoto).at(1));
         expect(next.left, lessThan(390 - 20));
         expect(next.left, greaterThan(390 / 2));
-        expect(
-            tester.getSemantics(find.byKey(const Key('photo-cues'))),
-            containsSemantics(
-                label: 'Photo 1 of 2',
-                hint: 'Swipe for more photos',
-                hasIncreaseAction: true));
+        final cues = tester
+            .getSemantics(find.byKey(const Key('photo-cues')))
+            .getSemanticsData();
+        expect(cues.label, 'Photo 1 of 2');
+        expect(cues.hint, 'Swipe for more photos');
+        expect(cues.hasAction(SemanticsAction.increase), isTrue);
+        expect(cues.hasAction(SemanticsAction.decrease), isFalse);
 
         // A dot takes you to its photo.
         await tester.tap(find.byKey(const Key('photo-dot-1')));
