@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
