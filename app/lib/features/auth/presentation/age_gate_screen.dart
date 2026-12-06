@@ -5,6 +5,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/pencil_checkbox.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../shell/application/policy_notice.dart';
 import '../application/auth_controller.dart';
@@ -80,14 +81,13 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                       ?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.l),
-                CheckboxListTile(
+                // A pencil box with a drawn tick (R9-10).
+                PencilCheckRow(
                   value: _ticked,
-                  onChanged: _busy
-                      ? null
-                      : (v) => setState(() => _ticked = v ?? false),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('I am 18 or older'),
+                  seed: 'age',
+                  onChanged:
+                      _busy ? null : (v) => setState(() => _ticked = v),
+                  label: 'I am 18 or older',
                 ),
                 const SizedBox(height: AppSpace.s),
                 Text(
@@ -100,12 +100,14 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                     TextButton(
                       onPressed: () => openLink(context, ref, kTermsUrl,
                           fallback: kTermsUrl.toString()),
-                      child: const Text('Terms of Service'),
+                      child: const PencilUnderline(
+                          seed: 'terms', child: Text('Terms of Service')),
                     ),
                     TextButton(
                       onPressed: () => openLink(context, ref, kPrivacyPolicyUrl,
                           fallback: kPrivacyPolicyUrl.toString()),
-                      child: const Text('Privacy Policy'),
+                      child: const PencilUnderline(
+                          seed: 'privacy', child: Text('Privacy Policy')),
                     ),
                   ],
                 ),

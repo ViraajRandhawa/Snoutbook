@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../../../core/widgets/notebook/pencil.dart';
+
 /// The size of a photo pin in logical pixels: a round frame with a short tail
 /// whose tip is the dog's place (the symbol's bottom anchor).
 const kPinWidth = 46.0;
@@ -74,14 +76,21 @@ Future<Uint8List> renderPhotoPin({
     tp.dispose();
   }
 
-  canvas.drawCircle(
-    _centre,
-    _radius,
-    ui.Paint()
-      ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = ringWidth
-      ..color = colors.ring,
-  );
+  // The ring in pencil (R9-10): one seeded pass, then a light one inside.
+  final ring = ui.Path()..addOval(circle);
+  final stroke = ui.Paint()
+    ..style = ui.PaintingStyle.stroke
+    ..strokeCap = ui.StrokeCap.round
+    ..strokeWidth = ringWidth
+    ..color = colors.ring;
+  canvas
+    ..drawPath(Pencil.outline(ring, seed: 'pin-$name'), stroke)
+    ..drawPath(
+      Pencil.outline(ring, seed: 'pin2-$name', wobble: 0.045, inset: 1),
+      stroke
+        ..strokeWidth = ringWidth * 0.5
+        ..color = colors.ring.withValues(alpha: colors.ring.a * 0.7),
+    );
 
   final picture = recorder.endRecording();
   final image = await picture.toImage(

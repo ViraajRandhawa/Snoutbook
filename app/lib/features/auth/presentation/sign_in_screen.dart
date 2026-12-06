@@ -6,6 +6,8 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/inset_group.dart' show PencilSeparator;
+import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../application/auth_controller.dart';
 
@@ -88,7 +90,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ),
                   const SizedBox(height: 18),
                   Center(
-                    child: Text('Snoutbook', style: theme.textTheme.displaySmall),
+                    // The wordmark under a highlighter swipe (R9-10).
+                    child: HighlighterSwipe(
+                      active: true,
+                      seed: 'wordmark',
+                      child: Text('Snoutbook',
+                          style: theme.textTheme.displaySmall),
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Center(
@@ -116,10 +124,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                               .signInWithApple(),
                       icon: Icon(PhosphorIcons.appleLogo(), size: 22),
                       label: const Text('Sign in with Apple'),
+                      // Apple's own look, not the pencil edge (R9-10).
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.black,
                         foregroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(52),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.button),
+                        ),
+                        side: BorderSide.none,
                       ),
                     ),
                     const SizedBox(height: AppSpace.s),
@@ -136,21 +149,26 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     label: const Text('Continue with Google'),
+                    // Google's plain outline, not the pencil edge (R9-10).
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.button),
+                      ),
+                      side: BorderSide(color: context.snout.rule, width: 1.5),
                     ),
                   ),
                   const SizedBox(height: AppSpace.m),
                   Row(
                     children: [
-                      const Expanded(child: Divider()),
+                      const Expanded(child: PencilSeparator(seed: 'or-left')),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Text('or',
                             style: theme.textTheme.bodySmall
                                 ?.copyWith(color: context.snout.inkMuted)),
                       ),
-                      const Expanded(child: Divider()),
+                      const Expanded(child: PencilSeparator(seed: 'or-right')),
                     ],
                   ),
                   const SizedBox(height: AppSpace.m),

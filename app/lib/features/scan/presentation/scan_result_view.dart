@@ -312,6 +312,7 @@ class _DogRevealView extends StatelessWidget {
                           baseline: TextBaseline.alphabetic,
                           child: HighlighterSwipe(
                             active: beat.highlight,
+                            seed: 'match-${dog.id}',
                             child: Text('${dog.name}.', style: big),
                           ),
                         ),
@@ -984,7 +985,12 @@ class _CandidateRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(PhosphorIcons.caretRight(), color: t.inkMuted),
+            PencilGlyphIcon(
+              PencilGlyph.chevron,
+              size: 18,
+              seed: 'result-row',
+              color: t.inkMuted,
+            ),
           ],
         ),
       ),

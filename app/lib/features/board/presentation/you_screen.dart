@@ -13,6 +13,7 @@ import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/count_up.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
@@ -532,6 +533,12 @@ class _Menu<T> extends StatelessWidget {
       initialValue: value,
       tooltip: '',
       color: t.raised,
+      // The open menu is a card in a pencil loop (R9-10).
+      shape: PencilRRectBorder(
+        side: BorderSide(color: t.ink, width: 1.5),
+        seed: 'menu-${labels.values.join('|')}',
+      ),
+      elevation: 0,
       position: PopupMenuPosition.under,
       onSelected: (v) {
         Haptics.selection();
@@ -546,7 +553,12 @@ class _Menu<T> extends StatelessWidget {
               children: [
                 Expanded(child: Text(label, style: text.bodyLarge)),
                 if (key == value)
-                  Icon(PhosphorIcons.check(), size: 18, color: t.ink),
+                  PencilGlyphIcon(
+                    PencilGlyph.check,
+                    size: 18,
+                    seed: 'menu-$label',
+                    color: t.ink,
+                  ),
               ],
             ),
           ),
@@ -558,7 +570,12 @@ class _Menu<T> extends StatelessWidget {
           children: [
             Text(labels[value]!, style: text.labelLarge),
             const SizedBox(width: 4),
-            Icon(PhosphorIcons.caretDown(), size: 14, color: t.ink),
+            PencilGlyphIcon(
+              PencilGlyph.caret,
+              size: 14,
+              seed: 'caret-${labels[value]}',
+              color: t.ink,
+            ),
           ],
         ),
       ),
