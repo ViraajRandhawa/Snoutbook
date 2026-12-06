@@ -8,6 +8,7 @@ import 'package:pawid/core/theme/snout_tokens.dart';
 import 'package:pawid/core/widgets/inset_group.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/widgets/notebook/pencil_input_border.dart';
+import 'package:pawid/core/widgets/pencil_checkbox.dart';
 import 'package:pawid/core/widgets/pencil_chip.dart';
 import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/widgets/toggle_row.dart';
@@ -311,5 +312,68 @@ void main() {
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  group('PencilCheckRow (age gate)', () {
+    testWidgets('a tap on the words ticks it with a drawn tick',
+        (tester) async {
+      var on = false;
+      await _pump(
+        tester,
+        StatefulBuilder(
+          builder: (context, set) => PencilCheckRow(
+            value: on,
+            label: 'I am 18 or older',
+            onChanged: (v) => set(() => on = v),
+          ),
+        ),
+      );
+      expect(find.byType(PencilGlyphIcon), findsNothing);
+      expect(
+        tester.getSize(find.byType(PencilCheckRow)).height,
+        greaterThanOrEqualTo(44),
+      );
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      expect(on, isTrue);
+      expect(find.byType(PencilGlyphIcon), findsOneWidget);
+      expect(
+        _semantics(
+          find.byType(PencilCheckRow),
+          (p) => p.checked == true && p.label == 'I am 18 or older',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      expect(on, isFalse);
+    });
+
+    testWidgets('with no onChanged it stays as it is', (tester) async {
+      await _pump(
+        tester,
+        const PencilCheckRow(value: false, label: 'Age', onChanged: null),
+      );
+      await tester.tap(find.text('Age'));
+      await tester.pump();
+      expect(find.byType(PencilGlyphIcon), findsNothing);
+      expect(
+        _semantics(find.byType(PencilCheckRow), (p) => p.enabled == false),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a link keeps its words under a pencil underline',
+        (tester) async {
+      await _pump(
+        tester,
+        TextButton(
+          onPressed: () {},
+          child: const PencilUnderline(seed: 't', child: Text('Terms')),
+        ),
+      );
+      expect(find.text('Terms'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

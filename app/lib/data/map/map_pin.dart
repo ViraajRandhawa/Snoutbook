@@ -52,19 +52,32 @@ const double kPinAreaMetres = 100;
 /// A circle of [metres] around [lat]/[lon] as a closed GeoJSON ring of
 /// [points] + 1 `[lon, lat]` pairs, in metres on the ground, so it keeps its
 /// size as the map zooms.
+///
+/// With a [seed] (the dog's id) the circle is drawn by hand (R9-10): its
+/// radius wobbles by up to about 4 %, the same way every time for one seed.
 List<List<double>> circleRing(double lat, double lon,
-    {double metres = kPinAreaMetres, int points = 64}) {
+    {double metres = kPinAreaMetres, int points = 64, String? seed}) {
   const earth = 6371008.8;
   final latR = lat * math.pi / 180;
   final dLat = metres / earth * 180 / math.pi;
   final dLon = dLat / math.cos(latR);
-  return [
-    for (var i = 0; i <= points; i++)
-      [
-        lon + dLon * math.cos(2 * math.pi * (i % points) / points),
-        lat + dLat * math.sin(2 * math.pi * (i % points) / points),
-      ],
-  ];
+  // Two phases from the seed (FNV-1a), so each dog's ring is its own.
+  var h = 0x811C9DC5;
+  for (final c in (seed ?? '').codeUnits) {
+    h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
+  }
+  final p1 = (h & 0xFFFF) / 0xFFFF * 2 * math.pi;
+  final p2 = (h >> 16) / 0xFFFF * 2 * math.pi;
+  double r(double a) => seed == null
+      ? 1
+      : 1 + 0.025 * math.sin(2 * a + p1) + 0.015 * math.sin(3 * a + p2);
+  return List.generate(points + 1, (i) {
+    final a = 2 * math.pi * (i % points) / points;
+    return [
+      lon + dLon * r(a) * math.cos(a),
+      lat + dLat * r(a) * math.sin(a),
+    ];
+  });
 }
 
 /// The fields of a pin placed now, for a batch write. `seenAt` is the server's

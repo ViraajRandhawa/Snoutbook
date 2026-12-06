@@ -266,7 +266,10 @@ class _DogMapViewState extends State<DogMapView> {
               'properties': {'selected': pin.dogId == widget.props.selected},
               'geometry': {
                 'type': 'Polygon',
-                'coordinates': [circleRing(pin.drawnAt.lat, pin.drawnAt.lon)],
+                'coordinates': [
+                  circleRing(pin.drawnAt.lat, pin.drawnAt.lon,
+                      seed: pin.dogId),
+                ],
               },
             },
       ],

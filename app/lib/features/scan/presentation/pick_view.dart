@@ -723,7 +723,7 @@ class _PickTileState extends State<_PickTile> {
           width: 1.5,
           passes: 1,
           amp: 1,
-          dash: const (6, 5),
+          dash: const (6.0, 5.0),
         ),
         child: tile,
       );
