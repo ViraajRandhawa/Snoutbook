@@ -803,7 +803,8 @@ class _Facts extends StatelessWidget {
         .textTheme
         .bodyLarge
         ?.copyWith(fontWeight: FontWeight.w600);
-    return Ledger(rows: [
+    // R9-10: the facts as a pencil group, seeded by the dog.
+    return Ledger(seed: 'facts-${dog.id}', rows: [
       ('Sex', Text(_cap(dog.sex), style: value)),
       ('Age', Text(_cap(dog.ageBand), style: value)),
       ('Ear notch', Text(_cap(dog.earNotch), style: value)),

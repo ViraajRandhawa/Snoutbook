@@ -510,60 +510,48 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
       required bool you}) {
     final ink = you ? t.onHighlighter : t.ink;
     // Your row is swiped with the highlighter, rough ends and all (R9-10).
-    return CustomPaint(
-      key: you ? const Key('celebration-me-band') : null,
-      painter: you ? _RowBand(color: t.highlighter) : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              child: Text('#$rank',
-                  style: text.labelMedium?.copyWith(color: ink)),
-            ),
-            // A pencil ring round each face on the strip (R9-10).
-            PencilBorder(
-              key: Key('celebration-ring-$name'),
-              seed: 'av-$name',
-              shape: PencilShape.circle,
-              color: you ? t.onHighlighter : t.inkMuted,
-              width: 1.3,
-              passes: 1,
-              padding: const EdgeInsets.all(3),
-              child: InitialDisc(name: name, size: 28, border: false),
-            ),
-            const SizedBox(width: AppSpace.s),
-            Expanded(
-              child: Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyLarge?.copyWith(
-                      color: ink,
-                      fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
-            ),
-            Text('$points PTS',
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text('#$rank',
                 style: text.labelMedium?.copyWith(color: ink)),
-          ],
-        ),
+          ),
+          // A pencil ring round each face on the strip (R9-10).
+          PencilBorder(
+            key: Key('celebration-ring-$name'),
+            seed: 'av-$name',
+            shape: PencilShape.circle,
+            color: you ? t.onHighlighter : t.inkMuted,
+            width: 1.3,
+            passes: 1,
+            padding: const EdgeInsets.all(3),
+            child: InitialDisc(name: name, size: 28, border: false),
+          ),
+          const SizedBox(width: AppSpace.s),
+          Expanded(
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyLarge?.copyWith(
+                    color: ink,
+                    fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
+          ),
+          Text('$points PTS',
+              style: text.labelMedium?.copyWith(color: ink)),
+        ],
       ),
     );
+    if (!you) return row;
+    return PencilBand(
+      key: const Key('celebration-me-band'),
+      seed: 'me-row',
+      color: t.highlighter,
+      child: row,
+    );
   }
-}
-
-/// The highlighter band behind your row on the board strip.
-class _RowBand extends CustomPainter {
-  _RowBand({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawPath(Pencil.band(size, seed: 'me-row'), Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_RowBand old) => old.color != color;
 }
 
 /// 18 short highlighter strokes, thrown up and falling with spin, once.
