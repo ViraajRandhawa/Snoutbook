@@ -1433,13 +1433,16 @@ class _Print extends StatelessWidget {
                   left: 0,
                   right: 0,
                   bottom: -18,
-                  child: Text(
-                    'KEY',
-                    textAlign: TextAlign.center,
-                    style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
-                      color: t.inkMuted,
-                      fontSize: 10,
-                      letterSpacing: 0.8,
+                  // The print's label already says "Key photo".
+                  child: ExcludeSemantics(
+                    child: Text(
+                      'KEY',
+                      textAlign: TextAlign.center,
+                      style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
+                        color: t.inkMuted,
+                        fontSize: 10,
+                        letterSpacing: 0.8,
+                      ),
                     ),
                   ),
                 ),
