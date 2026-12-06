@@ -5,14 +5,15 @@ import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/shell/presentation/main_shell.dart' show ShellTab;
 import '../icons/phosphor_icons.dart';
 import '../motion/haptics.dart';
 import '../motion/springs.dart';
+import '../theme/app_theme.dart';
 import '../theme/snout_tokens.dart';
+import '../widgets/notebook/pencil.dart';
 import 'camera_session.dart';
 import 'camera_shot.dart';
 import 'camera_zoom.dart';
@@ -60,13 +61,27 @@ abstract final class CameraWords {
   static const discardTitle = 'Discard this dog?';
   static const discard = 'Discard';
   static const keepAdding = 'Keep adding';
+  static const scan = 'Scan';
+  static const newDog = 'New dog';
+  static const cancel = 'Cancel';
+
+  /// The line above the shutter where there is no live chip (Android).
+  static const pointAtDog = "POINT AT A DOG'S FACE";
+}
+
+/// "NEW ENTRY · 6 DEC 2026": the stamp in the viewfinder's corner (date only).
+String newEntryStamp(DateTime d) {
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  return 'NEW ENTRY · ${d.day} ${months[d.month - 1]} ${d.year}';
 }
 
 /// A second tap this soon after the first, near it, is a double tap (1x ⇄ 2x).
 const Duration kDoubleTapGap = Duration(milliseconds: 300);
 
-/// The one camera (spec 3.1, R3), used by Scan and Add Dog: a full-bleed
-/// preview with only camera chrome. Pinch zooms continuously (switching to the
+/// The one camera (spec 3.1, R3), used by Scan and Add Dog. Round 9 (R9-7):
+/// the round-7 page is back: grid paper, a titled bar, and the preview framed
+/// by the page margin with corner brackets, a centre cross and the NEW ENTRY
+/// stamp; round 8's controls sit inside the frame. Pinch zooms continuously (switching to the
 /// ultra-wide below 1x where there is one), tap focuses, double tap toggles 2x,
 /// the live chip says whether a dog is in frame (iOS, Apple Vision).
 class SnoutCamera extends ConsumerStatefulWidget {
@@ -142,10 +157,12 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   // shows them without its own fly-in.
   late final AnimationController _flight = AnimationController(vsync: this);
   final GlobalKey _bodyKey = GlobalKey();
+  final GlobalKey _viewfinderKey = GlobalKey();
   /// Shots that arrived by flight, each with a key on its print that stays
   /// put (a key that came and went would rebuild the print and blink it).
   final Map<CameraShot, GlobalKey> _flown = {};
   CameraShot? _flying;
+  Rect? _flightFrom;
   Rect? _flightTo;
 
   @override
@@ -228,12 +245,16 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
       if (!mounted || !identical(_flying, shot)) return;
       final body = _bodyKey.currentContext?.findRenderObject() as RenderBox?;
       final slot = _flown[shot]?.currentContext?.findRenderObject() as RenderBox?;
-      if (body == null || slot == null || !body.hasSize || !slot.hasSize) {
+      final finder = _viewfinderKey.currentContext?.findRenderObject() as RenderBox?;
+      if (body == null || slot == null || finder == null || !body.hasSize || !slot.hasSize || !finder.hasSize) {
         _land();
         return;
       }
-      final topLeft = slot.localToGlobal(Offset.zero, ancestor: body);
-      setState(() => _flightTo = topLeft & slot.size);
+      // From the viewfinder to its print on the paper below.
+      setState(() {
+        _flightFrom = finder.localToGlobal(Offset.zero, ancestor: body) & finder.size;
+        _flightTo = slot.localToGlobal(Offset.zero, ancestor: body) & slot.size;
+      });
       _flight
         ..duration = AppSprings.hero.duration
         ..value = 0;
@@ -250,20 +271,22 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     if (!mounted) return;
     setState(() {
       _flying = null;
+      _flightFrom = null;
       _flightTo = null;
     });
   }
 
   Widget _flightLayer() {
     final shot = _flying;
+    final from = _flightFrom;
     final to = _flightTo;
-    if (shot == null || to == null) return const SizedBox.shrink();
+    if (shot == null || from == null || to == null) return const SizedBox.shrink();
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) => AnimatedBuilder(
           animation: _flight,
           builder: (context, _) {
-            final rect = Rect.lerp(Offset.zero & box.biggest, to, _flight.value)!;
+            final rect = Rect.lerp(from, to, _flight.value)!;
             return Stack(
               children: [
                 Positioned.fromRect(
@@ -378,48 +401,130 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
 
   @override
   Widget build(BuildContext context) {
-    final t = context.snout;
-    final body = ColoredBox(
+    // The page: grid paper (main.dart paints it behind every route), the
+    // camera inside the page margins, and in add mode the photos taped onto
+    // the paper below it.
+    final page = Stack(
       key: _bodyKey,
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (session.problem != null)
-            _ProblemView(
-              problem: session.problem!,
-              onChoosePhoto: _gallery,
-              onRetry: session.retry,
-            )
-          else
-            _previewLayer(),
-          if (_focusAt != null)
-            _FocusSquare(key: ValueKey(_focusTaps), at: _focusAt!, color: t.highlighter),
-          IgnorePointer(
-            child: FadeTransition(
-              opacity: _whiteFlash,
-              child: const ColoredBox(color: Colors.white),
+      fit: StackFit.expand,
+      children: [
+        Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(AppSpace.l, AppSpace.s, AppSpace.l, _add ? AppSpace.m : AppSpace.l),
+                child: _viewfinder(),
+              ),
             ),
-          ),
-          _topBar(),
-          _bottom(),
-          _flightLayer(),
-        ],
-      ),
+            if (_add)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.m),
+                child: Filmstrip(
+                  shots: _shots,
+                  onTap: _shotActions,
+                  flown: _flown,
+                  landing: _flying,
+                ),
+              ),
+          ],
+        ),
+        Positioned.fill(child: _flightLayer()),
+      ],
     );
-    // Light status bar icons over the camera.
-    final themed = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: body,
-    );
-    if (!_add) return themed;
+    if (!_add) {
+      return Scaffold(
+        appBar: AppBar(title: const Text(CameraWords.scan)),
+        body: SafeArea(child: page),
+      );
+    }
     return PopScope(
       canPop: !widget.confirmDiscard || !_holdsNewPhotos,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await _cancel();
       },
-      child: Scaffold(backgroundColor: Colors.black, body: themed),
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leadingWidth: 96,
+          leading: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _cancel,
+              style: TextButton.styleFrom(
+                foregroundColor: context.snout.ink,
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
+              ),
+              child: const Text(CameraWords.cancel),
+            ),
+          ),
+          title: const Text(CameraWords.newDog),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpace.s),
+              child: NextPill(count: _shots.length, onPressed: _shots.length >= kMinDogPhotos ? _next : null),
+            ),
+          ],
+        ),
+        body: SafeArea(child: page),
+      ),
+    );
+  }
+
+  /// The black viewfinder: square corners, the round-7 brackets and stamp,
+  /// and round 8's controls inside it.
+  Widget _viewfinder() {
+    final t = context.snout;
+    final problem = session.problem;
+    return ClipRect(
+      key: _viewfinderKey,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (problem != null)
+              _ProblemView(problem: problem, onChoosePhoto: _gallery, onRetry: session.retry)
+            else ...[
+              _previewLayer(),
+              IgnorePointer(child: CustomPaint(painter: FramePainter(color: t.camInk))),
+              Positioned(
+                left: AppSpace.m,
+                top: AppSpace.m,
+                child: IgnorePointer(
+                  child: Text(
+                    newEntryStamp(DateTime.now()),
+                    style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: t.camInk),
+                  ),
+                ),
+              ),
+            ],
+            if (_focusAt != null)
+              _FocusSquare(key: ValueKey(_focusTaps), at: _focusAt!, color: t.highlighter),
+            IgnorePointer(
+              child: FadeTransition(
+                opacity: _whiteFlash,
+                child: const ColoredBox(color: Colors.white),
+              ),
+            ),
+            if (problem == null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: _RoundButton(
+                  label: 'Flash ${session.flash.name}',
+                  onPressed: () {
+                    Haptics.selection();
+                    unawaited(session.cycleFlash());
+                  },
+                  child: FlashGlyph(mode: session.flash, color: t.camInk, lit: t.highlighter),
+                ),
+              ),
+            Positioned(left: 0, right: 0, bottom: AppSpace.m, child: _hud()),
+          ],
+        ),
+      ),
     );
   }
 
@@ -450,127 +555,104 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     });
   }
 
-  Widget _topBar() {
+  /// Zoom pills, then the live chip where round 7's hint line was (the hint
+  /// itself where there is no chip), then gallery thumb and shutter.
+  Widget _hud() {
+    final t = context.snout;
+    final zoom = session.zoom;
+    final problem = session.problem;
     final dog = session.dogInFrame;
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x4D000000), Color(0x00000000)],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (zoom != null && problem == null)
+          ZoomPills(
+            zoom: zoom,
+            pinching: _pinching,
+            onSelect: (p) {
+              Haptics.selection();
+              session.selectZoom(p);
+            },
           ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  if (_add)
-                    _RoundButton(
-                      label: 'Cancel',
-                      onPressed: _cancel,
-                      child: Icon(PhosphorIcons.x(), size: 20, color: context.snout.camInk),
-                    )
-                  else
-                    const SizedBox(width: 44),
-                  Expanded(
-                    child: Center(
-                      child: dog == null || session.problem != null
-                          ? const SizedBox.shrink()
-                          : LiveDogChip(dogInFrame: dog),
+        if (problem == null) ...[
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 34),
+            child: Center(
+              child: dog != null
+                  ? LiveDogChip(dogInFrame: dog)
+                  : Text(
+                      CameraWords.pointAtDog,
+                      style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: t.camInk),
                     ),
-                  ),
-                  if (session.problem == null)
-                    _RoundButton(
-                      label: 'Flash ${session.flash.name}',
-                      onPressed: () {
-                        Haptics.selection();
-                        unawaited(session.cycleFlash());
-                      },
-                      child: FlashGlyph(mode: session.flash, color: context.snout.camInk, lit: context.snout.highlighter),
-                    )
-                  else
-                    const SizedBox(width: 44),
-                ],
-              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _bottom() {
-    final zoom = session.zoom;
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: 14),
+        ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              if (zoom != null && session.problem == null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: ZoomPills(
-                    zoom: zoom,
-                    pinching: _pinching,
-                    onSelect: (p) {
-                      Haptics.selection();
-                      session.selectZoom(p);
-                    },
-                  ),
-                ),
-              if (_add)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: SizedBox(
-                    height: 72,
-                    child: Filmstrip(
-                      shots: _shots,
-                      onTap: _shotActions,
-                      flown: _flown,
-                      landing: _flying,
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 28),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    GalleryThumb(thumb: _galleryThumb, onTap: _gallery),
-                    if (session.problem == null)
-                      Shutter(
-                        enabled: session.ready && !_capturing && !(_add && _full),
-                        onPressed: _shutter,
-                      )
-                    else
-                      const SizedBox(width: 72, height: 72),
-                    if (_add)
-                      NextPill(count: _shots.length, onPressed: _shots.length >= kMinDogPhotos ? _next : null)
-                    else
-                      const SizedBox(width: 44),
-                  ],
-                ),
-              ),
+              GalleryThumb(thumb: _galleryThumb, onTap: _gallery),
+              if (problem == null)
+                Shutter(
+                  enabled: session.ready && !_capturing && !(_add && _full),
+                  onPressed: _shutter,
+                )
+              else
+                const SizedBox(width: 72, height: 72),
+              const SizedBox(width: 44),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
+}
+
+/// Round 7's viewfinder marks: corner brackets (22 pt arms) around a box
+/// centred a little above the middle, and a small centre cross.
+class FramePainter extends CustomPainter {
+  const FramePainter({required this.color});
+
+  final Color color;
+
+  /// The bracketed box inside a viewfinder of [size].
+  static Rect boxIn(Size size) => Rect.fromCenter(
+        center: Offset(size.width / 2, size.height * 0.42),
+        width: size.width * 0.84,
+        height: size.height * 0.56,
+      );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = boxIn(size);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+    const arm = 22.0;
+    void corner(Offset c, double dx, double dy) {
+      canvas
+        ..drawLine(c, c + Offset(dx * arm, 0), paint)
+        ..drawLine(c, c + Offset(0, dy * arm), paint);
+    }
+
+    corner(rect.topLeft, 1, 1);
+    corner(rect.topRight, -1, 1);
+    corner(rect.bottomLeft, 1, -1);
+    corner(rect.bottomRight, -1, -1);
+    final centre = rect.center;
+    const r = 6.0;
+    canvas
+      ..drawLine(centre + const Offset(-r, 0), centre + const Offset(r, 0), paint)
+      ..drawLine(centre + const Offset(0, -r), centre + const Offset(0, r), paint);
+  }
+
+  @override
+  bool shouldRepaint(FramePainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// The preview filling its box (BoxFit.cover), centred.
@@ -605,8 +687,11 @@ class CameraCoverPreview extends StatelessWidget {
   }
 }
 
-/// "Dog in frame" (mint dot) or "No dog yet" (grey dot): the words cross-fade
-/// in 150 ms and the pill's width springs between them.
+/// "Dog in frame" (mint dot) or "No dog yet" (grey dot). In the camera it is
+/// a notebook label (R9-7): a raised-paper slip with a loose pencil outline,
+/// mono caps and a pencil-ringed dot, at a fixed width so the outline stays
+/// put while the words cross-fade (150 ms). [compact] is the album's live
+/// tile: the small dark pill saying "Dog".
 class LiveDogChip extends StatelessWidget {
   const LiveDogChip({required this.dogInFrame, this.compact = false, super.key});
 
@@ -615,56 +700,95 @@ class LiveDogChip extends StatelessWidget {
   /// The album's live tile: smaller, and "Dog" only when there is one.
   final bool compact;
 
+  /// The notebook label's size: fits "DOG IN FRAME" and "NO DOG YET".
+  static const Size labelSize = Size(164, 34);
+
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = compact ? 'Dog' : (dogInFrame ? CameraWords.dogInFrame : CameraWords.noDogYet);
-    final dot = compact ? 7.0 : 9.0;
     return Semantics(
       liveRegion: true,
       label: text,
-      child: ExcludeSemantics(
-        child: AnimatedSize(
-          duration: AppMotion.durationOf(context, AppSprings.quick),
-          curve: AppMotion.curveOf(context, AppSprings.quick),
-          child: Container(
-            height: compact ? 24 : 34,
-            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 14),
-            decoration: BoxDecoration(
-              color: const Color(0x9E0A0C10),
-              borderRadius: BorderRadius.circular(compact ? 12 : 17),
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 150),
-              child: Row(
-                key: ValueKey(dogInFrame),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: dot,
-                    height: dot,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: dogInFrame ? t.mint : const Color(0xFF8A90A0),
+      child: ExcludeSemantics(child: compact ? _pill(t, text) : _label(context, t, text)),
+    );
+  }
+
+  Widget _label(BuildContext context, SnoutTokens t, String text) {
+    final mono = Theme.of(context).textTheme.labelSmall ?? const TextStyle();
+    // At least [labelSize]: both phrases fit it, so the outline only grows
+    // for larger text.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: labelSize.width, minHeight: labelSize.height),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(color: t.raised, shape: const StadiumBorder()),
+        child: PencilBorder(
+          seed: 'scan-chip',
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 150),
+            child: Row(
+              key: ValueKey(dogInFrame),
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox.square(
+                  dimension: 14,
+                  child: CustomPaint(
+                    painter: PencilPainter(
+                      seed: 'scan-dot',
+                      color: t.ink,
+                      width: 1.3,
+                      passes: 1,
+                      fill: dogInFrame ? t.mint : t.inkMuted,
+                      fillInset: 2.5,
                     ),
                   ),
-                  SizedBox(width: compact ? 5 : 8),
-                  Text(
-                    text,
-                    style: TextStyle(
-                      color: t.camInk,
-                      fontSize: compact ? 11 : 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  text.toUpperCase(),
+                  maxLines: 1,
+                  style: mono.copyWith(
+                    color: dogInFrame ? t.ink : t.inkMuted,
+                    fontSize: 12,
+                    letterSpacing: 1.44,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _pill(SnoutTokens t, String text) => Container(
+        height: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0x9E0A0C10),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dogInFrame ? t.mint : const Color(0xFF8A90A0),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              text,
+              style: TextStyle(color: t.camInk, fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
 }
 
 /// `.5  1×  2  3`: the lit pill is yellow and shows the live value while
@@ -969,11 +1093,12 @@ class NextPill extends StatelessWidget {
   }
 }
 
-/// Add mode's photos: 56 pt taped prints, newest at the right, KEY under the
-/// first. A new one rises in (hero spring) and lands with a light tap; one
-/// that flew here from the preview (a key in [flown], put on its print) is
-/// just shown, and stays hidden while it is [landing] so the flying copy takes
-/// its place.
+/// Add mode's photos, taped onto the paper under the camera (R9-7): 56 pt
+/// prints from the left, KEY under the first, then pencilled empty slots up
+/// to [kMaxDogPhotos]. A new one rises in (hero spring) and lands with a
+/// light tap; one that flew here from the preview (a key in [flown], put on
+/// its print) is just shown, and stays hidden while it is [landing] so the
+/// flying copy takes its place.
 class Filmstrip extends StatelessWidget {
   const Filmstrip({
     required this.shots,
@@ -990,30 +1115,43 @@ class Filmstrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.snout;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      // Room for the tape above a print and KEY below it.
+      padding: const EdgeInsets.fromLTRB(AppSpace.l, 12, AppSpace.l, 22),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < shots.length; i++)
+          for (var i = 0; i < math.max(shots.length, kMaxDogPhotos); i++)
             Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: _FlyIn(
-                key: ObjectKey(shots[i]),
-                animate: !flown.containsKey(shots[i]),
-                child: Opacity(
-                  key: flown[shots[i]],
-                  opacity: identical(shots[i], landing) ? 0 : 1,
-                  child: _Print(
-                    shot: shots[i],
-                    isKey: i == 0,
-                    tilt: i.isEven ? -2 : 2,
-                    index: i,
-                    onTap: () => onTap(i),
-                  ),
-                ),
-              ),
+              padding: const EdgeInsets.only(right: 12),
+              child: i >= shots.length
+                  ? SizedBox.square(
+                      dimension: 56,
+                      child: PencilBorder(
+                        seed: 'photo-slot-$i',
+                        shape: PencilShape.rect,
+                        color: t.rule,
+                        passes: 1,
+                        radius: 2,
+                      ),
+                    )
+                  : _FlyIn(
+                      key: ObjectKey(shots[i]),
+                      animate: !flown.containsKey(shots[i]),
+                      child: Opacity(
+                        key: flown[shots[i]],
+                        opacity: identical(shots[i], landing) ? 0 : 1,
+                        child: _Print(
+                          shot: shots[i],
+                          isKey: i == 0,
+                          tilt: i.isEven ? -2 : 2,
+                          index: i,
+                          onTap: () => onTap(i),
+                        ),
+                      ),
+                    ),
             ),
         ],
       ),
@@ -1093,7 +1231,7 @@ class _Print extends StatelessWidget {
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   color: t.mount,
-                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))],
+                  boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 6, offset: Offset(0, 2))],
                 ),
                 child: Image.memory(
                   shot.bytes,
@@ -1102,26 +1240,27 @@ class _Print extends StatelessWidget {
                   gaplessPlayback: true,
                 ),
               ),
+              // A strip of tape holding it to the page.
+              Positioned(
+                top: -7,
+                left: 13,
+                child: Transform.rotate(
+                  angle: -4 * math.pi / 180,
+                  child: Container(width: 30, height: 12, color: t.tape),
+                ),
+              ),
               if (isKey)
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: -6,
-                  child: Center(
-                    child: Transform.rotate(
-                      angle: -3 * math.pi / 180,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        color: t.highlighter,
-                        child: Text(
-                          'KEY',
-                          style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
-                            color: t.onHighlighter,
-                            fontSize: 9,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
+                  bottom: -18,
+                  child: Text(
+                    'KEY',
+                    textAlign: TextAlign.center,
+                    style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
+                      color: t.inkMuted,
+                      fontSize: 10,
+                      letterSpacing: 0.8,
                     ),
                   ),
                 ),

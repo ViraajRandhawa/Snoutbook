@@ -27,8 +27,8 @@ const _Where _camera =
 /// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
 /// photo is scanned — the product's reason to exist.
 ///
-/// The camera is full-bleed with camera chrome only (round 8, spec 3.1 / S4);
-/// the scan's wait and result are their own page pushed over it (G2), so a
+/// The camera sits framed on the notebook page under a "Scan" bar, round 7's
+/// look with round 8's controls (R9-7; spec 3.1 / S4); the scan's wait and result are their own page pushed over it (G2), so a
 /// swipe back is "scan again" and the camera lets go while it is covered.
 ///
 /// Two honesty notes that outrank any UI polish here:
@@ -225,13 +225,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // Tapping Scan again starts a fresh scan, whatever is showing.
     ref.onTabReset(ShellTab.scan, _closeResult);
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SnoutCamera(
-        mode: CameraMode.scan,
-        onCaptured: _onCaptured,
-        onPickGallery: () => unawaited(_pickFromGallery()),
-      ),
+    // The camera brings its own page: "Scan" in the bar, the viewfinder in
+    // the page margins (R9-7).
+    return SnoutCamera(
+      mode: CameraMode.scan,
+      onCaptured: _onCaptured,
+      onPickGallery: () => unawaited(_pickFromGallery()),
     );
   }
 }
