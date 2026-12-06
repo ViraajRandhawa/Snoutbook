@@ -3,13 +3,15 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import 'main_shell.dart' show ShellTab;
 
 /// The bottom menu under every main screen, left to right: Near you · My dogs ·
-/// SCAN · Add dog · You (owner, 2026-11-16; Map and My dogs swapped 2026-11-21). Scan sits in the centre in a slightly
-/// bigger circle raised a little above the bar. Full width, raised, a 1.5 pt
-/// ink rule on top, a mono uppercase label under each icon; the active tab's
-/// label gets the highlighter swipe.
+/// SCAN · Add dog · You (owner, 2026-11-16; Map and My dogs swapped
+/// 2026-11-21). Scan sits in the centre in a slightly bigger pencil ring
+/// raised a little above the bar. Full width, a pencil line on top (seeded
+/// `tabbar`: the same line on every screen, R9-10), a mono uppercase label
+/// under each icon; the active tab's label gets a pencil highlighter band.
 ///
 /// [currentIndex] and [onSelect] speak in the router's branch indexes
 /// ([ShellTab]), not in screen positions: the order on screen is this menu's
@@ -43,10 +45,14 @@ class ShellMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    return DecoratedBox(
-      // No fill: the menu sits on the page's grid paper (R9-1).
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: t.ink, width: 1.5)),
+    // No fill: the menu sits on the page's grid paper (R9-1).
+    return CustomPaint(
+      foregroundPainter: PencilRulePainter(
+        seed: 'tabbar',
+        color: t.ink,
+        at: PencilRuleAt.top,
+        width: 1.8,
+        amp: 0.8,
       ),
       child: SafeArea(
         top: false,
@@ -121,12 +127,18 @@ class _ScanItem extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: selected ? t.highlighter : t.raised,
-                  border: Border.all(color: t.ink, width: 1.5),
                 ),
-                child: Icon(
-                  icon,
-                  size: 28,
-                  color: selected ? t.onHighlighter : t.ink,
+                child: CustomPaint(
+                  foregroundPainter: PencilPainter(
+                    seed: 'scan-button',
+                    color: t.ink,
+                    width: 2.2,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 28,
+                    color: selected ? t.onHighlighter : t.ink,
+                  ),
                 ),
               ),
             ),
@@ -139,6 +151,7 @@ class _ScanItem extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: HighlighterSwipe(
                   active: selected,
+                  seed: 'tab-$label',
                   child: Text(
                     label.toUpperCase(),
                     maxLines: 1,
@@ -214,6 +227,7 @@ class _MenuItem extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: HighlighterSwipe(
                 active: selected,
+                seed: 'tab-$label',
                 child: Text(
                   label.toUpperCase(),
                   maxLines: 1,

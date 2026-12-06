@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 
 import '../theme/snout_tokens.dart';
 import 'notebook/notebook_paper.dart';
+import 'notebook/pencil.dart';
 
 /// The top corner radius of every sheet.
 const sheetRadius = 14.0;
@@ -180,20 +181,26 @@ class SpringSheetState extends State<SpringSheet>
       mainAxisSize: factor == null ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The handle: a wide strip so it is easy to catch.
+        // The handle: a wide strip so it is easy to catch, the grabber a
+        // short two-pass pencil line (R9-10).
         Semantics(
           label: 'Drag down to close',
           child: SizedBox(
             height: 28,
             child: Center(
-              child: Container(
+              child: SizedBox(
                 key: const Key('spring-sheet-handle'),
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).bottomSheetTheme.dragHandleColor ??
-                      t.inkMuted,
-                  borderRadius: BorderRadius.circular(2),
+                width: 36,
+                height: 8,
+                child: CustomPaint(
+                  painter: PencilRulePainter(
+                    seed: 'grabber',
+                    color: Theme.of(context).bottomSheetTheme.dragHandleColor ??
+                        t.inkMuted,
+                    at: PencilRuleAt.middle,
+                    width: 2.4,
+                    amp: 0.5,
+                  ),
                 ),
               ),
             ),
@@ -232,7 +239,12 @@ class SpringSheetState extends State<SpringSheet>
             onVerticalDragUpdate: (d) => _dragBy(d.primaryDelta ?? 0),
             onVerticalDragEnd: (d) => _release(d.primaryVelocity ?? 0),
             onVerticalDragCancel: () => _release(0),
-            child: NotebookPaper(radius: sheetRadius, child: body),
+            // A pencil loop over the top edge (R9-10); it runs on below the
+            // sheet, so only the top and the sides show.
+            child: CustomPaint(
+              foregroundPainter: _SheetEdgePainter(context.snout.ink),
+              child: NotebookPaper(radius: sheetRadius, child: body),
+            ),
           ),
         ),
       ),
@@ -299,4 +311,29 @@ class _SheetScrollPosition extends ScrollPositionWithSingleContext {
     }
     super.goBallistic(velocity);
   }
+}
+
+class _SheetEdgePainter extends CustomPainter {
+  const _SheetEdgePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    Pencil.strokeLoop(
+      canvas,
+      Rect.fromLTWH(1, 1, size.width - 2, size.height + 40),
+      radius: sheetRadius,
+      seed: 'sheet',
+      color: color,
+      width: 1.5,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SheetEdgePainter old) => old.color != color;
 }
