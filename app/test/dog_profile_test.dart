@@ -21,6 +21,7 @@ import 'package:pawid/features/dog_profile/application/identity_line.dart';
 import 'package:pawid/features/dog_profile/application/swipe_hint.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
 import 'package:pawid/core/widgets/notebook/notebook_objects.dart';
+import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
@@ -508,7 +509,7 @@ void main() {
       });
 
       for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-        testWidgets('the dots are ink on the ${mode.name} page',
+        testWidgets('the dots are pencil ink on the ${mode.name} page',
             (tester) async {
           await open(
               tester,
@@ -516,14 +517,24 @@ void main() {
                   viewerUid: 'bob', repo: withPhotos(2), themeMode: mode));
           await tester.pumpAndSettle();
           final t = tester.element(find.byKey(const Key('photo-cues'))).snout;
-          Color dot(int i) => (tester
-                  .widget<AnimatedContainer>(find.descendant(
-                      of: find.byKey(Key('photo-dot-$i')),
-                      matching: find.byType(AnimatedContainer)))
-                  .decoration! as BoxDecoration)
-              .color!;
-          expect(dot(0), t.ink);
-          expect(dot(1), t.ink.withValues(alpha: 0.28));
+          PencilPainter dot(int i) => tester
+              .widget<CustomPaint>(find.descendant(
+                  of: find.byKey(Key('photo-dot-$i')),
+                  matching: find.byType(CustomPaint)))
+              .painter! as PencilPainter;
+          // The page you are on: an ink loop filled with ink.
+          expect(dot(0).color, t.ink);
+          expect(dot(0).fill, t.ink);
+          expect(dot(0).shape, PencilShape.stadium);
+          // The others: a single muted ring, empty.
+          expect(dot(1).color, t.inkMuted);
+          expect(dot(1).fill, isNull);
+          expect(dot(1).shape, PencilShape.circle);
+          // Each dot keeps its own seeded wobble.
+          expect(dot(0).seed, isNot(dot(1).seed));
+          // A 44 pt tall target.
+          expect(tester.getSize(find.byKey(const Key('photo-dot-1'))).height,
+              44);
           expect(
               tester.widget<Text>(find.byKey(const Key('photo-count'))).style?.color,
               t.inkMuted);

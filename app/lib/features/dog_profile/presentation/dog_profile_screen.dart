@@ -606,7 +606,12 @@ class _GalleryState extends ConsumerState<_Gallery>
       children: [
         gallery,
         if (many)
-          PhotoPageCues(count: bodyPhotos.length, page: page, onSelect: _goTo),
+          PhotoPageCues(
+            count: bodyPhotos.length,
+            page: page,
+            onSelect: _goTo,
+            seed: widget.dog.id,
+          ),
         if (isRegistrant) ...[
           const SizedBox(height: 4),
           Wrap(
