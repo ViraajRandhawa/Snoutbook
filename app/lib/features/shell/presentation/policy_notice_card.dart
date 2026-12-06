@@ -14,7 +14,7 @@ const kPolicyNoticeLines = [
       'kept until the pick is checked, for up to 30 days. A record of the scan '
       'is kept for 24 hours and deleted within about a day after that.',
   'A checked photo is kept to teach Snoutbook to recognise dogs, unless you '
-      'turn that off. The switch is in Settings and on the pick screen.',
+      'turn that off in Settings.',
 ];
 
 /// The row's title (G4).

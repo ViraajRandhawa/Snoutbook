@@ -53,7 +53,8 @@ const _root =
     '/private/tmp/claude-501/-Users-navneetrandhawa-PawID/fd806edd-8846-4548-9c98-75f58ddd3eeb/scratchpad/dogset';
 
 const _email = 'pawid-tester@example.com';
-const _password = 'PawIDtest2026!';
+/// Never written in the repo: pass --dart-define=TEST_PASSWORD=...
+const _password = String.fromEnvironment('TEST_PASSWORD');
 
 /// Dogs to put through the loop. Chosen to be hard on purpose: `champ` and
 /// `commander` are both German Shepherds, so a system that only encodes
@@ -85,6 +86,7 @@ void main() {
 
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    if (_password.isEmpty) fail('pass --dart-define=TEST_PASSWORD=...');
     await FirebaseAuth.instance.signOut();
     await FirebaseAuth.instance
         .signInWithEmailAndPassword(email: _email, password: _password);

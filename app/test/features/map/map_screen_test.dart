@@ -24,6 +24,9 @@ class _FakeLocation implements MapLocation {
   final ({double lat, double lon})? at;
   final asks = <bool>[];
 
+  /// When set, the fix waits for it.
+  Completer<void>? fix;
+
   @override
   Future<MapAccess> access({required bool ask}) async {
     asks.add(ask);
@@ -31,7 +34,10 @@ class _FakeLocation implements MapLocation {
   }
 
   @override
-  Future<({double lat, double lon})?> roughPosition() async => at;
+  Future<({double lat, double lon})?> roughPosition() async {
+    await fix?.future;
+    return at;
+  }
 
   @override
   Future<PinFix> pinCell(DogKind kind) async =>
@@ -273,6 +279,31 @@ void main() {
     await tester.pump();
     expect(find.text('ZOOM IN TO SEE DOGS'), findsOneWidget);
     expect(pins.asked, isEmpty);
+  });
+
+  testWidgets('waiting for the fix, the strip says so', (tester) async {
+    final location = _FakeLocation(MapAccess.granted)..fix = Completer<void>();
+    await open(tester, location);
+    expect(find.text('FINDING YOU…'), findsOneWidget);
+
+    location.fix!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('FINDING YOU…'), findsNothing);
+    expect(find.byKey(mapKey), findsOneWidget);
+  });
+
+  testWidgets('moved far from you, the count is of this area, not near you',
+      (tester) async {
+    // Mumbai, seen from Bengaluru.
+    final there = encodeGeohash(19.076, 72.8777, precision: 7);
+    final pins = _FakePins([_pin('moti', there, DogKind.street)]);
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around(there.substring(0, 5)));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('1 DOG IN THIS AREA'), findsOneWidget);
   });
 
   testWidgets('no fix yet: opens on all of India', (tester) async {
