@@ -7,24 +7,28 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/decode_width.dart';
+import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 
 /// The wait while a scan is checked (Vortex, 2026-11-16: "cover that with
 /// something captivating so we can make the app feel not stuck").
 ///
-/// The photo is "read" by a highlighter sweep inside viewfinder corners, a
-/// trail of paw prints sniffs along under it, and ONE status line changes over
-/// time (round 8, S6: no paragraphs under it). Two honesty rules hold it
-/// together:
+/// The photo you just took stays taped up, untouched; under it a pencil ring
+/// turns as one drawn piece and ONE status line changes over time (round 8,
+/// S6: no paragraphs under it). The lines already shown stay below as a short
+/// checklist, each with a pencil tick (R9-10, the hand-drawn pass). Two
+/// honesty rules hold it together:
 ///  * **No progress numbers.** The app cannot know how far along the service
 ///    is, so nothing here counts up or fills. The lines describe what the
-///    service does, in its order, on a clock, not a progress report.
+///    service does, in its order, on a clock, not a progress report; a tick
+///    means "said", the checklist never counts or fills toward an end.
 ///  * **A slow wait says why it may be slow.** The service sleeps when idle
 ///    and a cold start takes about 15 s (ADR-0024). A warm scan is back well
 ///    inside [coldAfter], so a wait that reaches it reads "Waking up the
 ///    matcher…", and one past [slowAfter] admits it is taking longer.
 ///
-/// With Reduce Motion on, the sweep and the paws hold still and the lines
-/// swap without a fade; the words still change, so the wait never looks stuck.
+/// With Reduce Motion on, the ring holds still and the lines swap without a
+/// fade; the words still change, so the wait never looks stuck.
 class ScanWaitView extends StatefulWidget {
   const ScanWaitView({super.key, required this.photo});
 
@@ -49,6 +53,10 @@ class ScanWaitView extends StatefulWidget {
   static const coldLine = 'Waking up the matcher…';
   static const slowLine = 'Taking longer than usual…';
 
+  /// The lines that tick off once passed. "Still checking…" and [slowLine]
+  /// are about the wait, not steps, so they never get a tick.
+  static const _ticked = 4;
+
   @override
   State<ScanWaitView> createState() => _ScanWaitViewState();
 }
@@ -59,7 +67,7 @@ class _ScanWaitViewState extends State<ScanWaitView>
 
   late final AnimationController _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2400),
+    duration: const Duration(milliseconds: 1400),
   );
   Timer? _clock;
   Duration _elapsed = Duration.zero;
@@ -80,7 +88,7 @@ class _ScanWaitViewState extends State<ScanWaitView>
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion
         ..stop()
-        ..value = 0.5;
+        ..value = 0;
     } else if (!_motion.isAnimating) {
       _motion.repeat();
     }
@@ -102,196 +110,152 @@ class _ScanWaitViewState extends State<ScanWaitView>
         .lastWhere((step) => _elapsed >= step.$1)
         .$2;
 
+    final now = ScanWaitView.steps.indexWhere((step) => step.$2 == line);
+    final done = [
+      for (var i = 0; i < math.min(now, ScanWaitView._ticked); i++) ScanWaitView.steps[i].$2,
+    ];
+    final mono = theme.textTheme.labelSmall ?? const TextStyle();
+
     return ListView(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.l, vertical: AppSpace.l),
       children: [
-        AspectRatio(
-          aspectRatio: 4 / 3,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.memory(
-                widget.photo,
-                cacheWidth: decodeWidth(context),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                semanticLabel: 'The photo you just took',
-                errorBuilder: (_, _, _) => ColoredBox(color: t.raised),
+        Center(
+          child: TapedPhoto(
+            padding: const EdgeInsets.only(top: AppSpace.s),
+            photo: Image.memory(
+              widget.photo,
+              width: 230,
+              height: 270,
+              cacheWidth: decodeWidth(context, 230),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              semanticLabel: 'The photo you just took',
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: t.raised,
+                child: const SizedBox(width: 230, height: 270),
               ),
-              // A light veil so the sweep reads on any photo.
-              ColoredBox(color: t.paper.withValues(alpha: 0.18)),
-              AnimatedBuilder(
-                key: const Key('scan-sweep'),
-                animation: _motion,
-                builder: (context, _) => CustomPaint(
-                  painter: _SweepPainter(
-                    // Down and back up, once per cycle.
-                    position: reduce ? null : _triangle(_motion.value),
-                    color: t.highlighter,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpace.l, AppSpace.l, AppSpace.l, AppSpace.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ExcludeSemantics(
-                child: SizedBox(
-                  height: 36,
-                  child: AnimatedBuilder(
-                    animation: _motion,
-                    builder: (context, _) => CustomPaint(
-                      size: const Size(double.infinity, 36),
-                      painter: _PawTrailPainter(
-                        phase: reduce ? null : _motion.value,
-                        color: t.inkMuted,
-                      ),
+        const SizedBox(height: AppSpace.xl),
+        Center(
+          child: ExcludeSemantics(
+            child: RotationTransition(
+              key: const Key('scan-ring'),
+              turns: _motion,
+              child: CustomPaint(
+                size: const Size.square(44),
+                painter: _WaitRingPainter(track: t.rule, ink: t.ink),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpace.s),
+        Semantics(
+          liveRegion: true,
+          child: AnimatedSwitcher(
+            duration: reduce ? Duration.zero : const Duration(milliseconds: 300),
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previous, ?current],
+            ),
+            child: Text(
+              line,
+              key: ValueKey(line),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall?.copyWith(fontSize: 22, height: 28 / 22),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpace.m),
+        // What was said so far, ticked (Reduce Motion or not).
+        ExcludeSemantics(
+          child: Center(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final said in done)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 28),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CustomPaint(
+                          size: const Size.square(16),
+                          painter: _TickPainter(color: t.ink, seed: said),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          said.replaceAll('…', '').toUpperCase(),
+                          style: mono.copyWith(color: t.inkMuted, letterSpacing: 1.2),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: AppSpace.m),
-              Semantics(
-                liveRegion: true,
-                child: AnimatedSwitcher(
-                  duration: reduce
-                      ? Duration.zero
-                      : const Duration(milliseconds: 300),
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.topLeft,
-                    children: [...previous, ?current],
-                  ),
-                  child: Text(
-                    line,
-                    key: ValueKey(line),
-                    style: theme.textTheme.headlineMedium,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],
     );
   }
-
-  static double _triangle(double v) => v < 0.5 ? v * 2 : 2 - v * 2;
 }
 
-/// Viewfinder corners, plus (unless [position] is null) a highlighter band
-/// crossing the photo with a crisp leading line.
-class _SweepPainter extends CustomPainter {
-  const _SweepPainter({required this.position, required this.color});
+/// The wait ring: a faint pencil circle and, over it, a pencil arc of about a
+/// third of a turn that the page turns as one piece. Seeded, so the strokes
+/// themselves never change.
+class _WaitRingPainter extends CustomPainter {
+  const _WaitRingPainter({required this.track, required this.ink});
 
-  final double? position;
-  final Color color;
+  final Color track;
+  final Color ink;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final inset = size.shortestSide * 0.08;
-    final arm = size.shortestSide * 0.12;
-    final corners = Paint()
-      ..color = color
-      ..strokeWidth = 3
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: 18);
+    Paint pen(Color c, double w) => Paint()
+      ..color = c
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.square;
-    final r = Rect.fromLTRB(
-        inset, inset, size.width - inset, size.height - inset);
-    for (final (x, y, dx, dy) in [
-      (r.left, r.top, 1.0, 1.0),
-      (r.right, r.top, -1.0, 1.0),
-      (r.left, r.bottom, 1.0, -1.0),
-      (r.right, r.bottom, -1.0, -1.0),
-    ]) {
-      canvas
-        ..drawLine(Offset(x, y), Offset(x + arm * dx, y), corners)
-        ..drawLine(Offset(x, y), Offset(x, y + arm * dy), corners);
-    }
-
-    final p = position;
-    if (p == null) return;
-    final y = r.top + (r.height * p);
-    const band = 46.0;
-    final glow = Rect.fromLTRB(r.left, y - band, r.right, y);
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      Pencil.outline(Pencil.shapePath(PencilShape.circle, rect), seed: 'wait-track'),
+      pen(track, 1.6),
+    );
+    final arc = Path()..addArc(rect, -1.6, 2.1);
     canvas
-      ..drawRect(
-        glow,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [color.withValues(alpha: 0), color.withValues(alpha: 0.35)],
-          ).createShader(glow),
-      )
-      ..drawLine(
-        Offset(r.left, y),
-        Offset(r.right, y),
-        Paint()
-          ..color = color
-          ..strokeWidth = 2,
+      ..drawPath(Pencil.outline(arc, seed: 'wait-ring', wobble: 0.04), pen(ink, 2.6))
+      ..drawPath(
+        Pencil.outline(arc, seed: 'wait-ring-2', wobble: 0.06).shift(const Offset(0.6, -0.5)),
+        pen(ink.withValues(alpha: ink.a * 0.6), 1),
       );
   }
 
   @override
-  bool shouldRepaint(_SweepPainter old) =>
-      old.position != position || old.color != color;
+  bool shouldRepaint(_WaitRingPainter old) => old.track != track || old.ink != ink;
 }
 
-/// Five paw prints walking left to right, appearing one after another and
-/// fading out together before the trail starts again. Still when [phase] is
-/// null (Reduce Motion): all five, half strength.
-class _PawTrailPainter extends CustomPainter {
-  const _PawTrailPainter({required this.phase, required this.color});
+/// A pencil tick on a 24 grid scaled to the box, the same for one [seed].
+class _TickPainter extends CustomPainter {
+  const _TickPainter({required this.color, required this.seed});
 
-  final double? phase;
   final Color color;
-
-  static const _count = 5;
+  final String seed;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const step = 34.0;
-    for (var i = 0; i < _count; i++) {
-      final opacity = switch (phase) {
-        null => 0.5,
-        final double v => (((v * 7) - i).clamp(0.0, 1.0)) *
-            (v > 0.85 ? (1 - v) / 0.15 : 1.0),
-      };
-      if (opacity <= 0) continue;
-      final up = i.isEven;
-      _paw(
-        canvas,
-        Offset(10 + i * step, up ? 11 : 25),
-        color.withValues(alpha: opacity * 0.9),
-        // Each print turned a little toward the direction of travel.
-        up ? 0.35 : 0.6,
-      );
-    }
-  }
-
-  void _paw(Canvas canvas, Offset c, Color color, double turn) {
-    final paint = Paint()..color = color;
+    final k = size.width / 24;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     canvas
-      ..save()
-      ..translate(c.dx, c.dy)
-      ..rotate(turn + math.pi / 2);
-    canvas.drawOval(
-        Rect.fromCenter(center: const Offset(0, 3), width: 9, height: 8),
-        paint);
-    for (final (x, y) in [(-6.0, -3.0), (-2.2, -6.5), (2.2, -6.5), (6.0, -3.0)]) {
-      canvas.drawOval(
-          Rect.fromCenter(center: Offset(x, y), width: 3.6, height: 4.4),
-          paint);
-    }
-    canvas.restore();
+      ..drawPath(Pencil.line(const Offset(4, 12.5) * k, const Offset(9.3, 18.6) * k, seed: '$seed/a', jitter: 0.4), paint)
+      ..drawPath(Pencil.line(const Offset(9.3, 18.6) * k, const Offset(20.5, 4.6) * k, seed: '$seed/b', jitter: 0.5), paint);
   }
 
   @override
-  bool shouldRepaint(_PawTrailPainter old) =>
-      old.phase != phase || old.color != color;
+  bool shouldRepaint(_TickPainter old) => old.color != color || old.seed != seed;
 }

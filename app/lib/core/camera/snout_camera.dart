@@ -14,6 +14,7 @@ import '../motion/springs.dart';
 import '../theme/app_theme.dart';
 import '../theme/snout_tokens.dart';
 import '../widgets/notebook/pencil.dart';
+import 'camera_pencil.dart';
 import 'camera_session.dart';
 import 'camera_shot.dart';
 import 'camera_zoom.dart';
@@ -58,6 +59,7 @@ abstract final class CameraWords {
   static const needsCamera = 'Snoutbook needs the camera to see the dog.';
   static const openSettings = 'Open Settings';
   static const choosePhoto = 'Choose a photo';
+  static const addPhoto = 'Take another photo';
   static const discardTitle = 'Discard this dog?';
   static const discard = 'Discard';
   static const keepAdding = 'Keep adding';
@@ -424,6 +426,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                   onTap: _shotActions,
                   flown: _flown,
                   landing: _flying,
+                  onAdd: _full ? null : () => unawaited(_shutter()),
                 ),
               ),
           ],
@@ -472,12 +475,14 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     );
   }
 
-  /// The black viewfinder: square corners, the round-7 brackets and stamp,
-  /// and round 8's controls inside it.
+  /// The black viewfinder: square corners pencilled onto the paper, round
+  /// 7's brackets and stamp in cream pencil (R9-10), the live chip on the
+  /// brackets' top edge where round 8 had it, and round 8's controls.
   Widget _viewfinder() {
     final t = context.snout;
     final problem = session.problem;
-    return ClipRect(
+    final dog = session.dogInFrame;
+    final viewfinder = ClipRect(
       key: _viewfinderKey,
       child: ColoredBox(
         color: Colors.black,
@@ -488,17 +493,29 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
               _ProblemView(problem: problem, onChoosePhoto: _gallery, onRetry: session.retry)
             else ...[
               _previewLayer(),
-              IgnorePointer(child: CustomPaint(painter: FramePainter(color: t.camInk))),
-              Positioned(
-                left: AppSpace.m,
-                top: AppSpace.m,
-                child: IgnorePointer(
-                  child: Text(
-                    newEntryStamp(DateTime.now()),
-                    style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: t.camInk),
-                  ),
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: FramePainter(color: t.camInk, seed: _add ? 'add' : 'scan')),
                 ),
               ),
+              Positioned(
+                left: 12,
+                top: 12,
+                child: IgnorePointer(child: EntryStamp(date: DateTime.now())),
+              ),
+              if (dog != null)
+                LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: LiveDogChip.topIn(box.biggest),
+                        child: Center(child: LiveDogChip(dogInFrame: dog)),
+                      ),
+                    ],
+                  ),
+                ),
             ],
             if (_focusAt != null)
               _FocusSquare(key: ValueKey(_focusTaps), at: _focusAt!, color: t.highlighter),
@@ -525,6 +542,11 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
           ],
         ),
       ),
+    );
+    // The edge is pencil on the paper, outside the black.
+    return CustomPaint(
+      foregroundPainter: ViewfinderEdgePainter(color: t.ink, seed: _add ? 'vf-add' : 'vf-scan'),
+      child: viewfinder,
     );
   }
 
@@ -555,8 +577,8 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     });
   }
 
-  /// Zoom pills, then the live chip where round 7's hint line was (the hint
-  /// itself where there is no chip), then gallery thumb and shutter.
+  /// Zoom pills, round 7's hint line where there is no live chip (Android),
+  /// then gallery thumb and shutter. The chip itself sits on the brackets.
   Widget _hud() {
     final t = context.snout;
     final zoom = session.zoom;
@@ -574,21 +596,16 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
               session.selectZoom(p);
             },
           ),
-        if (problem == null) ...[
+        if (problem == null && dog == null) ...[
           const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 34),
-            child: Center(
-              child: dog != null
-                  ? LiveDogChip(dogInFrame: dog)
-                  : Text(
-                      CameraWords.pointAtDog,
-                      style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: t.camInk),
-                    ),
-            ),
+          Text(
+            CameraWords.pointAtDog,
+            textAlign: TextAlign.center,
+            style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
+                .copyWith(color: t.camInk, shadows: kCamTextHalo),
           ),
-          const SizedBox(height: 14),
         ],
+        if (problem == null) const SizedBox(height: 14),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
           child: Row(
@@ -611,12 +628,17 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   }
 }
 
-/// Round 7's viewfinder marks: corner brackets (22 pt arms) around a box
-/// centred a little above the middle, and a small centre cross.
+/// Round 7's viewfinder marks in cream pencil (R9-10): corner brackets
+/// (22 pt arms) around a box centred a little above the middle, and a small
+/// centre cross. Two passes each with a dark halo; the same strokes for one
+/// [seed] every time (nothing jiggles).
 class FramePainter extends CustomPainter {
-  const FramePainter({required this.color});
+  const FramePainter({required this.color, this.seed = 'scan'});
 
   final Color color;
+
+  /// 'scan' or 'add': each camera keeps its own strokes.
+  final String seed;
 
   /// The bracketed box inside a viewfinder of [size].
   static Rect boxIn(Size size) => Rect.fromCenter(
@@ -625,34 +647,108 @@ class FramePainter extends CustomPainter {
         height: size.height * 0.56,
       );
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  /// The marks as point lists: four brackets, then the cross's two strokes.
+  static List<List<Offset>> marksIn(Size size) {
     final rect = boxIn(size);
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.square;
     const arm = 22.0;
-    void corner(Offset c, double dx, double dy) {
-      canvas
-        ..drawLine(c, c + Offset(dx * arm, 0), paint)
-        ..drawLine(c, c + Offset(0, dy * arm), paint);
-    }
-
-    corner(rect.topLeft, 1, 1);
-    corner(rect.topRight, -1, 1);
-    corner(rect.bottomLeft, 1, -1);
-    corner(rect.bottomRight, -1, -1);
-    final centre = rect.center;
     const r = 6.0;
-    canvas
-      ..drawLine(centre + const Offset(-r, 0), centre + const Offset(r, 0), paint)
-      ..drawLine(centre + const Offset(0, -r), centre + const Offset(0, r), paint);
+    List<Offset> corner(Offset c, double dx, double dy) =>
+        [c + Offset(0, dy * arm), c, c + Offset(dx * arm, 0)];
+    final c = rect.center;
+    return [
+      corner(rect.topLeft, 1, 1),
+      corner(rect.topRight, -1, 1),
+      corner(rect.bottomLeft, 1, -1),
+      corner(rect.bottomRight, -1, -1),
+      [c + const Offset(-r, 0), c + const Offset(r, 0)],
+      [c + const Offset(0, -r), c + const Offset(0, r)],
+    ];
   }
 
   @override
-  bool shouldRepaint(FramePainter oldDelegate) => oldDelegate.color != color;
+  void paint(Canvas canvas, Size size) {
+    final marks = marksIn(size);
+    for (var i = 0; i < marks.length; i++) {
+      for (var pass = 0; pass < 2; pass++) {
+        strokeCamPath(
+          canvas,
+          pencilPolyline(marks[i], seed: 'brackets-$seed/$i/$pass', jitter: pass == 0 ? 0.6 : 0.9),
+          Paint()
+            ..color = pass == 0 ? color : color.withValues(alpha: color.a * 0.7)
+            ..strokeWidth = pass == 0 ? 2.2 : 1.0
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(FramePainter oldDelegate) => oldDelegate.color != color || oldDelegate.seed != seed;
+}
+
+/// The viewfinder's square edge drawn on the paper (R9-10): four ruled pencil
+/// lines just outside the black, each overshooting its corner a little.
+class ViewfinderEdgePainter extends CustomPainter {
+  const ViewfinderEdgePainter({required this.color, required this.seed});
+
+  final Color color;
+  final String seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const o = 0.8; // half a stroke outside the black
+    final w = size.width;
+    final h = size.height;
+    final sides = [
+      (const Offset(-2, -o), Offset(w + 1.5, -o)),
+      (Offset(w + o, -2.5), Offset(w + o, h + 1)),
+      (Offset(w + 2, h + o), Offset(-1.5, h + o)),
+      (Offset(-o, h + 2.5), const Offset(-o, -1)),
+    ];
+    for (var i = 0; i < sides.length; i++) {
+      final (a, b) = sides[i];
+      for (var pass = 0; pass < 2; pass++) {
+        canvas.drawPath(
+          Pencil.line(a, b, seed: '$seed/$i/$pass', jitter: pass == 0 ? 0.5 : 0.8),
+          Paint()
+            ..color = pass == 0 ? color : color.withValues(alpha: color.a * 0.7)
+            ..strokeWidth = pass == 0 ? 1.8 : 0.9
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(ViewfinderEdgePainter old) => old.color != color || old.seed != seed;
+}
+
+/// "NEW ENTRY · 6 DEC 2026" as a pencilled stamp: cream mono caps inside a
+/// loose cream box, both haloed for the preview.
+class EntryStamp extends StatelessWidget {
+  const EntryStamp({required this.date, super.key});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return CamPencil(
+      painter: CamPencilPainter(seed: 'entry', color: t.camInk, shape: PencilShape.rect, width: 1.4, radius: 2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        child: Text(
+          newEntryStamp(date),
+          style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
+              .copyWith(color: t.camInk, shadows: kCamTextHalo),
+        ),
+      ),
+    );
+  }
 }
 
 /// The preview filling its box (BoxFit.cover), centred.
@@ -688,10 +784,12 @@ class CameraCoverPreview extends StatelessWidget {
 }
 
 /// "Dog in frame" (mint dot) or "No dog yet" (grey dot). In the camera it is
-/// a notebook label (R9-7): a raised-paper slip with a loose pencil outline,
-/// mono caps and a pencil-ringed dot, at a fixed width so the outline stays
-/// put while the words cross-fade (150 ms). [compact] is the album's live
-/// tile: the small dark pill saying "Dog".
+/// pencil only (R9-10, Vortex: no coloured background): a loose cream
+/// outline, a pencil-ringed dot and cream mono caps, all haloed so they read
+/// over any picture. It sits centred on the brackets' top edge, where round 8
+/// had it, at a fixed width so the outline stays put while the words
+/// cross-fade (150 ms). [compact] is the album's live tile: the small dark
+/// pill saying "Dog".
 class LiveDogChip extends StatelessWidget {
   const LiveDogChip({required this.dogInFrame, this.compact = false, super.key});
 
@@ -700,8 +798,13 @@ class LiveDogChip extends StatelessWidget {
   /// The album's live tile: smaller, and "Dog" only when there is one.
   final bool compact;
 
-  /// The notebook label's size: fits "DOG IN FRAME" and "NO DOG YET".
+  /// The camera chip's size: fits "DOG IN FRAME" and "NO DOG YET".
   static const Size labelSize = Size(164, 34);
+
+  /// Where the chip's top goes in a viewfinder of [size]: centred on the
+  /// brackets' top edge, but never up into the NEW ENTRY stamp.
+  static double topIn(Size size) =>
+      math.max(44, FramePainter.boxIn(size).top - labelSize.height / 2);
 
   @override
   Widget build(BuildContext context) {
@@ -717,14 +820,13 @@ class LiveDogChip extends StatelessWidget {
   Widget _label(BuildContext context, SnoutTokens t, String text) {
     final mono = Theme.of(context).textTheme.labelSmall ?? const TextStyle();
     // At least [labelSize]: both phrases fit it, so the outline only grows
-    // for larger text.
+    // for larger text. No fill: the picture shows through.
     return ConstrainedBox(
       constraints: BoxConstraints(minWidth: labelSize.width, minHeight: labelSize.height),
-      child: DecoratedBox(
-        decoration: ShapeDecoration(color: t.raised, shape: const StadiumBorder()),
-        child: PencilBorder(
-          seed: 'scan-chip',
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: CamPencil(
+        painter: CamPencilPainter(seed: 'live-chip', color: t.camInk, shape: PencilShape.stadium, width: 1.6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 150),
             child: Row(
@@ -735,13 +837,13 @@ class LiveDogChip extends StatelessWidget {
                 SizedBox.square(
                   dimension: 14,
                   child: CustomPaint(
-                    painter: PencilPainter(
-                      seed: 'scan-dot',
-                      color: t.ink,
-                      width: 1.3,
+                    painter: CamPencilPainter(
+                      seed: 'live-dot',
+                      color: t.camInk,
+                      width: 1.2,
                       passes: 1,
-                      fill: dogInFrame ? t.mint : t.inkMuted,
-                      fillInset: 2.5,
+                      fill: dogInFrame ? t.mint : const Color(0xFF8A90A0),
+                      fillInset: 1.5,
                     ),
                   ),
                 ),
@@ -750,9 +852,11 @@ class LiveDogChip extends StatelessWidget {
                   text.toUpperCase(),
                   maxLines: 1,
                   style: mono.copyWith(
-                    color: dogInFrame ? t.ink : t.inkMuted,
+                    color: t.camInk,
                     fontSize: 12,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: 1.44,
+                    shadows: kCamTextHalo,
                   ),
                 ),
               ],
@@ -791,8 +895,8 @@ class LiveDogChip extends StatelessWidget {
       );
 }
 
-/// `.5  1×  2  3`: the lit pill is yellow and shows the live value while
-/// pinching ("1.7×").
+/// `.5  1×  2  3`: dark discs ringed in pencil (R9-10); the lit one is
+/// yellow, ringed twice, and shows the live value while pinching ("1.7×").
 class ZoomPills extends StatelessWidget {
   const ZoomPills({required this.zoom, required this.onSelect, this.pinching = false, super.key});
 
@@ -821,22 +925,30 @@ class ZoomPills extends StatelessWidget {
                   width: 44,
                   height: 44,
                   child: Center(
-                    child: AnimatedContainer(
-                      duration: AppMotion.durationOf(context, AppSprings.quick),
-                      curve: AppMotion.curveOf(context, AppSprings.quick),
-                      width: zoom.isLit(p) ? 44 : 38,
-                      height: zoom.isLit(p) ? 44 : 38,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: zoom.isLit(p) ? const Color(0xBF0A0C10) : const Color(0x990A0C10),
+                    child: CamPencil(
+                      painter: CamPencilPainter(
+                        seed: 'zoom-${CameraZoom.presetLabel(p)}',
+                        color: zoom.isLit(p) ? t.highlighter : t.camInk,
+                        width: 1.3,
+                        passes: zoom.isLit(p) ? 2 : 1,
                       ),
-                      child: Text(
-                        zoom.isLit(p) ? zoom.label : CameraZoom.presetLabel(p),
-                        style: mono.copyWith(
-                          fontSize: 13,
-                          letterSpacing: 0,
-                          color: zoom.isLit(p) ? t.highlighter : t.camInk,
+                      child: AnimatedContainer(
+                        duration: AppMotion.durationOf(context, AppSprings.quick),
+                        curve: AppMotion.curveOf(context, AppSprings.quick),
+                        width: zoom.isLit(p) ? 44 : 38,
+                        height: zoom.isLit(p) ? 44 : 38,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: zoom.isLit(p) ? const Color(0xBF0A0C10) : const Color(0x990A0C10),
+                        ),
+                        child: Text(
+                          zoom.isLit(p) ? zoom.label : CameraZoom.presetLabel(p),
+                          style: mono.copyWith(
+                            fontSize: 13,
+                            letterSpacing: 0,
+                            color: zoom.isLit(p) ? t.highlighter : t.camInk,
+                          ),
                         ),
                       ),
                     ),
@@ -915,7 +1027,7 @@ class _FlashPainter extends CustomPainter {
       old.mode != mode || old.color != color || old.lit != lit;
 }
 
-/// A 44 pt round control on the preview.
+/// A 44 pt round control on the preview: a dark disc ringed in cream pencil.
 class _RoundButton extends StatelessWidget {
   const _RoundButton({required this.label, required this.onPressed, required this.child});
 
@@ -930,18 +1042,22 @@ class _RoundButton extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onPressed,
-          child: Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x59000000)),
-            child: ExcludeSemantics(child: child),
+          child: CamPencil(
+            painter: CamPencilPainter(seed: 'flash', color: context.snout.camInk, width: 1.4),
+            child: Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x59000000)),
+              child: ExcludeSemantics(child: child),
+            ),
           ),
         ),
       );
 }
 
-/// 72 pt shutter with a cream ring; the disc scales to 0.92 on press (snappy).
+/// 72 pt shutter: a cream pencil ring (R9-10) round a cream disc that scales
+/// to 0.92 on press (snappy).
 class Shutter extends StatefulWidget {
   const Shutter({required this.enabled, required this.onPressed, this.size = 72, super.key});
 
@@ -959,7 +1075,7 @@ class _ShutterState extends State<Shutter> {
   @override
   Widget build(BuildContext context) {
     final ink = context.snout.camInk;
-    final ring = widget.size * 5 / 76;
+    final disc = widget.size * 0.72;
     return Semantics(
       button: true,
       enabled: widget.enabled,
@@ -976,19 +1092,21 @@ class _ShutterState extends State<Shutter> {
             : null,
         child: Opacity(
           opacity: widget.enabled ? 1 : 0.5,
-          child: Container(
-            width: widget.size,
-            height: widget.size,
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink, width: ring)),
-            alignment: Alignment.center,
-            child: AnimatedScale(
-              scale: _down ? 0.92 : 1,
-              duration: AppMotion.durationOf(context, AppSprings.snappy),
-              curve: AppMotion.curveOf(context, AppSprings.snappy),
-              child: Container(
-                width: widget.size - ring * 2 - 6,
-                height: widget.size - ring * 2 - 6,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+          child: CamPencil(
+            painter: CamPencilPainter(seed: 'shutter', color: ink, width: widget.size / 20),
+            child: SizedBox.square(
+              dimension: widget.size,
+              child: Center(
+                child: AnimatedScale(
+                  scale: _down ? 0.92 : 1,
+                  duration: AppMotion.durationOf(context, AppSprings.snappy),
+                  curve: AppMotion.curveOf(context, AppSprings.snappy),
+                  child: Container(
+                    width: disc,
+                    height: disc,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+                  ),
+                ),
               ),
             ),
           ),
@@ -998,7 +1116,8 @@ class _ShutterState extends State<Shutter> {
   }
 }
 
-/// The 44 pt gallery button: the newest library photo, radius 8.
+/// The 44 pt gallery button: the newest library photo in a loose cream
+/// pencil box (R9-10).
 class GalleryThumb extends StatelessWidget {
   const GalleryThumb({required this.thumb, required this.onTap, super.key});
 
@@ -1015,23 +1134,30 @@ class GalleryThumb extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: const Color(0x590A0C10),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: t.camInk, width: 2),
+        child: CamPencil(
+          painter: CamPencilPainter(seed: 'gthumb', color: t.camInk, shape: PencilShape.rect, radius: 4),
+          child: Container(
+            width: 44,
+            height: 44,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: const Color(0x590A0C10),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: thumb == null
+                ? Icon(PhosphorIcons.images(), size: 20, color: t.camInk)
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: Image.memory(
+                      thumb!,
+                      fit: BoxFit.cover,
+                      width: 36,
+                      height: 36,
+                      cacheWidth: (36 * dpr).round(),
+                      gaplessPlayback: true,
+                    ),
+                  ),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: thumb == null
-              ? Icon(PhosphorIcons.images(), size: 20, color: t.camInk)
-              : Image.memory(
-                  thumb!,
-                  fit: BoxFit.cover,
-                  cacheWidth: (44 * dpr).round(),
-                  gaplessPlayback: true,
-                ),
         ),
       ),
     );
@@ -1060,30 +1186,39 @@ class NextPill extends StatelessWidget {
           opacity: enabled ? 1 : 0.4,
           duration: const Duration(milliseconds: 150),
           child: ExcludeSemantics(
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.only(left: 16, right: 11),
-              decoration: BoxDecoration(color: t.highlighter, borderRadius: BorderRadius.circular(22)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    CameraWords.next,
-                    style: TextStyle(color: t.onHighlighter, fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(width: 7),
-                  Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: t.onHighlighter, shape: BoxShape.circle),
-                    child: Text(
-                      '$count',
-                      style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
-                          .copyWith(color: t.highlighter, fontSize: 12, letterSpacing: 0),
+            child: CamPencil(
+              painter: CamPencilPainter(
+                seed: 'next',
+                color: t.onHighlighter,
+                shape: PencilShape.stadium,
+                width: 1.4,
+                halo: false,
+              ),
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.only(left: 16, right: 11),
+                decoration: BoxDecoration(color: t.highlighter, borderRadius: BorderRadius.circular(22)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      CameraWords.next,
+                      style: TextStyle(color: t.onHighlighter, fontSize: 16, fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 7),
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: t.onHighlighter, shape: BoxShape.circle),
+                      child: Text(
+                        '$count',
+                        style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
+                            .copyWith(color: t.highlighter, fontSize: 12, letterSpacing: 0),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1094,8 +1229,9 @@ class NextPill extends StatelessWidget {
 }
 
 /// Add mode's photos, taped onto the paper under the camera (R9-7): 56 pt
-/// prints from the left, KEY under the first, then pencilled empty slots up
-/// to [kMaxDogPhotos]. A new one rises in (hero spring) and lands with a
+/// prints from the left, KEY under the first, then (until [kMaxDogPhotos])
+/// one dashed pencil slot with a drawn plus where the next photo lands; it
+/// takes a photo when tapped ([onAdd]). A new one rises in (hero spring) and lands with a
 /// light tap; one that flew here from the preview (a key in [flown], put on
 /// its print) is just shown, and stays hidden while it is [landing] so the
 /// flying copy takes its place.
@@ -1105,11 +1241,15 @@ class Filmstrip extends StatelessWidget {
     required this.onTap,
     this.flown = const {},
     this.landing,
+    this.onAdd,
     super.key,
   });
 
   final List<CameraShot> shots;
   final ValueChanged<int> onTap;
+
+  /// The empty slot was tapped: take a photo.
+  final VoidCallback? onAdd;
   final Map<CameraShot, GlobalKey> flown;
   final CameraShot? landing;
 
@@ -1123,18 +1263,32 @@ class Filmstrip extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < math.max(shots.length, kMaxDogPhotos); i++)
+          for (var i = 0; i < math.min(shots.length + 1, math.max(shots.length, kMaxDogPhotos)); i++)
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: i >= shots.length
-                  ? SizedBox.square(
-                      dimension: 56,
-                      child: PencilBorder(
-                        seed: 'photo-slot-$i',
-                        shape: PencilShape.rect,
-                        color: t.rule,
-                        passes: 1,
-                        radius: 2,
+                  ? Semantics(
+                      button: onAdd != null,
+                      label: CameraWords.addPhoto,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onAdd,
+                        child: SizedBox.square(
+                          dimension: 56,
+                          child: CustomPaint(
+                            painter: CamPencilPainter(
+                              seed: 'cam-add-tile',
+                              color: t.inkMuted,
+                              shape: PencilShape.rect,
+                              width: 1.4,
+                              passes: 1,
+                              radius: 2,
+                              dash: 5,
+                              halo: false,
+                            ),
+                            foregroundPainter: _PlusPainter(color: t.inkMuted),
+                          ),
+                        ),
                       ),
                     )
                   : _FlyIn(
@@ -1157,6 +1311,30 @@ class Filmstrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A drawn plus, 20 pt, in the middle.
+class _PlusPainter extends CustomPainter {
+  const _PlusPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    const r = 8.0;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas
+      ..drawPath(Pencil.line(c + const Offset(0, -r), c + const Offset(0.5, r), seed: 'cam-add/v', jitter: 0.5), paint)
+      ..drawPath(Pencil.line(c + const Offset(-r, 0.4), c + const Offset(r, 0), seed: 'cam-add/h', jitter: 0.5), paint);
+  }
+
+  @override
+  bool shouldRepaint(_PlusPainter old) => old.color != color;
 }
 
 class _FlyIn extends StatefulWidget {
