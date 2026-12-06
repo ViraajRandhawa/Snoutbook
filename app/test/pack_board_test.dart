@@ -465,6 +465,35 @@ void main() {
           32);
     });
 
+    testWidgets('R9-3: the pinned line to you shows a 40-character name whole',
+        (tester) async {
+      tester.view
+        ..devicePixelRatio = 3
+        ..physicalSize = const Size(375 * 3, 2400 * 3);
+      addTearDown(tester.view.reset);
+      // Below the 10 shown places, with a long name just above you.
+      final board = FakeBoardRepository(
+        mine: _s(points: 50),
+        rows: [
+          for (var i = 0; i < 10; i++)
+            BoardRow(uid: 'p$i', score: _s(points: 500 - i * 10, name: 'P$i')),
+          BoardRow(uid: 'q', score: _s(points: 60, name: long)),
+          BoardRow(uid: 'me', score: _s(points: 50, name: 'Viraaj')),
+        ],
+      );
+      await _show(tester, _app(board));
+      expect(tester.takeException(), isNull);
+      final bar = find.descendant(
+          of: find.byKey(const Key('you-bar')), matching: find.byType(Text));
+      expect(bar, findsOneWidget);
+      final p = tester.renderObject<RenderParagraph>(bar);
+      expect(p.text.toPlainText(), contains('TO PASS ${long.toUpperCase()}'));
+      expect(p.maxLines, isNull);
+      expect(p.overflow, TextOverflow.clip);
+      expect(p.didExceedMaxLines, isFalse);
+      expect(p.size.height, greaterThan(p.text.style!.fontSize! * 1.8));
+    });
+
     for (final dark in [false, true]) {
       testWidgets('fits at 1.5x text, ${dark ? 'dark' : 'light'}',
           (tester) async {

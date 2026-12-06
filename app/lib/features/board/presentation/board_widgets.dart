@@ -433,10 +433,9 @@ class YouBar extends StatelessWidget {
         color: t.highlighter,
         border: Border(top: BorderSide(color: t.rule, width: 0.5)),
       ),
+      // The whole line, however long the name in it (R9-3): the bar grows.
       child: Text(
         line,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: Theme.of(context)
             .textTheme
             .labelMedium

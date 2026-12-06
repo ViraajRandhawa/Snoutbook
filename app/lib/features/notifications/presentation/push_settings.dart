@@ -103,8 +103,9 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
   }
 }
 
-/// Asks once, on Dogs near you, whether to turn notifications on. Nothing
-/// is asked of the phone until the person says yes here.
+/// Asks once, on Dogs near you, whether to turn notifications on. On iOS
+/// nothing is asked of the phone until the person says yes here (Android 12
+/// and older allow push without asking, so the all-on default applies there).
 class PushOptInCard extends ConsumerStatefulWidget {
   const PushOptInCard({super.key});
 

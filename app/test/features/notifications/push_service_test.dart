@@ -19,12 +19,14 @@ class _Push implements PushRepository {
   final saved = <(String, String, bool)>[];
   final removed = <(String, String)>[];
   int deletes = 0;
+  int requests = 0;
 
   @override
   Future<bool> allowed() async => asked && permission;
 
   @override
   Future<bool> requestPermission() async {
+    requests++;
     asked = true;
     return permission;
   }
@@ -90,6 +92,23 @@ void main() {
     expect(fake.saved, isEmpty);
     // Nothing saved: still never chose, so still the default.
     expect(await push.kinds('u1'), kPushAll);
+  });
+
+  test('turning one kind off never asks the phone, even after a refusal',
+      () async {
+    // Never chose (all on), and the phone refused push long ago.
+    fake.permission = false;
+    fake.asked = true;
+    const next = (nearNew: false, nearSeen: true, dogScanned: true);
+    expect(await push.choose('u1', next), isTrue);
+    expect(await push.kinds('u1'), next);
+    expect(fake.requests, 0);
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
+    // Turning it back on does ask, and a refusal leaves it off.
+    expect(await push.choose('u1', kPushAll), isFalse);
+    expect(fake.requests, 1);
+    expect(await push.kinds('u1'), next);
   });
 
   // R9-5: every kind on by default, for new accounts and for anyone who never
@@ -215,6 +234,32 @@ void main() {
       ..._topics('nearSeen', 'tdr1v'),
     });
     expect(fake.saved, [('u1', 'tok-1', false)]);
+  });
+
+  testWidgets('Settings: a switch turned off stays off when push is refused',
+      (tester) async {
+    fake.permission = false;
+    fake.asked = true;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushRepositoryProvider.overrideWithValue(fake),
+        pushServiceProvider.overrideWithValue(push),
+        currentUserProvider.overrideWithValue(
+            const AppUser(uid: 'u1', displayName: 'Asha')),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: PushSettingsSection())),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('push-nearNew')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byKey(const Key('push-nearNew'))).value,
+        isFalse);
+    expect(await push.kinds('u1'),
+        (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(fake.requests, 0);
+    expect(find.textContaining('phone’s settings'), findsNothing);
   });
 
   testWidgets('the opt-in card asks once', (tester) async {

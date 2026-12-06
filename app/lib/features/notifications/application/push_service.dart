@@ -78,7 +78,16 @@ class PushService {
   Future<bool> choose(String uid, PushKinds next) async {
     final repo = _repo;
     if (repo == null) return false;
-    if (next.any && !await repo.allowed() && !await repo.requestPermission()) {
+    // Ask the phone only when a kind is being turned on: someone who never
+    // chose has all three on, and turning one off must save without a
+    // permission prompt (or with one refused long ago).
+    final prev = await kinds(uid);
+    final turningOn = (next.nearNew && !prev.nearNew) ||
+        (next.nearSeen && !prev.nearSeen) ||
+        (next.dogScanned && !prev.dogScanned);
+    if (turningOn &&
+        !await repo.allowed() &&
+        !await repo.requestPermission()) {
       return false;
     }
     final p = await SharedPreferences.getInstance();
