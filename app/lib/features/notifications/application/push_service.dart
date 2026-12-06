@@ -73,19 +73,19 @@ class PushService {
   Future<void> markAsked(String uid) async =>
       (await SharedPreferences.getInstance()).setBool(_askedKey(uid), true);
 
-  /// Saves [next] and applies it. False, and nothing saved, when a kind was
-  /// turned on and the phone refused permission.
-  Future<bool> choose(String uid, PushKinds next) async {
+  /// Saves [next] and applies it. The phone is asked for permission only
+  /// when a kind is being turned on, or for the opt-in card's `Turn on`
+  /// ([optIn]): someone who never chose already has every kind on, and
+  /// turning one off must save without a prompt (or after one refused long
+  /// ago). False, and nothing saved, when the phone refused.
+  Future<bool> choose(String uid, PushKinds next, {bool optIn = false}) async {
     final repo = _repo;
     if (repo == null) return false;
-    // Ask the phone only when a kind is being turned on: someone who never
-    // chose has all three on, and turning one off must save without a
-    // permission prompt (or with one refused long ago).
     final prev = await kinds(uid);
     final turningOn = (next.nearNew && !prev.nearNew) ||
         (next.nearSeen && !prev.nearSeen) ||
         (next.dogScanned && !prev.dogScanned);
-    if (turningOn &&
+    if ((turningOn || (optIn && next.any)) &&
         !await repo.allowed() &&
         !await repo.requestPermission()) {
       return false;
@@ -97,6 +97,24 @@ class PushService {
     await p.setBool(_askedKey(uid), true);
     // Offline, a Firestore write only finishes when the server has it: the
     // choice is saved, so don't hold the switch for that.
+    await sync(uid).timeout(_patience, onTimeout: () {});
+    return true;
+  }
+
+  /// Whether the phone lets Snoutbook notify now; false with no push.
+  Future<bool> allowed() async => await _repo?.allowed() ?? false;
+
+  /// Settings' "Allow notifications". Shows the phone's prompt while it can
+  /// still ask: true when allowed after it (and push is brought in step for
+  /// [uid]), false when refused. Null when the phone won't ask again: only
+  /// its own settings can turn notifications on now.
+  Future<bool?> allow(String uid) async {
+    final repo = _repo;
+    if (repo == null) return false;
+    if (!await repo.allowed()) {
+      if (!await repo.canAsk()) return null;
+      if (!await repo.requestPermission()) return false;
+    }
     await sync(uid).timeout(_patience, onTimeout: () {});
     return true;
   }
@@ -220,6 +238,12 @@ final pushServiceProvider = Provider<PushService>((ref) {
 final pushKindsProvider =
     FutureProvider.autoDispose.family<PushKinds, String>((ref, uid) {
   return ref.watch(pushServiceProvider).kinds(uid);
+});
+
+/// Whether the phone lets Snoutbook notify. Settings shows "Allow
+/// notifications" while this is false.
+final pushAllowedProvider = FutureProvider.autoDispose<bool>((ref) {
+  return ref.watch(pushServiceProvider).allowed();
 });
 
 /// True once the opt-in card is answered, or when push isn't available.

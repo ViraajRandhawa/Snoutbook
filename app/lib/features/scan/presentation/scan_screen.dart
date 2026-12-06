@@ -9,6 +9,7 @@ import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/snout_camera.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/location/scan_place.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../shell/application/tab_reset.dart';
@@ -118,7 +119,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final route = CupertinoPageRoute<void>(
       settings: const RouteSettings(name: 'scan-result'),
       builder: (context) => Consumer(
-        builder: (context, ref, _) => Scaffold(
+        builder: (context, ref, _) => NotebookPaper(child: Scaffold(
           // Back chevron only: the page under it titles itself ("Which dog?").
           appBar: AppBar(),
           body: SafeArea(
@@ -137,7 +138,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               onChoosePlace: _choosePlace,
             ),
           ),
-        ),
+        )),
       ),
     );
     _result = route;

@@ -1,8 +1,10 @@
+import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/toggle_row.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/push_service.dart';
@@ -11,8 +13,17 @@ import '../application/push_service.dart';
 const kPushRefused =
     'Notifications are off for Snoutbook in your phone’s settings.';
 
+/// Opens the phone's notification settings for Snoutbook (a provider so
+/// tests can see it called).
+final openNotificationSettingsProvider = Provider<Future<void> Function()>(
+  (ref) => () => AppSettings.openAppSettings(type: AppSettingsType.notification),
+);
+
 /// Settings: one switch for each kind of notification (round 7). The labels
-/// say what each one is; no state line under them (R9-5).
+/// say what each one is; no state line under them (R9-5). While the phone
+/// hasn't allowed notifications, one pencil "Allow notifications" button sits
+/// above the switches: the phone's prompt, or its settings once it won't ask
+/// again (General, 2026-12-06). It goes once they're allowed.
 class PushSettingsSection extends ConsumerStatefulWidget {
   const PushSettingsSection({super.key});
 
@@ -23,24 +34,52 @@ class PushSettingsSection extends ConsumerStatefulWidget {
 
 class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
   bool _busy = false;
-  bool _refused = false;
+  bool _allowing = false;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Back from the phone's settings: maybe allowed now.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      ref.invalidate(pushAllowedProvider);
+      ref.invalidate(pushSyncProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   Future<void> _set(String uid, PushKinds next) async {
     setState(() => _busy = true);
-    var ok = false;
     try {
-      ok = await ref.read(pushServiceProvider).choose(uid, next);
+      await ref.read(pushServiceProvider).choose(uid, next);
     } on Object {
-      ok = false;
+      // The switch shows what was saved.
     }
     ref.invalidate(pushKindsProvider(uid));
     ref.invalidate(pushAskedProvider(uid));
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _refused = !ok && next.any;
-      });
+    ref.invalidate(pushAllowedProvider);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _allow(String uid) async {
+    setState(() => _allowing = true);
+    bool? ok;
+    try {
+      ok = await ref.read(pushServiceProvider).allow(uid);
+    } on Object {
+      ok = false;
     }
+    if (!mounted) return;
+    if (ok == null) await ref.read(openNotificationSettingsProvider)();
+    if (!mounted) return;
+    ref.invalidate(pushAllowedProvider);
+    setState(() => _allowing = false);
   }
 
   @override
@@ -52,9 +91,19 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     final k = kinds.value ?? kPushOff;
     final busy = _busy || kinds.isLoading;
     final canChange = push.available;
+    final allowed = canChange ? ref.watch(pushAllowedProvider).value : true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (allowed == false) ...[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _AllowButton(
+              onPressed: _allowing ? null : () => _allow(uid),
+            ),
+          ),
+          const SizedBox(height: AppSpace.m),
+        ],
         ToggleRow(
           switchKey: const Key('push-nearNew'),
           label: 'New dogs near you',
@@ -87,18 +136,34 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: k.nearNew, nearSeen: k.nearSeen, dogScanned: v))
               : null,
         ),
-        if (_refused) ...[
-          const SizedBox(height: AppSpace.s),
-          Text(
-            kPushRefused,
-            key: const Key('push-refused'),
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: context.snout.inkMuted),
-          ),
-        ],
       ],
+    );
+  }
+}
+
+/// "Allow notifications", drawn in pencil like the rest of the notebook.
+class _AllowButton extends StatelessWidget {
+  const _AllowButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return PencilBorder(
+      seed: 'push-allow',
+      color: t.ink,
+      child: TextButton(
+        key: const Key('push-allow'),
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: t.ink,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: const StadiumBorder(),
+        ),
+        child: const Text('Allow notifications'),
+      ),
     );
   }
 }
@@ -122,7 +187,7 @@ class _PushOptInCardState extends ConsumerState<PushOptInCard> {
     var ok = true;
     try {
       if (yes) {
-        ok = await push.choose(uid, kPushAll);
+        ok = await push.choose(uid, kPushAll, optIn: true);
       }
       await push.markAsked(uid);
     } on Object {

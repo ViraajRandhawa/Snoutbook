@@ -19,6 +19,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/segmented_control.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
@@ -107,7 +108,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     ref.read(registerWizardProvider.notifier).setShots(shots);
     await _nav.push(CupertinoPageRoute<void>(
       settings: const RouteSettings(name: 'add-dog-details'),
-      builder: (_) => RegisterDetailsScreen(onAdded: _celebrate),
+      builder: (_) =>
+          NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
     ));
     if (mounted) setState(() => _epoch++);
   }
