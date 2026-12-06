@@ -13,6 +13,7 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../../dog_profile/presentation/remove_dog.dart';
@@ -92,6 +93,7 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
           if (list.isEmpty && removed.isEmpty) {
             return [
               message(NotebookMessage(
+                paw: true,
                 title: 'No dogs yet',
                 subtitle: 'Dogs you register will show up here.',
                 action: FilledButton.icon(
@@ -195,61 +197,76 @@ class _DogRow extends ConsumerWidget {
         child: Text('Archive',
             style: theme.textTheme.labelLarge?.copyWith(color: t.paper)),
       ),
-      child: InkWell(
-        onTap: () => context.push('/dog/${dog.id}'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: t.rule)),
+      // A card with its own pencil edge, seeded by the dog's id (R9-10).
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: CustomPaint(
+          foregroundPainter: PencilPainter(
+            seed: 'card-${dog.id}',
+            color: t.ink,
+            shape: PencilShape.rect,
+            radius: 12,
+            width: 1.5,
+            amp: 1,
           ),
-          child: Row(
-            children: [
-              _MountedPhoto(dog: dog, leanLeft: index.isEven),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Material(
+            color: t.raised,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push('/dog/${dog.id}'),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   children: [
-                    Text(dog.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.headlineSmall
-                            ?.copyWith(fontSize: 24)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        IdTag(dog.id),
-                        if (facts.isNotEmpty)
-                          Text(facts,
-                              style: theme.textTheme.labelSmall
-                                  ?.copyWith(color: t.inkMuted)),
-                      ],
-                    ),
-                    if (area.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Row(
+                    _MountedPhoto(dog: dog, leanLeft: index.isEven),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(PhosphorIcons.mapPin(),
-                              size: 14, color: t.inkMuted),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(area,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium
-                                    ?.copyWith(color: t.inkMuted)),
+                          // The whole name, wrapped if long: never cut off.
+                          Text(dog.name,
+                              style: theme.textTheme.headlineSmall
+                                  ?.copyWith(fontSize: 24)),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              IdTag(dog.id),
+                              if (facts.isNotEmpty)
+                                Text(facts,
+                                    style: theme.textTheme.labelSmall
+                                        ?.copyWith(color: t.inkMuted)),
+                            ],
                           ),
+                          if (area.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(PhosphorIcons.mapPin(),
+                                    size: 14, color: t.inkMuted),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(area,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(color: t.inkMuted)),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
-                    ],
+                    ),
+                    OwnerDogMenu(dog: dog, showEdit: true),
                   ],
                 ),
               ),
-              OwnerDogMenu(dog: dog, showEdit: true),
-            ],
+            ),
           ),
         ),
       ),
@@ -278,13 +295,22 @@ class _MountedPhoto extends StatelessWidget {
         children: [
           Transform.rotate(
             angle: lean,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: t.mount,
-                border: Border.all(color: t.rule),
+            // The mount's edge is one light pencil pass (R9-10).
+            child: CustomPaint(
+              foregroundPainter: PencilPainter(
+                seed: 'frame-${dog.id}',
+                color: t.inkMuted,
+                shape: PencilShape.rect,
+                radius: 2,
+                width: 1.2,
+                passes: 1,
+                amp: 0.6,
               ),
-              child: DogPhoto(dog: dog, size: 64, borderRadius: 0),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                color: t.mount,
+                child: DogPhoto(dog: dog, size: 64, borderRadius: 0),
+              ),
             ),
           ),
           Positioned(
@@ -365,8 +391,6 @@ class _RemovedRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(dog.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium
                         ?.copyWith(color: t.inkMuted)),
                 Text(when,
