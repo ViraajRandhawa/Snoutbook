@@ -81,9 +81,11 @@ class PhotoPageCues extends StatelessWidget {
                 key: Key('photo-dot-$i'),
                 behavior: HitTestBehavior.opaque,
                 onTap: i == page ? null : () => onSelect(i),
+                // 19 pt above and below the 6 pt dot: a 44 pt tall target
+                // (HIG), with no visual change.
                 child: Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 3, vertical: 19),
                   child: AnimatedContainer(
                     duration: duration,
                     curve: Curves.easeOutCubic,
