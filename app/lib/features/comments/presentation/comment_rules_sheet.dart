@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 
 /// Contact for problems with comments: the support address, as in the Terms of
 /// Service and the App Store listing (App Store guideline 1.2 asks for
@@ -70,13 +71,30 @@ class CommentRulesSheet extends StatelessWidget {
             children: [
               Text('Comment rules', style: text.headlineMedium),
               const SizedBox(height: AppSpace.m),
-              for (final rule in rules)
+              for (final (i, rule) in rules.indexed)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpace.s),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('•  ', style: body),
+                      // A small highlighter dot in a pencil ring (R9-10).
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, right: 10),
+                        child: SizedBox.square(
+                          key: Key('rule-bullet-$i'),
+                          dimension: 12,
+                          child: CustomPaint(
+                            painter: PencilPainter(
+                              seed: 'comment-rule-$i',
+                              color: context.snout.ink,
+                              width: 1.2,
+                              passes: 1,
+                              wobble: 0.08,
+                              fill: context.snout.highlighter,
+                            ),
+                          ),
+                        ),
+                      ),
                       Expanded(child: Text(rule, style: body)),
                     ],
                   ),
