@@ -18,6 +18,7 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
