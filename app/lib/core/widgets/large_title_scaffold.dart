@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../motion/haptics.dart';
 import '../theme/snout_tokens.dart';
+import 'notebook/pencil.dart';
 
 /// A screen with an iOS large title (round 8 spec G6): the title sits in the
 /// content in Instrument Serif 34 and collapses into a centred serif 20 title in
@@ -53,7 +54,18 @@ class LargeTitleScaffold extends StatelessWidget {
         MediaQuery.withClampedTextScaling(
           maxScaleFactor: 2,
           child: CupertinoSliverNavigationBar(
-            largeTitle: Text(title, key: titleKey),
+            // Underlined in one pencil pass (R9-10), the same line every
+            // time for one title.
+            largeTitle: CustomPaint(
+              foregroundPainter: PencilRulePainter(
+                seed: 'title-$title',
+                color: t.ink,
+                width: 1.5,
+                amp: 1.2,
+                passes: 1,
+              ),
+              child: Text(title, key: titleKey),
+            ),
             leading: leading,
             trailing: trailing,
             // Clear over the grid until content scrolls under it, then
