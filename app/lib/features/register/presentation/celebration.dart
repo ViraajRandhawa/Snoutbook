@@ -12,6 +12,7 @@ import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/key_photo_framer.dart' show FramedPhoto;
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
@@ -218,10 +219,8 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         ? const Score()
         : ref.watch(myScoreProvider(user.uid)).value ?? const Score();
     final page = Scaffold(
-      backgroundColor: t.paper,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        backgroundColor: t.paper,
         actions: [
           TextButton(
             key: const Key('celebration-done'),
@@ -293,8 +292,9 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         ],
       ),
     );
-    if (!_reduced) return page;
-    return FadeTransition(opacity: _fade, child: page);
+    final paper = NotebookPaper(child: page);
+    if (!_reduced) return paper;
+    return FadeTransition(opacity: _fade, child: paper);
   }
 
   Widget _photo(SnoutTokens t) {

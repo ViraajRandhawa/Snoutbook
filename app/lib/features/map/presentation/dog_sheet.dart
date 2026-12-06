@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart';
 
 /// A dog's profile in a sheet over the map (Vortex, build 481): it peeks with
@@ -121,9 +122,9 @@ class _DogSheetState extends State<DogSheet> {
                 minHeight: 0,
                 maxHeight: math.max(c.maxHeight,
                     _minContent + (widget.action == null ? 0 : _actionRow)),
-                child: DecoratedBox(
+                child: NotebookPaper(
+                  child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: t.paper,
                     border: Border(top: BorderSide(color: t.rule)),
                   ),
                   child: Column(
@@ -150,6 +151,7 @@ class _DogSheetState extends State<DogSheet> {
                     ],
                   ),
                 ),
+              ),
               ),
             ),
           ),
