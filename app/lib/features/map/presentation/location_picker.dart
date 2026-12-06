@@ -11,6 +11,7 @@ import '../../../core/location/place_trust.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../data/map/map_pin.dart';
 import '../data/area_geocoder.dart';
 import '../data/map_location.dart';
@@ -209,44 +210,50 @@ class LocationRow extends StatelessWidget {
       button: true,
       label: hasPlace ? 'Where ${_nameOr(dogName)} $verb: $words' : words,
       excludeSemantics: true,
-      child: Material(
-        color: t.raised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: t.rule),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('location-row'),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                PlaceSnapshot(cell: cell, size: 64),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        words,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: hasPlace ? t.ink : t.inkMuted,
+      // A pencil outline on the grid paper (R9-10), no fill of its own.
+      child: PencilBorder(
+        seed: 'location-row',
+        shape: PencilShape.rect,
+        radius: 14,
+        width: 1.4,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('location-row'),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  PlaceSnapshot(cell: cell, size: 64),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          words,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: hasPlace ? t.ink : t.inkMuted,
+                          ),
                         ),
-                      ),
-                      if (hasPlace && source != null) ...[
-                        const SizedBox(height: 6),
-                        TrustChip(source!),
+                        if (hasPlace && source != null) ...[
+                          const SizedBox(height: 6),
+                          TrustChip(source!),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                Icon(PhosphorIcons.caretRight(), size: 16, color: t.inkMuted),
-              ],
+                  Icon(PhosphorIcons.caretRight(), size: 16, color: t.inkMuted),
+                ],
+              ),
             ),
           ),
         ),
@@ -267,20 +274,32 @@ class PlaceSnapshot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(9),
-      child: SizedBox.square(
-        dimension: size,
-        child: CustomPaint(
-          key: const Key('place-snapshot'),
-          painter: _SnapshotPainter(
-            cell: cell,
-            land: Color.alphaBlend(t.rule.withValues(alpha: 0.35), t.paper),
-            road: t.raised,
-            circle: t.highlighter,
-            pin: t.ink,
-            halo: t.paper,
-            muted: t.inkMuted,
+    // Outlined in pencil (R9-10): drawn over the thumbnail's edge, so the
+    // streets inside are untouched.
+    return CustomPaint(
+      foregroundPainter: PencilPainter(
+        seed: 'place-snapshot-${cell ?? ''}',
+        color: t.inkMuted,
+        shape: PencilShape.rect,
+        radius: 9,
+        width: 1.2,
+        passes: 1,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: SizedBox.square(
+          dimension: size,
+          child: CustomPaint(
+            key: const Key('place-snapshot'),
+            painter: _SnapshotPainter(
+              cell: cell,
+              land: Color.alphaBlend(t.rule.withValues(alpha: 0.35), t.paper),
+              road: t.raised,
+              circle: t.highlighter,
+              pin: t.ink,
+              halo: t.paper,
+              muted: t.inkMuted,
+            ),
           ),
         ),
       ),
