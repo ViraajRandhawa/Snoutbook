@@ -20,6 +20,7 @@ import '../../features/settings/presentation/about_page.dart';
 import '../../features/settings/presentation/delete_account_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
+import '../widgets/notebook/notebook_paper.dart';
 
 /// The app router. Auth-gating lives here as a single redirect on auth state —
 /// no per-screen checks (frontend.md navigation). The router is rebuilt when the
@@ -178,7 +179,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           key: state.pageKey,
           name: kAddDogRouteName,
           fullscreenDialog: true,
-          child: const RegisterScreen(),
+          // A CupertinoPage skips the theme's page transition, so it brings
+          // its own grid paper (R9-1).
+          child: const NotebookPaper(child: RegisterScreen()),
         ),
       ),
       GoRoute(

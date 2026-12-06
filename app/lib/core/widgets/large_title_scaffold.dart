@@ -56,7 +56,9 @@ class LargeTitleScaffold extends StatelessWidget {
             largeTitle: Text(title, key: titleKey),
             leading: leading,
             trailing: trailing,
-            backgroundColor: t.paper,
+            // Clear over the grid until content scrolls under it, then
+            // frosted paper (iOS 15+ bars, R9-1).
+            backgroundColor: t.paper.withValues(alpha: 0.92),
             border: Border(bottom: BorderSide(color: t.rule, width: 0.5)),
             // Several tabs each hold a bar; no shared hero between them.
             transitionBetweenRoutes: false,
@@ -73,8 +75,8 @@ class LargeTitleScaffold extends StatelessWidget {
         ...slivers,
       ],
     );
+    // Transparent (the theme's): the page's grid paper shows (R9-1).
     return Scaffold(
-      backgroundColor: t.paper,
       body: bottom == null
           ? scroll
           : Stack(
