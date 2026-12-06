@@ -232,7 +232,11 @@ class SpringSheetState extends State<SpringSheet>
             onVerticalDragUpdate: (d) => _dragBy(d.primaryDelta ?? 0),
             onVerticalDragEnd: (d) => _release(d.primaryVelocity ?? 0),
             onVerticalDragCancel: () => _release(0),
-            child: NotebookPaper(radius: sheetRadius, child: body),
+            child: NotebookPaper(
+              radius: sheetRadius,
+              // Rows' ink and tile colours paint on this, above the paper.
+              child: Material(type: MaterialType.transparency, child: body),
+            ),
           ),
         ),
       ),

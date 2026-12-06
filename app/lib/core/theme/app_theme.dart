@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../widgets/notebook/notebook_paper.dart';
 import 'notebook_type.dart';
@@ -109,6 +110,11 @@ ThemeData _buildTheme(SnoutTokens t) {
             : Colors.transparent,
       ),
       surfaceTintColor: Colors.transparent,
+      // A clear bar can't tell the status bar which icons show on the
+      // paper, so say it: dark icons by day, light by night.
+      systemOverlayStyle: t.brightness == Brightness.light
+          ? SystemUiOverlayStyle.dark
+          : SystemUiOverlayStyle.light,
       foregroundColor: t.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
