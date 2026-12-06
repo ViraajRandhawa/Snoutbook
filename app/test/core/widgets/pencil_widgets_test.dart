@@ -51,6 +51,8 @@ Future<void> _pump(
 }
 
 void main() {
+  // The theme loads its fonts through the binding, even outside a widget test.
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('contrast (R9-10)', () {
     for (final t in [SnoutTokens.light, SnoutTokens.dark]) {
       test('${t.brightness.name}: selected chip text is light on the ink', () {

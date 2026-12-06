@@ -243,7 +243,11 @@ class SpringSheetState extends State<SpringSheet>
             // sheet, so only the top and the sides show.
             child: CustomPaint(
               foregroundPainter: _SheetEdgePainter(context.snout.ink),
-              child: NotebookPaper(radius: sheetRadius, child: body),
+              child: NotebookPaper(
+                radius: sheetRadius,
+                // Rows' ink and tile colours paint on this, above the paper.
+                child: Material(type: MaterialType.transparency, child: body),
+              ),
             ),
           ),
         ),
