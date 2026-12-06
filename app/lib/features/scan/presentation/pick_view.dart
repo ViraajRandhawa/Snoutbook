@@ -713,8 +713,18 @@ class _PickTileState extends State<_PickTile> {
       ),
     );
     if (widget.dashed) {
+      // A dashed pencil loop (R9-10, handdrawn.html "Scan: pick").
       tile = CustomPaint(
-        foregroundPainter: _DashedOutline(color: t.inkMuted),
+        foregroundPainter: PencilPainter(
+          seed: 'pick-new',
+          color: t.inkMuted,
+          shape: PencilShape.rect,
+          radius: AppRadius.card,
+          width: 1.5,
+          passes: 1,
+          amp: 1,
+          dash: const (6.0, 5.0),
+        ),
         child: tile,
       );
     }
@@ -752,26 +762,38 @@ class _DogFace extends StatelessWidget {
       children: [
         TapedPhoto(
           padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
-          photo: AspectRatio(
-            aspectRatio: 1,
-            child: LayoutBuilder(
-              builder: (context, box) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  DogPhoto(dog: dog, size: box.maxWidth, borderRadius: 0),
-                  if (saving)
-                    ColoredBox(
-                      color: t.paper.withValues(alpha: 0.6),
-                      child: const Center(
-                        child: SizedBox.square(
-                          dimension: 28,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
+          // One light pencil pass frames the photo (R9-10).
+          photo: CustomPaint(
+            foregroundPainter: PencilPainter(
+              seed: 'pick-${dog.id}',
+              color: t.inkMuted,
+              shape: PencilShape.rect,
+              radius: 0,
+              width: 1.2,
+              passes: 1,
+              amp: 0.7,
+            ),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: LayoutBuilder(
+                builder: (context, box) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DogPhoto(dog: dog, size: box.maxWidth, borderRadius: 0),
+                    if (saving)
+                      ColoredBox(
+                        color: t.paper.withValues(alpha: 0.6),
+                        child: const Center(
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+          ),
           ),
         ),
         Padding(
@@ -780,10 +802,9 @@ class _DogFace extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // The whole name, wrapped if long.
               Text(
                 dog.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: text.headlineSmall
                     ?.copyWith(fontSize: 22, height: 26 / 22),
               ),
@@ -814,7 +835,13 @@ class _NewDogFace extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(PhosphorIcons.plus(), size: 32, color: t.ink),
+            PencilGlyphIcon(
+              PencilGlyph.plus,
+              size: 30,
+              seed: 'pick-new',
+              color: t.ink,
+              width: 2,
+            ),
             const SizedBox(height: AppSpace.xs),
             Text(
               'New dog',
@@ -831,34 +858,6 @@ class _NewDogFace extends StatelessWidget {
   }
 }
 
-/// A 1 pt dashed outline in the card's corner radius.
-class _DashedOutline extends CustomPainter {
-  const _DashedOutline({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final outline = Path()
-      ..addRRect(RRect.fromRectAndRadius(
-        Offset.zero & size,
-        const Radius.circular(AppRadius.card),
-      ).deflate(0.5));
-    const dash = 6.0, gap = 4.0;
-    for (final metric in outline.computeMetrics()) {
-      for (var d = 0.0; d < metric.length; d += dash + gap) {
-        canvas.drawPath(metric.extractPath(d, d + dash), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedOutline old) => old.color != color;
-}
 
 /// The reveal's photo grows into place from 0.92 on the hero spring (spec
 /// 3.2); under Reduce Motion it only fades in.

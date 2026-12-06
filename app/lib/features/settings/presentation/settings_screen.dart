@@ -54,6 +54,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             // G4: a changed policy is this row, not a banner over the app.
             if (policy) const PolicyNoticeCard(),
             InsetGroup(
+              seed: 'account',
               children: [
                 if (_editingName && user != null)
                   Padding(
@@ -86,6 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [TrainingChoiceSwitch()],
               ),
               const InsetGroup(
+                seed: 'sightings',
                 padRows: true,
                 children: [SightingsReviewRow()],
               ),
@@ -125,6 +127,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             if (user != null)
               InsetGroup(
+                seed: 'delete',
                 children: [
                   InsetRow(
                     key: const Key('settings-delete'),
@@ -136,6 +139,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             InsetGroup(
+              seed: 'sign-out',
               children: [
                 InsetRow(
                   key: const Key('settings-sign-out'),

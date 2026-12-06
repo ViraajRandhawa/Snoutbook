@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../dogs/dog_repository.dart' show firestoreProvider;
 
@@ -63,8 +64,32 @@ class FirebasePushRepository implements PushRepository {
       s.authorizationStatus == AuthorizationStatus.authorized ||
       s.authorizationStatus == AuthorizationStatus.provisional;
 
+  /// Set once Snoutbook has shown Android's prompt on this install.
+  static const androidAskedKey = 'push.androidAsked';
+
+  /// Whether the phone's prompt can still show, from FCM's [status]. iOS
+  /// says notDetermined until the first answer. Android 13+ says denied
+  /// before the first ask as well as after a refusal, so there the prompt
+  /// shows while this install has not asked yet ([askedHere]); after that,
+  /// only the phone's settings can turn notifications on (sb15, #74).
+  @visibleForTesting
+  static bool canAskFrom(
+    AuthorizationStatus status, {
+    required bool android,
+    required bool askedHere,
+  }) {
+    if (status == AuthorizationStatus.notDetermined) return true;
+    return android && status == AuthorizationStatus.denied && !askedHere;
+  }
+
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
   @override
   Future<bool> requestPermission() async {
+    if (_android) {
+      await (await SharedPreferences.getInstance())
+          .setBool(androidAskedKey, true);
+    }
     final settings = await _messaging.requestPermission();
     // iOS shows nothing while the app is open unless told to.
     await _messaging.setForegroundNotificationPresentationOptions(
@@ -77,9 +102,14 @@ class FirebasePushRepository implements PushRepository {
       _granted(await _messaging.getNotificationSettings());
 
   @override
-  Future<bool> canAsk() async =>
-      (await _messaging.getNotificationSettings()).authorizationStatus ==
-      AuthorizationStatus.notDetermined;
+  Future<bool> canAsk() async {
+    final status =
+        (await _messaging.getNotificationSettings()).authorizationStatus;
+    final askedHere = _android &&
+        ((await SharedPreferences.getInstance()).getBool(androidAskedKey) ??
+            false);
+    return canAskFrom(status, android: _android, askedHere: askedHere);
+  }
 
   @override
   Future<String?> token() async {

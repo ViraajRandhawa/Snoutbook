@@ -117,6 +117,21 @@ void main() {
     }
   });
 
+  test('a seeded circle is drawn by hand: 96-104 m, closed, its own', () {
+    const lat = 12.9719, lon = 77.6412;
+    final ring = circleRing(lat, lon, seed: 'dog-1');
+    expect(ring, hasLength(65));
+    expect(ring.first, ring.last);
+    final d = [for (final p in ring) metres(lat, lon, p[1], p[0])];
+    for (final m in d) {
+      expect(m, inInclusiveRange(95, 105));
+    }
+    // It wobbles, the same way every time, and differently per dog.
+    expect(d.reduce(math.max) - d.reduce(math.min), greaterThan(2));
+    expect(circleRing(lat, lon, seed: 'dog-1'), ring);
+    expect(circleRing(lat, lon, seed: 'dog-2'), isNot(ring));
+  });
+
   test('older pins are read; today\'s are geohash-8 for both kinds', () {
     for (final k in DogKind.values) {
       expect(k.pinPrecision, 8);

@@ -18,6 +18,7 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
@@ -311,6 +312,7 @@ class _DogRevealView extends StatelessWidget {
                           baseline: TextBaseline.alphabetic,
                           child: HighlighterSwipe(
                             active: beat.highlight,
+                            seed: 'match-${dog.id}',
                             child: Text('${dog.name}.', style: big),
                           ),
                         ),
@@ -983,7 +985,12 @@ class _CandidateRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(PhosphorIcons.caretRight(), color: t.inkMuted),
+            PencilGlyphIcon(
+              PencilGlyph.chevron,
+              size: 18,
+              seed: 'result-row',
+              color: t.inkMuted,
+            ),
           ],
         ),
       ),

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../widgets/notebook/notebook_paper.dart';
+import '../widgets/notebook/pencil.dart';
+import '../widgets/notebook/pencil_input_border.dart';
 import 'notebook_type.dart';
 import 'snout_tokens.dart';
 
@@ -71,6 +73,18 @@ ThemeData _buildTheme(SnoutTokens t) {
 
   final text = notebookTextTheme(t);
 
+  // R9-10 (notes/r9-mockups/handdrawn.html): buttons, chips and fields are
+  // drawn in pencil, here once so every screen gets them unchanged.
+  BorderSide pencilSide(Set<WidgetState> states, {double width = 1.5}) =>
+      BorderSide(
+        color: states.contains(WidgetState.disabled) ? t.rule : t.ink,
+        width: width,
+      );
+  PencilUnderlineInputBorder field(Color color, double width) =>
+      PencilUnderlineInputBorder(
+        borderSide: BorderSide(color: color, width: width),
+      );
+
   return base.copyWith(
     textTheme: text,
     // Transparent: the grid paper behind the app shows through (main.dart).
@@ -129,26 +143,27 @@ ThemeData _buildTheme(SnoutTokens t) {
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
     ),
+    // Primary: the clean highlighter fill (onHighlighter on it is 8.9:1)
+    // inside a pencil edge. Secondary: no box, only the pencil loop.
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: t.ink,
-        foregroundColor: t.onInk,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.button),
-        ),
+        backgroundColor: t.highlighter,
+        foregroundColor: t.onHighlighter,
+        shape: const PencilRRectBorder(radius: 12, seed: 'btn'),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
         textStyle: text.labelLarge,
-      ),
+      ).copyWith(side: WidgetStateProperty.resolveWith(pencilSide)),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: t.ink,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.button),
-        ),
-        side: BorderSide(color: t.rule, width: 1.5),
+        shape: const PencilRRectBorder(radius: 12, seed: 'btn-sec'),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
         textStyle: text.labelLarge,
+      ).copyWith(
+        side: WidgetStateProperty.resolveWith(
+          (states) => pencilSide(states, width: 1.6),
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -157,29 +172,39 @@ ThemeData _buildTheme(SnoutTokens t) {
         textStyle: text.labelLarge,
       ),
     ),
+    // Unselected: a muted pencil loop, no box. Selected: the ink fill with
+    // light text (Vortex, R9-10: readable on the ink) and a tick.
     chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.chip),
+      shape: const PencilRRectBorder(radius: 8, seed: 'chip'),
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? BorderSide(color: t.rule, width: 1.2)
+            : states.contains(WidgetState.selected)
+                ? BorderSide(color: t.ink, width: 1.5)
+                : BorderSide(color: t.inkMuted, width: 1.2),
       ),
-      side: BorderSide.none,
-      backgroundColor: t.raised,
+      color: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? t.ink : Colors.transparent,
+      ),
+      labelStyle: WidgetStateTextStyle.resolveWith(
+        (states) => (text.labelLarge ?? const TextStyle()).copyWith(
+          color: states.contains(WidgetState.selected) ? t.onInk : t.ink,
+        ),
+      ),
+      checkmarkColor: t.onInk,
+      showCheckmark: true,
     ),
+    // A line on the page, no box: two pencil passes under the text.
     inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: t.raised,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide(color: t.rule),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide(color: t.rule),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide(color: t.ink, width: 1.5),
-      ),
+      filled: false,
+      contentPadding: const EdgeInsets.fromLTRB(2, 14, 2, 12),
+      border: field(t.inkMuted, 1.4),
+      enabledBorder: field(t.inkMuted, 1.4),
+      focusedBorder: field(t.ink, 1.8),
+      errorBorder: field(t.tomatoInk, 1.6),
+      focusedErrorBorder: field(t.tomatoInk, 1.8),
+      disabledBorder: field(t.rule, 1.2),
       labelStyle: text.labelSmall?.copyWith(color: t.inkMuted),
       floatingLabelStyle: text.labelSmall?.copyWith(color: t.ink),
     ),

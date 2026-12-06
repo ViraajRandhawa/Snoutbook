@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/pencil.dart';
+import '../../../core/widgets/notebook/pencil_paw.dart';
 import '../../../core/widgets/toggle_row.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/push_service.dart';
@@ -218,42 +219,62 @@ class _PushOptInCardState extends ConsumerState<PushOptInCard> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppSpace.m, AppSpace.s, AppSpace.m, 0),
-      child: DecoratedBox(
+      // Raised paper in a pencil loop, a paw doodle by the question (R9-10,
+      // handdrawn.html "First run: the notifications ask").
+      child: CustomPaint(
         key: const Key('push-opt-in'),
-        decoration: BoxDecoration(
-          color: t.raised,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: t.ink, width: 1.5),
+        foregroundPainter: PencilPainter(
+          seed: 'push-ask',
+          color: t.ink,
+          shape: PencilShape.rect,
+          radius: 12,
+          width: 1.5,
+          amp: 1,
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpace.m, AppSpace.m, AppSpace.s, AppSpace.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Hear about dogs near you?', style: text.titleMedium),
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                'We’ll tell you when a dog is added or seen near you, and '
-                'when someone spots yours. Change it any time in Settings.',
-                style: text.bodyMedium?.copyWith(color: t.inkMuted),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    key: const Key('push-opt-in-no'),
-                    onPressed: _busy ? null : () => _answer(uid, yes: false),
-                    child: const Text('Not now'),
-                  ),
-                  FilledButton(
-                    key: const Key('push-opt-in-yes'),
-                    onPressed: _busy ? null : () => _answer(uid, yes: true),
-                    child: const Text('Turn on'),
-                  ),
-                ],
-              ),
-            ],
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.raised,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.m, AppSpace.m, AppSpace.s, AppSpace.s),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const PencilPaw(size: 32, seed: 'push-ask'),
+                    const SizedBox(width: AppSpace.s),
+                    Expanded(
+                      child: Text('Hear about dogs near you?',
+                          style: text.titleMedium),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'We’ll tell you when a dog is added or seen near you, and '
+                  'when someone spots yours. Change it any time in Settings.',
+                  style: text.bodyMedium?.copyWith(color: t.inkMuted),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      key: const Key('push-opt-in-no'),
+                      onPressed: _busy ? null : () => _answer(uid, yes: false),
+                      child: const Text('Not now'),
+                    ),
+                    FilledButton(
+                      key: const Key('push-opt-in-yes'),
+                      onPressed: _busy ? null : () => _answer(uid, yes: true),
+                      child: const Text('Turn on'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
