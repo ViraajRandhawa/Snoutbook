@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -203,7 +202,7 @@ typedef _OutlineKey = (
 
 /// The last outlines drawn, so a list scrolling past many rings builds each
 /// path once rather than on every paint.
-final _cache = LinkedHashMap<_OutlineKey, Path>();
+final _cache = <_OutlineKey, Path>{};
 const _cacheSize = 256;
 
 Path _cachedOutline(_OutlineKey key) {
