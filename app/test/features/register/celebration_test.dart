@@ -175,6 +175,10 @@ void main() {
 
   testWidgets('a 40-character name shows whole on the strip, its row grows',
       (tester) async {
+    // An iPhone's width, where it can't fit on one line.
+    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     const long = 'Sreenivasaraghavan Lakshminarayanan Iyer';
     expect(long.length, 40);
     final board = FakeBoardRepository(
