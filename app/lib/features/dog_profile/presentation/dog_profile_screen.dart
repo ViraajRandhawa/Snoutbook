@@ -39,7 +39,9 @@ import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../application/identity_line.dart';
+import '../application/swipe_hint.dart';
 import 'breed_knowledge_block.dart';
+import 'photo_pages.dart';
 import 'remove_dog.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
@@ -375,14 +377,79 @@ class _Gallery extends ConsumerStatefulWidget {
   ConsumerState<_Gallery> createState() => _GalleryState();
 }
 
-class _GalleryState extends ConsumerState<_Gallery> {
-  final _pages = PageController();
+class _GalleryState extends ConsumerState<_Gallery>
+    with SingleTickerProviderStateMixin {
+  /// Made for the gallery's width (the next print peeks at the edge) and
+  /// made again only when that width changes.
+  PageController? _pages;
   var _page = 0;
+
+  /// The pause before the one-time nudge, so the sheet has settled first.
+  /// A ticker, not a timer: it stops with the gallery.
+  late final _nudgeWait = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 700));
+  var _nudgeAsked = false;
+
+  /// The person swiped: no nudge, or none of what is left of it.
+  var _touched = false;
 
   @override
   void dispose() {
-    _pages.dispose();
+    _nudgeWait.dispose();
+    _pages?.dispose();
     super.dispose();
+  }
+
+  PageController _controllerFor(double fraction) {
+    final old = _pages;
+    if (old != null && (old.viewportFraction - fraction).abs() < 0.005) {
+      return old;
+    }
+    final next = PageController(viewportFraction: fraction, initialPage: _page);
+    _pages = next;
+    // The PageView lets go of the old one in this frame.
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    return next;
+  }
+
+  void _goTo(int i) {
+    final pages = _pages;
+    if (pages == null || !pages.hasClients) return;
+    _touched = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pages.jumpToPage(i);
+    } else {
+      pages.animateToPage(i,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic);
+    }
+  }
+
+  /// The one-time nudge (R9-6): the print slides a little towards the next
+  /// one and back, the first time a dog with two or more photos opens on
+  /// this install. Never with Reduce Motion, never once the person swiped.
+  Future<void> _nudge() async {
+    try {
+      await _nudgeWait.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (!mounted || _touched) return;
+    if (!await ref.read(swipeHintProvider).claim()) return;
+    final pages = _pages;
+    if (!mounted || _touched || pages == null || !pages.hasClients) return;
+    final base = pages.position.pixels;
+    final reach =
+        pages.position.viewportDimension * pages.viewportFraction * kNudgeReach;
+    await pages.animateTo(base + reach,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic);
+    if (!mounted || _touched || !pages.hasClients) return;
+    await pages.animateTo(base,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic);
   }
 
   Future<void> _addPhoto(ImageSource source) async {
@@ -438,7 +505,8 @@ class _GalleryState extends ConsumerState<_Gallery> {
         photoId: doc.id,
         photo: bytes,
         frame: frame));
-    if (saved && _pages.hasClients) _pages.jumpToPage(0);
+    final pages = _pages;
+    if (saved && pages != null && pages.hasClients) pages.jumpToPage(0);
   }
 
   Future<bool> _save(Future<void> Function() write) async {
@@ -477,6 +545,11 @@ class _GalleryState extends ConsumerState<_Gallery> {
     final keyAt = bodyPhotos.indexWhere((d) => d.id == dog.primaryPhotoId);
     if (keyAt > 0) bodyPhotos.insert(0, bodyPhotos.removeAt(keyAt));
     final page = bodyPhotos.isEmpty ? 0 : _page.clamp(0, bodyPhotos.length - 1);
+    final many = bodyPhotos.length > 1;
+    if (many && !_nudgeAsked && !MediaQuery.disableAnimationsOf(context)) {
+      _nudgeAsked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _nudge());
+    }
 
     Widget gallery;
     if (bodyPhotos.isEmpty) {
@@ -490,23 +563,40 @@ class _GalleryState extends ConsumerState<_Gallery> {
     } else {
       // Each photo at its own frame's shape (portrait or landscape), so the
       // profile shows exactly what was framed.
-      gallery = SizedBox(
-        height: 340,
-        child: PageView(
-          controller: _pages,
-          onPageChanged: (i) => setState(() => _page = i),
-          children: [
-            for (var i = 0; i < bodyPhotos.length; i++)
-              Center(
-                child: TapedPhoto(
-                  photo: _GalleryPhoto(
-                      doc: bodyPhotos[i],
-                      frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
-                ),
-              ),
-          ],
-        ),
-      );
+      // With more than one, each page is narrower than the screen so the
+      // next print peeks at the edge (R9-6); a tap on it goes there.
+      gallery = LayoutBuilder(builder: (context, box) {
+        final pages =
+            _controllerFor(photoPageFraction(box.maxWidth, bodyPhotos.length));
+        return SizedBox(
+          height: kGalleryHeight,
+          child: NotificationListener<ScrollStartNotification>(
+            onNotification: (n) {
+              if (n.dragDetails != null) _touched = true;
+              return false;
+            },
+            child: PageView(
+              key: const Key('dog-photos'),
+              controller: pages,
+              onPageChanged: (i) => setState(() => _page = i),
+              children: [
+                for (var i = 0; i < bodyPhotos.length; i++)
+                  Center(
+                    child: GestureDetector(
+                      onTap: i == page ? null : () => _goTo(i),
+                      child: TapedPhoto(
+                        padding: many ? kPeekPrintPadding : kPrintPadding,
+                        photo: _GalleryPhoto(
+                            doc: bodyPhotos[i],
+                            frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      });
     }
 
     // Only inline photos can be framed: the bytes are already here.
@@ -515,6 +605,8 @@ class _GalleryState extends ConsumerState<_Gallery> {
     return Column(
       children: [
         gallery,
+        if (many)
+          PhotoPageCues(count: bodyPhotos.length, page: page, onSelect: _goTo),
         if (isRegistrant) ...[
           const SizedBox(height: 4),
           Wrap(
