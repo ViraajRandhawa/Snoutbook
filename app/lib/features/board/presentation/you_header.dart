@@ -1,25 +1,34 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
-import '../../../core/motion/springs.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/pencil.dart';
+import '../../../core/widgets/notebook/tape.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/pack_board.dart';
 import '../../shell/presentation/name_edit.dart';
 import 'board_widgets.dart';
 
-/// The top of You (spec 3.7): your initial on a disc coloured by your rank,
-/// your name (tap to change it, `Done` saves), `PUP · 43 PTS` and a thin bar
-/// to the next level, `7 TO SNIFFER`.
+/// The top of You (R9-2, notes/r9-mockups/you.html): a taped card with your
+/// initial in a pencil ring, your whole name (tap to change it, `Done`
+/// saves), `PUP · 43 PTS`, then MET / ADDED / your place on the board.
 class YouHeader extends StatefulWidget {
-  const YouHeader({super.key, required this.user, required this.score, this.rank});
+  const YouHeader({
+    super.key,
+    required this.user,
+    required this.score,
+    this.rank,
+    this.rankLabel = 'THIS WEEK',
+  });
 
   final AppUser? user;
   final Score score;
 
   /// Your place on the board shown below, if you're on it.
   final int? rank;
+
+  /// The board's period, under [rank]: `THIS WEEK` or `ALL TIME`.
+  final String rankLabel;
 
   @override
   State<YouHeader> createState() => _YouHeaderState();
@@ -34,116 +43,194 @@ class _YouHeaderState extends State<YouHeader> {
     final text = Theme.of(context).textTheme;
     final points = widget.score.points;
     final level = levelFor(points);
-    final next = nextLevel(points);
-    final progress = next == null
-        ? 1.0
-        : (points - level.from) / (next.from - level.from);
-    final name = widget.user?.name;
+    final user = widget.user;
+    final name = user?.name;
     final rank = widget.rank;
+    final nameStyle = text.headlineSmall?.copyWith(fontSize: 30, height: 32 / 30);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InitialDisc(
-          name: name ?? '',
-          size: 56,
-          fill: rank == null ? null : placeColor(t, rank),
-        ),
-        const SizedBox(width: AppSpace.m),
-        Expanded(
-          child: Column(
+    final card = Container(
+      key: const Key('you-card'),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+      decoration: BoxDecoration(
+        color: t.raised,
+        border: Border.all(color: t.rule),
+        borderRadius: BorderRadius.circular(6),
+        boxShadow: [BoxShadow(color: t.rule, offset: const Offset(0, 1))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_editing && widget.user != null)
-                NameEditField(
-                  user: widget.user!,
-                  style: Theme.of(context).textTheme.titleLarge,
-                  onClose: () => setState(() => _editing = false),
-                )
-              else
-                Semantics(
-                  button: true,
-                  label: 'Your name, ${name ?? 'not set'}. Change',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    key: const Key('you-name'),
-                    onTap: widget.user == null
-                        ? null
-                        : () => setState(() => _editing = true),
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name ?? 'Add your name',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.headlineSmall,
+              _Avatar(name: name ?? '', seed: '${user?.uid ?? name}me'),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_editing && user != null)
+                      NameEditField(
+                        user: user,
+                        style: text.titleLarge,
+                        onClose: () => setState(() => _editing = false),
+                      )
+                    else
+                      Semantics(
+                        button: true,
+                        label: 'Your name, ${name ?? 'not set'}. Change',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          key: const Key('you-name'),
+                          onTap: user == null
+                              ? null
+                              : () => setState(() => _editing = true),
+                          // The whole name, wrapping; the pencil follows
+                          // its last word.
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text.rich(
+                              TextSpan(children: [
+                                TextSpan(text: name ?? 'Add your name'),
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Icon(PhosphorIcons.pencilSimple(),
+                                        size: 18, color: t.inkMuted),
+                                  ),
+                                ),
+                              ]),
+                              style: nameStyle,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Icon(PhosphorIcons.pencilSimple(),
-                            size: 16, color: t.inkMuted),
-                      ],
+                      ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${level.name.toUpperCase()} · $points PTS',
+                      key: const Key('you-level'),
+                      style: text.labelMedium?.copyWith(color: t.inkMuted),
                     ),
-                  ),
+                  ],
                 ),
-              const SizedBox(height: 4),
-              Text(
-                '${level.name.toUpperCase()} · $points PTS',
-                key: const Key('you-level'),
-                style: text.labelMedium?.copyWith(color: t.inkMuted),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(child: _LevelBar(progress: progress.clamp(0.0, 1.0))),
-                  const SizedBox(width: 8),
-                  Text(
-                    next == null
-                        ? 'TOP LEVEL'
-                        : '${next.from - points} TO ${next.name.toUpperCase()}',
-                    style: text.labelSmall?.copyWith(color: t.inkMuted),
-                  ),
-                ],
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 2,
+            child: CustomPaint(
+              painter: _RulePainter(color: t.rule, seed: 'you-stats'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Stat(key: const Key('you-met'), value: '${widget.score.met}', label: 'MET'),
+              _Stat(key: const Key('you-added'), value: '${widget.score.added}', label: 'ADDED'),
+              _Stat(
+                key: const Key('you-rank'),
+                value: rank == null ? '—' : '#$rank',
+                label: widget.rankLabel,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        const Positioned(
+          top: -10,
+          left: 22,
+          child: Tape(width: 74, height: 20),
         ),
       ],
     );
   }
 }
 
-/// The thin bar to the next level; it fills on the smooth spring.
-class _LevelBar extends StatelessWidget {
-  const _LevelBar({required this.progress});
+/// Your initial on a highlighter disc inside a pencil ring.
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.name, required this.seed});
 
-  final double progress;
+  final String name;
+  final String seed;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: progress),
-      duration: AppMotion.durationOf(context, AppSprings.smooth),
-      curve: AppMotion.curveOf(context, AppSprings.smooth),
-      builder: (context, v, _) => Container(
-        height: 6,
-        decoration: BoxDecoration(
-          color: t.rule,
-          borderRadius: BorderRadius.circular(3),
-        ),
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: v.clamp(0.0, 1.0),
-          child: Container(
-            decoration: BoxDecoration(
-              color: t.highlighter,
-              borderRadius: BorderRadius.circular(3),
+    return SizedBox.square(
+      dimension: 72,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: InitialDisc(name: name, size: 60, fill: t.highlighter),
             ),
           ),
-        ),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: PencilPainter(seed: seed, color: t.ink, width: 1.8),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({super.key, required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value,
+              textAlign: TextAlign.center,
+              style: text.headlineSmall?.copyWith(color: t.ink)),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: text.labelMedium?.copyWith(color: t.inkMuted)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A light pencil rule across the card, above the numbers.
+class _RulePainter extends CustomPainter {
+  const _RulePainter({required this.color, required this.seed});
+
+  final Color color;
+  final Object seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    canvas.drawPath(
+      Pencil.line(Offset(0, y), Offset(size.width, y), seed: seed, jitter: 0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 1.2
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RulePainter old) => old.color != color || old.seed != seed;
 }

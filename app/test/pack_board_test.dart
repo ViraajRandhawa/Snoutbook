@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
@@ -11,6 +12,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/board/application/area_dogs.dart';
+import 'package:pawid/features/board/presentation/rank_ladder.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
     show dogByIdProvider;
@@ -241,15 +243,21 @@ void main() {
       await _show(tester, _app(_board));
       expect(find.text('Viraaj'), findsWidgets);
       expect(find.text('TRACKER · 312 PTS'), findsOneWidget);
-      expect(find.text('88 TO RANGER'), findsOneWidget);
+      expect(find.text('88 PTS TO RANGER'), findsOneWidget);
     });
 
-    testWidgets('this week: the top three as dials, a crown on the first',
+    testWidgets('this week: the top three as dials, Top Dog on the first',
         (tester) async {
       await _show(tester, _app(_board));
       expect(_board.queries.first, (BoardPeriod.week, BoardMetric.points, _week));
       expect(find.byKey(const Key('board-dials')), findsOneWidget);
-      expect(find.byKey(const Key('dial-crown')), findsOneWidget);
+      expect(find.byKey(const Key('dial-top-dog')), findsOneWidget);
+      expect(find.text('TOP DOG'), findsOneWidget);
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is Semantics &&
+              (w.properties.label ?? '').startsWith('Number 1, Top Dog, Asha')),
+          findsOneWidget);
       expect(find.text('Asha'), findsOneWidget);
       expect(find.text('128 PTS'), findsOneWidget);
       expect(find.text('74 PTS'), findsOneWidget);
@@ -315,7 +323,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('128 PTS'), findsOneWidget);
-      expect(find.byKey(const Key('dial-crown')), findsOneWidget);
+      expect(find.byKey(const Key('dial-top-dog')), findsOneWidget);
       // Nothing left to animate: no spring, no count, no glow.
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.binding.hasScheduledFrame, isFalse);
@@ -348,6 +356,113 @@ void main() {
       await tester.pumpAndSettle();
       expect(names.saved, [('me', 'Vee')]);
       expect(find.byKey(const Key('name-edit-field')), findsNothing);
+    });
+
+    testWidgets('R9-2: the card says what you met, added and your place',
+        (tester) async {
+      await _show(tester, _app(_board));
+      Finder inStat(String key, String text) => find.descendant(
+          of: find.byKey(Key(key)), matching: find.text(text));
+      expect(find.byKey(const Key('you-card')), findsOneWidget);
+      expect(inStat('you-met', '23'), findsOneWidget);
+      expect(inStat('you-added', '6'), findsOneWidget);
+      expect(inStat('you-rank', '#2'), findsOneWidget);
+      expect(inStat('you-rank', 'THIS WEEK'), findsOneWidget);
+    });
+
+    testWidgets('R9-2: the ladder marks you between your rank and the next',
+        (tester) async {
+      await _show(tester, _app(_board));
+      final ladder = find.byKey(const Key('rank-ladder'));
+      expect(ladder, findsOneWidget);
+      Finder inLadder(String text) =>
+          find.descendant(of: ladder, matching: find.text(text));
+      for (final l in ['Pup', 'Sniffer', 'Tracker', 'Ranger', 'Pack', 'leader']) {
+        expect(inLadder(l), findsOneWidget);
+      }
+      expect(inLadder('YOU'), findsOneWidget);
+      // 312 points: past Tracker (150), most of the way to Ranger (400).
+      final you = tester.getCenter(find.byKey(const Key('ladder-you'))).dx;
+      final tracker = tester.getCenter(inLadder('Tracker')).dx;
+      final ranger = tester.getCenter(inLadder('Ranger')).dx;
+      expect(you, greaterThan(tracker + (ranger - tracker) * 0.5));
+      expect(you, lessThan(ranger));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('ladder-next'))).data,
+          '88 PTS TO RANGER');
+      // The rank you hold is the bold one.
+      expect(tester.widget<Text>(inLadder('Tracker')).style?.fontWeight,
+          FontWeight.w600);
+      expect(tester.widget<Text>(inLadder('Ranger')).style?.fontWeight,
+          FontWeight.w400);
+    });
+
+    testWidgets('R9-2: at the top rank there is no next one', (tester) async {
+      await _show(tester, _app(FakeBoardRepository(mine: _s(points: 1200))));
+      expect(find.text('THE TOP RANK'), findsOneWidget);
+    });
+
+    test('R9-2: where points stand on the ladder', () {
+      expect(RankLadder.positionOf(0), 0);
+      expect(RankLadder.positionOf(25), 0.5);
+      expect(RankLadder.positionOf(50), 1);
+      expect(RankLadder.positionOf(275), 2.5);
+      expect(RankLadder.positionOf(1000), 4);
+      expect(RankLadder.positionOf(5000), 4);
+    });
+
+    // R9-3: names are never cut short.
+    const long = 'Alexandria Montgomery-Wellington Fitzroy';
+    testWidgets('R9-3: a 40-character name is whole and wraps, on the '
+        'card, on a dial and in a row', (tester) async {
+      expect(long.length, 40);
+      tester.view
+        ..devicePixelRatio = 3
+        ..physicalSize = const Size(375 * 3, 2400 * 3);
+      addTearDown(tester.view.reset);
+      final board = FakeBoardRepository(
+        mine: _s(points: 20),
+        rows: [
+          BoardRow(uid: 'a', score: _s(points: 300, name: long)),
+          BoardRow(uid: 'b', score: _s(points: 200, name: 'Bea')),
+          BoardRow(uid: 'c', score: _s(points: 100, name: 'Cy')),
+          BoardRow(uid: 'd', score: _s(points: 50, name: '$long.')),
+          BoardRow(uid: 'me', score: _s(points: 20, name: long)),
+        ],
+      );
+      await _show(
+          tester,
+          _app(board,
+              user: const AppUser(uid: 'me', displayName: long)));
+      expect(tester.takeException(), isNull);
+
+      void wraps(Finder text, double lineHeight) {
+        expect(text, findsOneWidget);
+        final p = tester.renderObject<RenderParagraph>(text);
+        expect(p.maxLines, isNull);
+        expect(p.overflow, TextOverflow.clip);
+        expect(p.didExceedMaxLines, isFalse);
+        expect(p.size.height, greaterThan(lineHeight * 1.5));
+      }
+
+      // The top dial, the 4th row and your own row (5th).
+      wraps(find.byKey(const ValueKey('dial-name-1')), 25);
+      wraps(
+          find.descendant(
+              of: find.byKey(const ValueKey('board-row-d')),
+              matching: find.text('$long.')),
+          22);
+      wraps(
+          find.descendant(
+              of: find.byKey(const ValueKey('board-row-me')),
+              matching: find.text(long)),
+          22);
+      // The card: the name and its pencil, over more than one line.
+      wraps(
+          find.descendant(
+              of: find.byKey(const Key('you-name')),
+              matching: find.byType(Text)),
+          32);
     });
 
     for (final dark in [false, true]) {
