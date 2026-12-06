@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/key_photo_framer.dart' show FramedPhoto;
 import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
@@ -361,13 +362,16 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
         scale: Tween<double>(begin: 1.6, end: 1).animate(_stamp),
         child: FadeTransition(
           opacity: _stamp,
-          child: Container(
+          // Stamped by hand: a doubled pencil box in tomato ink (R9-10).
+          child: PencilBorder(
             key: const Key('celebration-stamp'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              border: Border.all(color: t.tomatoInk, width: 1.5),
-              borderRadius: BorderRadius.circular(3),
-            ),
+            seed: 'stamp-${widget.dogId}',
+            shape: PencilShape.rect,
+            color: t.tomatoInk,
+            width: 2,
+            radius: 3,
+            wobble: 0.06,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Text(
               'ENTRY ${entryCode(widget.dogId)}',
               style: text.labelMedium?.copyWith(
@@ -404,20 +408,34 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
           builder: (context, _) {
             final v = from +
                 (to - from) * Curves.easeOut.transform(_fill.value);
-            return Container(
+            // A pencil loop with the highlighter filling it, like the
+            // rank ladder (R9-10).
+            return CustomPaint(
               key: const Key('celebration-level-bar'),
-              height: 8,
-              decoration: BoxDecoration(
-                color: t.rule,
-                borderRadius: BorderRadius.circular(4),
+              foregroundPainter: PencilPainter(
+                seed: 'level-bar',
+                color: t.ink,
+                shape: PencilShape.stadium,
+                width: 1.4,
+                radius: 7,
               ),
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: v,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: t.highlighter,
-                    borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 14,
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      key: const Key('celebration-level-fill'),
+                      widthFactor: v,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.highlighter,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -504,7 +522,17 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             child: Text('#$rank',
                 style: text.labelMedium?.copyWith(color: ink)),
           ),
-          InitialDisc(name: name, size: 28),
+          // A pencil ring round each face on the strip (R9-10).
+          PencilBorder(
+            key: Key('celebration-ring-$name'),
+            seed: 'av-$name',
+            shape: PencilShape.circle,
+            color: you ? t.onHighlighter : t.inkMuted,
+            width: 1.3,
+            passes: 1,
+            padding: const EdgeInsets.all(3),
+            child: InitialDisc(name: name, size: 28, border: false),
+          ),
           const SizedBox(width: AppSpace.s),
           Expanded(
             child: Text(name,
