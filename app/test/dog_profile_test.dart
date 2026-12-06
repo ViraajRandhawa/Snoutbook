@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -16,6 +18,9 @@ import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/application/identity_line.dart';
+import 'package:pawid/features/dog_profile/application/swipe_hint.dart';
+import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/core/widgets/notebook/notebook_objects.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
@@ -145,6 +150,7 @@ Widget _app(
   String route = 'd1',
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
+  bool reduceMotion = false,
   _FakeDogRepository? repo,
   Widget? home,
 }) {
@@ -173,7 +179,9 @@ Widget _app(
       // Dynamic Type: the profile must hold at 1.5x without overflow.
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(textScale)),
+            .copyWith(
+                textScaler: TextScaler.linear(textScale),
+                disableAnimations: reduceMotion),
         child: child!,
       ),
       // The real app's router resolves auth before any screen; watching the
@@ -347,6 +355,180 @@ void main() {
       expect((dogId, photoId), ('d1', 'p2'));
       expect(frame.w, closeTo(1, 1e-6));
       expect(frame.h, closeTo(1, 1e-6));
+    });
+
+    // R9-6: a dog's photos show they swipe, without words.
+    group('photo swipe cues', () {
+      String jpeg(int w, int h) =>
+          base64Encode(img.encodeJpg(img.Image(width: w, height: h)));
+      _FakeDogRepository withPhotos(int n) => _FakeDogRepository([
+            _dog()
+          ], [
+            for (var i = 0; i < n; i++)
+              DogPhotoDoc(
+                  id: 'p$i',
+                  type: 'body',
+                  uploadedBy: 'alice',
+                  inlineData: i.isEven ? jpeg(40, 30) : jpeg(30, 40)),
+          ]);
+      final photos = find.byKey(const Key('dog-photos'));
+      PageController pages(WidgetTester tester) =>
+          tester.widget<PageView>(photos).controller!;
+      // The furthest the gallery moves by itself over three seconds.
+      Future<double> furthestOnItsOwn(WidgetTester tester) async {
+        var most = 0.0;
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (photos.evaluate().isEmpty) continue;
+          final c = pages(tester);
+          if (c.hasClients && c.offset > most) most = c.offset;
+        }
+        return most;
+      }
+
+      Future<void> open(WidgetTester tester, Widget app) async {
+        tester.view.physicalSize = const Size(390, 2200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(app);
+      }
+
+      setUp(() => SharedPreferences.setMockInitialValues({}));
+
+      testWidgets('one photo: no dots, no count, no peek, no nudge',
+          (tester) async {
+        await open(tester, _app(null, viewerUid: 'alice', repo: withPhotos(1)));
+        expect(await furthestOnItsOwn(tester), 0);
+        await tester.pumpAndSettle();
+        expect(photos, findsOneWidget);
+        expect(pages(tester).viewportFraction, 1);
+        expect(find.byKey(const Key('photo-cues')), findsNothing);
+        expect(find.byKey(const Key('photo-count')), findsNothing);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool(SwipeHint.key), isNull,
+            reason: 'the one nudge is kept for a dog that has more');
+      });
+
+      testWidgets('two photos: the next print peeks, dots and 1/2',
+          (tester) async {
+        await open(tester, _app(null, viewerUid: 'alice', repo: withPhotos(2)));
+        await tester.pumpAndSettle();
+        expect(find.text('1/2'), findsOneWidget);
+        expect(find.byKey(const Key('photo-dot-0')), findsOneWidget);
+        expect(find.byKey(const Key('photo-dot-1')), findsOneWidget);
+        expect(find.byKey(const Key('photo-dot-2')), findsNothing);
+        expect(pages(tester).viewportFraction, lessThan(1));
+        // The second print starts inside the screen's right edge.
+        final next = tester.getRect(find.byType(TapedPhoto).at(1));
+        expect(next.left, lessThan(390 - 20));
+        expect(next.left, greaterThan(390 / 2));
+        final cues = tester
+            .getSemantics(find.byKey(const Key('photo-cues')))
+            .getSemanticsData();
+        expect(cues.label, 'Photo 1 of 2');
+        expect(cues.hint, 'Swipe for more photos');
+        expect(cues.hasAction(SemanticsAction.increase), isTrue);
+        expect(cues.hasAction(SemanticsAction.decrease), isFalse);
+
+        // A dot takes you to its photo.
+        await tester.tap(find.byKey(const Key('photo-dot-1')));
+        await tester.pumpAndSettle();
+        expect(find.text('2/2'), findsOneWidget);
+        expect(find.text('Make key'), findsOneWidget);
+        // So does a tap on the print peeking back from the left.
+        final prev = tester.getRect(find.byType(TapedPhoto).first);
+        expect(prev.right, greaterThan(20), reason: 'it peeks from the left');
+        await tester.tapAt(Offset(prev.right - 20, prev.center.dy));
+        await tester.pumpAndSettle();
+        expect(find.text('1/2'), findsOneWidget);
+      });
+
+      testWidgets('five photos: five dots, and the count follows the swipe',
+          (tester) async {
+        await open(tester, _app(null, viewerUid: 'bob', repo: withPhotos(5)));
+        await tester.pumpAndSettle();
+        expect(find.text('1/5'), findsOneWidget);
+        expect(find.byKey(const Key('photo-dot-4')), findsOneWidget);
+        await tester.drag(photos, const Offset(-200, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('2/5'), findsOneWidget);
+        for (var i = 0; i < 4; i++) {
+          await tester.drag(photos, const Offset(-200, 0));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('5/5'), findsOneWidget,
+            reason: 'the last page stops there');
+        // The cues fit the narrow screen.
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('the nudge slides the print and back, once per install',
+          (tester) async {
+        await open(tester, _app(null, viewerUid: 'bob', repo: withPhotos(2)));
+        expect(await furthestOnItsOwn(tester), greaterThan(10));
+        await tester.pumpAndSettle();
+        expect(pages(tester).offset, 0, reason: 'and back');
+        expect(find.text('1/2'), findsOneWidget);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool(SwipeHint.key), isTrue);
+
+        // Another dog, another day: no nudge.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+            _app(null, viewerUid: 'bob', repo: withPhotos(3)));
+        expect(await furthestOnItsOwn(tester), 0);
+      });
+
+      testWidgets('a swipe before the nudge cancels it', (tester) async {
+        await open(tester, _app(null, viewerUid: 'bob', repo: withPhotos(3)));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.drag(photos, const Offset(-200, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('2/3'), findsOneWidget);
+        final settled = pages(tester).offset;
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(pages(tester).offset, settled);
+      });
+
+      testWidgets('Reduce Motion: no nudge; the dots and count stay',
+          (tester) async {
+        await open(
+            tester,
+            _app(null,
+                viewerUid: 'bob', repo: withPhotos(2), reduceMotion: true));
+        expect(await furthestOnItsOwn(tester), 0);
+        await tester.pumpAndSettle();
+        expect(find.text('1/2'), findsOneWidget);
+        expect(find.byKey(const Key('photo-dot-1')), findsOneWidget);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool(SwipeHint.key), isNull,
+            reason: 'still owed if Reduce Motion is turned off');
+      });
+
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        testWidgets('the dots are ink on the ${mode.name} page',
+            (tester) async {
+          await open(
+              tester,
+              _app(null,
+                  viewerUid: 'bob', repo: withPhotos(2), themeMode: mode));
+          await tester.pumpAndSettle();
+          final t = tester.element(find.byKey(const Key('photo-cues'))).snout;
+          Color dot(int i) => (tester
+                  .widget<AnimatedContainer>(find.descendant(
+                      of: find.byKey(Key('photo-dot-$i')),
+                      matching: find.byType(AnimatedContainer)))
+                  .decoration! as BoxDecoration)
+              .color!;
+          expect(dot(0), t.ink);
+          expect(dot(1), t.ink.withValues(alpha: 0.28));
+          expect(
+              tester.widget<Text>(find.byKey(const Key('photo-count'))).style?.color,
+              t.inkMuted);
+        });
+      }
     });
 
     testWidgets('a dog with registeredBy removed shows "a neighbor" (AC5)',
