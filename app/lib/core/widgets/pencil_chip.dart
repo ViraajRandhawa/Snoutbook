@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../motion/haptics.dart';
 import '../theme/snout_tokens.dart';
 import 'notebook/pencil.dart';
 
@@ -49,7 +49,7 @@ class PencilChip extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             onTap: enabled
                 ? () {
-                    HapticFeedback.selectionClick();
+                    Haptics.selection();
                     onSelected!(!selected);
                   }
                 : null,

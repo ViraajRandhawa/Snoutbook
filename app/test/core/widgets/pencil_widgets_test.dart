@@ -24,6 +24,15 @@ double _contrast(Color a, Color b) {
   return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
 }
 
+/// The [Semantics] widgets under [of] that set what [test] checks.
+Finder _semantics(Finder of, bool Function(SemanticsProperties p) test) =>
+    find.descendant(
+      of: of,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && test(w.properties),
+      ),
+    );
+
 Future<void> _pump(
   WidgetTester tester,
   Widget child, {
@@ -168,8 +177,11 @@ void main() {
       expect(on, isTrue);
       expect(find.byType(PencilGlyphIcon), findsOneWidget);
       expect(
-        tester.getSemantics(find.byType(PencilChip)),
-        containsSemantics(label: 'Brown', isSelected: true, isButton: true),
+        _semantics(
+          find.byType(PencilChip),
+          (p) => p.label == 'Brown' && p.selected == true && p.button == true,
+        ),
+        findsOneWidget,
       );
       final text = tester.widget<Text>(find.text('Brown'));
       expect(text.style!.color, SnoutTokens.light.onInk);
@@ -183,8 +195,8 @@ void main() {
       await tester.tap(find.text('Black'));
       await tester.pump();
       expect(
-        tester.getSemantics(find.byType(PencilChip)),
-        containsSemantics(isEnabled: false),
+        _semantics(find.byType(PencilChip), (p) => p.enabled == false),
+        findsOneWidget,
       );
     });
 
@@ -223,8 +235,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(on, isTrue);
       expect(
-        tester.getSemantics(find.byType(PencilSwitch)),
-        containsSemantics(hasToggledState: true, isToggled: true),
+        _semantics(find.byType(PencilSwitch), (p) => p.toggled == true),
+        findsOneWidget,
       );
       await tester.tap(find.byType(PencilSwitch));
       await tester.pumpAndSettle();
@@ -240,8 +252,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(
-        tester.getSemantics(find.byType(PencilSwitch)),
-        containsSemantics(isEnabled: false),
+        _semantics(find.byType(PencilSwitch), (p) => p.enabled == false),
+        findsOneWidget,
       );
     });
 

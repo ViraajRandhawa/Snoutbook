@@ -5,6 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../theme/snout_tokens.dart';
 import '../../format/dog_id.dart';
+import '../inset_group.dart' show PencilSeparator;
+import 'pencil.dart';
 
 /// The entry line above a dog's name: mono, uppercase, dot-separated, e.g.
 /// `ENTRY · SB-7K2-Q9M · SINCE JUN 2025`. Only the parts it is given; no new data.
@@ -32,11 +34,10 @@ class IdTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.highlighter,
-        borderRadius: BorderRadius.circular(2),
-      ),
+    // A highlighter stroke, not a box (R9-10): the band wobbles per dog.
+    return PencilBand(
+      seed: 'id-$id',
+      color: t.highlighter,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: Text(
@@ -108,16 +109,58 @@ class TapedPhoto extends StatelessWidget {
 /// Facts as a ledger: a mono label column (84 pt) beside the value, a 1 pt ink
 /// rule on top and hairlines between rows. Replaces every card of facts.
 class Ledger extends StatelessWidget {
-  const Ledger({required this.rows, super.key});
+  const Ledger({required this.rows, this.seed, super.key});
 
   /// Each row is (label, value). The label is upper-cased here.
   final List<(String, Widget)> rows;
+
+  /// With a seed (R9-10) the ledger is a pencil group: a loop round the rows
+  /// and one-pass pencil rules between them, no top ink rule. Without one it
+  /// is the plain ruled ledger.
+  final Object? seed;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final labelStyle =
         Theme.of(context).textTheme.labelSmall?.copyWith(color: t.inkMuted);
+    Widget row((String, Widget) r) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 84,
+                child: Text(r.$1.toUpperCase(), style: labelStyle),
+              ),
+              Expanded(child: r.$2),
+            ],
+          ),
+        );
+    final s = seed;
+    if (s != null) {
+      return CustomPaint(
+        foregroundPainter: PencilPainter(
+          seed: 'ledger-$s',
+          color: t.ink,
+          shape: PencilShape.rect,
+          radius: 12,
+          width: 1.4,
+          amp: 1.1,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          child: Column(
+            children: [
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0) PencilSeparator(seed: 'ledger-$s-$i'),
+                row(rows[i]),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: t.ink, width: 1)),
@@ -134,19 +177,7 @@ class Ledger extends StatelessWidget {
                   ),
                 ),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 84,
-                      child: Text(rows[i].$1.toUpperCase(), style: labelStyle),
-                    ),
-                    Expanded(child: rows[i].$2),
-                  ],
-                ),
-              ),
+              child: row(rows[i]),
             ),
         ],
       ),
