@@ -104,7 +104,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       if (scope == DogScope.everywhere) {
         dogs = await board.topDogs(period, week: week);
       } else {
-        final ids = await ref.read(areaDogIdsProvider.future);
+        final ids = await _areaDogIds();
         noArea = ids == null;
         dogs = ids == null || ids.isEmpty
             ? const []
@@ -118,6 +118,18 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     } on Object {
       if (!mounted) return;
       setState(() => _errors.add(key));
+    }
+  }
+
+  /// The area's dog ids, held open until they arrive. Read alone, the
+  /// autoDispose provider is dropped at the end of the frame, long before the
+  /// phone has a position, and the board said it couldn't load (R9-4).
+  Future<List<String>?> _areaDogIds() async {
+    final sub = ref.listenManual(areaDogIdsProvider.future, (_, _) {});
+    try {
+      return await sub.read();
+    } finally {
+      sub.close();
     }
   }
 

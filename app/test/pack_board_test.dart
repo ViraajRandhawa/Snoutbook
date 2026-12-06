@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/board/pack_board.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/board/application/area_dogs.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
     show dogByIdProvider;
+import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
+import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -65,11 +70,42 @@ class _Names implements DisplayNames {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// The pins of the map, read by the real "near you" path.
+class _Pins implements MapPinRepository {
+  _Pins(this.pins);
+
+  final List<MapPin> pins;
+
+  @override
+  Future<List<MapPin>> allPinsIn(String prefix) async => [
+        for (final p in pins)
+          if (p.cell.startsWith(prefix)) p,
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+const WalkPoint _here = (lat: 28.6139, lon: 77.2090);
+
+MapPin _pin(String id, double lat, double lon) => MapPin(
+      dogId: id,
+      cell: encodeGeohash(lat, lon, precision: 7),
+      kind: DogKind.street,
+      name: id,
+      seenAt: DateTime.now(),
+    );
+
+/// [pins]: no stand-in for the area's dog ids: the real provider runs, with a
+/// position fix that takes [fix] to arrive, as a phone's does.
 Widget _app(
   FakeBoardRepository board, {
   double textScale = 1.0,
   bool reduceMotion = false,
   List<String>? areaIds,
+  List<MapPin>? pins,
+  Duration fix = const Duration(milliseconds: 800),
   AppUser? user = _me,
   _Names? names,
   bool dark = true,
@@ -81,7 +117,13 @@ Widget _app(
         userRepositoryProvider.overrideWithValue(_Users()),
         policyDateProvider.overrideWithValue(kPolicyDatePlaceholder),
         boardRepositoryProvider.overrideWithValue(board),
-        areaDogIdsProvider.overrideWith((_) async => areaIds),
+        if (pins == null)
+          areaDogIdsProvider.overrideWith((_) async => areaIds)
+        else ...[
+          myPositionProvider
+              .overrideWith((_) => Future.delayed(fix, () => _here)),
+          mapPinRepositoryProvider.overrideWithValue(_Pins(pins)),
+        ],
         dogByIdProvider.overrideWith((_, _) async => null),
         displayNamesProvider.overrideWithValue(names ?? _Names()),
       ],
@@ -364,6 +406,40 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('menu-All time')));
       await tester.pumpAndSettle();
+      expect(find.text('90 SCANS'), findsOneWidget);
+    });
+
+    // R9-4: read once and let go, the area's provider was dropped before the
+    // phone had a position, and the board said it couldn't load.
+    testWidgets('Dogs, near you, with a slow position fix: the board loads',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await _show(
+          tester,
+          _app(board, pins: [
+            _pin('kalu', 28.6200, 77.2150),
+            _pin('bruno', 28.6140, 77.2091),
+          ]));
+      await tester.tap(find.byKey(const Key('board-dogs')));
+      // Frames go by while the phone looks for itself.
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load'), findsNothing);
+      final (_, _, ids) = board.dogQueries.single;
+      expect(ids, ['bruno', 'kalu']); // nearest first
+      expect(find.text('Bruno'), findsOneWidget);
+
+      // And again from a pull-down's reload, by way of the menus.
+      await tester.tap(find.byKey(const Key('board-period')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('menu-All time')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load'), findsNothing);
       expect(find.text('90 SCANS'), findsOneWidget);
     });
 
