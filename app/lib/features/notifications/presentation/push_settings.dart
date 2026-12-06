@@ -11,7 +11,8 @@ import '../application/push_service.dart';
 const kPushRefused =
     'Notifications are off for Snoutbook in your phone’s settings.';
 
-/// Settings: one switch for each kind of notification (round 7).
+/// Settings: one switch for each kind of notification (round 7). The labels
+/// say what each one is; no state line under them (R9-5).
 class PushSettingsSection extends ConsumerStatefulWidget {
   const PushSettingsSection({super.key});
 
@@ -57,8 +58,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ToggleRow(
           switchKey: const Key('push-nearNew'),
           label: 'New dogs near you',
-          onText: 'On: when a dog is added near you',
-          offText: 'Off',
           value: k.nearNew,
           busy: busy,
           onChanged: canChange
@@ -70,8 +69,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ToggleRow(
           switchKey: const Key('push-nearSeen'),
           label: 'Dogs seen near you',
-          onText: 'On: when someone spots a dog near you',
-          offText: 'Off',
           value: k.nearSeen,
           busy: busy,
           onChanged: canChange
@@ -83,8 +80,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ToggleRow(
           switchKey: const Key('push-dogScanned'),
           label: 'Your dog was scanned',
-          onText: 'On: when someone spots your dog',
-          offText: 'Off',
           value: k.dogScanned,
           busy: busy,
           onChanged: canChange

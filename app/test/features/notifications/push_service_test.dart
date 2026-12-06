@@ -88,7 +88,39 @@ void main() {
     expect(await push.choose('u1', kPushAll), isFalse);
     expect(fake.topics, isEmpty);
     expect(fake.saved, isEmpty);
+    // Nothing saved: still never chose, so still the default.
+    expect(await push.kinds('u1'), kPushAll);
+  });
+
+  // R9-5: every kind on by default, for new accounts and for anyone who never
+  // chose; an explicit off stays off.
+  test('someone who never chose has every kind on', () async {
+    expect(await push.kinds('u1'), kPushAll);
+    expect(await push.kinds('someone-else'), kPushAll);
+  });
+
+  test('an explicit off is never overwritten', () async {
+    await push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(await push.kinds('u1'),
+        (nearNew: false, nearSeen: true, dogScanned: true));
+    await push.choose('u1', kPushOff);
     expect(await push.kinds('u1'), kPushOff);
+    // Another account on the same phone still starts with everything on.
+    expect(await push.kinds('u2'), kPushAll);
+  });
+
+  test('"Not now" on the opt-in card counts as a choice: everything off',
+      () async {
+    await push.markAsked('u1');
+    expect(await push.kinds('u1'), kPushOff);
+  });
+
+  test('a phone that never allowed push gets no topics from the default',
+      () async {
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
   });
 
   test('a new cell moves the topics; an unchanged sync writes nothing',
@@ -162,15 +194,27 @@ void main() {
     expect(find.text('New dogs near you'), findsOneWidget);
     expect(find.text('Dogs seen near you'), findsOneWidget);
     expect(find.text('Your dog was scanned'), findsOneWidget);
-    expect(find.text('Off'), findsNWidgets(3));
+    // Never chose: all three on (R9-5), and no "On: ..." line under them.
+    for (final key in ['push-nearNew', 'push-nearSeen', 'push-dogScanned']) {
+      expect(tester.widget<Switch>(find.byKey(Key(key))).value, isTrue);
+    }
+    expect(find.textContaining('On:'), findsNothing);
+    expect(find.text('Off'), findsNothing);
 
     await tester.tap(find.byKey(const Key('push-dogScanned')));
     await tester.pumpAndSettle();
     expect(await push.kinds('u1'),
-        (nearNew: false, nearSeen: false, dogScanned: true));
-    expect(find.text('On: when someone spots your dog'), findsOneWidget);
-    expect(fake.topics, isEmpty);
-    expect(fake.saved, [('u1', 'tok-1', true)]);
+        (nearNew: true, nearSeen: true, dogScanned: false));
+    expect(
+        tester.widget<Switch>(find.byKey(const Key('push-dogScanned'))).value,
+        isFalse);
+    expect(find.textContaining('On:'), findsNothing);
+    expect(find.text('Off'), findsNothing);
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+    expect(fake.saved, [('u1', 'tok-1', false)]);
   });
 
   testWidgets('the opt-in card asks once', (tester) async {

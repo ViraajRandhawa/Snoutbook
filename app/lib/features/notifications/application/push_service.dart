@@ -52,9 +52,13 @@ class PushService {
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
 
+  /// Each kind as [uid] set it on this phone. Someone who never chose has
+  /// every kind on (R9-5, Vortex: all on by default); an explicit off, a
+  /// switch turned off or "Not now" on the opt-in card, is never overwritten.
   Future<PushKinds> kinds(String uid) async {
     final p = await SharedPreferences.getInstance();
-    bool on(String kind) => p.getBool(_kindKey(uid, kind)) == true;
+    final neverChose = p.getBool(_askedKey(uid)) != true;
+    bool on(String kind) => p.getBool(_kindKey(uid, kind)) ?? neverChose;
     return (
       nearNew: on('nearNew'),
       nearSeen: on('nearSeen'),
