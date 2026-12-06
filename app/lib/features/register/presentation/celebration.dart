@@ -456,7 +456,6 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
   }
 
   Widget _board(SnoutTokens t, TextTheme text, BoardStrip strip) {
-    const rowHeight = 48.0;
     final uid = ref.read(currentUserProvider)?.uid;
     final rows = strip.rows;
     final me = rows.indexWhere((r) => r.uid == uid);
@@ -477,30 +476,83 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             key: const Key('celebration-rank'),
             style: text.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        SizedBox(
-          height: rowHeight * rows.length,
-          child: Stack(
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                AnimatedPositioned(
-                  key: ValueKey('strip-${rows[i].uid}'),
-                  duration: AppMotion.durationOf(context, AppSprings.bouncy),
-                  curve: AppMotion.curveOf(context, AppSprings.bouncy),
-                  top: slot(i) * rowHeight,
-                  left: 0,
-                  right: 0,
-                  height: rowHeight,
-                  child: _stripRow(t, text,
-                      rank: firstRank + slot(i),
-                      name: rows[i].name,
-                      points: rows[i].points,
-                      you: rows[i].uid == uid),
-                ),
-            ],
-          ),
-        ),
+        // Names are never cut (R9-3): a long one wraps and its row grows.
+        LayoutBuilder(builder: (context, box) {
+          final heights = [
+            for (final r in rows)
+              _stripRowHeight(context, text, box.maxWidth,
+                  name: r.name, points: r.points, you: r.uid == uid),
+          ];
+          // Which row sits in each slot, to stack the slots' heights.
+          final inSlot = List<int>.filled(rows.length, 0);
+          for (var i = 0; i < rows.length; i++) {
+            inSlot[slot(i)] = i;
+          }
+          double top(int s) {
+            var y = 0.0;
+            for (var k = 0; k < s; k++) {
+              y += heights[inSlot[k]];
+            }
+            return y;
+          }
+
+          return SizedBox(
+            height: heights.fold<double>(0, (a, h) => a + h),
+            child: Stack(
+              children: [
+                for (var i = 0; i < rows.length; i++)
+                  AnimatedPositioned(
+                    key: ValueKey('strip-${rows[i].uid}'),
+                    duration:
+                        AppMotion.durationOf(context, AppSprings.bouncy),
+                    curve: AppMotion.curveOf(context, AppSprings.bouncy),
+                    top: top(slot(i)),
+                    left: 0,
+                    right: 0,
+                    height: heights[i],
+                    child: _stripRow(t, text,
+                        rank: firstRank + slot(i),
+                        name: rows[i].name,
+                        points: rows[i].points,
+                        you: rows[i].uid == uid),
+                  ),
+              ],
+            ),
+          );
+        }),
       ],
     );
+  }
+
+  static const _rowHeight = 48.0;
+
+  /// The strip row's text styles, shared by the row and its measuring.
+  static TextStyle? _nameStyle(TextTheme text, {required bool you}) =>
+      text.bodyLarge
+          ?.copyWith(fontWeight: you ? FontWeight.w600 : FontWeight.w400);
+
+  /// A row is 48 pt, taller when its name wraps onto more lines.
+  double _stripRowHeight(BuildContext context, TextTheme text, double width,
+      {required String name, required int points, required bool you}) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    final pts = TextPainter(
+      text: TextSpan(text: '$points PTS', style: text.labelMedium),
+      textScaler: scaler,
+      textDirection: dir,
+    )..layout();
+    // Padding, rank column, ringed face and the gap before the name; 2 pt
+    // spare so a rounding difference never costs the name a line.
+    final room = width - 2 * AppSpace.s - 32 - 34 - AppSpace.s - pts.width - 2;
+    final label = TextPainter(
+      text: TextSpan(text: name, style: _nameStyle(text, you: you)),
+      textScaler: scaler,
+      textDirection: dir,
+    )..layout(maxWidth: math.max(1, room));
+    final height = math.max(_rowHeight, label.height + 16);
+    pts.dispose();
+    label.dispose();
+    return height;
   }
 
   Widget _stripRow(SnoutTokens t, TextTheme text,
@@ -533,11 +585,7 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
           const SizedBox(width: AppSpace.s),
           Expanded(
             child: Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyLarge?.copyWith(
-                    color: ink,
-                    fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
+                style: _nameStyle(text, you: you)?.copyWith(color: ink)),
           ),
           Text('$points PTS',
               style: text.labelMedium?.copyWith(color: ink)),

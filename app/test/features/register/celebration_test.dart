@@ -173,6 +173,39 @@ void main() {
     expect(find.text('Open Bruno’s page'), findsOneWidget);
   });
 
+  testWidgets('a 40-character name shows whole on the strip, its row grows',
+      (tester) async {
+    const long = 'Sreenivasaraghavan Lakshminarayanan Iyer';
+    expect(long.length, 40);
+    final board = FakeBoardRepository(
+      mine: _s(60, all: 40),
+      rows: [
+        _r('asha', 90, name: 'Asha'),
+        _r('me', 60, name: 'Viraaj', all: 40),
+        _r('ravi', 55, name: long),
+      ],
+    );
+    await tester.pumpWidget(_app(board));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final name = find.text(long);
+    expect(name, findsOneWidget, reason: 'never "Sreenivasaraghavan La..."');
+    final widget = tester.widget<Text>(name);
+    expect(widget.maxLines, isNull);
+    expect(widget.overflow, isNull);
+    // Wrapped onto more lines, and not clipped by its row.
+    final para = tester.renderObject<RenderBox>(name);
+    expect(para.size.height, greaterThan(30));
+    expect(para.size.height,
+        closeTo(para.getMinIntrinsicHeight(para.size.width), 0.5));
+    expect(
+        tester.getSize(find.byKey(const ValueKey('strip-ravi'))).height,
+        greaterThan(48));
+    expect(tester.getSize(find.byKey(const ValueKey('strip-me'))).height, 48);
+  });
+
   testWidgets('an add over the day\'s limit says so', (tester) async {
     await tester.pumpWidget(_app(_board, points: 0));
     await tester.pump(const Duration(seconds: 2));
