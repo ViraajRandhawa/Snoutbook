@@ -314,6 +314,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a disabled primary button is faint with a light pencil edge',
+      (tester) async {
+    await _pump(
+      tester,
+      Column(mainAxisSize: MainAxisSize.min, children: [
+        FilledButton(onPressed: () {}, child: const Text('Save')),
+        const FilledButton(onPressed: null, child: Text('Off')),
+      ]),
+    );
+    Material material(String label) => tester.widget<Material>(
+          find.descendant(
+            of: find.widgetWithText(FilledButton, label),
+            matching: find.byType(Material),
+          ),
+        );
+    const t = SnoutTokens.light;
+    final on = material('Save'), off = material('Off');
+    expect(on.color, t.highlighter);
+    expect((on.shape! as OutlinedBorder).side.color, t.ink);
+    // Disabled: Flutter's faint fill, not the highlighter, in a t.rule edge.
+    expect(off.color, isNot(t.highlighter));
+    expect(off.color!.a, lessThan(0.2));
+    expect(off.shape, isA<PencilRRectBorder>());
+    expect((off.shape! as OutlinedBorder).side.color, t.rule);
+    await tester.tap(find.text('Off'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   group('PencilCheckRow (age gate)', () {
     testWidgets('a tap on the words ticks it with a drawn tick',
         (tester) async {

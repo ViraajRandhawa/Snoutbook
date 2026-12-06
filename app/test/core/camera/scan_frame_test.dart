@@ -7,6 +7,7 @@ import 'package:pawid/core/camera/camera_pencil.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
 import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
 
 // A 1x1 PNG, so prints decode like real photos.
@@ -132,6 +133,20 @@ void main() {
       expect(find.bySemanticsLabel('Key photo'), findsOneWidget);
       expect(find.bySemanticsLabel('Photo 2'), findsOneWidget);
       expect(find.bySemanticsLabel(CameraWords.addPhoto), findsOneWidget);
+      // The empty slot is the app's dashed pencil tile with a drawn plus.
+      final slot = find.byWidgetPredicate(
+        (w) => w is PencilBorder && w.seed == 'cam-add-tile' && w.dash != null,
+      );
+      expect(slot, findsOneWidget);
+      expect(
+        find.descendant(
+          of: slot,
+          matching: find.byWidgetPredicate(
+            (w) => w is PencilGlyphIcon && w.glyph == PencilGlyph.plus,
+          ),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.bySemanticsLabel('Photo 2'));
       expect(tapped, [1]);
       await tester.tap(find.bySemanticsLabel(CameraWords.addPhoto));
