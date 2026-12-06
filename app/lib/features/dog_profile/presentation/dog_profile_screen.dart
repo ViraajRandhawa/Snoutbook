@@ -385,9 +385,9 @@ class _GalleryState extends ConsumerState<_Gallery>
   var _page = 0;
 
   /// The pause before the one-time nudge, so the sheet has settled first.
-  /// A ticker, not a timer: it stops with the gallery.
-  late final _nudgeWait = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 700));
+  /// A ticker, not a timer: it stops with the gallery. Made only when a
+  /// nudge is owed (never in dispose, where a ticker can't be created).
+  AnimationController? _nudgeWait;
   var _nudgeAsked = false;
 
   /// The person swiped: no nudge, or none of what is left of it.
@@ -395,7 +395,7 @@ class _GalleryState extends ConsumerState<_Gallery>
 
   @override
   void dispose() {
-    _nudgeWait.dispose();
+    _nudgeWait?.dispose();
     _pages?.dispose();
     super.dispose();
   }
@@ -431,8 +431,11 @@ class _GalleryState extends ConsumerState<_Gallery>
   /// one and back, the first time a dog with two or more photos opens on
   /// this install. Never with Reduce Motion, never once the person swiped.
   Future<void> _nudge() async {
+    if (!mounted) return;
     try {
-      await _nudgeWait.forward(from: 0).orCancel;
+      final wait = _nudgeWait ??= AnimationController(
+          vsync: this, duration: const Duration(milliseconds: 700));
+      await wait.forward(from: 0).orCancel;
     } on TickerCanceled {
       return;
     }
