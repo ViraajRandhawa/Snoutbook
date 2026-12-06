@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -219,7 +220,7 @@ void main() {
     expect(find.text('Your dog was scanned'), findsOneWidget);
     // Never chose: all three on (R9-5), and no "On: ..." line under them.
     for (final key in ['push-nearNew', 'push-nearSeen', 'push-dogScanned']) {
-      expect(tester.widget<Switch>(find.byKey(Key(key))).value, isTrue);
+      expect(tester.widget<PencilSwitch>(find.byKey(Key(key))).value, isTrue);
     }
     expect(find.textContaining('On:'), findsNothing);
     expect(find.text('Off'), findsNothing);
@@ -231,7 +232,7 @@ void main() {
     expect(await push.kinds('u1'),
         (nearNew: true, nearSeen: true, dogScanned: false));
     expect(
-        tester.widget<Switch>(find.byKey(const Key('push-dogScanned'))).value,
+        tester.widget<PencilSwitch>(find.byKey(const Key('push-dogScanned'))).value,
         isFalse);
     expect(find.textContaining('On:'), findsNothing);
     expect(find.text('Off'), findsNothing);
@@ -260,7 +261,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('push-nearNew')));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byKey(const Key('push-nearNew'))).value,
+    expect(tester.widget<PencilSwitch>(find.byKey(const Key('push-nearNew'))).value,
         isFalse);
     expect(await push.kinds('u1'),
         (nearNew: false, nearSeen: true, dogScanned: true));

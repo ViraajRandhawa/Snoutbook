@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -253,7 +254,7 @@ void main() {
   testWidgets('no note and no switch on the pick: they are in Settings',
       (tester) async {
     await show(tester, _round());
-    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(PencilSwitch), findsNothing);
     await pick(tester, 'Bruno');
     expect(find.textContaining('Before your first pick'), findsNothing);
     expect(find.byType(BottomSheet), findsNothing);
@@ -564,10 +565,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-    await tester.tap(find.byType(Switch));
+    expect(tester.widget<PencilSwitch>(find.byType(PencilSwitch)).value, isTrue);
+    await tester.tap(find.byType(PencilSwitch));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.widget<PencilSwitch>(find.byType(PencilSwitch)).value, isFalse);
     expect(
         (await SharedPreferences.getInstance()).getBool(trainingChoiceKey('me')),
         isFalse);
