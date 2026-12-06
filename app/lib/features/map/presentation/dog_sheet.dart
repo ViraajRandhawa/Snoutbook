@@ -160,7 +160,9 @@ class _DogSheetState extends State<DogSheet> {
     );
   }
 
-  static const _minContent = 96.0;
+  /// Room for the header while the sheet slides shut: a long name can take
+  /// three lines at large text sizes.
+  static const _minContent = 168.0;
 
   /// The header's extra row (the dog walk's button or note).
   static const _actionRow = 56.0;
@@ -195,32 +197,81 @@ class _Header extends StatelessWidget {
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  name,
-                  style: theme.textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          LayoutBuilder(builder: (context, box) {
+            // Never cut (R9-3): a long name wraps and the header grows.
+            final title = Text(
+              name,
+              key: const Key('dog-sheet-name'),
+              style: theme.textTheme.titleMedium,
+            );
+            final open = TextButton(
+              key: const Key('dog-sheet-open'),
+              onPressed: onOpen,
+              child: const Text('Open full profile'),
+            );
+            final close = IconButton(
+              tooltip: 'Close',
+              onPressed: onClose,
+              // The hand-drawn close mark (R9-10).
+              icon: PencilGlyphIcon(PencilGlyph.close, color: t.ink),
+            );
+            if (_fitsBeside(context, theme, box.maxWidth)) {
+              return Row(children: [Expanded(child: title), open, close]);
+            }
+            // Too long to sit beside the link in two lines: the name gets
+            // the width and the link moves under it.
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: title),
+                    ),
+                    close,
+                  ],
                 ),
-              ),
-              TextButton(
-                onPressed: onOpen,
-                child: const Text('Open full profile'),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: onClose,
-                // The hand-drawn close mark (R9-10).
-                icon: PencilGlyphIcon(PencilGlyph.close, color: t.ink),
-              ),
-            ],
-          ),
+                open,
+              ],
+            );
+          }),
           if (action case final action?)
             Align(alignment: Alignment.centerLeft, child: action),
         ],
       ),
     );
+  }
+
+  /// Whether the name fits in two lines beside "Open full profile" and the
+  /// close button, without breaking a word.
+  bool _fitsBeside(BuildContext context, ThemeData theme, double width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    TextPainter measure(String text, TextStyle? style,
+            [double max = double.infinity]) =>
+        TextPainter(
+          text: TextSpan(text: text, style: style),
+          textScaler: scaler,
+          textDirection: dir,
+        )..layout(maxWidth: max);
+    final link = measure('Open full profile', theme.textTheme.labelLarge);
+    // The link's 12 pt side padding, the 48 pt close button, 2 pt spare.
+    final room = width - (link.width + 24) - 48 - 2;
+    final longest = name
+        .split(RegExp(r'\s+'))
+        .fold('', (a, w) => w.length > a.length ? w : a);
+    final word = measure(longest, theme.textTheme.titleMedium);
+    final whole =
+        measure(name, theme.textTheme.titleMedium, math.max(1, room));
+    final fits = room > 0 &&
+        word.width <= room &&
+        whole.computeLineMetrics().length <= 2;
+    link.dispose();
+    word.dispose();
+    whole.dispose();
+    return fits;
   }
 }
