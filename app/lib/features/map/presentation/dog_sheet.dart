@@ -4,9 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart';
 
 /// A dog's profile in a sheet over the map (Vortex, build 481): it peeks with
@@ -212,7 +212,8 @@ class _Header extends StatelessWidget {
               IconButton(
                 tooltip: 'Close',
                 onPressed: onClose,
-                icon: Icon(PhosphorIcons.x(), color: t.ink),
+                // The hand-drawn close mark (R9-10).
+                icon: PencilGlyphIcon(PencilGlyph.close, color: t.ink),
               ),
             ],
           ),

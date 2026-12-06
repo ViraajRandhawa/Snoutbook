@@ -509,45 +509,61 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
       required int points,
       required bool you}) {
     final ink = you ? t.onHighlighter : t.ink;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s),
-      decoration: BoxDecoration(
-        color: you ? t.highlighter : null,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 32,
-            child: Text('#$rank',
+    // Your row is swiped with the highlighter, rough ends and all (R9-10).
+    return CustomPaint(
+      key: you ? const Key('celebration-me-band') : null,
+      painter: you ? _RowBand(color: t.highlighter) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 32,
+              child: Text('#$rank',
+                  style: text.labelMedium?.copyWith(color: ink)),
+            ),
+            // A pencil ring round each face on the strip (R9-10).
+            PencilBorder(
+              key: Key('celebration-ring-$name'),
+              seed: 'av-$name',
+              shape: PencilShape.circle,
+              color: you ? t.onHighlighter : t.inkMuted,
+              width: 1.3,
+              passes: 1,
+              padding: const EdgeInsets.all(3),
+              child: InitialDisc(name: name, size: 28, border: false),
+            ),
+            const SizedBox(width: AppSpace.s),
+            Expanded(
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyLarge?.copyWith(
+                      color: ink,
+                      fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
+            ),
+            Text('$points PTS',
                 style: text.labelMedium?.copyWith(color: ink)),
-          ),
-          // A pencil ring round each face on the strip (R9-10).
-          PencilBorder(
-            key: Key('celebration-ring-$name'),
-            seed: 'av-$name',
-            shape: PencilShape.circle,
-            color: you ? t.onHighlighter : t.inkMuted,
-            width: 1.3,
-            passes: 1,
-            padding: const EdgeInsets.all(3),
-            child: InitialDisc(name: name, size: 28, border: false),
-          ),
-          const SizedBox(width: AppSpace.s),
-          Expanded(
-            child: Text(name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyLarge?.copyWith(
-                    color: ink,
-                    fontWeight: you ? FontWeight.w600 : FontWeight.w400)),
-          ),
-          Text('$points PTS',
-              style: text.labelMedium?.copyWith(color: ink)),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// The highlighter band behind your row on the board strip.
+class _RowBand extends CustomPainter {
+  _RowBand({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(Pencil.band(size, seed: 'me-row'), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_RowBand old) => old.color != color;
 }
 
 /// 18 short highlighter strokes, thrown up and falling with spin, once.
@@ -574,21 +590,32 @@ class _Confetti extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final p = progress.value;
     if (p <= 0 || p >= 1) return;
-    final paint = Paint()
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
+    final paint = Paint();
     for (var i = 0; i < _pieces.length; i++) {
       final c = _pieces[i];
       // Thrown up from a third of the way down, gravity pulls them through.
       final x = (c.x + c.vx * p) * size.width;
       final y = size.height * (0.32 + c.vy * p + 1.4 * p * p);
       final a = c.angle + c.spin * p;
-      final d = Offset(math.cos(a), math.sin(a)) * (c.len / 2);
       paint.color = colors[i % colors.length]
           .withValues(alpha: (1 - p * p).clamp(0.0, 1.0));
-      canvas.drawLine(Offset(x, y) - d, Offset(x, y) + d, paint);
+      // Each piece a short highlighter stroke with torn ends (R9-10).
+      canvas
+        ..save()
+        ..translate(x, y)
+        ..rotate(a)
+        ..translate(-c.len / 2, -_thick / 2)
+        ..drawPath(_bands[i], paint)
+        ..restore();
     }
   }
+
+  static const _thick = 5.0;
+
+  static final _bands = [
+    for (var i = 0; i < _pieces.length; i++)
+      Pencil.band(Size(_pieces[i].len, _thick), seed: 'confetti-$i'),
+  ];
 
   @override
   bool shouldRepaint(_Confetti old) => false;
