@@ -18,7 +18,7 @@ from typing import Any
 
 import modal
 
-STOP_AT_USD = 20.0  # keep in step with snoutbook_ai.STOP_AT_USD (checked by a test)
+STOP_AT_USD = 27.0  # keep in step with snoutbook_ai.STOP_AT_USD (checked by a test)
 
 HERE = pathlib.Path(__file__).resolve().parent if modal.is_local() else pathlib.Path("/root")
 
