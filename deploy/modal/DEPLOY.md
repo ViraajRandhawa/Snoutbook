@@ -14,7 +14,7 @@ the card must not be charged. Three locks:
    after 2 idle minutes, 60 s per request. Warm, that is about $0.12/hour (Modal rates
    2026-11: $0.0473/core/h, $0.008/GiB/h), so $30 covers ~250 warm hours a month.
 2. **`spend_guard`** (same app, hourly) reads this month's workspace billing summary and
-   stops `snoutbook-ai` once `metered_cost` reaches $20 or `billed_cost` is above zero.
+   stops `snoutbook-ai` once `metered_cost` reaches $27 or `billed_cost` is above zero.
    It fails closed: a summary it still can't read after five tries in the same run (at most
    630 s) counts as over the line. If
    the stop itself fails, the run fails, so Modal emails the owner. Once stopped, the app

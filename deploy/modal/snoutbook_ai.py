@@ -35,7 +35,7 @@ from typing import Any
 import modal
 
 APP_NAME = "snoutbook-ai"
-STOP_AT_USD = 20.0  # metered this month; the free credit is $30
+STOP_AT_USD = 27.0  # metered this month, whole workspace; the free credit is $30 (was 20 until subfix took $21 of it, 2026-12)
 # The daily held-delete job only logs what it would delete until this is True. Flip it
 # in a reviewed commit once a dry run's log has been read (ADR-0030).
 PURGE_LIVE = False
