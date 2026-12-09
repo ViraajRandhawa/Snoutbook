@@ -15,11 +15,11 @@ import pytest
 from app.admin.push import Push
 from app.admin.supa.board import SupabaseBoard
 from app.admin.supa.db import Db
-from app.admin.supa.eraser import SupabaseDogEraser
+from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
 from app.admin.supa.push import SupabaseNotifier
 from app.admin.supa.store import SupabaseAdminStore
 from app.api.schemas import Quality
-from app.errors import NotFound
+from app.errors import Conflict, NotFound
 
 Q = Quality(dogConfidence=0.9, bboxArea=0.5, sharpness=100.0)
 DSN = os.environ.get("SB_TEST_DSN", "")
@@ -211,6 +211,31 @@ def test_eraser(db: Db, ids: dict[str, str]) -> None:
     assert outcome.finished and outcome.deleted["dogs"] == 1 and outcome.deleted["photos"] == 1
     assert storage.removed == [f"{ids['dog']}/{ids['photo']}.jpg"]
     assert db.one("select count(*) from dogs where id = %s", (ids["dog"],)) == 0
+
+
+def test_photo_eraser(db: Db, ids: dict[str, str]) -> None:
+    """sb26 on Postgres: the key photo and the last two stay; one other goes,
+    row and object; a nose photo is not the owner's to remove here."""
+    dog, key = ids["dog"], ids["photo"]
+    for n, kind in (("b", "body"), ("c", "face"), ("n", "nose")):
+        db.one(
+            "insert into dog_photos (id, dog_id, type, storage_path, created_at)"
+            " values (%s, %s, %s, %s, now() + make_interval(secs => %s))",
+            (f"{key}{n}", dog, kind, f"{dog}/{key}{n}.jpg", ord(n)),
+        )
+    storage = FakeStorage()
+    eraser = SupabasePhotoEraser(db, storage)  # type: ignore[arg-type]
+    with pytest.raises(Conflict) as e:  # the oldest is the key while none is set
+        eraser.erase(dog, key, 2)
+    assert e.value.detail == {"reason": "key_photo"}
+    with pytest.raises(NotFound):
+        eraser.erase(dog, f"{key}n", 2)
+    eraser.erase(dog, f"{key}b", 2)
+    assert storage.removed == [f"{dog}/{key}b.jpg"]
+    with pytest.raises(Conflict) as e:
+        eraser.erase(dog, f"{key}c", 2)
+    assert e.value.detail == {"reason": "too_few_photos", "minimum": 2}
+    assert db.one("select count(*) from dog_photos where dog_id = %s", (dog,)) == 3
 
 
 def test_notifier(db: Db, ids: dict[str, str]) -> None:

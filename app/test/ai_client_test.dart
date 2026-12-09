@@ -12,6 +12,8 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/data/supabase/supabase_dog_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 /// Pins how `/v1/analyze` responses become [ScanResult]s — the app's half of
 /// ADR-0019 ("a scan always ends on a dog"). The band → outcome mapping is the
@@ -342,6 +344,21 @@ void main() {
                   client((_) => http.Response('{}', 500)))
               .deletePhoto('d1', 'p1'),
           throwsA(isA<AiClientException>()));
+    });
+
+    test('the Supabase dog repository removes a photo the same way',
+        () async {
+      // Clients can't delete dog_photos rows on Supabase (migration 1000):
+      // the one DELETE to the service, no database call.
+      final seen = <http.Request>[];
+      final db = sb.SupabaseClient('https://x.supabase.co', 'anon',
+          authOptions: const sb.AuthClientOptions(autoRefreshToken: false));
+      addTearDown(db.dispose);
+      await SupabaseDogRepository(db,
+              client((_) => http.Response('{"removed":true}', 200), seen: seen))
+          .deletePhoto('d1', 'p1');
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.path, '/v1/dogs/d1/photos/p1');
     });
 
     test('sends an authorised DELETE for the photo', () async {

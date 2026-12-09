@@ -74,16 +74,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _supabase_services(app: FastAPI, settings: Settings) -> None:
-    """BACKEND=supabase (ADR-0049): the same four services on Postgres, Storage
+    """BACKEND=supabase (ADR-0049): the same services on Postgres, Storage
     and APNs. Anything already set (tests) is kept."""
     from app.admin.supa import shared
     from app.admin.supa.board import SupabaseBoard
-    from app.admin.supa.eraser import SupabaseDogEraser
+    from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
     from app.admin.supa.push import ApnsSender, SupabaseNotifier
 
     db, storage = shared(settings)
     if getattr(app.state, "dog_eraser", None) is None:
         app.state.dog_eraser = SupabaseDogEraser(db, storage)
+    if getattr(app.state, "photo_eraser", None) is None:
+        app.state.photo_eraser = SupabasePhotoEraser(db, storage)
     if getattr(app.state, "board", None) is None:
         app.state.board = SupabaseBoard(db)
     if getattr(app.state, "claimer", None) is None:

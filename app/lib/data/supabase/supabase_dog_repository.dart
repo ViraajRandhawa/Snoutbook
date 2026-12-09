@@ -285,6 +285,13 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
   @override
   Future<bool> deleteDog(String dogId) => _aiClient.deleteDog(dogId);
 
+  /// As on Firebase (sb26): the AI service checks the owner, the minimum and
+  /// the key photo, then drops the row, its Storage object and its vector.
+  /// Clients can't delete `dog_photos` rows themselves (migration 1000).
+  @override
+  Future<void> deletePhoto(String dogId, String photoId) =>
+      _aiClient.deletePhoto(dogId, photoId);
+
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => watchRead(
         _db,
@@ -314,7 +321,11 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       });
       ids.add(id);
     }
-    await Future.wait([for (final id in ids) _aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id))]);
+    // Best effort and not waited for, as on Firebase (sb26): the calls never
+    // throw, and backfill_embeddings.py catches any that don't land.
+    for (final id in ids) {
+      unawaited(_aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id)));
+    }
   }
 
   @override
