@@ -65,6 +65,14 @@ jobs:
           cache: true
       - run: flutter --version
       - run: flutter pub get
+      # berry has no Flutter: the lock pub resolved here is the one to commit
+      # when it differs (sb24, 2026-12-10).
+      - run: git diff --stat --exit-code -- pubspec.lock || echo "::warning::pubspec.lock is out of date; commit the pubspec-lock artifact"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pubspec-lock
+          path: app/pubspec.lock
+          retention-days: 7
       # The four source dirs, not the app root: the root also scans vendored
       # build output (dashboard 2026-08-01, "7,557 issues").
       - run: flutter analyze lib test integration_test test_driver
