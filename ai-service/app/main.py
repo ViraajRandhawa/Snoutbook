@@ -41,6 +41,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # set the pipeline in the factory, so this is a no-op for it.
     if getattr(app.state, "pipeline", None) is None:
         app.state.pipeline = build_pipeline(get_settings())
+    settings = get_settings()
+    if settings.backend == "supabase":
+        _supabase_services(app, settings)
     if getattr(app.state, "dog_eraser", None) is None:
         # After the pipeline: its FirebaseAdminStore initialises the Admin SDK.
         from app.admin.dog_eraser import FirestoreDogEraser
@@ -50,7 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.admin.board import FirestoreBoard
 
         app.state.board = FirestoreBoard()
-    if getattr(app.state, "notifier", None) is None and get_settings().push_enabled:
+    if getattr(app.state, "notifier", None) is None and settings.push_enabled:
         from app.admin.notifier import FirestoreNotifier
 
         app.state.notifier = FirestoreNotifier()
@@ -62,6 +65,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stop = getattr(app.state.pipeline, "stop_listening", None)
     if stop is not None:
         stop()
+
+
+def _supabase_services(app: FastAPI, settings: Settings) -> None:
+    """BACKEND=supabase (ADR-0049): the same four services on Postgres, Storage
+    and APNs. Anything already set (tests) is kept."""
+    from app.admin.supa import shared
+    from app.admin.supa.board import SupabaseBoard
+    from app.admin.supa.eraser import SupabaseDogEraser
+    from app.admin.supa.push import ApnsSender, SupabaseNotifier
+
+    db, storage = shared(settings)
+    if getattr(app.state, "dog_eraser", None) is None:
+        app.state.dog_eraser = SupabaseDogEraser(db, storage)
+    if getattr(app.state, "board", None) is None:
+        app.state.board = SupabaseBoard(db)
+    if getattr(app.state, "notifier", None) is None and settings.push_enabled:
+        sender = ApnsSender.from_settings(settings)
+        if sender is None:
+            from app.admin.notifier import NoNotifier
+
+            logger.warning("push: no APNs key configured; pushes are off")
+            app.state.notifier = NoNotifier()
+        else:
+            app.state.notifier = SupabaseNotifier(db, sender)
 
 
 def _install_request_id(app: FastAPI) -> None:

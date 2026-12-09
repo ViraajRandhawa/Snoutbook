@@ -12,6 +12,7 @@ config so they change without a code deploy (F008-AC5, ADR-0010).
 """
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -47,6 +48,26 @@ class Settings(BaseSettings):
     # Local dev only — absolute path to the dev service-account key JSON, kept
     # outside the repo. Absent on Cloud Run, which uses ambient identity.
     google_application_credentials: str = ""
+
+    # --- Backend (ADR-0049) ----------------------------------------------------
+    # firebase: Firestore, Firebase Auth, FCM (today's live beta).
+    # supabase: Postgres, Supabase Auth and Storage, APNs, behind this switch
+    # until cutover. Secrets are read from files, never from the environment:
+    # the DB connection string (service role, session pooler) and the
+    # service-role key, mounted beside firebase-sa.json on berry.
+    backend: Literal["firebase", "supabase"] = "firebase"
+    supabase_url: str = ""
+    supabase_db_url_file: str = ""
+    supabase_service_key_file: str = ""
+    # The index follows change_log this often (seconds), in place of the
+    # Firestore listeners (ADR-0032).
+    supabase_poll_seconds: float = 5.0
+    # APNs (token auth, .p8): iOS push without FCM. Empty key file = no iOS push.
+    apns_key_file: str = ""
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_topic: str = "com.pawid.app"
+    apns_sandbox: bool = False
 
     # --- Active model ids (Model Registry) ------------------------------------
     # "none" until the M2 bake-off picks winners (TD-003). Real mode requires ids

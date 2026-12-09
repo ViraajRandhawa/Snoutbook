@@ -260,9 +260,7 @@ def test_not_name_on_a_dog_met_before_takes_back_no_points() -> None:
     assert undo(c, "a1") == {"undone": True, "dogId": "d1", "points": 0}
 
 
-@pytest.mark.parametrize(
-    "stored", [None, ("someone-else", "d1")], ids=["no-pick", "their-pick"]
-)
+@pytest.mark.parametrize("stored", [None, ("someone-else", "d1")], ids=["no-pick", "their-pick"])
 def test_not_name_on_a_pick_that_is_not_yours_takes_back_nothing(stored: Any) -> None:
     board = RecordingBoard()
     c = area_client(board)

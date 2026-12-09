@@ -1,0 +1,247 @@
+"""BACKEND=supabase against a real Postgres with the schema applied
+(supabase/migrations). Skipped unless SB_TEST_DSN names one: CI runs the SQL's
+own pgTAP suite; this is the Python side's check that its SQL fits the schema."""
+
+from __future__ import annotations
+
+import os
+import random
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from app.admin.push import Push
+from app.admin.supa.board import SupabaseBoard
+from app.admin.supa.db import Db
+from app.admin.supa.eraser import SupabaseDogEraser
+from app.admin.supa.push import SupabaseNotifier
+from app.admin.supa.store import SupabaseAdminStore
+from app.api.schemas import Quality
+from app.errors import NotFound
+
+Q = Quality(dogConfidence=0.9, bboxArea=0.5, sharpness=100.0)
+DSN = os.environ.get("SB_TEST_DSN", "")
+pytestmark = pytest.mark.skipif(not DSN, reason="SB_TEST_DSN not set")
+
+
+class FakeStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.removed: list[str] = []
+
+    def download(self, name: str) -> bytes:
+        if name not in self.objects:
+            raise NotFound(name)
+        return self.objects[name]
+
+    def list_names(self, prefix: str) -> list[str]:
+        return [n for n in self.objects if n.startswith(prefix + "/")]
+
+    def remove(self, names: list[str]) -> None:
+        self.removed += names
+
+
+class RecordingSender:
+    def __init__(self, dead: set[str] | None = None) -> None:
+        self.sent: list[tuple[list[str], Push]] = []
+        self.dead = dead or set()
+
+    def to_tokens(self, tokens: list[str], push: Push) -> list[str]:
+        self.sent.append((tokens, push))
+        return [t for t in tokens if t in self.dead]
+
+
+@pytest.fixture
+def db() -> Iterator[Db]:
+    d = Db(DSN)
+    yield d
+    d.close()
+
+
+@pytest.fixture
+def ids(db: Db) -> dict[str, str]:
+    """Two users and a street dog with one photo, all with fresh ids."""
+    tag = uuid.uuid4().hex[:8]
+    out = {
+        "owner": str(uuid.uuid4()),
+        "other": str(uuid.uuid4()),
+        "dog": f"d{tag}",
+        "photo": f"p{tag}",
+    }
+    db.one("insert into auth.users (id) values (%s), (%s)", (out["owner"], out["other"]))
+    db.one(
+        "insert into profiles (id, display_name) values (%s, 'Asha'), (%s, 'Ravi')",
+        (out["owner"], out["other"]),
+    )
+    db.one(
+        "insert into dogs (id, name, sex, age_band, ear_notch, kind, approx_geohash, registered_by)"
+        " values (%s, 'Bruno', 'male', 'adult', 'no', 'street', 'tdr1v', %s)",
+        (out["dog"], out["owner"]),
+    )
+    db.one(
+        "insert into dog_photos (id, dog_id, type, storage_path) values (%s, %s, 'body', %s)",
+        (out["photo"], out["dog"], f"{out['dog']}/{out['photo']}.jpg"),
+    )
+    return out
+
+
+def _store(db: Db, storage: FakeStorage | None = None) -> SupabaseAdminStore:
+    return SupabaseAdminStore(db, storage or FakeStorage(), watch_db=lambda: db)  # type: ignore[arg-type]
+
+
+def test_store_round_trip(db: Db, ids: dict[str, str]) -> None:
+    storage = FakeStorage()
+    store = _store(db, storage)
+    dog, photo = ids["dog"], ids["photo"]
+    storage.objects[f"{dog}/{photo}.jpg"] = b"jpeg"
+    assert store.fetch_image(f"dogs/{dog}/photos/{photo}.jpg") == b"jpeg"
+    with pytest.raises(NotFound):  # uploaded, never attached: a draft
+        store.fetch_image(f"dogs/{dog}/photos/nope.jpg")
+    assert store.get_dog_registrant(dog) == ids["owner"]
+    assert store.get_dog_registrant("missing") is None
+    assert not store.has_other_indexed_photo(dog, "x")
+    store.write_photo_embedding(
+        dog, photo, embedding=[0.25] * 4, embedding_model_id="m-test", quality=Q
+    )
+    assert (photo, dog, [0.25] * 4) in list(store.iter_active_embeddings("m-test"))
+    assert store.has_other_indexed_photo(dog, "x")
+    store.write_dog_breed_estimate(dog, {"top": [{"label": "Indie", "confidence": 0.7}]})
+    meta = store.get_dog_meta([dog, "missing"])
+    assert list(meta) == [dog] and meta[dog].breed_top[0].label == "Indie"
+    assert meta[dog].geohash == "tdr1v" and meta[dog].registrant == ids["owner"]
+    assert dict(store.iter_dog_meta())[dog].active
+    assert [(d, p, b) for d, p, b in store.iter_indexable_photos() if d == dog] == [
+        (dog, photo, b"jpeg")
+    ]
+
+
+def test_receipt_and_learned_first_writer_wins(db: Db, ids: dict[str, str]) -> None:
+    store = _store(db)
+    scan = f"s{ids['dog']}"
+    receipt = {
+        "uid": ids["other"],
+        "mode": "match",
+        "rows": {ids["dog"]: 0},
+        "area": None,
+        "topDogId": ids["dog"],
+        "topScore": 0.9,
+        "modelId": "m",
+        "breedTop3": [],
+        "pipelineVersion": "v",
+        "cropSha256": "ab" * 32,
+    }
+    store.write_scan_receipt(scan, receipt, timeout=2.0, ttl_hours=24)
+    assert store.receipt_crop_sha(scan) == "ab" * 32
+    db.one(
+        "insert into scan_confirmations (scan_id, dog_id, confirmer_uid, answer, status,"
+        " crop, scan,"
+        " pick, training_ok) values (%s, %s, %s, 'yes', 'approved', '\\x00ff', '{}', '{}', true)",
+        (scan, ids["dog"], ids["other"]),
+    )
+    assert store.confirmation_crop(scan) == b"\x00\xff"
+    assert [r.conf_id for r in store.iter_learned_confirmations() if r.conf_id == scan] == [scan]
+    first = store.write_confirmation_learned(scan, {"modelId": "m", "vector": [1.0]})
+    again = store.write_confirmation_learned(scan, {"modelId": "m", "vector": [2.0]})
+    assert first == {"modelId": "m", "vector": [1.0]}
+    assert again is not None and again["vector"] == [1.0] and isinstance(again["addedAt"], float)
+
+
+def test_change_log_watch(db: Db, ids: dict[str, str]) -> None:
+    store = _store(db)
+    got: dict[str, list[Any]] = {"photos": [], "dogs": [], "pins": []}
+    store.write_photo_embedding(
+        ids["dog"],
+        ids["photo"],
+        embedding=[1.0, 0.0],
+        embedding_model_id="m-w",
+        quality=Q,
+    )
+    watch = store.watch_index(
+        "m-w",
+        on_photos=got["photos"].extend,
+        on_dogs=got["dogs"].extend,
+        on_pinned_pets=got["pins"].append,
+    )
+    try:
+        assert any(c.photo_id == ids["photo"] and c.vector == [1.0, 0.0] for c in got["photos"])
+        assert any(c.dog_id == ids["dog"] for c in got["dogs"])
+        got["photos"].clear()
+        got["dogs"].clear()
+        db.one("update dogs set archived_at = now() where id = %s", (ids["dog"],))
+        db.one(
+            "insert into map_pins (dog_id, cell, kind, name) values"
+            " (%s, 'tdr1v9q7', 'street', 'B')",
+            (ids["dog"],),
+        )
+        watch.poll_once()
+        mine = [c for c in got["dogs"] if c.dog_id == ids["dog"]]  # other tests share the db
+        assert len(mine) == 1 and mine[0].meta is not None and not mine[0].meta.active
+        assert len(got["pins"]) == 2
+        got["dogs"].clear()
+        watch.poll_once()
+        assert not [c for c in got["dogs"] if c.dog_id == ids["dog"]]  # each change once
+        db.one("delete from dogs where id = %s", (ids["dog"],))
+        watch.poll_once()
+        assert [c.meta for c in got["dogs"] if c.dog_id == ids["dog"]] == [None]
+        assert [c.vector for c in got["photos"] if c.photo_id == ids["photo"]] == [None]
+    finally:
+        watch.close()
+
+
+def test_board_meet_and_add(db: Db, ids: dict[str, str]) -> None:
+    board = SupabaseBoard(db)
+    meet = board.record_meet(ids["other"], ids["dog"], ids["owner"], "scan-x")
+    assert meet is not None and meet.dog_id == ids["dog"] and meet.first
+    assert board.record_meet(ids["other"], ids["dog"], ids["owner"], "scan-y") is None
+    assert board.record_add(ids["owner"], ids["dog"]) is not None
+    board.offer(ids["other"], [ids["dog"]], "scan-z")
+    offer = board.find_offer(ids["other"], ids["dog"])
+    assert offer is not None and offer.scan_id == "scan-z"
+    board.close_offer(ids["other"])
+    assert board.find_offer(ids["other"], ids["dog"]) is None
+    board.refresh_name(ids["owner"])
+
+
+def test_eraser(db: Db, ids: dict[str, str]) -> None:
+    storage = FakeStorage()
+    storage.objects[f"{ids['dog']}/{ids['photo']}.jpg"] = b"x"
+    outcome = SupabaseDogEraser(db, storage).erase(ids["dog"])  # type: ignore[arg-type]
+    assert outcome.finished and outcome.deleted["dogs"] == 1 and outcome.deleted["photos"] == 1
+    assert storage.removed == [f"{ids['dog']}/{ids['photo']}.jpg"]
+    assert db.one("select count(*) from dogs where id = %s", (ids["dog"],)) == 0
+
+
+def test_notifier(db: Db, ids: dict[str, str]) -> None:
+    tag = ids["dog"]
+    cell = "".join(random.choices("0123456789bcdefghjkmnpqrstuvwxyz", k=5))  # this test's own
+    db.one("delete from push_limits where key like %s", (f"%{cell}%",))
+    db.one(
+        "insert into map_pins (dog_id, cell, kind, name) values (%s, %s, 'street', 'B')",
+        (ids["dog"], cell + "9q7"),
+    )
+    db.one(
+        "insert into push_devices (token, user_id, platform) values (%s, %s, 'ios'), "
+        " (%s, %s, 'ios'),"
+        " (%s, %s, 'android')",
+        (f"near-{tag}", ids["other"], f"own-{tag}", ids["owner"], f"andr-{tag}", ids["other"]),
+    )
+    db.one(
+        "insert into push_cells (token, kind, cell) values (%s, 'nearNew', %s), "
+        " (%s, 'nearSeen', %s),"
+        " (%s, 'nearNew', %s)",
+        (f"near-{tag}", cell, f"near-{tag}", cell, f"andr-{tag}", cell),
+    )
+    sender = RecordingSender(dead={f"own-{tag}"})
+    n = SupabaseNotifier(db, sender)
+    for _ in range(4):
+        n.dog_added(ids["dog"])
+    added = [s for s in sender.sent if s[1].kind == "nearNew"]
+    assert len(added) == 3 and added[0][0] == [f"near-{tag}"]  # capped, iOS only
+    assert added[0][1].body == "Say hello to Bruno."
+    n.dog_picked(ids["dog"])
+    n.dog_picked(ids["dog"])
+    kinds = [s[1].kind for s in sender.sent[3:]]
+    assert kinds == ["nearSeen", "dogScanned"]  # once a day each
+    assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0

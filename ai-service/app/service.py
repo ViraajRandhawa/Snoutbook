@@ -39,6 +39,10 @@ def build_pipeline(settings: Settings, store: AdminStore | None = None) -> Pipel
     breed = build_breed(settings.active_breed)
     load_ms = int((perf_counter() - load_start) * 1000)
 
+    if store is None and settings.backend == "supabase":
+        from app.admin.supa.store import SupabaseAdminStore
+
+        store = SupabaseAdminStore.from_settings(settings)
     if store is None:
         from app.admin.firebase import FirebaseAdminStore
 

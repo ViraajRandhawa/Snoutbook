@@ -74,6 +74,13 @@ def _verify_token(request: Request, settings: Settings) -> str:
     if not header.startswith("Bearer "):
         raise Unauthenticated("Sign-in required.")
     token = header.removeprefix("Bearer ").strip()
+    if settings.backend == "supabase":
+        from app.admin.supa.auth import verify
+
+        try:
+            return verify(token, settings.supabase_url)
+        except Exception as exc:  # any failure -> one honest 401
+            raise Unauthenticated("Your session expired — please sign in again.") from exc
     from firebase_admin import auth  # initialized by FirebaseAdminStore at startup
 
     try:
