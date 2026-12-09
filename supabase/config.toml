@@ -28,6 +28,8 @@ file_size_limit = "1MiB"
 [auth]
 enabled = true
 site_url = "https://snoutbook.in"
+# Google sign-in returns to the app here (SupabaseAuthRepository.redirect; URL scheme in Info.plist).
+additional_redirect_urls = ["com.snoutbook.app://login-callback"]
 enable_signup = true
 enable_anonymous_sign_ins = true
 
@@ -37,7 +39,7 @@ enable_confirmations = false
 
 [auth.external.apple]
 enabled = true
-client_id = "com.pawid.app"
+client_id = "com.snoutbook.app"  # the iOS bundle id: aud of native Apple ID tokens
 secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
 
 [edge_runtime]

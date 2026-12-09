@@ -17,7 +17,7 @@ services:
       APNS_KEY_FILE: /run/secrets/supabase/apns.p8
       APNS_KEY_ID: ${SNOUTBOOK_APNS_KEY_ID:-}
       APNS_TEAM_ID: ${SNOUTBOOK_APNS_TEAM_ID:-}
-      APNS_TOPIC: com.pawid.app
+      APNS_TOPIC: com.snoutbook.app
       RESEND_KEY_FILE: /run/secrets/supabase/resend-key
       MAIL_FROM: ${SNOUTBOOK_MAIL_FROM:-}
       REPORTS_TO: ${SNOUTBOOK_REPORTS_TO:-}

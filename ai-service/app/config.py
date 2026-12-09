@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     apns_key_file: str = ""
     apns_key_id: str = ""
     apns_team_id: str = ""
-    apns_topic: str = "com.pawid.app"
+    apns_topic: str = "com.snoutbook.app"  # the iOS bundle id
     apns_sandbox: bool = False
 
     # Upkeep emails on berry (report and signup alerts) through Resend, the

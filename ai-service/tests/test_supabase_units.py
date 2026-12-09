@@ -148,7 +148,7 @@ def test_apns_sender_signs_and_reports_dead_tokens() -> None:
         _pem(key),
         "KID",
         "TEAM",
-        "com.pawid.app",
+        "com.snoutbook.app",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     dead = sender.to_tokens(
@@ -156,7 +156,7 @@ def test_apns_sender_signs_and_reports_dead_tokens() -> None:
     )
     assert dead == ["gone", "bad"]
     req = sent[0]
-    assert req.headers["apns-topic"] == "com.pawid.app"
+    assert req.headers["apns-topic"] == "com.snoutbook.app"
     assert req.headers["apns-collapse-id"] == "dogScanned_d1"
     claims = jwt.decode(
         req.headers["authorization"].split()[1], key.public_key(), algorithms=["ES256"]

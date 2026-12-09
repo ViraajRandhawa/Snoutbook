@@ -50,6 +50,14 @@
 			</array>
 		</dict>
 		<dict>
+			<!-- The Supabase build's Google sign-in returns here (ADR-0049 § 7,
+			     SupabaseAuthRepository.redirect). Inert in the Firebase build. -->
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.snoutbook.app</string>
+			</array>
+		</dict>
+		<dict>
 			<!-- Required by FirebaseAuth's OAuthProvider (signInWithProvider) for the
 			     Google sign-in redirect callback: the iOS appId with ':' -> '-'.
 			     Without a scheme matching the *running* build's Firebase app,

@@ -15,7 +15,7 @@ import '../auth/auth_repository.dart';
 class SupabaseAuthRepository implements AuthRepository {
   SupabaseAuthRepository(
     this._client, {
-    this.redirect = 'com.pawid.app://login-callback',
+    this.redirect = 'com.snoutbook.app://login-callback',
     this.afterSignIn,
   });
 
