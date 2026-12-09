@@ -248,7 +248,13 @@ def test_the_guard_does_not_stop_the_expiry_job():
         assert found is not None
         names[name] = found.group(1)
     assert names["snoutbook_ai.py"] != names["snoutbook_upkeep.py"]
-    assert "def expire_confirmations" not in (here / "snoutbook_ai.py").read_text()
+    guarded, upkeep = ((here / n).read_text() for n in ("snoutbook_ai.py", "snoutbook_upkeep.py"))
+    # What a stop must not take with it (sb23 launch review, B2): the report emails
+    # (Apple's 24-hour duty), the held-delete purge and the recount.
+    for job in ("expire_confirmations", "report_alerts", "purge_deleted", "recount_scores"):
+        assert f"def {job}(" not in guarded
+        assert f"def {job}(" in upkeep
+    assert "schedule=" in guarded.split("def spend_guard")[0].rsplit("@app.function", 1)[1]
 
 
 def test_the_cutoff_is_the_services():

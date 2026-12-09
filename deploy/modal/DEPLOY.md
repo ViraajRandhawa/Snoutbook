@@ -19,7 +19,10 @@ the card must not be charged. Three locks:
    630 s) counts as over the line. If
    the stop itself fails, the run fails, so Modal emails the owner. Once stopped, the app
    stays stopped (the guard goes with it) until someone redeploys. `snoutbook-upkeep` is not
-   stopped: it deletes what the privacy policy says is deleted, for under a cent a month. The guard uses the
+   stopped: it deletes what the privacy policy says is deleted and sends the report and
+   signup emails (`report_alerts`, `purge_deleted` and `recount_scores` moved there from
+   snoutbook-ai after the sb23 launch review), for cents a month. Before it stops the app
+   the guard emails SIGNUPS_TO (else REPORTS_TO). The guard uses the
    Python SDK with a client built from the `snoutbook-guard` token
    (`modal.Client.from_credentials`), not the `modal` CLI: inside a container the CLI
    ignores `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` and acts as the container, which can't
@@ -118,7 +121,7 @@ gcloud firestore fields ttls update expireAt --collection-group=reportAlerts \
   --enable-ttl --project=pawid-app-dev2
 ```
 
-Test a send by hand: `modal run deploy/modal/snoutbook_ai.py::report_alerts` (a dry run
+Test a send by hand: `modal run deploy/modal/snoutbook_upkeep.py::report_alerts` (a dry run
 needs no Resend domain).
 
 ## Signup alerts
