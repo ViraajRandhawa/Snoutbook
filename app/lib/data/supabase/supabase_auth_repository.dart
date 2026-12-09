@@ -13,10 +13,24 @@ import '../auth/auth_repository.dart';
 /// (ADR-0049). Apple is native (an ID token with a hashed nonce); Google is
 /// the browser OAuth flow, as Firebase's `signInWithProvider` was.
 class SupabaseAuthRepository implements AuthRepository {
-  SupabaseAuthRepository(this._client, {this.redirect = 'com.pawid.app://login-callback'});
+  SupabaseAuthRepository(
+    this._client, {
+    this.redirect = 'com.pawid.app://login-callback',
+    this.afterSignIn,
+  });
 
   final sb.SupabaseClient _client;
   final String redirect;
+
+  /// Runs after every sign-in, before it returns: the cutover build's claim
+  /// of the old Firebase account (`LegacyClaim.afterSignIn`). May throw an
+  /// [AuthFailure], which fails the sign-in.
+  final Future<void> Function()? afterSignIn;
+
+  Future<AppUser> _signedIn(AppUser user) async {
+    await afterSignIn?.call();
+    return user;
+  }
   sb.GoTrueClient get _auth => _client.auth;
 
   static AppUser? map(sb.User? u) {
@@ -57,7 +71,7 @@ class SupabaseAuthRepository implements AuthRepository {
   @override
   Future<AppUser> signInWithEmail(String email, String password) => _run(() async {
         final r = await _auth.signInWithPassword(email: email.trim(), password: password);
-        return map(r.user)!;
+        return _signedIn(map(r.user)!);
       });
 
   @override
@@ -77,7 +91,7 @@ class SupabaseAuthRepository implements AuthRepository {
         if (u == null || r.session == null) {
           throw const AuthFailure(AuthFailureKind.unknown);
         }
-        return AppUser(uid: u.id, displayName: name);
+        return _signedIn(AppUser(uid: u.id, displayName: name));
       });
 
   @override
@@ -91,7 +105,7 @@ class SupabaseAuthRepository implements AuthRepository {
         final state = await _auth.onAuthStateChange
             .firstWhere((s) => s.event == sb.AuthChangeEvent.signedIn)
             .timeout(const Duration(minutes: 5));
-        return map(state.session?.user)!;
+        return _signedIn(map(state.session?.user)!);
       });
 
   @override
@@ -112,15 +126,15 @@ class SupabaseAuthRepository implements AuthRepository {
         final name = [cred.givenName, cred.familyName].whereType<String>().join(' ').trim();
         if (name.isNotEmpty && (map(r.user)?.displayName ?? '').isEmpty) {
           await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
-          return AppUser(uid: r.user!.id, displayName: name);
+          return _signedIn(AppUser(uid: r.user!.id, displayName: name));
         }
-        return map(r.user)!;
+        return _signedIn(map(r.user)!);
       });
 
   @override
   Future<AppUser> signInAsGuest() => _run(() async {
         final r = await _auth.signInAnonymously();
-        return map(r.user)!;
+        return _signedIn(map(r.user)!);
       });
 
   @override

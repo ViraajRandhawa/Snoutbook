@@ -37,13 +37,21 @@ enum AuthFailureKind {
   /// person to prove it is still them, then retry (F014-AC5).
   requiresRecentLogin,
 
+  /// The Supabase cutover build only (ADR-0049 § 8): this phone's old account
+  /// signed in another way ([AuthFailure.providers]); signing in like that
+  /// brings its dogs back, this way would start an empty account.
+  useEarlierSignIn,
+
   unknown,
 }
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.kind);
+  const AuthFailure(this.kind, {this.providers = const []});
 
   final AuthFailureKind kind;
+
+  /// For [AuthFailureKind.useEarlierSignIn]: Firebase provider ids.
+  final List<String> providers;
 
   @override
   String toString() => 'AuthFailure($kind)';

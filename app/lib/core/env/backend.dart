@@ -9,6 +9,11 @@ const bool kSupabase = kBackend == 'supabase';
 const String kSupabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String kSupabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
+/// The cutover build claims this phone's old Firebase account
+/// (`lib/data/supabase/legacy_claim.dart`, ADR-0049 § 8). The build after it
+/// passes `--dart-define=CLAIM_FIREBASE=false`, then drops Firebase.
+const bool kClaimFirebase = bool.fromEnvironment('CLAIM_FIREBASE', defaultValue: true);
+
 /// The public URL of a photo in the `dog-photos` bucket. [storagePath] is the
 /// app's Firestore-era path `dogs/<dog>/photos/<photo>.jpg` or the bucket's
 /// own `<dog>/<photo>.jpg`; null for anything else.

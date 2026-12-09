@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../data/auth/auth_repository.dart';
+import '../../../data/supabase/legacy_claim.dart';
 import '../application/auth_controller.dart';
 
 /// SIGN-IN / WELCOME (S-02, F-002). Google first (least friction), then email,
@@ -111,7 +112,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   if (auth.hasError) ...[
                     AuthErrorCard(error: auth.error),
                     const SizedBox(height: AppSpace.m),
-                  ],
+                  ] else
+                    _EarlierSignInNote(claim: ref.watch(legacyClaimProvider)),
                   // Sign in with Apple, iOS only (guideline 4.8: required
                   // beside Google, at least as prominent). Black with the Apple
                   // logo, as Apple's button guidelines ask.
@@ -253,6 +255,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 /// Says what actually went wrong, in one human sentence. Sign-in failure used
 /// to vanish into the splash spinner; a stuck user with no message is a bug
 /// report we never get. Shared with the create-account screen (S-03).
+///
+/// (The note below is the Supabase cutover build's: ADR-0049 § 8.)
 class AuthErrorCard extends StatelessWidget {
   const AuthErrorCard({super.key, required this.error});
 
@@ -304,6 +308,12 @@ class AuthErrorCard extends StatelessWidget {
           PhosphorIcons.clock(),
           'Sign in again to continue.',
         ),
+      AuthFailureKind.useEarlierSignIn => (
+          PhosphorIcons.user(),
+          'This phone’s Snoutbook account used '
+              '${earlierSignInLabel((error! as AuthFailure).providers) ?? 'another sign-in'}. '
+              'Sign in with that to keep your dogs.',
+        ),
       AuthFailureKind.unknown => (
           PhosphorIcons.warning(),
           'Sorry, something went wrong signing in. Try again.',
@@ -334,6 +344,58 @@ class AuthErrorCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The cutover build's welcome back: which sign-in brings this phone's old
+/// account (and its dogs) over. Nothing outside that build.
+class _EarlierSignInNote extends StatelessWidget {
+  const _EarlierSignInNote({required this.claim});
+
+  final LegacyClaim? claim;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = claim;
+    if (c == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<ClaimResult?>(
+      valueListenable: c.last,
+      builder: (context, r, _) {
+        final label =
+            r?.outcome == ClaimOutcome.needsSignIn ? earlierSignInLabel(r!.providers) : null;
+        if (label == null) return const SizedBox.shrink();
+        final t = context.snout;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.m),
+          child: Container(
+            key: const Key('earlier-sign-in-note'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              border: Border.all(color: t.inkMuted),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(PhosphorIcons.info(), color: t.ink, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Welcome back. Snoutbook has moved. Sign in with $label, as before, '
+                    'to keep your dogs.',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: t.ink,
+                          height: 1.4,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
