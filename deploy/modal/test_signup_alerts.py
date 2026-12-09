@@ -40,8 +40,9 @@ def test_one_signup_then_nothing_more() -> None:
     db.put("users/u-secret", displayName="Asha\nRao", createdAt=NOW - 5 * MINUTE)
     assert run(db, box) == 1
     subject, text, _ = box.mails[0]
-    assert subject == "New Snoutbook signup: Asha Rao"
-    assert "17:25 IST: Asha Rao, signed in with Google, no dog added yet" in text
+    assert subject == "New Snoutbook signup"
+    assert "17:25 IST: someone, signed in with Google, no dog added yet" in text
+    assert "Asha" not in subject + text  # no names (privacy policy § 9.3)
     assert "Users in total: 2" in text
     assert "u-secret" not in text
     assert db.docs[STATE]["since"] == NOW - 5 * MINUTE
@@ -58,7 +59,7 @@ def test_several_signups_go_in_one_email() -> None:
     subject, text, _ = box.mails[0]
     assert subject == "2 new Snoutbook signups"
     assert "someone, no dog added yet" in text
-    assert "Ben, has added a dog" in text
+    assert "someone, has added a dog" in text and "Ben" not in text
     assert "signed in with" not in text
 
 

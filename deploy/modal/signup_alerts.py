@@ -38,25 +38,21 @@ def auth_method(uid: str) -> str | None:
     return ", ".join(METHODS.get(i, i) for i in ids) or None
 
 
-def _name(data: dict[str, Any]) -> str:
-    # The user typed it: one line, and short enough for a subject.
-    return " ".join(str(data.get("displayName") or "").split())[:60]
-
-
 def compose(
     users: list[tuple[str, dict[str, Any], bool]],
     total: int,
     method: Callable[[str], str | None],
 ) -> tuple[str, str]:
-    """(subject, plain-text body) for (uid, profile, has a dog). No uids, no emails."""
+    """(subject, plain-text body) for (uid, profile, has a dog). No uids, no emails,
+    no names: the privacy policy names Resend for report notices only, so a signup
+    email carries when and how, nothing that says who."""
     n = len(users)
-    subject = (f"New Snoutbook signup: {_name(users[0][1]) or 'someone'}" if n == 1
-               else f"{n} new Snoutbook signups")
+    subject = "New Snoutbook signup" if n == 1 else f"{n} new Snoutbook signups"
     lines = []
     for uid, data, has_dog in users:
         at = data["createdAt"].astimezone(IST).strftime("%d %b %H:%M IST")
         how = method(uid)
-        parts = [_name(data) or "someone", *([f"signed in with {how}"] if how else []),
+        parts = ["someone", *([f"signed in with {how}"] if how else []),
                  "has added a dog" if has_dog else "no dog added yet"]
         lines.append(f"- {at}: {', '.join(parts)}")
     lines += ["", f"Users in total: {total}"]

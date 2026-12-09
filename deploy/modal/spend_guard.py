@@ -110,6 +110,7 @@ def run_guard(
     *,
     sleep: Callable[[float], None] = time.sleep,
     timeout_s: float = READ_TIMEOUT_S,
+    notify: Callable[[str, str], None] | None = None,
 ) -> bool:
     """Read the month's costs and stop the app if they are over the line.
 
@@ -124,6 +125,21 @@ def run_guard(
     if not over_the_line(metered, billed, stop_at):
         return False
     log("over the line: stopping the app")
+    if notify is not None:
+        # Before the stop: the guard runs inside the app it stops, so nothing after
+        # stop_app() is sure to run. A failed email never holds the stop back.
+        try:
+            notify(
+                "Snoutbook: Modal spend guard stopped the AI app",
+                f"This month's Modal cost reached ${metered:.2f} metered, ${billed:.2f} billed "
+                f"(stop line ${stop_at:.2f}), or the bill could not be read.\n\n"
+                "Stopped with it: the Modal AI fallback, report emails to reports@ (the "
+                "24-hour report duty), the daily deletion purge and the board recount.\n"
+                "Scans still work while berry's AI is up. Redeploy deploy/modal/snoutbook_ai.py "
+                "once the month rolls over or the credit is topped up.",
+            )
+        except Exception as e:  # noqa: BLE001
+            log(f"could not send the stop email ({type(e).__name__})")
     stop_app()
     log("stopped")
     return True
