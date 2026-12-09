@@ -249,6 +249,11 @@ class Settings(BaseSettings):
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
     rate_limit_per_uid: int = 30  # requests per window; 0 disables
 
+    # --- Photos of a registered dog (sb26) -------------------------------------
+    # An owner can't remove a photo below this many gallery photos: the number
+    # registration needs (kMinDogPhotos in the app, camera_shot.dart).
+    min_dog_photos: int = 2
+
     # --- Scan confirmations (ADR-0036) ----------------------------------------
     # A scan with candidates writes a receipt (scanReceipts/{scanId}) and returns
     # the service's own crop, so the app can ask "Is this <dog>?". A receipt

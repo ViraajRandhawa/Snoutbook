@@ -53,6 +53,12 @@ class NotFound(PipelineError):
     code, status = "NOT_FOUND", 404
 
 
+class Conflict(PipelineError):
+    """The request is fine but the state forbids it (``detail.reason`` says why)."""
+
+    code, status = "CONFLICT", 409
+
+
 class NoDogDetected(PipelineError):
     code, status = "NO_DOG_DETECTED", 422
 
