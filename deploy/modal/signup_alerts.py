@@ -98,7 +98,8 @@ def send_signups(
             filter=FieldFilter("registeredBy", "==", uid)).limit(1).select([]).stream()))
         for uid, data in new
     ]
-    total = sum(1 for _ in db.collection(USERS).select([]).stream())
+    # An aggregation: one read per 1000 users, not one per user.
+    total = int(db.collection(USERS).count().get()[0][0].value)
     subject, text = compose(rows, total, method)
     if dry_run:
         log(f"signups: DRY RUN, not sending {len(new)}")
