@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-09 | 026 | [Add and remove photos of a registered dog](2026-12-09-026-dog-photos-edit.md) | sb26: the dog page's owner gets Add photo (camera or library, the wizard's check, up to 5) and Remove (asks first, keeps 2, moves the key photo first) through a new AI-service `DELETE /v1/dogs/{dogId}/photos/{photoId}`; no rules change. |
 | 2026-12-09 | 019 | [Firestore to Supabase, the migration and the cutover runbook](2026-12-09-019-supabase-migration.md) | Supabase phase 4 (sb24): export/plan/load/verify in one checked transaction, a dry run on the live export, guests' claim endpoint, read-only Firestore rules, the cutover runbook. |
 | 2026-12-06 | 018 | [A dog's photos show they swipe](2026-12-06-018-r9-photo-swipe.md) | Round 9 stream B (R9-6): the next print peeks, page dots and a "1/4" under the print, a one-time nudge; Reduce Motion keeps the dots and count. Then R9-10: stream B's hand-drawn pass (dots, comments, place row, add tile, celebration). |
 | 2026-12-05 | 016 | [Add dog as routes, one-screen details, place trust](2026-12-05-016-r8-register-place.md) | Round 8 stream B: album or camera → details → celebration as routes; one-screen form; place sources and confidence (ADR-0047); 100 m circle (ADR-0048). |

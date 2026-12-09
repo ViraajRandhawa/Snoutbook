@@ -145,6 +145,8 @@ class _Dogs implements DogRepository {
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {}
   @override
+  Future<void> deletePhoto(String dogId, String photoId) async {}
+  @override
   Future<void> setKeyPhoto(String dogId,
       {required String photoId,
       required Uint8List photo,

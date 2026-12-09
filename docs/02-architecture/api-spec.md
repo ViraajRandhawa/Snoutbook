@@ -115,7 +115,16 @@ The first photo of a dog that comes back `indexed: true` also records the regist
 
 ## DELETE /v1/dogs/{dogId}/photos/{photoId}/index
 
-Removes the photo's vector from the live index (used when a registrant deletes a photo; Firestore/Storage deletion is the app's job first). **Same registrant-only authorization as the POST**, with the same 404-not-403 rule — this route returned `200 {"removed": true}` for any dog to any signed-in caller until 2026-07-28 ([BUG-009](../07-tracking/bugs.md)), which was identity denial for the whole corpus. **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
+Removes the photo's vector from the live index. The app no longer calls it to delete a photo: it calls `DELETE /v1/dogs/{dogId}/photos/{photoId}` below, which does the doc, the Storage object and the vector together. **Same registrant-only authorization as the POST**, with the same 404-not-403 rule — this route returned `200 {"removed": true}` for any dog to any signed-in caller until 2026-07-28 ([BUG-009](../07-tracking/bugs.md)), which was identity denial for the whole corpus. **200:** `{ "removed": true }`. Missing vectors return 200 too — the index converges via rebuild-on-boot regardless ([ADR-0007](decisions/ADR-0007-faiss-firestore-canonical.md)).
+
+## DELETE /v1/dogs/{dogId}/photos/{photoId}
+
+Removes one photo of a registered dog (sb26, the dog page's **Remove**). Clients cannot delete Storage objects (storage.rules deny every client write) or vectors, so the service does all three. **Same registrant-only authorization and 404-not-403 rule as the index routes.** In one Firestore transaction it reads the dog's `primaryPhotoId` and its photo docs, checks the two rules below, and deletes the photo doc; then, best effort, the Storage object at `dogs/{dogId}/photos/{photoId}.jpg` and the doc's legacy `storagePath` (only under `dogs/{dogId}/`), then the vector.
+
+- **Minimum:** a dog keeps at least `min_dog_photos` (default **2**, the register wizard's `kMinDogPhotos`) gallery photos (`body`/`face`, not drafts, not nose prints). The transaction makes two concurrent deletes unable to go below it.
+- **Key photo:** the key photo (`primaryPhotoId`, else the oldest gallery photo) is never deleted here, because its hero and map thumbnail are cut on the phone. The app makes the next photo the key first (`setKeyPhoto`), then deletes.
+
+**Request:** no body. **200:** `{ "removed": true }` (the vector result; also when the photo had no vector). **Errors:** `NOT_FOUND` (not the caller's dog, no such dog, no such gallery photo; the app reads it as "already gone"), `CONFLICT` (409) with `detail.reason` `too_few_photos` (and `detail.minimum`) or `key_photo`, `UNAUTHENTICATED`, `RATE_LIMITED`, `MODEL_WARMING_UP` (503, retried by the app).
 
 ## DELETE /v1/dogs/{dogId}
 

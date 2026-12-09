@@ -111,6 +111,8 @@ Widget _app(
   AppUser? user = _me,
   _Names? names,
   bool dark = true,
+  // The weekly board has the most to check; null is the app's own default.
+  BoardPeriod? period = BoardPeriod.week,
 }) =>
     ProviderScope(
       overrides: [
@@ -138,7 +140,9 @@ Widget _app(
           ),
           child: child!,
         ),
-        home: YouScreen(now: () => _now),
+        home: period == null
+            ? YouScreen(now: () => _now)
+            : YouScreen(now: () => _now, initialPeriod: period),
       ),
     );
 
@@ -271,6 +275,15 @@ void main() {
       expect(find.text('RESETS IN 1D 12H'), findsOneWidget);
       // Second, on screen: no pinned line.
       expect(find.byKey(const Key('you-bar')), findsNothing);
+    });
+
+    testWidgets('the board opens on All time', (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board, period: null));
+      expect(board.queries.first,
+          (BoardPeriod.allTime, BoardMetric.points, _week));
+      expect(find.text('Old Timer'), findsOneWidget);
+      expect(find.byKey(const Key('board-resets')), findsNothing);
     });
 
     testWidgets('all time', (tester) async {

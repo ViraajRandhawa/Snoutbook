@@ -222,9 +222,18 @@ abstract class DogRepository {
   Future<void> fixHome(String dogId, HomePlace? place,
       {String? areaLabel, String? city});
 
-  /// Adds body photos from the profile's edit mode (F-006 / F-004).
+  /// Adds body photos from the profile's edit mode (F-006 / F-004, sb26):
+  /// the same inline photo docs and AI indexing as registration. Throws
+  /// [PhotoTooLargeException] before writing anything if one can't fit.
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
+
+  /// Registrant edit (sb26): removes [photoId] through the AI service, which
+  /// deletes the photo doc, any old Storage object and its search vector, so
+  /// scans stop matching it. The service keeps a dog at `kMinDogPhotos` and
+  /// refuses the key photo ([PhotoKeptException]): make another the key with
+  /// [setKeyPhoto] first. Throws on failure.
+  Future<void> deletePhoto(String dogId, String photoId);
 
   /// Registrant edit: makes [photoId] the key photo, framed by [frame].
   /// [photo] is that photo's bytes; the hero (and the map pin's thumbnail)
@@ -360,18 +369,6 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
         'crop': ?frame?.toCrop(),
         'createdAt': FieldValue.serverTimestamp(),
       };
-
-  /// The photo as base64 for the photo doc's `inlineData` (TD-BETA-PHOTO,
-  /// back again 2026-11-16): the Google billing account closed, which blocks
-  /// every Cloud Storage call, so photos live in Firestore's free tier until
-  /// storage is decided. The AI service reads the same field when it indexes.
-  /// Throws [PhotoTooLargeException] if even a smaller copy can't fit the
-  /// rules' 900,000-character cap; nothing has been written at that point.
-  String _inlinePhoto(Uint8List bytes) {
-    final fitted = fitForInline(bytes);
-    if (fitted == null) throw const PhotoTooLargeException();
-    return base64Encode(fitted);
-  }
 
   /// Where the AI service looks for the photo. It derives this itself from the
   /// URL (BUG-009); the app still sends it because older builds did.
@@ -743,7 +740,10 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     if (photos.isEmpty) return;
     final dogRef = _dogs.doc(dogId);
     final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
-    final inline = [for (final photo in photos) _inlinePhoto(photo)];
+    // The same re-encoding as at register, off the UI isolate.
+    final inline = (await compute(_preparePhotos,
+            (photos: photos, key: null, frame: null)))
+        .inline;
 
     final batch = _db.batch();
     for (var i = 0; i < refs.length; i++) {
@@ -752,11 +752,16 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     }
     await batch.commit();
 
-    await Future.wait([
-      for (var i = 0; i < refs.length; i++)
-        _aiClient.indexPhoto(dogId, refs[i].id, _canonicalPath(dogId, refs[i].id)),
-    ]);
+    // Best effort and not waited for, as at register: the calls never throw,
+    // and backfill_embeddings.py catches any that don't land.
+    for (final ref in refs) {
+      unawaited(_aiClient.indexPhoto(dogId, ref.id, _canonicalPath(dogId, ref.id)));
+    }
   }
+
+  @override
+  Future<void> deletePhoto(String dogId, String photoId) =>
+      _aiClient.deletePhoto(dogId, photoId);
 
   @override
   Future<void> setKeyPhoto(

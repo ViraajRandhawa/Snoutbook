@@ -106,4 +106,23 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('SCAN'), findsOneWidget);
   });
+
+  testWidgets('the top line stops at the Scan circle', (tester) async {
+    await _pump(tester, current: ShellTab.myDogs);
+    final menu = tester.getRect(find.byType(ShellMenu));
+    final keep = MenuRulePainter.keep(menu.size);
+    final mid = menu.width / 2;
+    const r = ShellMenu.scanDiameter / 2;
+    for (var dx = -r + 4; dx <= r - 4; dx += 2) {
+      expect(keep.contains(Offset(mid + dx, 0)), isFalse, reason: 'dx $dx');
+    }
+    expect(keep.contains(const Offset(10, 0)), isTrue);
+    expect(keep.contains(Offset(mid - r - 6, 0)), isTrue);
+    expect(keep.contains(Offset(mid + r + 6, 0)), isTrue);
+    // The cut-out is where the circle really is.
+    final icon = tester.getCenter(find.descendant(
+        of: find.byKey(const Key('menu-scan')), matching: find.byType(Icon)));
+    expect(icon.dx, closeTo(mid, 1));
+    expect(icon.dy - menu.top, closeTo(r - ShellMenu.scanRaise, 1));
+  });
 }

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -8,6 +10,7 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 
 /// Pins how `/v1/analyze` responses become [ScanResult]s — the app's half of
@@ -310,6 +313,69 @@ void main() {
       expect(ai.deleteDog('d1'), throwsA(isA<AiClientException>()));
     });
   });
+
+  group('deletePhoto (sb26)', () {
+    AiClient client(http.Response Function(http.Request) reply,
+            {List<http.Request>? seen}) =>
+        AiClient(
+          MockClient((req) async {
+            seen?.add(req);
+            return reply(req);
+          }),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+          _StubAuthRepository(),
+        );
+
+    test('the dog repository removes a photo through the service',
+        () async {
+      // A photo doc's delete is the service's job (clients can't delete
+      // Storage objects): the repository touches neither Firestore nor
+      // Storage, only the one DELETE.
+      final seen = <http.Request>[];
+      final repo = FirestoreDogRepository(_NoFirestore(), _NoStorage(),
+          client((_) => http.Response('{"removed":true}', 200), seen: seen));
+      await repo.deletePhoto('d1', 'p1');
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.path, '/v1/dogs/d1/photos/p1');
+      expect(
+          FirestoreDogRepository(_NoFirestore(), _NoStorage(),
+                  client((_) => http.Response('{}', 500)))
+              .deletePhoto('d1', 'p1'),
+          throwsA(isA<AiClientException>()));
+    });
+
+    test('sends an authorised DELETE for the photo', () async {
+      final seen = <http.Request>[];
+      await client((_) => http.Response('{"removed":true}', 200), seen: seen)
+          .deletePhoto('d1', 'p1');
+      expect(seen.single.method, 'DELETE');
+      expect(seen.single.url.toString(), 'https://ai.example/v1/dogs/d1/photos/p1');
+      expect(seen.single.headers['Authorization'], startsWith('Bearer '));
+    });
+
+    test('a 404 is "already gone", which is success', () async {
+      await client((_) => http.Response('{}', 404)).deletePhoto('d1', 'p1');
+    });
+
+    test('a 409 says why the photo was kept', () async {
+      http.Response kept(String reason) => http.Response(
+          '{"error":{"code":"CONFLICT","message":"m","detail":{"reason":"$reason"}}}',
+          409);
+      expect(
+          client((_) => kept('key_photo')).deletePhoto('d1', 'p1'),
+          throwsA(isA<PhotoKeptException>().having(
+              (e) => e.reason, 'reason', PhotoKeptReason.keyPhoto)));
+      expect(
+          client((_) => kept('too_few_photos')).deletePhoto('d1', 'p1'),
+          throwsA(isA<PhotoKeptException>().having(
+              (e) => e.reason, 'reason', PhotoKeptReason.tooFewPhotos)));
+    });
+
+    test('any other failure throws, so the owner is told', () async {
+      expect(client((_) => http.Response('{}', 500)).deletePhoto('d1', 'p1'),
+          throwsA(isA<AiClientException>()));
+    });
+  });
 }
 
 void _packBoardTests() {
@@ -542,3 +608,8 @@ void _pickTests() {
     });
   });
 }
+
+/// Firestore and Storage that fail any use: deletePhoto must touch neither.
+class _NoFirestore extends Fake implements FirebaseFirestore {}
+
+class _NoStorage extends Fake implements FirebaseStorage {}

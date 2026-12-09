@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from app.admin.board import RecordingBoard
 from app.admin.dog_eraser import RecordingDogEraser
 from app.admin.notifier import RecordingNotifier
+from app.admin.photo_eraser import InMemoryPhotoEraser
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
 from app.api.dogs import router as dogs_router
@@ -50,6 +51,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.admin.dog_eraser import FirestoreDogEraser
 
         app.state.dog_eraser = FirestoreDogEraser()
+    if getattr(app.state, "photo_eraser", None) is None:
+        from app.admin.photo_eraser import FirestorePhotoEraser
+
+        app.state.photo_eraser = FirestorePhotoEraser()
     if getattr(app.state, "board", None) is None:
         from app.admin.board import FirestoreBoard
 
@@ -158,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.stub_pipeline:
         app.state.pipeline = build_pipeline(settings)
         app.state.dog_eraser = RecordingDogEraser()
+        app.state.photo_eraser = InMemoryPhotoEraser()
         app.state.board = RecordingBoard()
         app.state.notifier = RecordingNotifier()
     else:
