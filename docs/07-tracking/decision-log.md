@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-09 | **Move the backend to Supabase, free plan only** (Vortex: "let's move to supabase… away from google"; sb24): Postgres + RLS replaces Firestore, photos go to a Storage bucket with our own 85 % quota stop, Supabase Auth, pg_cron upkeep, APNs push. Behind a server and a build switch until cutover. Proposed. | [ADR-0049](../02-architecture/decisions/ADR-0049-supabase.md) |
 | 2026-12-09 | **The spend guard can stop only the AI fallback** (General for Vortex, sb23 launch review B2): `report_alerts` (+ signup emails), `purge_deleted` and `recount_scores` move from `snoutbook-ai` to the unguarded `snoutbook-upkeep` app, so a stop no longer silences reports (Apple 1.2, 24 h) or held deletes; the guard emails before it stops. | `deploy/modal/DEPLOY.md`, PR on build/round7 |
 | 2026-12-05 | **Add dog is a full-screen route, and its details fit on one screen** (round 8, Vortex's picks 1, 3 and 5): the Add dog tab pushes `/register` over the tabs. It opens on the album, or the camera after a scan that matched none of the dogs, then the Details form, then the celebration. The Check step, the step track and the privacy lines are gone. Street dog is the default. A scan reaches an added dog in 6 taps. | — |
 | 2026-12-05 | **The circle around a pin is 100 m, not 200 m** (Vortex, R10); the pin stays geohash-8; `area_cap` (a dog count) is unchanged. | [ADR-0048](../02-architecture/decisions/ADR-0048-100m-circle.md) |

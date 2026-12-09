@@ -6,6 +6,8 @@
 
 Any schema change lands here first, then in code, with a [Decision Log](../07-tracking/decision-log.md) line. Types are Firestore types; `?` marks optional fields (absent, never null). Timestamps are Firestore server timestamps.
 
+**Supabase (proposed, [ADR-0049](decisions/ADR-0049-supabase.md)):** the same model as Postgres tables, snake_case, lives in `supabase/migrations/` behind a switch. Until cutover this page stays the Firestore truth; the migrations follow it field by field, and a field change lands in both.
+
 ## users/{userId}
 
 Document ID = Firebase Auth UID. Created on first sign-in.

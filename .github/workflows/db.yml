@@ -1,0 +1,35 @@
+# Supabase schema suite: the migrations in supabase/migrations applied to the
+# local Supabase Postgres (with pg_cron, pgcrypto, pgTAP), then the pgTAP tests
+# in supabase/tests. Like rules.yml it touches no hosted project: no keys, no
+# network beyond the CLI and its images. berry has no Supabase stack, so this
+# job is where the real run happens (berry checks against a stub Postgres).
+
+name: Supabase schema
+
+on:
+  pull_request:
+    paths: ["supabase/**", ".github/workflows/db.yml"]
+  push:
+    branches: [main]
+    paths: ["supabase/**", ".github/workflows/db.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  db:
+    name: migrations + pgTAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: supabase db start
+      - run: supabase test db
+      - run: supabase db lint --level error
