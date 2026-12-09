@@ -71,3 +71,23 @@ Vortex made the project on a new account (ref `lyjpasohztmhrnvsmomr`, ap-south-1
 - **APNs:** Apple accepts the key, Key ID, Team ID and topic on both its production and sandbox servers. A made-up device token got `BadDeviceToken`, the only error left once the key, Key ID, Team ID and topic are all valid. The ids are in `/srv/docker/.env` for `compose.supabase.yaml`.
 - **The cutover build:** `ios-testflight.yml` has a `backend` input. `supabase` adds the three defines from the `SUPABASE_URL` variable and the `SUPABASE_ANON_KEY` secret, and the build fails if either is missing.
 - **Email:** Vortex saved a send-only Resend key as `resend-key`. Supabase now sends auth email through Resend's SMTP as "Snoutbook" `<no-reply@snoutbook.in>`, at up to 30 an hour. Test: a throwaway user with Vortex's address asked for a password reset. Supabase answered 200 and recorded `recovery_sent_at` (it answers 500 when SMTP fails), and the user was deleted. The upkeep mail's `SNOUTBOOK_MAIL_FROM` and `SNOUTBOOK_REPORTS_TO` are in `/srv/docker/.env`. Berry's running stack is unchanged: they are read only through `compose.supabase.yaml`.
+- **One build (2026-12-10):** Vortex wants a single TestFlight build, the Supabase one.
+  - Merged `build/round7` (#87, #89) into `feat/supabase`.
+  - Ported #89 (the owner adds and removes photos):
+    - `add_dog_photo` refuses a 6th gallery photo, and clients may no longer delete `dog_photos`.
+    - `SupabasePhotoEraser` does the removal on berry, with the same key-photo and minimum-2 checks, then deletes the Storage objects.
+    - The index drops the photo through `change_log`.
+  - **Push on the Supabase build was missing:** the app only knew FCM. Added `ApnsPlugin.swift`, `SupabasePushRepository` and the `save_push_device` RPC.
+    - The Swift code has not been compiled, because no PR job compiles iOS. The build on build day is its first compile.
+  - CI now uploads the `pubspec.lock` it resolves, since berry has no Flutter.
+  - The runbook has a "Build day, in order" section.
+- **Round 7 on Supabase:**
+  - #80: push caps and the name filter are ported (`push_take`, the shared name check, and the 9-cell and 10-device triggers).
+  - #81: the guard email is Modal only, and the Supabase build has no Modal fallback. Signup emails carry counts and no names.
+  - #82: report alerts, the purge and the sweep are ported (berry upkeep timer, `erase_dog`, pg_cron). Recount is not needed, because points are written in the same transaction.
+  - #83: clients can only upload draft objects into their own dog's folder (700 KB, JPEG only).
+  - #84: the flood flag is in `supa/upkeep.py`.
+  - #85: the Modal deploy order no longer applies.
+  - Gaps:
+    - Android push.
+    - The guard email has no counterpart. With no billing it is not needed.

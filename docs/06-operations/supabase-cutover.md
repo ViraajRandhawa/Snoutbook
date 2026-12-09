@@ -30,7 +30,7 @@ The claim works only before the new account is used. A guest who registered dogs
 
 1. Phases 1–3 are merged. The Supabase project is live but unused.
    - Project: ref `lyjpasohztmhrnvsmomr`, region ap-south-1 (Mumbai), on the free plan with no add-ons. A free plan has nothing to bill, so it has no spend cap to keep on.
-   - Migrations 0100–0900 were applied on 2026-12-09 and recorded in `supabase_migrations.schema_migrations`, as `supabase db push` would. All 107 pgTAP tests passed there against real pgTAP; every test rolls back.
+   - Migrations 0100–1100 are applied (0100–0900 on 2026-12-09, 1000 photo edit and 1100 push registration on 2026-12-10) and recorded in `supabase_migrations.schema_migrations`, as `supabase db push` would. All 120 pgTAP tests pass there against real pgTAP; every test rolls back.
    - Auth on 2026-12-09:
      - Site URL `https://snoutbook.in`, with the redirect `com.snoutbook.app://login-callback` allowed.
      - Email sign-up is on, without confirmation.
@@ -73,6 +73,67 @@ The claim works only before the new account is used. A guest who registered dogs
      - Signing in another way when the old account has its own identity fails the sign-in with "This phone's Snoutbook account used Apple…".
      - Offline or a server error: the claim tries again on the next launch.
 5. Legal text: [the drafts](store-submission/supabase-legal-drafts.md) go live in the same hour as window step 3, not before.
+
+## Build day, in order
+
+There is one build, and it is the Supabase one (Vortex, 2026-12-09: "build when supabase is ready we will only build once"). Do the steps in this order. Each `(V)` needs Vortex; the rest are done on berry.
+
+**The day before**
+1. #86 is merged into `build/round7` and its checks are green, including `analyze + test`. The `pubspec.lock` committed is the one CI resolves: the `pubspec-lock` artifact of the `analyze + test` job.
+2. The Supabase project is running, not paused. `apply_hosted` shows no pending migration (0100–1100) and the hosted pgTAP passes.
+3. **(V) Unblock the rules deploy.** Berry's service account gets `403 IAM_PERMISSION_DENIED` from the Rules API. Either Vortex grants it **Firebase Rules Admin** on the project, so that berry can deploy (sb23's `rules.mjs`), or Vortex runs window step 1 himself with `firebase deploy` from his own login.
+   - Without read-only rules, the cutover still works. But anything an old build writes after the final export is lost. Old builds' calls to the AI service also fail once berry is on Supabase, because their Firebase tokens are refused.
+   - At today's size (28 profiles) the fallback is to tell testers to stop for the window. So it is **not a blocker**, only the clean way.
+4. **(V) Optional extras:** the Firebase Auth export, which gives Apple, Google and email users their own identities at load (without it, they come back through the claim), and the Google Web OAuth client (§ Before the window 1). Neither blocks the build.
+
+**On the day (idle gate: no Minecraft players, no Jellyfin viewers, load < 8)**
+
+5. Rebuild berry's image from `build/round7`: run `deploy/berry/install.sh`, which takes the heavy lock and also copies `compose.supabase.yaml`.
+   - The stack is still started with `compose.yaml` alone, so it keeps running `BACKEND=firebase`.
+   - Check `/v1/healthz`.
+6. **Dispatch the build.** Run `ios-testflight.yml` on ref `build/round7` with these inputs:
+
+   | Input | Value |
+   |---|---|
+   | `env` | `dev` |
+   | `backend` | `supabase` |
+   | `upload` | `true` |
+   | `shots` | `false` |
+
+   - `env` is `dev` because the testers' build is `dev`: its AI URL is berry's, and the claim reads that Firebase project.
+   - Let it process in App Store Connect, and **don't announce it**.
+   - If it fails to compile, the cause is most likely `ios/Runner/ApnsPlugin.swift`, since no PR job compiles iOS.
+7. The window, steps 1–3 below:
+   - read-only rules;
+   - final export, `load` and `verify` into the hosted project;
+   - berry switches to the override.
+
+   Run these commands, with `berry snap` before and after:
+   ```sh
+   cd /srv/docker/snoutbook
+   echo 'COMPOSE_FILE=compose.yaml:compose.supabase.yaml' >> .env
+   docker compose up -d snoutbook-ai
+   ```
+   `COMPOSE_FILE` keeps the override in place for every later `up -d`.
+
+   Then check `/v1/healthz`: `indexSize` must equal the number of photos with an embedding.
+8. Turn on upkeep, then stop Modal's:
+   ```sh
+   sudo cp deploy/berry/supabase-upkeep/snoutbook-upkeep.{service,timer} /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now snoutbook-upkeep.timer
+   modal app stop snoutbook-upkeep
+   ```
+   - `UPKEEP_LIVE` stays false (`SNOUTBOOK_UPKEEP_LIVE` in `/srv/docker/.env`) until one dry report reads right.
+   - pg_cron already runs the change log, the daily sweep and expiring confirmations.
+9. **Smoke test on one iPhone (V):** install the build, sign in (the claim runs), and turn on "your dog was scanned".
+   - Check that a `push_devices` row appears for that user.
+   - Scan that dog from a second account, and the push arrives from berry through APNs.
+   - Also check: a scan, registering a dog, adding and removing a photo (minimum 2, maximum 5), a comment, and the board.
+10. **(V)** Publish the legal text ([drafts](store-submission/supabase-legal-drafts.md)), then announce the build (window step 5).
+11. Once testers have moved: `modal app stop snoutbook-ai`.
+
+The rollback stays as below.
 
 ## The window (about 15 minutes at today's size)
 
