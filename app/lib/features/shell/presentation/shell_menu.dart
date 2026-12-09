@@ -47,13 +47,7 @@ class ShellMenu extends StatelessWidget {
     final t = context.snout;
     // No fill: the menu sits on the page's grid paper (R9-1).
     return CustomPaint(
-      foregroundPainter: PencilRulePainter(
-        seed: 'tabbar',
-        color: t.ink,
-        at: PencilRuleAt.top,
-        width: 1.8,
-        amp: 0.8,
-      ),
+      foregroundPainter: MenuRulePainter(color: t.ink),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -83,6 +77,50 @@ class ShellMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The pencil line along the menu's top, cut out round the Scan circle so it
+/// stops at the button instead of running through it.
+class MenuRulePainter extends CustomPainter {
+  const MenuRulePainter({required this.color});
+
+  final Color color;
+
+  /// Paper left between the circle and each end of the line.
+  static const gap = 2.0;
+
+  /// Where the line may be drawn in a menu of [size]: everywhere but round the
+  /// Scan circle, which sits centred, [ShellMenu.scanRaise] above the top.
+  static Path keep(Size size) {
+    const r = ShellMenu.scanDiameter / 2;
+    return Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Rect.fromLTRB(0, -8, size.width, 8)),
+      Path()
+        ..addOval(Rect.fromCircle(
+          center: Offset(size.width / 2, r - ShellMenu.scanRaise),
+          radius: r + gap,
+        )),
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..clipPath(keep(size));
+    PencilRulePainter(
+      seed: 'tabbar',
+      color: color,
+      at: PencilRuleAt.top,
+      width: 1.8,
+      amp: 0.8,
+    ).paint(canvas, size);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(MenuRulePainter old) => old.color != color;
 }
 
 /// Scan, the app's main action: a bigger icon in an ink-ruled circle that

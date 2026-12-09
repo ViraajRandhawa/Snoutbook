@@ -1,0 +1,70 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/core/widgets/large_title_scaffold.dart';
+
+/// An iPhone with a Dynamic Island.
+const _notch = 59.0;
+const _title = Key('title');
+
+Widget _screen() => const LargeTitleScaffold(
+      title: 'My dogs',
+      titleKey: _title,
+      trailing: Icon(Icons.settings, key: Key('gear')),
+      slivers: [SliverToBoxAdapter(child: SizedBox(height: 2000))],
+    );
+
+Future<void> _pump(WidgetTester tester, {double textScale = 1}) async {
+  await tester.pumpWidget(MaterialApp(
+    theme: buildDarkTheme(),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        padding: const EdgeInsets.only(top: _notch),
+        textScaler: TextScaler.linear(textScale),
+      ),
+      child: child!,
+    ),
+    home: _screen(),
+  ));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('the title starts just under the status bar', (tester) async {
+    await _pump(tester);
+    final top = tester.getTopLeft(find.byKey(_title)).dy;
+    expect(top, greaterThanOrEqualTo(_notch));
+    expect(top, lessThan(_notch + 24));
+    expect(tester.getTopLeft(find.byKey(const Key('gear'))).dy,
+        greaterThanOrEqualTo(_notch));
+  });
+
+  testWidgets('large text stays under the status bar too', (tester) async {
+    await _pump(tester, textScale: 3);
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(find.byKey(_title)).dy,
+        greaterThanOrEqualTo(_notch));
+  });
+
+  testWidgets('scrolling collapses it into the small title', (tester) async {
+    await _pump(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_title), findsNothing);
+    final small = tester.getRect(find.text('My dogs'));
+    expect(small.top, greaterThanOrEqualTo(_notch));
+    expect(small.bottom, lessThanOrEqualTo(_notch + 44));
+    expect(find.byKey(const Key('gear')), findsOneWidget);
+  });
+
+  testWidgets('a pushed screen keeps the bar with its back button',
+      (tester) async {
+    await _pump(tester);
+    tester.state<NavigatorState>(find.byType(Navigator)).push(
+        CupertinoPageRoute<void>(builder: (_) => _screen()));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoSliverNavigationBar), findsOneWidget);
+    expect(find.byType(CupertinoNavigationBarBackButton), findsOneWidget);
+  });
+}
