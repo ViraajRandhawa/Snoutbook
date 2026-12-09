@@ -81,24 +81,24 @@ class SupabasePushRepository implements PushRepository {
   @override
   Future<void> subscribe(String topic) async {
     final cell = cellOf(topic);
-    final token = _token ?? await token();
-    if (cell == null || token == null) {
+    final device = _token ?? await token();
+    if (cell == null || device == null) {
       throw StateError('push: no token or not a cell topic: $topic');
     }
     await _db.from('push_cells').upsert(
-        {'token': token, 'kind': cell.$1, 'cell': cell.$2},
+        {'token': device, 'kind': cell.$1, 'cell': cell.$2},
         ignoreDuplicates: true);
   }
 
   @override
   Future<void> unsubscribe(String topic) async {
     final cell = cellOf(topic);
-    final token = _token;
-    if (cell == null || token == null) return;
+    final device = _token;
+    if (cell == null || device == null) return;
     await _db
         .from('push_cells')
         .delete()
-        .eq('token', token)
+        .eq('token', device)
         .eq('kind', cell.$1)
         .eq('cell', cell.$2);
   }
