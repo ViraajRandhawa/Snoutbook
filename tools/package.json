@@ -3,7 +3,8 @@
   "private": true,
   "description": "Dev/ops scripts. The Firestore rules suite (npm run test:rules, run in CI by .github/workflows/rules.yml).",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore --project pawid-rules-test \"node rules_suite.js\""
+    "test:rules": "firebase emulators:exec --only firestore --project pawid-rules-test \"node rules_suite.js\"",
+    "test:storage": "firebase emulators:exec --only storage --project pawid-rules-test \"node storage_suite.js\""
   },
   "dependencies": {
     "firebase": "^12.16.0",

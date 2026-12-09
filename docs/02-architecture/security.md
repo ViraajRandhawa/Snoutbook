@@ -41,8 +41,8 @@ Rules live in the repo (`firebase/` config deployed via CLI — [Deployment](../
 | `reportAlerts/{reportId}` | never from clients (closed by the catch-all) | never | never |
 | `users/{uid}/blocks/{blockedUid}` | owner | owner | owner |
 | `users/{uid}/private/consent` | owner | owner, once, `adultConfirmedAt == request.time` | owner (delete only) |
-| Storage `dogs/**` | public | registrant, content-type image/jpeg, ≤ 4 MB | registrant |
-| Storage `scans/{scanId}.jpg` | owner | owner, same constraints | owner |
+| Storage `dogs/**` | public (photos uploaded before 2026-11-16) | nobody: photos are inline in Firestore since then (sb23 S3) | nobody (Admin SDK only) |
+| Storage `scans/**`, anything else | nobody | nobody | nobody |
 
 Comment rules are **signed-in read, never public**, deliberately stricter than dogs. A dog is a community identity ([ADR-0012](decisions/ADR-0012-public-read-dog-profiles.md)); a person's sentence is not.
 
