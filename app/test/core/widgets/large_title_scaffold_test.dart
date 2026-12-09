@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,8 +63,8 @@ void main() {
   testWidgets('a pushed screen keeps the bar with its back button',
       (tester) async {
     await _pump(tester);
-    tester.state<NavigatorState>(find.byType(Navigator)).push(
-        CupertinoPageRoute<void>(builder: (_) => _screen()));
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+        CupertinoPageRoute<void>(builder: (_) => _screen())));
     await tester.pumpAndSettle();
     expect(find.byType(CupertinoSliverNavigationBar), findsOneWidget);
     expect(find.byType(CupertinoNavigationBarBackButton), findsOneWidget);
