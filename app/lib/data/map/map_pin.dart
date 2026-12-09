@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../stored_time.dart';
+
 import '../../core/location/geohash.dart';
 
 /// Street dog or pet ([ADR-0023] § 4). Stored on the dog as `kind` and copied
@@ -150,7 +152,7 @@ class MapPin {
         cell is! String ||
         cell.isEmpty ||
         name is! String ||
-        seenAt is! Timestamp) {
+        dateOf(seenAt) == null) {
       return null;
     }
     final expireAt = d['expireAt'];
@@ -159,9 +161,9 @@ class MapPin {
       cell: cell,
       kind: kind,
       name: name,
-      seenAt: seenAt.toDate(),
+      seenAt: dateOf(seenAt)!,
       thumb: d['thumb'] is String ? d['thumb'] as String : null,
-      expireAt: expireAt is Timestamp ? expireAt.toDate() : null,
+      expireAt: dateOf(expireAt),
     );
   }
 

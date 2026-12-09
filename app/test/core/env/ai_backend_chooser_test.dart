@@ -337,6 +337,18 @@ void main() {
       expect(c.aiFallbackUrl, contains('modal.run'));
     });
 
+    test('the Supabase build: the Pi only, never the Firebase-only Modal service', () {
+      final c = EnvConfig.resolve(AppEnv.dev, supabase: true);
+      expect(c.aiBaseUrl, 'https://ai.snoutbook.in');
+      expect(c.aiFallbackUrl, isEmpty);
+      final given = EnvConfig.resolve(
+        AppEnv.dev,
+        fallbackOverride: 'https://b.example',
+        supabase: true,
+      );
+      expect(given.aiFallbackUrl, 'https://b.example');
+    });
+
     test('prod: one URL, no fallback (the Pi holds a dev key only)', () {
       final c = EnvConfig.resolve(AppEnv.prod);
       expect(c.aiBaseUrl, isNotEmpty);

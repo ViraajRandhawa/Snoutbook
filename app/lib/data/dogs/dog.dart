@@ -1,5 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../stored_time.dart';
+export '../stored_time.dart' show dateOf;
+
 import '../../core/images/key_frame.dart';
 import '../../core/location/place_trust.dart';
 import '../map/map_pin.dart' show DogKind;
@@ -175,10 +178,14 @@ class Dog {
   /// The one temperament tag with safety semantics (S-08 caution banner).
   bool get hasAvoidTag => temperamentTags.contains('avoid');
 
-  factory Dog.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? const {};
+  factory Dog.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      Dog.fromMap(doc.id, doc.data() ?? const {});
+
+  /// [data] in the Firestore document's shape (camelCase keys); the Supabase
+  /// build maps its rows onto the same keys.
+  factory Dog.fromMap(String id, Map<String, dynamic> data) {
     return Dog(
-      id: doc.id,
+      id: id,
       name: (data['name'] as String?) ?? 'Unnamed',
       status: (data['status'] as String?) ?? 'active',
       sex: (data['sex'] as String?) ?? 'unknown',
@@ -201,11 +208,11 @@ class Dog {
       primaryPhotoId: data['primaryPhotoId'] as String?,
       keyFrame: KeyFrame.fromCrop(data['keyPhotoCrop']),
       registeredBy: (data['registeredBy'] as String?) ?? '',
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      createdAt: dateOf(data['createdAt']),
       breedLabel: data['breedLabel'] as String?,
       breedEstimate:
           BreedEstimate.fromMap(data['breedEstimate'] as Map<String, dynamic>?),
-      archivedAt: (data['archivedAt'] as Timestamp?)?.toDate(),
+      archivedAt: dateOf(data['archivedAt']),
     );
   }
 }
@@ -286,16 +293,19 @@ class DogPhotoDoc {
   final String? storagePath;
   final DateTime? createdAt;
 
-  factory DogPhotoDoc.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? const {};
+  factory DogPhotoDoc.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      DogPhotoDoc.fromMap(doc.id, doc.data() ?? const {});
+
+  factory DogPhotoDoc.fromMap(String id, Map<String, dynamic> data) {
     return DogPhotoDoc(
-      id: doc.id,
+      id: id,
       type: (data['type'] as String?) ?? 'body',
       uploadedBy: (data['uploadedBy'] as String?) ?? '',
       inlineData: data['inlineData'] as String?,
       storagePath: data['storagePath'] as String?,
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      createdAt: dateOf(data['createdAt']),
       frame: KeyFrame.fromCrop(data['crop']),
     );
   }
 }
+

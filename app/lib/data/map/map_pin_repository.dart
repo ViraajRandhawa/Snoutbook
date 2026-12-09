@@ -7,6 +7,9 @@ import '../../core/images/image_pipeline.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show HomePlace, firestoreProvider;
 import 'map_pin.dart';
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_map_pin_repository.dart';
 
 /// Reads `mapPins` for the map, and places or removes one dog's pin on its own
 /// ([ADR-0023]). A pin that has to change with the dog (registration, a new
@@ -125,7 +128,9 @@ String? mapThumbFromHero(String? photoBase64) {
 
 /// Overridden in tests with a fake, like every other repository provider.
 final mapPinRepositoryProvider = Provider<MapPinRepository>(
-  (ref) => MapPinRepository(ref.watch(firestoreProvider)),
+  (ref) => kSupabase
+      ? SupabaseMapPinRepository(ref.watch(supabaseClientProvider))
+      : MapPinRepository(ref.watch(firestoreProvider)),
 );
 
 /// One dog's pin, live (the profile's map switch).

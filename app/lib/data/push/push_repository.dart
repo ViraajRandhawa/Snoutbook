@@ -7,7 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/env/backend.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
+import '../supabase/client.dart';
+import '../supabase/supabase_push_repository.dart';
 
 /// Push notifications (round 7): the phone's FCM token, the topics it listens
 /// on, and `pushTokens/{uid}`, which the service reads to send "your dog was
@@ -188,7 +191,13 @@ class FirebasePushRepository implements PushRepository {
 }
 
 /// Null where Firebase isn't set up (widget tests): push then does nothing.
+/// The Supabase build uses [SupabasePushRepository], on iOS only.
 final pushRepositoryProvider = Provider<PushRepository?>((ref) {
+  if (kSupabase) {
+    // APNs straight from berry, iOS only (ADR-0049 § 6).
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    return SupabasePushRepository(ref.watch(supabaseClientProvider));
+  }
   try {
     if (Firebase.apps.isEmpty) return null;
     return FirebasePushRepository(

@@ -1,0 +1,189 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+
+import '../auth/app_user.dart';
+import '../auth/auth_repository.dart';
+
+/// Supabase Auth behind the same [AuthRepository] the Firebase build uses
+/// (ADR-0049). Apple is native (an ID token with a hashed nonce); Google is
+/// the browser OAuth flow, as Firebase's `signInWithProvider` was.
+class SupabaseAuthRepository implements AuthRepository {
+  SupabaseAuthRepository(
+    this._client, {
+    this.redirect = 'com.snoutbook.app://login-callback',
+    this.afterSignIn,
+  });
+
+  final sb.SupabaseClient _client;
+  final String redirect;
+
+  /// Runs after every sign-in, before it returns: the cutover build's claim
+  /// of the old Firebase account (`LegacyClaim.afterSignIn`). May throw an
+  /// [AuthFailure], which fails the sign-in.
+  final Future<void> Function()? afterSignIn;
+
+  Future<AppUser> _signedIn(AppUser user) async {
+    await afterSignIn?.call();
+    return user;
+  }
+  sb.GoTrueClient get _auth => _client.auth;
+
+  static AppUser? map(sb.User? u) {
+    if (u == null) return null;
+    final meta = u.userMetadata ?? const {};
+    final name = (meta['display_name'] ?? meta['full_name'] ?? meta['name']) as String?;
+    return AppUser(uid: u.id, displayName: (name ?? '').trim());
+  }
+
+  Future<T> _run<T>(Future<T> Function() body) async {
+    try {
+      return await body();
+    } on sb.AuthException catch (e) {
+      throw authFailureFromSupabase(e);
+    } on SignInWithAppleAuthorizationException catch (e) {
+      throw e.code == AuthorizationErrorCode.canceled
+          ? const AuthFailure(AuthFailureKind.cancelled)
+          : const AuthFailure(AuthFailureKind.unknown);
+    }
+  }
+
+  @override
+  Future<AppUser?> currentUser() async => map(_auth.currentUser);
+
+  @override
+  Future<String?> idToken({bool forceRefresh = false}) async {
+    if (_auth.currentSession == null) return null;
+    if (forceRefresh || _auth.currentSession!.isExpired) {
+      try {
+        await _auth.refreshSession();
+      } on sb.AuthException {
+        return null;
+      }
+    }
+    return _auth.currentSession?.accessToken;
+  }
+
+  @override
+  Future<AppUser> signInWithEmail(String email, String password) => _run(() async {
+        final r = await _auth.signInWithPassword(email: email.trim(), password: password);
+        return _signedIn(map(r.user)!);
+      });
+
+  @override
+  Future<AppUser> createAccount({
+    required String displayName,
+    required String email,
+    required String password,
+  }) =>
+      _run(() async {
+        final name = displayName.trim();
+        final r = await _auth.signUp(
+          email: email.trim(),
+          password: password,
+          data: {if (name.isNotEmpty) 'display_name': name},
+        );
+        final u = r.user;
+        if (u == null || r.session == null) {
+          throw const AuthFailure(AuthFailureKind.unknown);
+        }
+        return _signedIn(AppUser(uid: u.id, displayName: name));
+      });
+
+  @override
+  Future<AppUser> signInWithGoogle() => _run(() async {
+        final ok = await _auth.signInWithOAuth(
+          sb.OAuthProvider.google,
+          redirectTo: kIsWeb ? null : redirect,
+          authScreenLaunchMode: sb.LaunchMode.externalApplication,
+        );
+        if (!ok) throw const AuthFailure(AuthFailureKind.cancelled);
+        final state = await _auth.onAuthStateChange
+            .firstWhere((s) => s.event == sb.AuthChangeEvent.signedIn)
+            .timeout(const Duration(minutes: 5));
+        return _signedIn(map(state.session?.user)!);
+      });
+
+  @override
+  Future<AppUser> signInWithApple() => _run(() async {
+        final raw = _nonce();
+        final cred = await SignInWithApple.getAppleIDCredential(
+          scopes: [AppleIDAuthorizationScopes.fullName],
+          nonce: sha256.convert(utf8.encode(raw)).toString(),
+        );
+        final token = cred.identityToken;
+        if (token == null) throw const AuthFailure(AuthFailureKind.unknown);
+        final r = await _auth.signInWithIdToken(
+          provider: sb.OAuthProvider.apple,
+          idToken: token,
+          nonce: raw,
+        );
+        // Apple hands over the name only on the very first sign-in.
+        final name = [cred.givenName, cred.familyName].whereType<String>().join(' ').trim();
+        if (name.isNotEmpty && (map(r.user)?.displayName ?? '').isEmpty) {
+          await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
+          return _signedIn(AppUser(uid: r.user!.id, displayName: name));
+        }
+        return _signedIn(map(r.user)!);
+      });
+
+  @override
+  Future<AppUser> signInAsGuest() => _run(() async {
+        final r = await _auth.signInAnonymously();
+        return _signedIn(map(r.user)!);
+      });
+
+  @override
+  Future<void> sendPasswordReset(String email) =>
+      _run(() => _auth.resetPasswordForEmail(email.trim()));
+
+  @override
+  Future<void> signOut() => _run(() => _auth.signOut());
+
+  @override
+  Future<void> updateDisplayName(String displayName) =>
+      _run(() => _auth.updateUser(sb.UserAttributes(data: {'display_name': displayName.trim()})));
+
+  /// The Auth user goes inside `delete_my_account` (one transaction with the
+  /// rest), so there is nothing left to delete here.
+  @override
+  Future<void> deleteAccount() => _run(() => _auth.signOut());
+
+  /// Supabase needs no fresh login to delete (the server function checks the
+  /// session), so only a password account is asked to prove itself.
+  @override
+  Future<void> reauthenticate({String? password}) => _run(() async {
+        final email = _auth.currentUser?.email;
+        if (password == null || email == null || email.isEmpty) return;
+        await _auth.signInWithPassword(email: email, password: password);
+      });
+
+  static String _nonce([int length = 32]) {
+    const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._';
+    final r = Random.secure();
+    return List.generate(length, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+}
+
+/// Supabase error codes onto the app's own [AuthFailure] kinds.
+AuthFailure authFailureFromSupabase(sb.AuthException e) {
+  final code = e.code ?? '';
+  final kind = switch (code) {
+    'invalid_credentials' => AuthFailureKind.invalidCredentials,
+    'user_already_exists' || 'email_exists' => AuthFailureKind.emailInUse,
+    'weak_password' => AuthFailureKind.weakPassword,
+    'email_address_invalid' || 'validation_failed' => AuthFailureKind.invalidEmail,
+    'provider_disabled' ||
+    'signup_disabled' ||
+    'anonymous_provider_disabled' ||
+    'email_provider_disabled' =>
+      AuthFailureKind.signInDisabled,
+    'session_expired' || 'reauthentication_needed' => AuthFailureKind.requiresRecentLogin,
+    _ => e.statusCode == null ? AuthFailureKind.network : AuthFailureKind.unknown,
+  };
+  return AuthFailure(kind);
+}

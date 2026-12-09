@@ -8,6 +8,9 @@ import '../../core/env/app_version.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../scan/scan_result.dart';
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_confirmation_repository.dart';
 
 /// "Is this Fofo? Yes / No" after a scan, stored as `scanConfirmations/{scanId}`
 /// (ADR-0036 §3). An owner's "yes" counts at once; anyone else's waits for
@@ -48,21 +51,25 @@ class ScanConfirmation {
   /// opt-in does, whatever kind of answer it came with (ADR-0040).
   bool get mayTeach => trainingOk;
 
-  static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? const <String, dynamic>{};
+  static ScanConfirmation fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      fromMap(doc.id, doc.data() ?? const <String, dynamic>{});
+
+  /// [data] in the Firestore document's shape; the Supabase build maps its
+  /// rows onto it, with `crop` as bytes.
+  static ScanConfirmation fromMap(String id, Map<String, dynamic> data) {
     final scan = data['scan'] is Map
         ? data['scan'] as Map<String, dynamic>
         : const <String, dynamic>{};
     final crop = data['crop'];
     final created = data['createdAt'];
     return ScanConfirmation(
-      id: doc.id,
+      id: id,
       dogId: data['dogId'] as String? ?? '',
       status: ConfirmationStatus.parse(data['status']),
-      crop: crop is Blob ? crop.bytes : null,
+      crop: crop is Blob ? crop.bytes : (crop is Uint8List ? crop : null),
       score: (scan['score'] as num?)?.toDouble(),
       breedAgreement: (scan['breedAgreement'] as num?)?.toDouble(),
-      createdAt: created is Timestamp ? created.toDate() : null,
+      createdAt: dateOf(created),
       isPick: data.containsKey('pick'),
       trainingOk: parseTrainingOk(data),
     );
@@ -521,7 +528,7 @@ class PickRecord {
     return PickRecord(
       dogId: data['dogId'] as String?,
       topDogId: pick['topDogId'] as String?,
-      at: at is Timestamp ? at.toDate() : null,
+      at: dateOf(at),
     );
   }
 }
@@ -613,7 +620,9 @@ class QuotaUsedUp implements Exception {
 }
 
 final confirmationRepositoryProvider = Provider<ConfirmationRepository>(
-  (ref) => FirestoreConfirmationRepository(
+  (ref) => kSupabase
+      ? SupabaseConfirmationRepository(ref.watch(supabaseClientProvider))
+      : FirestoreConfirmationRepository(
     ref.watch(firestoreProvider),
     firebaseClaims,
   ),

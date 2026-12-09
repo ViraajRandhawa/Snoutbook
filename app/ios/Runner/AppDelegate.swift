@@ -7,6 +7,10 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // A notification that launched the app (Supabase build, ApnsPlugin.swift).
+    if let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+      ApnsPlugin.launchInfo = info
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -19,6 +23,10 @@ import UIKit
     // Notification haptics (success / warning / error), Haptics.swift.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HapticsPlugin") {
       HapticsPlugin.register(with: registrar)
+    }
+    // APNs without Firebase, used only by the Supabase build (ApnsPlugin.swift).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ApnsPlugin") {
+      ApnsPlugin.register(with: registrar)
     }
   }
 }

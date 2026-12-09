@@ -148,6 +148,10 @@ Removes every vector of the dog from the live index at once ([ADR-0029](decision
 
 Refreshes `scores/{uid}.name` from the caller's display name (after a rename). Every name shows since [ADR-0044](decisions/ADR-0044-area-quiz-dog-board-push.md) § 5: the body may be empty, and an old build's `{ "showName": … }` is accepted and ignored. **200:** `{ "showName": true }` always. **Errors:** `UNAUTHENTICATED`.
 
+## POST /v1/migrate/claim
+
+Supabase backend only, during the move off Firebase ([ADR-0049](decisions/ADR-0049-supabase.md) § 8, [cutover runbook](../06-operations/supabase-cutover.md)). The cutover build calls it once, signed in to Supabase (anonymously or not), to take over the account the loader made for its old Firebase uid. **Request:** `{ "firebaseIdToken": "<the old Firebase ID token>" }`. The service checks it against Google's public certificates (RS256, `aud` the Firebase project, `iss` `https://securetoken.google.com/<project>`, not expired) and moves every row of that legacy uid to the caller in one transaction (`claim_legacy_account`). **200:** `{ "claimed": 12 }`, the number of rows moved; `0` when there is nothing to claim (already claimed, or the uid had no data), so a retry is harmless. **Errors:** `UNAUTHENTICATED` (no Supabase token, or the Firebase token fails a check), `SIGN_IN_INSTEAD` 409 (the old account has its own Apple/Google/email sign-in: sign in with that instead), `NOT_FOUND` on the Firebase backend. Removed in the build after the cutover.
+
 ## GET /v1/healthz
 
 No auth. `{ "status": "ok", "indexSize": 1234, "pipelineVersion": "2026-07-a", "modelIds": { "detector": "...", "embedder": "...", "breed": "..." } }` — used by Cloud Run health checks and the deploy checklist ([Deployment](../06-operations/deployment.md)).

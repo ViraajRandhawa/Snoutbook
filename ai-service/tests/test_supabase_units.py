@@ -1,0 +1,281 @@
+"""BACKEND=supabase pieces that need no database (ADR-0049)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from typing import Any
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from app.admin.push import Push
+from app.admin.supa import auth
+from app.admin.supa.board import SupabaseBoard
+from app.admin.supa.push import ApnsSender
+from app.admin.supa.storage import object_name
+from app.admin.supa.store import ChangeLogWatch, confirmation_doc, dog_meta_from_row
+from app.search.sync import DogChange, PhotoChange
+
+URL = "https://example.supabase.co"
+
+
+def _pem(key: ec.EllipticCurvePrivateKey) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+
+
+def test_object_name_maps_only_the_canonical_path() -> None:
+    assert object_name("dogs/d1/photos/p1.jpg") == "d1/p1.jpg"
+    for bad in (
+        "d1/p1.jpg",
+        "dogs/d1/photos/p1.png",
+        "dogs//photos/p1.jpg",
+        "dogs/../photos/x.jpg",
+        "dogs/d1/other/p1.jpg",
+        "dogs/d1/photos/.jpg",
+    ):
+        assert object_name(bad) is None, bad
+
+
+def test_dog_meta_from_row_reads_like_a_dog_document() -> None:
+    est = {"top": [{"label": "Indie", "confidence": 0.8}], "indieOrMix": True}
+    meta = dog_meta_from_row(("active", None, "tdr1v", None, est, "street", "u1"))
+    assert meta.active and meta.geohash == "tdr1v" and meta.indie_or_mix and meta.registrant == "u1"
+    assert not dog_meta_from_row(
+        ("active", dt.datetime.now(dt.UTC), None, None, None, None, None)
+    ).active
+    assert not dog_meta_from_row(("deleted", None, None, None, None, None, None)).active
+
+
+def test_confirmation_doc_has_pick_only_when_there_is_one() -> None:
+    now = dt.datetime.now(dt.UTC)
+    assert "pick" not in confirmation_doc(("d1", now, None, None, False, None))
+    assert confirmation_doc(("d1", now, None, None, True, True))["pick"] is True
+
+
+class FakeDb:
+    def __init__(self, answers: list[Any]) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, Any]] = []
+
+    def one(self, sql: str, params: Any = ()) -> Any:
+        self.calls.append((sql, params))
+        return self.answers.pop(0)
+
+    def all(self, sql: str, params: Any = ()) -> list[Any]:
+        self.calls.append((sql, params))
+        return self.answers.pop(0)
+
+
+def test_board_maps_function_results() -> None:
+    db = FakeDb([{"dog_id": "d1", "points": 10, "first": True}, None, {"scan_id": None}, 3])
+    board = SupabaseBoard(db)  # type: ignore[arg-type]
+    meet = board.record_meet("u", "d1", None, "s")
+    assert (meet.dog_id, meet.points, meet.first) == ("d1", 10, True)  # type: ignore[union-attr]
+    assert board.undo_pick("u", "s") is None
+    offer = board.find_offer("u", "d1")
+    assert offer is not None and offer.scan_id is None
+    assert board.record_add("u", "d1") == 3
+    assert db.calls[0][0] == "select public.board_record_meet(%s, %s, %s, %s)"
+
+
+def _watch(db: FakeDb, seen: dict[str, list[Any]]) -> ChangeLogWatch:
+    return ChangeLogWatch(
+        db,  # type: ignore[arg-type]
+        "m1",
+        on_photos=seen.setdefault("photos", []).extend,
+        on_dogs=seen.setdefault("dogs", []).extend,
+        stats=None,
+        on_confirmations=None,
+        on_pinned_pets=None,
+        poll_seconds=1,
+    )
+
+
+def test_poll_applies_each_change_once_and_reads_rows_as_they_are_now() -> None:
+    seen: dict[str, list[Any]] = {}
+    db = FakeDb(
+        [
+            [(5, "dog_photos", "p1", "d1"), (6, "dogs", "d2", "d2")],
+            [],  # d2 is gone (dogs are read first)
+            [("p1", "d1", [0.5, 0.5])],
+            [(5, "dog_photos", "p1", "d1"), (6, "dogs", "d2", "d2")],  # same window again
+        ]
+    )
+    w = _watch(db, seen)
+    assert w.poll_once() == 2
+    assert seen["photos"] == [PhotoChange("p1", "d1", [0.5, 0.5])]
+    assert seen["dogs"] == [DogChange("d2", None)]
+    assert w.poll_once() == 0
+    assert db.calls[-1][1][0] == 6  # the cursor moved past both
+
+
+def test_poll_late_commit_inside_the_window_is_not_lost() -> None:
+    seen: dict[str, list[Any]] = {}
+    db = FakeDb(
+        [
+            [(7, "dog_photos", "p2", "d1")],
+            [],
+            [(6, "dog_photos", "p3", "d1"), (7, "dog_photos", "p2", "d1")],
+            [],
+        ]
+    )
+    w = _watch(db, seen)
+    w.poll_once()
+    assert w.poll_once() == 1  # seq 6 became visible after 7
+    assert seen["photos"][-1] == PhotoChange("p3", "d1", None)
+
+
+def test_apns_sender_signs_and_reports_dead_tokens() -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        token = request.url.path.rsplit("/", 1)[1]
+        if token == "gone":
+            return httpx.Response(410, json={"reason": "Unregistered"})
+        if token == "bad":
+            return httpx.Response(400, json={"reason": "BadDeviceToken"})
+        return httpx.Response(200)
+
+    sender = ApnsSender(
+        _pem(key),
+        "KID",
+        "TEAM",
+        "com.snoutbook.app",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    dead = sender.to_tokens(
+        ["ok", "gone", "bad"], Push("dogScanned", "d1", "Someone met Bruno", "b")
+    )
+    assert dead == ["gone", "bad"]
+    req = sent[0]
+    assert req.headers["apns-topic"] == "com.snoutbook.app"
+    assert req.headers["apns-collapse-id"] == "dogScanned_d1"
+    claims = jwt.decode(
+        req.headers["authorization"].split()[1], key.public_key(), algorithms=["ES256"]
+    )
+    assert claims["iss"] == "TEAM"
+    body = json.loads(req.content)
+    assert body["dogId"] == "d1" and body["aps"]["alert"]["title"] == "Someone met Bruno"
+
+
+class _Jwks:
+    def __init__(self, key: Any) -> None:
+        self.key = key
+
+    def get_signing_key_from_jwt(self, token: str) -> Any:
+        return self
+
+
+@pytest.fixture
+def signer(monkeypatch: pytest.MonkeyPatch) -> Any:
+    key = ec.generate_private_key(ec.SECP256R1())
+    monkeypatch.setattr(auth, "_jwks", lambda url: _Jwks(key.public_key()))
+
+    def sign(**over: Any) -> str:
+        now = int(dt.datetime.now(dt.UTC).timestamp())
+        claims = {
+            "sub": "uuid-1",
+            "aud": "authenticated",
+            "iss": f"{URL}/auth/v1",
+            "role": "authenticated",
+            "exp": now + 600,
+            **over,
+        }
+        return jwt.encode(
+            {k: v for k, v in claims.items() if v is not None}, key, algorithm="ES256"
+        )
+
+    return sign
+
+
+def test_verify_accepts_a_user_token(signer: Any) -> None:
+    assert auth.verify(signer(), URL) == "uuid-1"
+
+
+def test_verify_accepts_a_guest_like_firebase_does(signer: Any) -> None:
+    assert auth.verify(signer(is_anonymous=True), URL) == "uuid-1"
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"aud": "other"},
+        {"iss": "https://evil/auth/v1"},
+        {"exp": 1},
+        {"role": "anon"},
+        {"sub": None},
+    ],
+)
+def test_verify_rejects(signer: Any, over: dict[str, Any]) -> None:
+    with pytest.raises(jwt.InvalidTokenError):
+        auth.verify(signer(**over), URL)
+
+
+def test_verify_rejects_another_key(signer: Any) -> None:
+    other = ec.generate_private_key(ec.SECP256R1())
+    token = jwt.encode(
+        {
+            "sub": "x",
+            "aud": "authenticated",
+            "iss": f"{URL}/auth/v1",
+            "exp": 2**31,
+            "role": "authenticated",
+        },
+        other,
+        algorithm="ES256",
+    )
+    with pytest.raises(jwt.InvalidTokenError):
+        auth.verify(token, URL)
+
+
+def test_deps_turn_a_bad_supabase_token_into_401(signer: Any) -> None:
+    from starlette.requests import Request
+
+    from app.config import Settings
+    from app.deps import _verify_token
+    from app.errors import Unauthenticated
+
+    s = Settings(backend="supabase", supabase_url=URL, auth_enabled=True)
+
+    def req(token: str) -> Request:
+        return Request(
+            {"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]}
+        )
+
+    assert _verify_token(req(signer()), s) == "uuid-1"
+    with pytest.raises(Unauthenticated):
+        _verify_token(req(signer(aud="x")), s)
+
+
+def test_report_email_names_no_one() -> None:
+    from app.admin.supa.upkeep import compose_reports
+
+    at = dt.datetime(2026, 12, 9, 6, 0, tzinfo=dt.UTC)
+    rows = [(f"r{i}", at, "spam", "comment", "d1", "c1", "uid-x") for i in range(5)]
+    subject, text = compose_reports(rows, "proj")
+    assert subject == "Snoutbook: 5 new reports (5 spam)"
+    assert "11:30 IST" in text and "comment c1" in text and "likely report spam" in text
+    assert "uid-x" not in text
+
+
+def test_resend_sender_raises_with_the_reason_not_the_key() -> None:
+    from app.admin.supa.upkeep import resend_sender
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["idempotency-key"] == "k1"
+        return httpx.Response(403, text="domain not verified")
+
+    send = resend_sender(
+        "re_secret", "a@x", "b@x", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(RuntimeError) as err:
+        send("s", "t", "k1")
+    assert "domain not verified" in str(err.value) and "re_secret" not in str(err.value)

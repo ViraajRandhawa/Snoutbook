@@ -5,6 +5,9 @@ import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import 'dog_comment.dart';
 import 'report.dart';
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_comments_repository.dart';
 
 /// Comments on dog profiles, reports and blocks (F-016). Presentation depends
 /// only on this interface, so every comment flow runs in tests without
@@ -184,7 +187,9 @@ class FirestoreCommentsRepository implements CommentsRepository {
 
 /// Overridden with a fake in widget tests, as `dogRepositoryProvider` is.
 final commentsRepositoryProvider = Provider<CommentsRepository>(
-  (ref) => FirestoreCommentsRepository(ref.watch(firestoreProvider)),
+  (ref) => kSupabase
+      ? SupabaseCommentsRepository(ref.watch(supabaseClientProvider))
+      : FirestoreCommentsRepository(ref.watch(firestoreProvider)),
 );
 
 /// One dog's comments, oldest first (tombstones included).

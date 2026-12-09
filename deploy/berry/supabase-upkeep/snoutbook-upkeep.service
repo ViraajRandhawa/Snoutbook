@@ -1,0 +1,11 @@
+# Upkeep on Supabase (ADR-0049): report/signup emails, held-dog purge, draft
+# photos. Light (a few queries and one email), so not an idle-gate job. Runs in
+# the AI container, which holds the secrets. Install at cutover only:
+#   cp snoutbook-upkeep.{service,timer} ~/.config/systemd/user/ && \
+#   systemctl --user enable --now snoutbook-upkeep.timer
+[Unit]
+Description=Snoutbook upkeep (Supabase)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec snoutbook-ai python -m app.admin.supa.upkeep all

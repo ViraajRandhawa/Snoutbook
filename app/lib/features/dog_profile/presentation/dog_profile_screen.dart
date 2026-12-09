@@ -45,6 +45,7 @@ import '../application/swipe_hint.dart';
 import 'breed_knowledge_block.dart';
 import 'photo_pages.dart';
 import 'remove_dog.dart';
+import '../../../core/env/backend.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
 /// re-renders what was actually persisted (F-006 AC4).
@@ -921,6 +922,10 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
   Future<String>? _resolve() {
     final path = widget.doc.storagePath;
     if (path == null) return null;
+    if (kSupabase) {
+      final url = dogPhotoUrl(path);
+      return url == null ? null : Future.value(url);
+    }
     return FirebaseStorage.instance.ref(path).getDownloadURL();
   }
 

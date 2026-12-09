@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import 'pack_board.dart';
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_board_repository.dart';
 
 /// Reads the pack board (ADR-0031). Read-only: the rules let no client write
 /// a score. The board is one query of at most [boardSize] documents, fetched
@@ -110,7 +113,9 @@ class FirestoreBoardRepository implements BoardRepository {
 }
 
 final boardRepositoryProvider = Provider<BoardRepository>(
-  (ref) => FirestoreBoardRepository(ref.watch(firestoreProvider)),
+  (ref) => kSupabase
+      ? SupabaseBoardRepository(ref.watch(supabaseClientProvider))
+      : FirestoreBoardRepository(ref.watch(firestoreProvider)),
 );
 
 /// The signed-in person's own score, live. Null until they have one.

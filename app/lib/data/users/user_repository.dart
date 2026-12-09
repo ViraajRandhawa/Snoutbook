@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/app_user.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_user_repository.dart';
 
 /// The `users/{uid}` document lifecycle (F002-T2, data-model.md § users).
 /// Deliberately tiny: the doc carries only the public-facing display name —
@@ -61,5 +64,7 @@ class FirestoreUserRepository implements UserRepository {
 /// Real repo by default (same pattern as `dogRepositoryProvider`); tests
 /// override with a fake so no widget test touches Firestore.
 final userRepositoryProvider = Provider<UserRepository>(
-  (ref) => FirestoreUserRepository(ref.watch(firestoreProvider)),
+  (ref) => kSupabase
+      ? SupabaseUserRepository(ref.watch(supabaseClientProvider))
+      : FirestoreUserRepository(ref.watch(firestoreProvider)),
 );

@@ -274,5 +274,8 @@ def test_not_name_on_a_pick_that_is_not_yours_takes_back_nothing(stored: Any) ->
 
 def test_not_name_needs_a_scan_id() -> None:
     c = area_client(RecordingBoard())
-    assert c.post("/v1/meets/undo", json={}).status_code == 422
-    assert c.post("/v1/meets/undo", json={"scanId": ""}).status_code == 422
+    # Every validation error is the 400 envelope (app/errors.py), not FastAPI's 422.
+    for body in ({}, {"scanId": ""}):
+        r = c.post("/v1/meets/undo", json=body)
+        assert r.status_code == 400, r.text
+        assert "error" in r.json()
