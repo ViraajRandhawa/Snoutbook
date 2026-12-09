@@ -26,6 +26,26 @@ class AiClientException implements Exception {
   String toString() => 'AiClientException($message)';
 }
 
+/// Why the AI service kept a photo the owner asked to remove (409, sb26).
+enum PhotoKeptReason {
+  /// The dog is at the minimum (`kMinDogPhotos`).
+  tooFewPhotos,
+
+  /// It is the key photo: another must be made the key first.
+  keyPhoto,
+}
+
+/// A photo delete the service refused on purpose (409). The app checks both
+/// before it asks, so this means another phone changed the dog meanwhile.
+class PhotoKeptException extends AiClientException {
+  const PhotoKeptException(this.reason) : super('Photo kept');
+
+  final PhotoKeptReason reason;
+
+  @override
+  String toString() => 'PhotoKeptException(${reason.name})';
+}
+
 /// Real [ScanController] backing (F-011/T1 slice): calls the deployed AI
 /// service's `POST /v1/analyze` ([api-spec.md](../../../../docs/02-architecture/api-spec.md))
 /// with the captured photo and the caller's Firebase ID token, and maps the
@@ -455,6 +475,51 @@ class AiClient {
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return body['heldForReview'] == true;
+  }
+
+  /// The owner removes one photo of their dog (sb26, api-spec.md
+  /// `DELETE /v1/dogs/{dogId}/photos/{photoId}`). Only the AI service can:
+  /// it deletes the photo doc, its old Storage object (clients can't write
+  /// Storage, #83) and its vector, so scans stop matching it. A 404 means
+  /// already gone (a retry after a lost reply), which is success. Throws
+  /// [PhotoKeptException] on a 409 (minimum, key photo) and
+  /// [AiClientException] on anything else: like [deleteDog], never silent.
+  Future<void> deletePhoto(String dogId, String photoId,
+      {int warmupAttempt = 0}) async {
+    if (_envConfig.aiBaseUrl.isEmpty) {
+      throw const AiClientException('AI service not configured');
+    }
+    final token = await _authRepository.idToken();
+    if (token == null) throw const AiClientException('Not signed in');
+
+    final uri =
+        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId');
+    final http.Response response;
+    try {
+      response = await _httpClient.delete(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
+
+    if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return deletePhoto(dogId, photoId, warmupAttempt: warmupAttempt + 1);
+    }
+    if (response.statusCode == 200 || response.statusCode == 404) return;
+    if (response.statusCode == 409) {
+      String? reason;
+      try {
+        final error = (jsonDecode(response.body) as Map)['error'] as Map;
+        reason = (error['detail'] as Map?)?['reason'] as String?;
+      } catch (_) {}
+      throw PhotoKeptException(reason == 'key_photo'
+          ? PhotoKeptReason.keyPhoto
+          : PhotoKeptReason.tooFewPhotos);
+    }
+    throw AiClientException('Delete failed (${response.statusCode})');
   }
 
   /// "Yes, it's them" on a "Could this be…?" result (ADR-0031, api-spec.md

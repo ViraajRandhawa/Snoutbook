@@ -7,7 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart' show ImageSource;
+import 'package:pawid/core/camera/camera_shot.dart'
+    show kMaxDogPhotos, kMinDogPhotos;
 import 'package:pawid/core/images/dog_vision.dart';
+import 'package:pawid/core/images/image_pipeline.dart'
+    show galleryPickProvider, imageCaptureProvider;
+import 'package:pawid/data/ai_client/ai_client.dart'
+    show PhotoKeptException, PhotoKeptReason;
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -95,15 +102,33 @@ class _FakeDogRepository implements DogRepository {
   Future<void> fixHome(String dogId, HomePlace? place,
       {String? areaLabel, String? city}) async {}
 
+  /// Every photo write, in order (sb26): `add:n`, `key:id`, `delete:id`.
+  final log = <String>[];
+  final added = <List<Uint8List>>[];
+
+  /// What deletePhoto throws, if anything (the service's 409 or a failure).
+  Object? deleteFails;
+
   @override
   Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+      {required String uploadedBy}) async {
+    log.add('add:${photos.length}');
+    added.add(photos);
+  }
+
+  @override
+  Future<void> deletePhoto(String dogId, String photoId) async {
+    final fails = deleteFails;
+    if (fails != null) throw fails;
+    log.add('delete:$photoId');
+  }
 
   @override
   Future<void> setKeyPhoto(String dogId,
       {required String photoId,
       required Uint8List photo,
       required KeyFrame frame}) async {
+    log.add('key:$photoId');
     keyPhotos.add((dogId, photoId, frame));
   }
   @override
@@ -154,6 +179,9 @@ Widget _app(
   bool reduceMotion = false,
   _FakeDogRepository? repo,
   Widget? home,
+  FakeDogVision? vision,
+  Stream<Uint8List> Function(int limit)? galleryPick,
+  Future<Uint8List?> Function(ImageSource)? capture,
 }) {
   return ProviderScope(
     overrides: [
@@ -166,7 +194,9 @@ Widget _app(
       ),
       dogRepositoryProvider
           .overrideWithValue(repo ?? _FakeDogRepository([?dog])),
-      dogVisionProvider.overrideWithValue(FakeDogVision()),
+      dogVisionProvider.overrideWithValue(vision ?? FakeDogVision()),
+      if (galleryPick != null) galleryPickProvider.overrideWithValue(galleryPick),
+      if (capture != null) imageCaptureProvider.overrideWithValue(capture),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -356,6 +386,187 @@ void main() {
       expect((dogId, photoId), ('d1', 'p2'));
       expect(frame.w, closeTo(1, 1e-6));
       expect(frame.h, closeTo(1, 1e-6));
+    });
+
+    // sb26: the owner adds and removes photos of a registered dog.
+    group('add and remove photos', () {
+      String jpeg(int w, int h) =>
+          base64Encode(img.encodeJpg(img.Image(width: w, height: h)));
+      _FakeDogRepository withPhotos(int n) => _FakeDogRepository([
+            _dog()
+          ], [
+            for (var i = 0; i < n; i++)
+              DogPhotoDoc(
+                  id: 'p$i',
+                  type: 'body',
+                  uploadedBy: 'alice',
+                  inlineData: jpeg(40, 30)),
+          ]);
+      final remove = find.byKey(const Key('remove-photo'));
+      final add = find.byKey(const Key('add-photo'));
+      Uint8List picture() => img.encodeJpg(img.Image(width: 64, height: 48));
+
+      setUp(() => SharedPreferences.setMockInitialValues({}));
+
+      testWidgets('a visitor sees neither Add photo nor Remove',
+          (tester) async {
+        await pump(tester, _app(null, viewerUid: 'bob', repo: withPhotos(3)));
+        expect(add, findsNothing);
+        expect(remove, findsNothing);
+        expect(find.text('Frame'), findsNothing);
+      });
+
+      testWidgets('the owner sees both', (tester) async {
+        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        expect(add, findsOneWidget);
+        expect(remove, findsOneWidget);
+      });
+
+      testWidgets('remove asks first; Cancel keeps it, Remove deletes it',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await tester.tap(find.byKey(const Key('photo-dot-1')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(find.text('Remove this photo?'), findsOneWidget);
+        expect(find.textContaining('scans stop matching it'), findsOneWidget);
+        expect(find.textContaining('becomes the key photo'), findsNothing);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(repo.log, isEmpty);
+
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(repo.log, ['delete:p1']);
+        expect(find.text('Photo removed.'), findsOneWidget);
+      });
+
+      testWidgets('a dog keeps $kMinDogPhotos photos: no dialog, nothing deleted',
+          (tester) async {
+        final repo = withPhotos(kMinDogPhotos);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await tester.tap(find.byKey(const Key('photo-dot-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(find.text('Remove this photo?'), findsNothing);
+        expect(find.textContaining('needs at least $kMinDogPhotos photos'),
+            findsOneWidget);
+        expect(repo.log, isEmpty);
+      });
+
+      testWidgets('removing the key photo makes the next one the key first',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('The next photo becomes the key photo'),
+            findsOneWidget);
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(repo.log, ['key:p1', 'delete:p0']);
+      });
+
+      testWidgets('a refusal from the service says why', (tester) async {
+        final repo = withPhotos(3)
+          ..deleteFails = const PhotoKeptException(PhotoKeptReason.tooFewPhotos);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await tester.tap(find.byKey(const Key('photo-dot-2')));
+        await tester.pumpAndSettle();
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('needs at least $kMinDogPhotos photos'),
+            findsOneWidget);
+        expect(find.text('Photo removed.'), findsNothing);
+      });
+
+      testWidgets('Add photo: camera or library; the library gets the room left',
+          (tester) async {
+        final repo = withPhotos(3);
+        final limits = <int>[];
+        final shot = picture();
+        final sources = <ImageSource>[];
+        await pump(
+            tester,
+            _app(null,
+                viewerUid: 'alice',
+                repo: repo,
+                galleryPick: (limit) {
+                  limits.add(limit);
+                  return Stream.fromIterable([picture(), picture()]);
+                },
+                capture: (source) async {
+                  sources.add(source);
+                  return shot;
+                }));
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(find.text('Take a photo'), findsOneWidget);
+        await tester.tap(find.text('Choose from library'));
+        await tester.pumpAndSettle();
+        expect(limits, [kMaxDogPhotos - 3]);
+        expect(repo.log, ['add:2']);
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(sources, [ImageSource.camera]);
+        expect(repo.log, ['add:2', 'add:1']);
+        expect(repo.added.last.single, same(shot));
+      });
+
+      testWidgets('a photo the phone flags is asked about, as in the wizard',
+          (tester) async {
+        final repo = withPhotos(2);
+        final vision =
+            FakeDogVision(const DogCheck(verdict: DogVerdict.noDog));
+        await pump(
+            tester,
+            _app(null,
+                viewerUid: 'alice',
+                repo: repo,
+                vision: vision,
+                capture: (_) async => picture()));
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add this photo?'), findsOneWidget);
+        expect(find.textContaining('NO DOG?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(repo.log, isEmpty);
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add anyway'));
+        await tester.pumpAndSettle();
+        expect(repo.log, ['add:1']);
+      });
+
+      testWidgets('at $kMaxDogPhotos photos Add photo says so and opens nothing',
+          (tester) async {
+        final repo = withPhotos(kMaxDogPhotos);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(find.text('Take a photo'), findsNothing);
+        expect(find.textContaining('at most $kMaxDogPhotos photos'), findsOneWidget);
+        expect(repo.log, isEmpty);
+      });
     });
 
     // R9-6: a dog's photos show they swipe, without words.

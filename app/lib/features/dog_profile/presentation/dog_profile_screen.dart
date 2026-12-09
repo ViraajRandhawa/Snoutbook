@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/camera/camera_shot.dart' show kMaxDogPhotos, kMinDogPhotos;
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/dog_vision.dart';
@@ -24,6 +25,7 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
+import '../../../data/ai_client/ai_client.dart' show PhotoKeptException, PhotoKeptReason;
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
@@ -455,15 +457,133 @@ class _GalleryState extends ConsumerState<_Gallery>
         curve: Curves.easeInOutCubic);
   }
 
-  Future<void> _addPhoto(ImageSource source) async {
+  /// The dog's gallery photos as last built, key first.
+  List<DogPhotoDoc> _shown = const [];
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Add photo (sb26): camera or library, up to [kMaxDogPhotos] in all, with
+  /// the wizard's check (Apple Vision: a dog, big and sharp enough). A photo
+  /// it flags is asked about, not refused, as in the wizard; the AI service's
+  /// own gate decides whether scans can use it.
+  Future<void> _addPhotos() async {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
-    final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes == null || !mounted) return;
+    final room = kMaxDogPhotos - _shown.length;
+    if (room <= 0) {
+      Haptics.warning();
+      _say('A dog has at most $kMaxDogPhotos photos. Remove one first.');
+      return;
+    }
+    final source = await showSpringSheet<ImageSource>(
+      context: context,
+      builder: (context, scroll) => _PhotoSourceSheet(scroll: scroll),
+    );
+    if (source == null || !mounted) return;
+    final picked = <Uint8List>[];
+    if (source == ImageSource.camera) {
+      final bytes = await ref.read(imageCaptureProvider)(ImageSource.camera);
+      if (bytes != null) picked.add(bytes);
+    } else {
+      await for (final bytes in ref.read(galleryPickProvider)(room)) {
+        picked.add(bytes);
+      }
+    }
+    if (picked.isEmpty || !mounted) return;
+
+    final vision = ref.read(dogVisionProvider);
+    final tags = [
+      for (final bytes in picked) ?photoCheckTag((await vision.check(bytes)).verdict),
+    ];
+    if (!mounted) return;
+    if (tags.isNotEmpty) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AddFlaggedPhotoDialog(
+            tags: tags, count: picked.length),
+      );
+      if (go != true || !mounted) return;
+    }
     // A failed upload says so, with the warning haptic (spec §4).
-    await _save(() => ref
-        .read(dogRepositoryProvider)
-        .addBodyPhotos(widget.dog.id, [bytes], uploadedBy: me.uid));
+    final repo = ref.read(dogRepositoryProvider);
+    try {
+      await repo.addBodyPhotos(widget.dog.id, picked.take(room).toList(),
+          uploadedBy: me.uid);
+    } on PhotoTooLargeException {
+      Haptics.warning();
+      _say('That photo is too large. Try another one.');
+      return;
+    } catch (_) {
+      Haptics.warning();
+      _say("That didn't save. Try again.");
+      return;
+    }
+    ref.invalidate(dogPhotosProvider(widget.dog.id));
+  }
+
+  /// Remove (sb26): asks first, then the AI service deletes the photo, its
+  /// Storage object and its vector. A dog keeps [kMinDogPhotos]. Removing
+  /// the key photo makes the next photo the key first (its hero and map
+  /// thumbnail are cut here, on the phone), then removes it.
+  Future<void> _remove(DogPhotoDoc doc, {required bool isKey}) async {
+    final dog = widget.dog;
+    if (_shown.length <= kMinDogPhotos) {
+      Haptics.warning();
+      _say('${dog.name} needs at least $kMinDogPhotos photos. '
+          'Add one before you remove one.');
+      return;
+    }
+    DogPhotoDoc? nextKey;
+    if (isKey) {
+      for (final other in _shown) {
+        if (other.id != doc.id && other.inlineData != null) {
+          nextKey = other;
+          break;
+        }
+      }
+      if (nextKey == null) {
+        _say('Make another photo the key photo first.');
+        return;
+      }
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => RemovePhotoDialog(dogName: dog.name, isKey: isKey),
+    );
+    if (ok != true || !mounted) return;
+
+    final repo = ref.read(dogRepositoryProvider);
+    try {
+      final next = nextKey;
+      if (next != null) {
+        final bytes = base64Decode(next.inlineData!);
+        final frame = next.frame ?? await _defaultFrame(bytes);
+        if (frame == null) throw StateError('No frame for the next key photo');
+        await repo.setKeyPhoto(dog.id,
+            photoId: next.id, photo: bytes, frame: frame);
+      }
+      await repo.deletePhoto(dog.id, doc.id);
+    } on PhotoKeptException catch (e) {
+      Haptics.warning();
+      _say(e.reason == PhotoKeptReason.keyPhoto
+          ? 'Make another photo the key photo first.'
+          : '${dog.name} needs at least $kMinDogPhotos photos. '
+              'Add one before you remove one.');
+      return;
+    } catch (_) {
+      Haptics.warning();
+      _say("That didn't save. Try again.");
+      return;
+    }
+    if (!mounted) return;
+    ref.invalidate(dogByIdProvider(dog.id));
+    ref.invalidate(dogPhotosProvider(dog.id));
+    final pages = _pages;
+    if (isKey && pages != null && pages.hasClients) pages.jumpToPage(0);
+    _say('Photo removed.');
   }
 
   /// The frame [doc] has now: its own, else (the key photo of a dog from
@@ -547,6 +667,7 @@ class _GalleryState extends ConsumerState<_Gallery>
     // The key photo leads. Dogs from before key photos: the first one.
     final keyAt = bodyPhotos.indexWhere((d) => d.id == dog.primaryPhotoId);
     if (keyAt > 0) bodyPhotos.insert(0, bodyPhotos.removeAt(keyAt));
+    _shown = List.unmodifiable(bodyPhotos);
     final page = bodyPhotos.isEmpty ? 0 : _page.clamp(0, bodyPhotos.length - 1);
     final many = bodyPhotos.length > 1;
     if (many && !_nudgeAsked && !MediaQuery.disableAnimationsOf(context)) {
@@ -633,13 +754,126 @@ class _GalleryState extends ConsumerState<_Gallery>
                   label: const Text('Make key'),
                 ),
               TextButton.icon(
-                onPressed: () => _addPhoto(ImageSource.gallery),
+                key: const Key('add-photo'),
+                onPressed: _addPhotos,
                 icon: Icon(PhosphorIcons.image(), size: 18),
                 label: const Text('Add photo'),
               ),
+              if (current != null)
+                TextButton.icon(
+                  key: const Key('remove-photo'),
+                  onPressed: () => _remove(current, isKey: page == 0),
+                  icon: Icon(PhosphorIcons.trash(), size: 18),
+                  label: const Text('Remove'),
+                ),
             ],
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// The short tag the wizard puts on a photo Apple Vision flags
+/// (register_screen.dart `verdictTag`), or null when it looks fine or the
+/// phone can't tell.
+String? photoCheckTag(DogVerdict verdict) => switch (verdict) {
+      DogVerdict.noDog => 'NO DOG?',
+      DogVerdict.tooSmall => 'TOO SMALL',
+      DogVerdict.tooBlurry => 'BLURRY',
+      _ => null,
+    };
+
+/// Add photo's two ways in (sb26): the camera or the photo library.
+class _PhotoSourceSheet extends StatelessWidget {
+  const _PhotoSourceSheet({required this.scroll});
+
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      controller: scroll,
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 24),
+      children: [
+        ListTile(
+          key: const Key('add-photo-camera'),
+          leading: Icon(PhosphorIcons.camera()),
+          title: const Text('Take a photo'),
+          onTap: () => Navigator.of(context).pop(ImageSource.camera),
+        ),
+        ListTile(
+          key: const Key('add-photo-library'),
+          leading: Icon(PhosphorIcons.images()),
+          title: const Text('Choose from library'),
+          onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asked before adding a photo Apple Vision flagged (sb26).
+class AddFlaggedPhotoDialog extends StatelessWidget {
+  const AddFlaggedPhotoDialog(
+      {required this.tags, required this.count, super.key});
+
+  final List<String> tags;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final one = count == 1;
+    return AlertDialog(
+      title: Text(one ? 'Add this photo?' : 'Add these photos?'),
+      content: Text(one
+          ? 'It may not show the dog clearly (${tags.first}). '
+              'Scans match best on clear photos.'
+          : '${tags.length} of them may not show the dog clearly '
+              '(${tags.toSet().join(', ')}). Scans match best on clear photos.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Add anyway'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asked before a photo is removed (sb26).
+class RemovePhotoDialog extends StatelessWidget {
+  const RemovePhotoDialog(
+      {required this.dogName, required this.isKey, super.key});
+
+  final String dogName;
+  final bool isKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return AlertDialog(
+      title: const Text('Remove this photo?'),
+      content: Text([
+        "It goes from $dogName's page, and scans stop matching it.",
+        if (isKey) 'The next photo becomes the key photo.',
+      ].join(' ')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          key: const Key('remove-photo-confirm'),
+          style: TextButton.styleFrom(foregroundColor: t.redPencil),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Remove'),
+        ),
       ],
     );
   }
