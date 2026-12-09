@@ -306,6 +306,7 @@ create table public.meets (
   at     timestamptz not null default now(),
   week   text,
   first  boolean not null default false,
+  scan_id text,
   primary key (uid, dog_id)
 );
 
