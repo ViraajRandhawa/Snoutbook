@@ -218,3 +218,44 @@ def test_the_check_and_the_guard_share_one_stop_line():
         raise AssertionError(f"no STOP_AT_USD in {name}")
 
     assert stop_at("guard_check.py") == stop_at("snoutbook_ai.py")
+
+
+# --- the stop email ------------------------------------------------------------
+
+
+def _run_notified(read, stop: Stopper, notify) -> tuple[bool, list[str]]:
+    lines: list[str] = []
+    stopped = run_guard(
+        read, stop, STOP_AT, log=lines.append, sleep=lambda s: None, timeout_s=0.2, notify=notify
+    )
+    return stopped, lines
+
+
+def test_a_stop_emails_first_then_stops():
+    order: list[str] = []
+    stop = Stopper()
+    stopped, _ = _run_notified(
+        lambda: _summary("27.4", "0"),
+        stop,
+        lambda subject, text: order.append(f"mail:{subject}:{text}"),
+    )
+    assert stopped and stop.calls == 1
+    ((mail,),) = [order]
+    assert "spend guard stopped" in mail and "$27.40 metered" in mail and "reports@" in mail
+
+
+def test_a_failed_email_never_holds_the_stop_back():
+    def broken(subject: str, text: str) -> None:
+        raise RuntimeError("Resend 500")
+
+    stop = Stopper()
+    stopped, lines = _run_notified(lambda: _summary("30", "0"), stop, broken)
+    assert stopped and stop.calls == 1
+    assert any("could not send the stop email (RuntimeError)" in line for line in lines)
+
+
+def test_no_email_under_the_line():
+    mails: list[str] = []
+    stop = Stopper()
+    stopped, _ = _run_notified(lambda: _summary("5", "0"), stop, lambda s, t: mails.append(s))
+    assert not stopped and mails == [] and stop.calls == 0

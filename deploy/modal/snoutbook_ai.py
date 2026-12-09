@@ -30,6 +30,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -133,6 +134,7 @@ if modal.is_local() and sys.argv[1:2] == ["deploy"]:
 guard_image = (
     modal.Image.debian_slim(python_version="3.11")
     .add_local_file(str(HERE / "spend_guard.py"), "/root/spend_guard.py")
+    .add_local_file(str(HERE / "report_alerts.py"), "/root/report_alerts.py")
     .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
 )
 
@@ -208,7 +210,8 @@ def serve():
 
 @app.function(
     image=guard_image,
-    secrets=[modal.Secret.from_name("snoutbook-guard")],
+    # snoutbook-resend: the stop email goes to SIGNUPS_TO, else REPORTS_TO.
+    secrets=[modal.Secret.from_name("snoutbook-guard"), modal.Secret.from_name("snoutbook-resend")],
     schedule=modal.Period(hours=1),
     cpu=0.125,
     memory=256,
@@ -240,7 +243,17 @@ def spend_guard():
     def stop_app() -> None:
         modal.App.lookup(APP_NAME, client=client).stop(client=client)
 
-    run_guard(read_summary, stop_app, STOP_AT_USD)
+    def notify(subject: str, text: str) -> None:
+        from report_alerts import resend_sender
+
+        send = resend_sender(
+            os.environ.get("RESEND_API_KEY", ""),
+            os.environ.get("MAIL_FROM", ""),
+            os.environ.get("SIGNUPS_TO") or os.environ.get("REPORTS_TO", ""),
+        )
+        send(subject, text, f"spend-guard-stop-{time.strftime('%Y-%m')}")
+
+    run_guard(read_summary, stop_app, STOP_AT_USD, notify=notify)
 
 
 @app.function(
