@@ -41,7 +41,14 @@ final _seenRanks = <String, int>{};
 /// is pushed from the gear; the dot on it (and on the tab) says the Privacy
 /// Policy changed (G4).
 class YouScreen extends ConsumerStatefulWidget {
-  const YouScreen({super.key, this.now});
+  const YouScreen({
+    super.key,
+    this.now,
+    this.initialPeriod = BoardPeriod.allTime,
+  });
+
+  /// The period the board opens on. A switch holds while the screen lives.
+  final BoardPeriod initialPeriod;
 
   /// The clock, for tests.
   final DateTime Function()? now;
@@ -53,7 +60,7 @@ class YouScreen extends ConsumerStatefulWidget {
 class _YouScreenState extends ConsumerState<YouScreen> {
   final _scroll = ScrollController();
   BoardTab _tab = BoardTab.people;
-  BoardPeriod _period = BoardPeriod.week;
+  late BoardPeriod _period = widget.initialPeriod;
   DogScope _scope = DogScope.area;
 
   /// What each board last read, by [_key]: switching back shows it at once.
