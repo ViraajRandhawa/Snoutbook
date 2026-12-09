@@ -21,6 +21,11 @@ on:
         options: [prod, dev]
         # prod is empty until launch: a build left on it shows no dogs.
         default: dev
+      backend:
+        description: "Backend baked into the build (BACKEND dart-define). supabase only for the cutover build (docs/06-operations/supabase-cutover.md)"
+        type: choice
+        options: [firebase, supabase]
+        default: firebase
       upload:
         description: "Upload to App Store Connect (off = build and sign only)"
         type: boolean
@@ -78,6 +83,9 @@ jobs:
         working-directory: app
     env:
       APP_ENV: ${{ inputs.env }}
+      APP_BACKEND: ${{ inputs.backend || 'firebase' }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       BUNDLE_ID: com.snoutbook.app
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -191,8 +199,15 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           flutter config --enable-swift-package-manager
           flutter pub get
+          BACKEND_DEFINES=()
+          if [ "$APP_BACKEND" = supabase ]; then
+            if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+              echo "::error::backend=supabase needs the SUPABASE_URL variable and the SUPABASE_ANON_KEY secret"; exit 1
+            fi
+            BACKEND_DEFINES=(--dart-define=BACKEND=supabase --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY")
+          fi
           flutter build ipa --release \
-            --dart-define=ENV="$APP_ENV" \
+            --dart-define=ENV="$APP_ENV" ${BACKEND_DEFINES[@]+"${BACKEND_DEFINES[@]}"} \
             --build-number="$BUILD_NUMBER" \
             --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
           ls -la build/ios/ipa/

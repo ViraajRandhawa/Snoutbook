@@ -28,8 +28,26 @@ The claim works only before the new account is used. A guest who registered dogs
 
 ## Before the window
 
-1. Phases 1–3 are merged. The Supabase project is live but unused. Every migration has been applied (`supabase/migrations/`). Auth providers are on: Apple, email, anonymous, and Google if Q2 keeps it.
-2. Secrets are files under `/srv/appdata/snoutbook-ai/supabase/` (mode 600): `db-url`, `service-key`, `apns.p8`, `resend-key`. Nothing is printed.
+1. Phases 1–3 are merged. The Supabase project is live but unused.
+   - Project: ref `lyjpasohztmhrnvsmomr`, region ap-south-1 (Mumbai), on the free plan with no add-ons. A free plan has nothing to bill, so it has no spend cap to keep on.
+   - Migrations 0100–0900 were applied on 2026-12-09 and recorded in `supabase_migrations.schema_migrations`, as `supabase db push` would. All 107 pgTAP tests passed there against real pgTAP; every test rolls back.
+   - Auth on 2026-12-09:
+     - Site URL `https://snoutbook.in`, with the redirect `com.snoutbook.app://login-callback` allowed.
+     - Email sign-up is on, without confirmation.
+     - Anonymous sign-in is on.
+     - Apple is on, native only, with client id `com.snoutbook.app`. It needs no secret.
+   - **Google is not on yet.** The app signs in with Google through the browser, so Supabase needs a Google *Web* OAuth client id and secret (Vortex, Google Cloud console). The client's authorised redirect URI is `https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/callback`. Skip this if Q2 drops Google.
+   - **Email is not wired yet.** Supabase's built-in mailer sends only to the organisation's own members, two an hour. Password-reset emails to testers need custom SMTP: Resend, with the `resend-key` file and a sender on snoutbook.in.
+   - **A free project pauses after a week without use.** Restarting it is free (dashboard → Restore). Check it is running the day before the window.
+2. Secrets are files under `/srv/appdata/snoutbook-ai/supabase/` (mode 600, owner vortex). Nothing is printed.
+   - `service-key`: the legacy service_role JWT.
+   - `anon-key` and `publishable-key`: public, for the app.
+   - `secret-key`: kept, but unused.
+   - `db-url`: the session pooler on port 5432. The database password was set through the Management API, and that file is its only copy. To change it, reset it in the dashboard and rewrite the file.
+   - `apns.p8` and `ids.env`: the APNs key, Key ID and Team ID. Apple accepted them on 2026-12-09: both its production and sandbox servers answered `BadDeviceToken` to a made-up token, which means everything else was valid.
+   - `resend-key`: still to come.
+   - `/srv/docker/.env` already has `SNOUTBOOK_SUPABASE_URL`, `SNOUTBOOK_APNS_KEY_ID` and `SNOUTBOOK_APNS_TEAM_ID`. They do nothing until `compose.supabase.yaml` is added.
+   - GitHub has the variable `SUPABASE_URL` and the secret `SUPABASE_ANON_KEY`. They are used by `ios-testflight.yml` with `backend=supabase`.
 3. **Dry run** into a throwaway Postgres on berry (`postgres:16-alpine` with the auth stub, under `heavy-run`), or into a Supabase branch:
    ```sh
    cd ai-service
@@ -46,7 +64,7 @@ The claim works only before the new account is used. A guest who registered dogs
 
    That made 29 auth users and 0 skipped rows.
 4. Vortex okays the TestFlight build. Upload it, but do not announce it.
-   - Build it with `BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and the same `ENV` as the testers' current build: the claim reads the Firebase account of that project. `CLAIM_FIREBASE` defaults to on.
+   - Build it with the TestFlight workflow's `backend: supabase` input, which adds `BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and with the same `env` as the testers' current build: the claim reads the Firebase account of that project. `CLAIM_FIREBASE` defaults to on.
    - The AI service's `FIREBASE_PROJECT_ID` must be that same project, because the claim checks the old token's audience against it.
    - The Supabase build has no Modal fallback (`EnvConfig.resolve`). Its AI URL must be berry's (`ENV=dev`, or `AI_BASE_URL`): prod's default is the closed Cloud Run.
    - In the app (`lib/data/supabase/legacy_claim.dart`), on first launch:
@@ -65,7 +83,7 @@ Write a deploy-log row for each step.
    python3 deploy/migrate/readonly_rules.py firestore.rules > firestore.readonly.rules
    ```
    The script keeps every read exactly as it is and turns every write into `if false` (`check()` asserts this). Deploy it with `firebase deploy --only firestore:rules` from a copy of `firebase.json` that points at the read-only file. Old builds keep reading, and their writes fail with the usual "couldn't save".
-2. **Final export, then load into the hosted project.** Use the same commands with `--dsn-file /srv/appdata/snoutbook-ai/supabase/db-url --supabase-url https://<ref>.supabase.co --service-key-file /srv/appdata/snoutbook-ai/supabase/service-key` in place of the local DSN and `--storage-dir`. Then run `verify`.
+2. **Final export, then load into the hosted project.** Use the same commands with `--dsn-file /srv/appdata/snoutbook-ai/supabase/db-url --supabase-url https://lyjpasohztmhrnvsmomr.supabase.co --service-key-file /srv/appdata/snoutbook-ai/supabase/service-key` in place of the local DSN and `--storage-dir`. Then run `verify`.
    - Keep the final export at `/srv/backups/snoutbook/firebase-final/` (mode 700).
    - If you have the Auth export, pass it too, so that Apple, Google and email users get their identities.
 3. **Flip the AI service.**

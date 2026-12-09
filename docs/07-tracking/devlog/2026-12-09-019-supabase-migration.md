@@ -32,7 +32,7 @@
 
 ## Open
 
-- **Hosted project:** blocked on the owner's PAT (the current one gets 403). Then: check the free plan, apply migrations 0100–0900, turn on the auth providers, and store the keys as files.
+- **Google sign-in** needs a Google Web OAuth client id and secret from Vortex (or Q2 drops Google). **Custom SMTP** (Resend) is needed before password-reset emails reach testers.
 - **needs-Vortex:**
   - The Firebase Auth export, or an IAM grant so the export can list users. Without it, Apple and Google users claim like guests.
   - The APNs `.p8` key.
@@ -56,3 +56,17 @@
   - No change to the terms or the App Privacy answers. The privacy manifest gets one comment, in the build that drops Firebase.
   - The APNs setup becomes key to berry instead of key to Firebase.
 - `test_area_picks::test_not_name_needs_a_scan_id` fixed: the app's validation errors are the 400 envelope, and the test still expected 422.
+
+## Evening: the hosted project
+
+Vortex made the project on a new account (ref `lyjpasohztmhrnvsmomr`, ap-south-1, free plan). The old ref was never used in the repo. The details are in the [runbook](../../06-operations/supabase-cutover.md), § Before the window.
+
+- **Free plan:** confirmed through the Management API, and the project has no add-ons.
+- **Keys:** stored as files under `/srv/appdata/snoutbook-ai/supabase/`.
+- **Database password:** set through the API, so `db-url` (the session pooler) is its only copy.
+- **Migrations:** all nine applied and recorded the way the CLI records them.
+- **pgTAP:** all 107 tests pass on the hosted database, against real pgTAP rather than berry's shim.
+- **Auth:** email, anonymous and native Apple are on. Google waits for a Web OAuth client.
+- **Smoke test:** an anonymous sign-in could read `dogs` through RLS, and the `dog-photos` bucket exists. The test user was deleted afterwards.
+- **APNs:** Apple accepts the key, Key ID, Team ID and topic on both its production and sandbox servers. A made-up device token got `BadDeviceToken`, the only error left once the key, Key ID, Team ID and topic are all valid. The ids are in `/srv/docker/.env` for `compose.supabase.yaml`.
+- **The cutover build:** `ios-testflight.yml` has a `backend` input. `supabase` adds the three defines from the `SUPABASE_URL` variable and the `SUPABASE_ANON_KEY` secret, and the build fails if either is missing.
