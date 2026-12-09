@@ -36,7 +36,7 @@ The claim works only before the new account is used. A guest who registered dogs
      - Email sign-up is on, without confirmation.
      - Anonymous sign-in is on.
      - Apple is on, native only, with client id `com.snoutbook.app`. It needs no secret.
-   - **Google is not on yet.** The app signs in with Google through the browser, so Supabase needs a Google *Web* OAuth client id and secret (Vortex, Google Cloud console). The client's authorised redirect URI is `https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/callback`. Skip this if Q2 drops Google.
+   - **Google is on (2026-12-10).** The Web OAuth client (Vortex) is the file `google-oauth`. Its redirect URI is `https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/callback`. `/auth/v1/authorize?provider=google` sends the user on to Google.
    - **Email goes through Resend** (custom SMTP, set 2026-12-09): `smtp.resend.com:465`, user `resend`, the `resend-key` file as the password, sender "Snoutbook" `<no-reply@snoutbook.in>`. The email rate limit is 30 an hour (it was 2 with the built-in mailer). A real password-reset email was sent to Vortex's address on 2026-12-09, and the test user was deleted afterwards.
    - **A free project pauses after a week without use.** Restarting it is free (dashboard → Restore). Check it is running the day before the window.
 2. Secrets are files under `/srv/appdata/snoutbook-ai/supabase/` (mode 600, owner vortex). Nothing is printed.
@@ -81,10 +81,13 @@ There is one build, and it is the Supabase one (Vortex, 2026-12-09: "build when 
 **The day before**
 1. #86 is merged into `build/round7` and its checks are green, including `analyze + test`. The `pubspec.lock` committed is the one CI resolves: the `pubspec-lock` artifact of the `analyze + test` job.
 2. The Supabase project is running, not paused. `apply_hosted` shows no pending migration (0100–1100) and the hosted pgTAP passes.
-3. **(V) Unblock the rules deploy.** Berry's service account gets `403 IAM_PERMISSION_DENIED` from the Rules API. Either Vortex grants it **Firebase Rules Admin** on the project, so that berry can deploy (sb23's `rules.mjs`), or Vortex runs window step 1 himself with `firebase deploy` from his own login.
-   - Without read-only rules, the cutover still works. But anything an old build writes after the final export is lost. Old builds' calls to the AI service also fail once berry is on Supabase, because their Firebase tokens are refused.
-   - At today's size (28 profiles) the fallback is to tell testers to stop for the window. So it is **not a blocker**, only the clean way.
-4. **(V) Optional extras:** the Firebase Auth export, which gives Apple, Google and email users their own identities at load (without it, they come back through the claim), and the Google Web OAuth client (§ Before the window 1). Neither blocks the build.
+3. **The rules deploy is unblocked (2026-12-10).** The berry service account has Firebase Rules Admin and Firebase Authentication Admin. The read-only Firestore rules are deployed from the `snoutbook-ai` container's account (release `cloud.firestore`) at window step 1, and not before.
+   - **Don't deploy #83's storage rules before the cutover.** They would break uploads in the live build 2831.
+   - If the deploy fails anyway, the fallback is to tell testers to stop writing for the window. Without read-only rules, anything an old build writes after the final export is lost.
+4. **The Firebase Auth export** is `/srv/appdata/snoutbook-ai/supabase/firebase-users.json` (mode 600, it holds emails). It is a raw Identity Toolkit `batchGet` with 38 users. Pass it to `plan`, `load` and `verify` as `--auth-export`.
+   - Apple (3) and Google (4) users get their own identities, so their first Supabase sign-in lands on the migrated account. The 30 guests come back through the claim.
+   - The one email user keeps the address, but not the password: Supabase can't check Firebase's scrypt hash. That user sets a new password with "Forgot password", which is sent through Resend.
+   - The dry run on 2026-12-10 loaded 38 users and 8 identities, reloaded identically, and verified clean.
 
 **On the day (idle gate: no Minecraft players, no Jellyfin viewers, load < 8)**
 
@@ -146,7 +149,7 @@ Write a deploy-log row for each step.
    The script keeps every read exactly as it is and turns every write into `if false` (`check()` asserts this). Deploy it with `firebase deploy --only firestore:rules` from a copy of `firebase.json` that points at the read-only file. Old builds keep reading, and their writes fail with the usual "couldn't save".
 2. **Final export, then load into the hosted project.** Use the same commands with `--dsn-file /srv/appdata/snoutbook-ai/supabase/db-url --supabase-url https://lyjpasohztmhrnvsmomr.supabase.co --service-key-file /srv/appdata/snoutbook-ai/supabase/service-key` in place of the local DSN and `--storage-dir`. Then run `verify`.
    - Keep the final export at `/srv/backups/snoutbook/firebase-final/` (mode 700).
-   - If you have the Auth export, pass it too, so that Apple, Google and email users get their identities.
+   - Pass `--auth-export /srv/appdata/snoutbook-ai/supabase/firebase-users.json` (build day step 4). Take a fresh copy the same way if people signed up since 2026-12-10.
 3. **Flip the AI service.**
    - Set `BACKEND=supabase` by adding `deploy/berry/compose.supabase.yaml` to the compose files, and set `SNOUTBOOK_SUPABASE_URL` in `/srv/docker/.env` (`berry snap` before and after).
    - Restart the service. The index is built on start: the load did not feed `change_log`, so only a restart sees the migrated photos.

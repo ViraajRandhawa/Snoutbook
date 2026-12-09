@@ -308,6 +308,45 @@ def test_no_auth_export_means_placeholders() -> None:
     assert all(u["anonymous"] for u in plan.users.values())
 
 
+def test_identitytoolkit_auth_export() -> None:
+    raw = {
+        "users": [
+            {
+                "localId": "fbApple",
+                "email": "x@privaterelay.appleid.com",
+                "emailVerified": True,
+                "createdAt": "1700000000000",
+                "providerUserInfo": [
+                    {"providerId": "apple.com", "rawId": "001.abc", "federatedId": "001.abc"}
+                ],
+            },
+            {
+                "localId": "fbPw",
+                "email": "p@example.com",
+                "passwordHash": "secret",
+                "salt": "s",
+                "customAttributes": '{"admin": true, "other": 1}',
+                "providerUserInfo": [{"providerId": "password", "rawId": "p@example.com"}],
+            },
+            {"localId": "fbAnon", "createdAt": "1700000000001"},
+        ],
+        "hashConfig": {"algorithm": "SCRYPT"},
+    }
+    auth = m.auth_from_identitytoolkit(raw)
+    assert all("passwordHash" not in str(a) and "secret" not in str(a) for a in auth)
+    data = export()
+    data["auth"] = auth
+    plan = m.build(data)
+    apple, pw, anon = (plan.users[u] for u in ("fbApple", "fbPw", "fbAnon"))
+    assert (
+        apple["identities"] == [{"provider": "apple", "sub": "001.abc", "email": None}]
+        and not apple["anonymous"]
+    )
+    assert apple["created"] == dt.datetime.fromtimestamp(1_700_000_000, dt.UTC)
+    assert pw["email_login"] and pw["claims"] == {"admin": True}
+    assert anon["anonymous"]
+
+
 def test_encode_round_trip() -> None:
     v = m.encode({"a": T0, "b": b"\x00\x01", "c": [1, 2.5, None]})
     assert m.ts(v["a"]) == T0 and m.blob(v["b"]) == b"\x00\x01" and v["c"] == [1, 2.5, None]

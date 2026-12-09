@@ -824,6 +824,38 @@ def _users(
         }
 
 
+def auth_from_identitytoolkit(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """A raw Identity Toolkit export (``accounts:batchGet``'s ``users``) in the
+    shape ``export`` writes for ``auth``. Used when the export's service account
+    could not list users and the Auth export was taken separately
+    (``--auth-export``). Password hashes are left behind: Firebase's scrypt is
+    not one Supabase can check, so an email user sets a new password through
+    "Forgot password".
+    """
+    out = []
+    for u in raw.get("users", []):
+        claims = u.get("customAttributes")
+        out.append(
+            {
+                "uid": u["localId"],
+                "email": u.get("email"),
+                "email_verified": bool(u.get("emailVerified")),
+                "disabled": bool(u.get("disabled")),
+                "created": int(u["createdAt"]) if u.get("createdAt") else None,
+                "claims": json.loads(claims) if isinstance(claims, str) and claims else {},
+                "providers": [
+                    {
+                        "provider": p.get("providerId"),
+                        "sub": p.get("rawId"),
+                        "email": p.get("email"),
+                    }
+                    for p in u.get("providerUserInfo", [])
+                ],
+            }
+        )
+    return out
+
+
 def _drop_orphans(plan: Plan) -> None:
     """Rows pointing at a dog that is not moving (deleted in Firestore, or never there)."""
     dogs = {r["id"] for r in plan.rows.get("dogs", [])}
@@ -1076,6 +1108,11 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("load", "verify", "plan"):
         p = sub.add_parser(name)
         p.add_argument("--in", dest="src", required=True)
+        p.add_argument(
+            "--auth-export",
+            help="the Firebase Auth export (Identity Toolkit batchGet JSON), used in "
+            "place of the export's own auth list",
+        )
         p.add_argument("--dsn-file")
         p.add_argument("--dsn-env", help="take the DSN from this environment variable instead")
         p.add_argument("--storage-dir", help="dry run: photos to this folder, not Storage")
@@ -1088,13 +1125,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "export":
         print(json.dumps(export(args.sa, Path(args.out))))
         return 0
-    plan = build(json.loads(Path(args.src).read_text()))
+    data = json.loads(Path(args.src).read_text())
+    if args.auth_export:
+        data["auth"] = auth_from_identitytoolkit(json.loads(Path(args.auth_export).read_text()))
+    plan = build(data)
     if args.cmd == "plan":
         print(
             json.dumps(
                 {
                     "rows": {t: len(r) for t, r in plan.rows.items()},
                     "users": len(plan.users),
+                    "identities": {
+                        prov: sum(
+                            1
+                            for u in plan.users.values()
+                            for i in u["identities"]
+                            if i["provider"] == prov
+                        )
+                        for prov in ("apple", "google")
+                    }
+                    | {"email": sum(1 for u in plan.users.values() if u["email_login"])},
                     "photos": len(plan.photos),
                     "skipped": plan.skipped,
                 },

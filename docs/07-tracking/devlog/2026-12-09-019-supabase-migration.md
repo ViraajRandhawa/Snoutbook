@@ -81,6 +81,12 @@ Vortex made the project on a new account (ref `lyjpasohztmhrnvsmomr`, ap-south-1
     - The Swift code has not been compiled, because no PR job compiles iOS. The build on build day is its first compile.
   - CI now uploads the `pubspec.lock` it resolves, since berry has no Flutter.
   - The runbook has a "Build day, in order" section.
+- **Google and the Auth export (2026-12-10):**
+  - Google sign-in is on in Supabase, using Vortex's Web client.
+  - `migrate --auth-export` reads the raw Identity Toolkit export (38 users) and leaves the password hashes out.
+  - Apple (3) and Google (4) users and the one email user get identities. The email user resets their password.
+  - The dry load reloads identically and verifies clean. The identity insert was also tried on hosted inside a rolled-back transaction.
+  - Berry's account can now deploy rules, so the read-only rules are no longer blocked.
 - **Round 7 on Supabase:**
   - #80: push caps and the name filter are ported (`push_take`, the shared name check, and the 9-cell and 10-device triggers).
   - #81: the guard email is Modal only, and the Supabase build has no Modal fallback. Signup emails carry counts and no names.
