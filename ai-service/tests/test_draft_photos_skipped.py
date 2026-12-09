@@ -56,8 +56,11 @@ class _DB:
         return _Ref(self, name)
 
     def collection_group(self, name: str) -> Any:
-        snaps = [_Snap(p, d) for p, d in sorted(self.docs.items()) if p.split("/")[-2] == name]
-        return types.SimpleNamespace(where=lambda **_: types.SimpleNamespace(stream=lambda: snaps))
+        snaps = [_Snap(p, d) for p, d in sorted(self.docs.items())
+                 if p.split("/")[-2] == name]
+        return types.SimpleNamespace(
+            where=lambda **_: types.SimpleNamespace(stream=lambda: snaps)
+        )
 
 
 class _NoBucket:
@@ -73,12 +76,8 @@ def _store(docs: dict[str, dict[str, Any]]) -> FirebaseAdminStore:
 
 
 def _photo(**extra: Any) -> dict[str, Any]:
-    return {
-        "type": "body",
-        "uploadedBy": "u1",
-        "inlineData": base64.b64encode(JPEG).decode(),
-        **extra,
-    }
+    return {"type": "body", "uploadedBy": "u1",
+            "inlineData": base64.b64encode(JPEG).decode(), **extra}
 
 
 @pytest.fixture(autouse=True)
@@ -103,13 +102,11 @@ def test_a_draft_is_not_found_and_the_bucket_is_never_asked() -> None:
 
 
 def test_the_backfill_skips_drafts() -> None:
-    store = _store(
-        {
-            "dogs/d1/photos/kept": _photo(),
-            "dogs/d1/photos/removed": _photo(draft=True),
-            "dogs/never/photos/left": _photo(draft=True),
-        }
-    )
+    store = _store({
+        "dogs/d1/photos/kept": _photo(),
+        "dogs/d1/photos/removed": _photo(draft=True),
+        "dogs/never/photos/left": _photo(draft=True),
+    })
     found = list(store.iter_indexable_photos())
     assert [(dog, photo) for dog, photo, _ in found] == [("d1", "kept")]
     assert found[0][2] == JPEG
