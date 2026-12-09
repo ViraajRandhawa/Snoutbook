@@ -119,9 +119,11 @@ def offer_pick(board: Board, uid: str, result: AnalyzeResponse, source: str | No
 
 def add_after_index(board: Board, uid: str, dog_id: str) -> bool:
     """A dog's checked photo is in search: count the add once. True the first
-    time (the "new dog nearby" push goes then, ADR-0044). Never raises."""
+    time it earned points (the "new dog nearby" push goes then, ADR-0044); an
+    add past the day's cap is recorded for 0 points and announces nothing, so
+    registering dogs in a loop can't keep pushing to an area. Never raises."""
     try:
-        return board.record_add(uid, dog_id) is not None
+        return bool(board.record_add(uid, dog_id))
     except Exception:  # noqa: BLE001 — indexing succeeded whatever the board does
         logger.warning("pack board: add not recorded", exc_info=True)
         return False

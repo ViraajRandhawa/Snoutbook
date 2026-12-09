@@ -169,3 +169,28 @@ def test_token_field_paths_quote_what_firestore_cannot_read_bare() -> None:
     assert token_field("abc_1") == "tokens.abc_1"
     assert token_field(TOK) == "tokens.`fA1b:APA91b-x_y`"
     assert token_field("a`b\\c") == "tokens.`a\\`b\\\\c`"
+
+
+# --- new dog nearby: the area's daily limit and the name filter -------------------
+
+
+def test_an_area_hears_of_at_most_three_new_dogs_a_day() -> None:
+    db, sender = world(), FakeSender()
+    for i in range(5):
+        db.docs[f"dogs/n{i}"] = dict(db.docs["dogs/d1"])
+        db.docs[f"mapPins/n{i}"] = dict(db.docs["mapPins/d1"])
+    sent = [dog_added(db, sender, f"n{i}", now=NOW) for i in range(5)]
+    assert sent == ["nearNew_tdr1w"] * 3 + [None, None]
+    assert len(sender.topics) == 3
+    assert dog_added(db, sender, "n4", now=NOW + dt.timedelta(days=1)) == "nearNew_tdr1w"
+
+
+@pytest.mark.parametrize("name", ["Bitch", "f u c k face", "Chutiya", "   "])
+def test_a_rude_or_blank_name_never_reaches_a_lock_screen(name: str) -> None:
+    db, sender = world(), FakeSender()
+    db.docs["dogs/d1"]["name"] = name
+    assert dog_added(db, sender, "d1", now=NOW) == "nearNew_tdr1w"
+    ((_, push),) = sender.topics
+    assert push.body == "Say hello when you meet them."
+    assert dog_picked(db, sender, "d1", now=NOW)
+    assert all("A dog" in p.body or "A dog" in p.title for _, p in sender.tokens)
