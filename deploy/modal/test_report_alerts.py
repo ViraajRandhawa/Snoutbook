@@ -153,3 +153,26 @@ def test_compose_singular() -> None:
 def test_the_sender_refuses_missing_settings() -> None:
     with pytest.raises(ValueError):
         resend_sender("", "noreply@snoutbook.in", "reports@snoutbook.in")
+
+
+# --- one account filing many (no rules cap until an app build, sb23 S7) ----------
+
+
+def test_many_reports_from_one_account_get_a_warning_line_without_naming_it() -> None:
+    db, box = FakeDB(), Outbox()
+    for i in range(5):
+        _report(db, f"r{i}", ago=dt.timedelta(minutes=10 - i))
+    run(db, box)
+    _, text, _ = box.mails[0]
+    assert "5 of these came from one account" in text
+    assert "u-reporter" not in text
+
+
+def test_reports_from_different_accounts_get_no_warning() -> None:
+    db, box = FakeDB(), Outbox()
+    for i in range(6):
+        _report(db, f"r{i}", ago=dt.timedelta(minutes=10 - i))
+        db.docs[f"reports/r{i}"]["reporterId"] = f"u{i % 2}"
+    run(db, box)
+    _, text, _ = box.mails[0]
+    assert "came from one account" not in text

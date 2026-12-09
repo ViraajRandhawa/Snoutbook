@@ -56,6 +56,9 @@ class AlertOutcome:
                 f"{self.already} already alerted, {verb} {len(self.sent)}")
 
 
+FLOOD_FROM_ONE = 5  # reports in one email from one account that get a warning line
+
+
 def pending(db: Any, now: dt.datetime) -> tuple[list[tuple[str, dict[str, Any]]], int, int]:
     """New reports without a marker, oldest first, plus counts (found, already)."""
     since = now - LOOKBACK
@@ -97,6 +100,16 @@ def compose(reports: list[tuple[str, dict[str, Any]]], project_id: str) -> tuple
         lines += [
             f"- {at}: {d.get('reason', '?')}, on a {target} ({ids})",
             f"  {console_link(project_id, rid)}",
+        ]
+    # The rules can't cap reports per person until an app build writes a counter
+    # (sb23 launch review, S7), so say when one account filed many of these. Still
+    # no identity in the email: the reporterId is on each report in the console.
+    top = Counter(d.get("reporterId") for _, d in reports if d.get("reporterId")).most_common(1)
+    if top and top[0][1] >= FLOOD_FROM_ONE:
+        lines += [
+            "",
+            f"{top[0][1]} of these came from one account: likely report spam. Compare "
+            "reporterId in the console and block it if so.",
         ]
     lines += [
         "",
