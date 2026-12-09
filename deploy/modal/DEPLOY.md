@@ -121,6 +121,14 @@ gcloud firestore fields ttls update expireAt --collection-group=reportAlerts \
 Test a send by hand: `modal run deploy/modal/snoutbook_ai.py::report_alerts` (a dry run
 needs no Resend domain).
 
+## Signup alerts
+
+The same run emails new signups (`signup_alerts.py`): `users/` profiles created since the
+watermark `ops/signup_alerts.since`, one email per run, to `SIGNUPS_TO` in
+`snoutbook-resend` (else `REPORTS_TO`). The first run only sets the watermark. Off with
+`SIGNUP_ALERTS_LIVE = False`. The email adds the sign-in method only if the service
+account also has `roles/firebaseauth.viewer`.
+
 Check it: `curl https://viraajrandhawa--snoutbook-ai.us-east.modal.run/v1/healthz`, and
 `modal app logs snoutbook-ai`. The first request after the app has been idle waits for a
 cold start (models load and the search index is rebuilt from Firestore).

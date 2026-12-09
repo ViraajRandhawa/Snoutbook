@@ -19,6 +19,7 @@ service can stop"):
 - `report_alerts` runs every 30 minutes on an eighth of a core: one email to
   reports@ listing new reports (F-016), through Resend. It stays a dry run
   until REPORT_ALERTS_LIVE is True, which needs the domain verified in Resend.
+  The same run then emails new signups (signup_alerts.py, SIGNUP_ALERTS_LIVE).
 The expiry of scan receipts and confirmations is not here: it must go on after the
 guard stops this app, so it is an app of its own (snoutbook_upkeep.py, ADR-0040).
 """
@@ -43,6 +44,8 @@ PURGE_LIVE = False
 RECOUNT_LIVE = False
 # Off until snoutbook.in is verified in Resend; a dry run logs the subject it would send.
 REPORT_ALERTS_LIVE = True
+# One email per run listing new users, to SIGNUPS_TO (else REPORTS_TO).
+SIGNUP_ALERTS_LIVE = True
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
 
 # Modal re-imports this file inside the container, where it sits at
@@ -143,6 +146,7 @@ purge_image = (
     .add_local_file(str(HERE / "recount_scores.py"), "/root/recount_scores.py")
     .add_local_file(str(SERVICE / "app" / "admin" / "scoreboard.py"), "/root/scoreboard.py")
     .add_local_file(str(HERE / "report_alerts.py"), "/root/report_alerts.py")
+    .add_local_file(str(HERE / "signup_alerts.py"), "/root/signup_alerts.py")
     .add_local_file(str(SERVICE / "models.env"), "/srv/models.env")
 )
 
@@ -275,7 +279,8 @@ def recount_scores():
 
 @app.function(
     image=purge_image,
-    # snoutbook-resend: RESEND_API_KEY (send-only, domain snoutbook.in), MAIL_FROM, REPORTS_TO.
+    # snoutbook-resend: RESEND_API_KEY (send-only, domain snoutbook.in), MAIL_FROM, REPORTS_TO, and
+    # optionally SIGNUPS_TO.
     secrets=[modal.Secret.from_name("snoutbook-firebase"), modal.Secret.from_name("snoutbook-resend")],
     # Apple expects action on a report within 24 h; half an hour late at most.
     schedule=modal.Period(minutes=30),
@@ -285,14 +290,23 @@ def recount_scores():
     retries=0,
 )
 def report_alerts():
-    """Email reports@ about new reports (F-016)."""
+    """Email reports@ about new reports (F-016), then the owner about new signups."""
     from report_alerts import resend_sender, send_alerts
+    from signup_alerts import send_signups
 
     send = resend_sender(
         os.environ.get("RESEND_API_KEY", ""),
         os.environ.get("MAIL_FROM", ""),
         os.environ.get("REPORTS_TO", ""),
     )
-    _run_firestore_job(
-        send_alerts, send, project_id=FIREBASE_PROJECT_ID, dry_run=not REPORT_ALERTS_LIVE
-    )
+    try:
+        _run_firestore_job(
+            send_alerts, send, project_id=FIREBASE_PROJECT_ID, dry_run=not REPORT_ALERTS_LIVE
+        )
+    finally:  # a failing report email must not hold the signup one back
+        signups = resend_sender(
+            os.environ.get("RESEND_API_KEY", ""),
+            os.environ.get("MAIL_FROM", ""),
+            os.environ.get("SIGNUPS_TO") or os.environ.get("REPORTS_TO", ""),
+        )
+        _run_firestore_job(send_signups, signups, dry_run=not SIGNUP_ALERTS_LIVE)

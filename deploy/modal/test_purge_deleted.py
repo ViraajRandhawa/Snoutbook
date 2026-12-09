@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import operator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,7 +28,7 @@ def _at(data: dict[str, Any], path: str) -> Any:
     return _at(data[head], rest) if rest else data[head]
 
 
-_OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.ge}
+_OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.ge, ">": operator.gt}
 
 
 # --- a fake with the Admin SDK's shape --------------------------------------
@@ -123,6 +124,11 @@ class FakeCollection:
     def select(self, field_paths: list[str]) -> FakeCollection:
         return FakeCollection(self.db, self.id, self.parent, self.filters, self._limit,
                               tuple(field_paths))
+
+    def count(self) -> Any:
+        """The SDK's aggregation: ``count().get()[0][0].value``."""
+        result = SimpleNamespace(value=len(self.stream()))
+        return SimpleNamespace(get=lambda: [[result]])
 
     def stream(self) -> list[FakeSnap]:
         out = []
