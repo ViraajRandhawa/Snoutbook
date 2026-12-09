@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../dogs/dog_repository.dart' show firestoreProvider;
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_user_repository.dart';
 
 /// Whether a person has confirmed they are 18 or older. Snoutbook is for
 /// adults only (owner's ruling 2026-11-16; India's DPDP Act treats anyone
@@ -68,7 +71,9 @@ class PreconfirmedAgeConfirmationRepository implements AgeConfirmationRepository
 }
 
 final ageConfirmationRepositoryProvider = Provider<AgeConfirmationRepository>(
-  (ref) => FirestoreAgeConfirmationRepository(ref.watch(firestoreProvider)),
+  (ref) => kSupabase
+      ? SupabaseAgeConfirmationRepository(ref.watch(supabaseClientProvider))
+      : FirestoreAgeConfirmationRepository(ref.watch(firestoreProvider)),
 );
 
 /// Per account: has this person confirmed they are 18 or older? A failed

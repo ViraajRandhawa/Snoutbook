@@ -17,6 +17,9 @@ import '../map/map_pin.dart';
 import '../map/map_pin_repository.dart' show mapThumbFromHero;
 import 'dog.dart';
 import 'draft_photos.dart';
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_dog_repository.dart';
 
 /// The editable identity fields (S-07c details / S-08 edit mode) — everything a
 /// registrant types or picks, with no images attached.
@@ -816,7 +819,9 @@ final storageProvider = Provider<FirebaseStorage>(
 
 /// Overridden in tests with a fake, just like `authRepositoryProvider`.
 final dogRepositoryProvider = Provider<DogRepository>(
-  (ref) => FirestoreDogRepository(
+  (ref) => kSupabase
+      ? SupabaseDogRepository(ref.watch(supabaseClientProvider), ref.watch(aiClientProvider))
+      : FirestoreDogRepository(
     ref.watch(firestoreProvider),
     ref.watch(storageProvider),
     ref.watch(aiClientProvider),

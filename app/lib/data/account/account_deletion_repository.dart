@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_repository.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider, storageProvider;
+import '../../core/env/backend.dart';
+import '../supabase/client.dart';
+import '../supabase/supabase_account_deletion_repository.dart';
 
 /// The steps of account deletion, in the order they must run (F014-T3,
 /// [Security § data deletion](../../../docs/02-architecture/security.md#data-deletion)).
@@ -291,7 +294,10 @@ Map<String, Object?> commentDeletionUpdate({
 
 /// Real repo by default; tests override with a fake.
 final accountDeletionRepositoryProvider = Provider<AccountDeletionRepository>(
-  (ref) => FirestoreAccountDeletionRepository(
+  (ref) => kSupabase
+      ? SupabaseAccountDeletionRepository(
+          ref.watch(supabaseClientProvider), ref.watch(authRepositoryProvider))
+      : FirestoreAccountDeletionRepository(
     ref.watch(firestoreProvider),
     ref.watch(storageProvider),
     ref.watch(authRepositoryProvider),

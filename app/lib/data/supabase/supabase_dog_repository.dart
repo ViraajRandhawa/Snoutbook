@@ -1,0 +1,358 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+
+import '../../core/images/image_pipeline.dart';
+import '../../core/images/key_frame.dart';
+import '../../core/location/place_trust.dart';
+import '../ai_client/ai_client.dart';
+import '../dogs/dog.dart';
+import '../dogs/dog_repository.dart';
+import '../dogs/draft_photos.dart';
+import '../map/map_pin.dart';
+import '../map/map_pin_repository.dart' show mapThumbFromHero;
+import 'rows.dart';
+
+const _bucket = 'dog-photos';
+
+/// Dogs on Supabase (ADR-0049). Photos are objects in the `dog-photos`
+/// bucket (`<dog>/<photo>.jpg`), no longer inline base64; the hero thumbnail
+/// stays inline on the dog. A registration uploads its photos first and then
+/// writes the dog, its photos and its pin in one call (`register_dog`), so a
+/// failure publishes nothing; stray uploads are swept after 24 h on berry.
+class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
+  SupabaseDogRepository(this._db, this._aiClient);
+  final sb.SupabaseClient _db;
+  final AiClient _aiClient;
+
+  static const int maxWatchedDogs = 200;
+
+  sb.StorageFileApi get _photos => _db.storage.from(_bucket);
+  static String objectName(String dogId, String photoId) => '$dogId/$photoId.jpg';
+  static String _canonicalPath(String dogId, String photoId) =>
+      'dogs/$dogId/photos/$photoId.jpg';
+
+  /// A dogs row in the Firestore document's shape, for [Dog.fromMap].
+  static Map<String, dynamic> dogMap(Map<String, dynamic> row) {
+    final m = camelKeys(row);
+    final gh = m.remove('approxGeohash');
+    if (gh != null) m['approxLocation'] = {'geohash': gh};
+    return m;
+  }
+
+  static Dog dog(Map<String, dynamic> row) => Dog.fromMap(row['id'] as String, dogMap(row));
+
+  /// Firestore-shaped write fields as columns: snake_case keys, the area cell
+  /// flattened, and a deleted field (a [FieldValue]) as null.
+  static Map<String, Object?> columns(Map<String, Object?> fields) {
+    final out = <String, Object?>{};
+    for (final e in fields.entries) {
+      if (e.key == 'approxLocation') {
+        out['approx_geohash'] = (e.value as Map?)?['geohash'];
+        continue;
+      }
+      out[snake(e.key)] = e.value is FieldValue ? null : e.value;
+    }
+    return out;
+  }
+
+  static String snake(String k) =>
+      k.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
+
+  static Map<String, Object?> detailColumns(DogDetails d) {
+    String? opt(String? s) => (s == null || s.isEmpty) ? null : s;
+    return {
+      'name': d.name,
+      'sex': d.sex,
+      'age_band': d.ageBand,
+      'ear_notch': d.earNotch,
+      'collar': d.collar,
+      'temperament_tags': d.temperamentTags,
+      'area_label': opt(d.areaLabel),
+      'city': opt(d.city),
+      'notes': opt(d.notes),
+      'breed_label': opt(d.breedLabel),
+      if (d.kind != null) 'kind': d.kind!.name,
+    };
+  }
+
+  Future<void> _upload(String dogId, String photoId, Uint8List jpeg, {bool replace = false}) async {
+    final name = objectName(dogId, photoId);
+    const opts = sb.FileOptions(contentType: 'image/jpeg', cacheControl: '31536000');
+    try {
+      await _photos.uploadBinary(name, jpeg, fileOptions: opts);
+    } on sb.StorageException catch (e) {
+      // Objects are immutable; the same draft id again means a new take.
+      if (!replace || (e.statusCode != '409' && e.error != 'Duplicate')) rethrow;
+      await _photos.remove([name]);
+      await _photos.uploadBinary(name, jpeg, fileOptions: opts);
+    }
+  }
+
+  @override
+  Stream<List<Dog>> watchDogs() => watchRead(_db, 'dogs', () async {
+        final rows = await _db
+            .from('dogs')
+            .select()
+            .eq('status', 'active')
+            .order('created_at', ascending: false)
+            .limit(maxWatchedDogs);
+        return rows.map(dog).toList();
+      });
+
+  @override
+  Future<String> registerDog(DogDraft draft,
+      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+    final dogId = draft.dogId;
+    final total = draft.bodyPhotos.length;
+    final ids = [for (var i = 0; i < total; i++) draft.uploadedIdOf(i) ?? newDraftPhotoId(dogId)];
+    final fresh = [
+      for (var i = 0; i < total; i++)
+        if (draft.uploadedIdOf(i) == null) i,
+    ];
+    final prepared = await compute(_prepare, (
+      photos: [for (final i in fresh) draft.bodyPhotos[i]],
+      key: total == 0 ? null : draft.bodyPhotos.first,
+      frame: draft.keyFrame,
+    ));
+    var saved = total - fresh.length;
+    if (total > 0) onPhotoSaved?.call(saved, total);
+    for (var j = 0; j < fresh.length; j++) {
+      await _upload(dogId, ids[fresh[j]], prepared.jpegs[j], replace: true);
+      onPhotoSaved?.call(++saved, total);
+    }
+    final hero = prepared.hero;
+    final kind = draft.details.kind;
+    final dogRow = {
+      'id': dogId,
+      ...detailColumns(draft.details),
+      if (draft.geohash != null) 'approx_geohash': draft.geohash,
+      if (draft.geohash != null && draft.placeSource != null)
+        ...columns(placeTrustFields(draft.placeSource!, draft.placeEvidence)),
+      'photo_base64': ?hero,
+      if (total > 0 && draft.keyFrame != null) ...{
+        'key_photo_crop': draft.keyFrame!.toCrop(),
+        'key_photo_focus': draft.keyFrame!.toFocus(),
+      },
+    };
+    try {
+      await _db.rpc<void>('register_dog', params: {
+        'p_dog': dogRow,
+        'p_photos': [
+          for (var i = 0; i < total; i++)
+            {'id': ids[i], 'type': 'body', 'crop': ?draft.frameOf(i)?.toCrop()},
+        ],
+        'p_pin': (draft.pinCell != null && kind != null)
+            ? {'cell': draft.pinCell, 'thumb': hero == null ? null : mapThumbFromHero(hero)}
+            : null,
+      });
+    } on sb.PostgrestException catch (e) {
+      // An early upload swept away under us (ADR-0045): send them all again.
+      if (e.code != '23503' || draft.uploadedPhotoIds.isEmpty) rethrow;
+      return registerDog(
+          draft.withUploaded(const [], strays: [
+            ...draft.strayDraftIds,
+            ...draft.uploadedPhotoIds.whereType<String>(),
+          ]),
+          registeredBy: registeredBy,
+          onPhotoSaved: onPhotoSaved);
+    }
+    if (draft.strayDraftIds.isNotEmpty) {
+      unawaited(_photos
+          .remove([for (final id in draft.strayDraftIds) objectName(dogId, id)])
+          .then((_) {}, onError: (Object e) => debugPrint('stray drafts: $e')));
+    }
+    for (final id in ids) {
+      unawaited(_aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id)));
+    }
+    return dogId;
+  }
+
+  @override
+  String newDraftPhotoId(String dogId) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    final r = Random.secure();
+    return List.generate(20, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+
+  @override
+  Future<void> uploadDraftPhoto(String dogId, String photoId, Uint8List bytes,
+      {required String uploadedBy}) async {
+    await _upload(dogId, photoId, await compute(_jpegOf, bytes), replace: true);
+  }
+
+  @override
+  Future<void> deleteDraftPhoto(String dogId, String photoId) async {
+    // Storage refuses it for an object a registered dog already uses.
+    await _photos.remove([objectName(dogId, photoId)]);
+  }
+
+  @override
+  Future<bool> dogExists(String dogId) async => await getDog(dogId) != null;
+
+  @override
+  Future<Dog?> getDog(String id) async {
+    final row = await _db.from('dogs').select().eq('id', id).maybeSingle();
+    return row == null ? null : dog(row);
+  }
+
+  static DogPhotoDoc photo(Map<String, dynamic> r) => DogPhotoDoc.fromMap(r['id'] as String, {
+        'type': r['type'],
+        'uploadedBy': r['uploaded_by'],
+        'storagePath': r['storage_path'],
+        'createdAt': r['created_at'],
+        'crop': r['crop'],
+      });
+
+  @override
+  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => watchRead(
+        _db,
+        'dog_photos',
+        () async => [
+          for (final r in await _db
+              .from('dog_photos')
+              .select('id, type, uploaded_by, storage_path, created_at, crop')
+              .eq('dog_id', dogId)
+              .order('created_at')
+              .order('id'))
+            photo(r),
+        ],
+        filter: sb.PostgresChangeFilter(
+            type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+      );
+
+  Future<Map<String, dynamic>?> _pin(String dogId) =>
+      _db.from('map_pins').select('cell, kind').eq('dog_id', dogId).maybeSingle();
+
+  /// Moves the pin to [cell] when the dog is on the map with a pin of
+  /// [kind]'s precision there and [cell] differs. A changed kind took the pin
+  /// off already (the dog's trigger), as a rename renamed it.
+  Future<void> _movePin(String dogId, Map<String, dynamic>? pin, DogKind? kind, String cell) async {
+    if (pin == null || kind == null || cell.length < kind.pinPrecision) return;
+    if (pin['kind'] != kind.name) return;
+    final at = cell.substring(0, kind.pinPrecision);
+    if (at == pin['cell']) return;
+    await _db.from('map_pins').update({'cell': at}).eq('dog_id', dogId);
+  }
+
+  @override
+  Future<void> updateDetails(String dogId, DogDetails details, {HomePlace? place}) async {
+    final pin = await _pin(dogId);
+    await _db.from('dogs').update({
+      ...detailColumns(details),
+      if (place != null) ...columns(place.dogFields()),
+    }).eq('id', dogId);
+    final kind = details.kind ?? DogKind.parse(pin?['kind']);
+    if (place != null && place.cell.length == kind?.pinPrecision) {
+      await _movePin(dogId, pin, kind, place.cell);
+    }
+  }
+
+  @override
+  Future<void> fixHome(String dogId, HomePlace? place, {String? areaLabel, String? city}) async {
+    if (place == null) {
+      await _db.from('dogs').update({
+        ...columns(placeTrustFields(PlaceSource.pinned, null)),
+        'home_source': HomeSource.checked,
+      }).eq('id', dogId);
+      return;
+    }
+    final pin = await _pin(dogId);
+    await _db.from('dogs').update({
+      ...columns(place.dogFields()),
+      if (areaLabel != null) 'area_label': areaLabel.isEmpty ? null : areaLabel,
+      if (city != null) 'city': city.isEmpty ? null : city,
+    }).eq('id', dogId);
+    await _movePin(dogId, pin, DogKind.parse(pin?['kind']), place.cell);
+  }
+
+  @override
+  Future<void> archiveDog(String dogId) async {
+    await _db.from('dogs').update({'status': 'archived'}).eq('id', dogId);
+    unawaited(_aiClient.dropFromSearch(dogId));
+  }
+
+  @override
+  Future<void> restoreDog(String dogId) async {
+    await _db.from('dogs').update({'status': 'active'}).eq('id', dogId);
+  }
+
+  @override
+  Future<bool> deleteDog(String dogId) => _aiClient.deleteDog(dogId);
+
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => watchRead(
+        _db,
+        'dogs',
+        () async => (await _db
+                .from('dogs')
+                .select()
+                .eq('registered_by', uid)
+                .eq('status', 'archived')
+                .limit(50))
+            .map(dog)
+            .toList(),
+        filter: sb.PostgresChangeFilter(
+            type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+      );
+
+  @override
+  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos, {required String uploadedBy}) async {
+    if (photos.isEmpty) return;
+    final ids = <String>[];
+    for (final p in photos) {
+      final id = newDraftPhotoId(dogId);
+      await _upload(dogId, id, await compute(_jpegOf, p));
+      await _db.rpc<void>('add_dog_photo', params: {
+        'p_dog': dogId,
+        'p_photo': {'id': id, 'type': 'body'},
+      });
+      ids.add(id);
+    }
+    await Future.wait([for (final id in ids) _aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id))]);
+  }
+
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId, required Uint8List photo, required KeyFrame frame}) async {
+    final hero = await compute(_heroFor, (photo: photo, frame: frame));
+    final heroB64 = hero == null ? null : base64Encode(hero);
+    await _db.from('dogs').update({
+      'primary_photo_id': photoId,
+      'key_photo_crop': frame.toCrop(),
+      'key_photo_focus': frame.toFocus(),
+      'photo_base64': ?heroB64,
+    }).eq('id', dogId);
+    await _db.from('dog_photos').update({'crop': frame.toCrop()}).eq('id', photoId).eq('dog_id', dogId);
+    final thumb = heroB64 == null ? null : mapThumbFromHero(heroB64);
+    if (thumb != null) {
+      await _db.from('map_pins').update({'thumb': thumb}).eq('dog_id', dogId);
+    }
+  }
+
+  @override
+  Future<void> setPhotoFrame(String dogId, {required String photoId, required KeyFrame frame}) async {
+    await _db.from('dog_photos').update({'crop': frame.toCrop()}).eq('id', photoId).eq('dog_id', dogId);
+  }
+}
+
+/// One photo as the JPEG the bucket takes (≤ 700 KB): the same fitting the
+/// Firebase build uses for its inline copies.
+Uint8List _jpegOf(Uint8List photo) {
+  final fitted = fitForInline(photo);
+  if (fitted == null) throw const PhotoTooLargeException();
+  return fitted;
+}
+
+({List<Uint8List> jpegs, String? hero}) _prepare(
+    ({List<Uint8List> photos, Uint8List? key, KeyFrame? frame}) job) {
+  final key = job.key;
+  final hero = key == null ? null : makeThumbnail(key, frame: job.frame);
+  return (jpegs: [for (final p in job.photos) _jpegOf(p)], hero: hero == null ? null : base64Encode(hero));
+}
+
+Uint8List? _heroFor(({Uint8List photo, KeyFrame frame}) job) => makeThumbnail(job.photo, frame: job.frame);

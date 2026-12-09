@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../stored_time.dart';
+
 /// Maximum comment length. Mirrored in `firestore.rules`, which is the real
 /// enforcement (a modified client ignores this constant); this one gives the
 /// composer an honest counter.
@@ -46,8 +48,8 @@ class DogComment {
       body: (data['body'] as String?) ?? '',
       authorId: (author == null || author.isEmpty) ? null : author,
       authorName: data['authorName'] as String?,
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
-      deletedAt: (data['deletedAt'] as Timestamp?)?.toDate(),
+      createdAt: dateOf(data['createdAt']),
+      deletedAt: dateOf(data['deletedAt']),
     );
   }
 

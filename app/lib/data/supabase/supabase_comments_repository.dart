@@ -1,0 +1,121 @@
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+
+import '../comments/comments_repository.dart';
+import '../comments/dog_comment.dart';
+import '../comments/report.dart';
+import '../dogs/dog.dart';
+import 'rows.dart';
+
+/// `comments`, `reports` and `blocks` (ADR-0049). Server times, the author id
+/// and the daily caps are set by triggers, as the rules did on Firestore.
+class SupabaseCommentsRepository implements CommentsRepository {
+  SupabaseCommentsRepository(this._db);
+  final sb.SupabaseClient _db;
+
+  static DogComment comment(Map<String, dynamic> r) {
+    final author = r['author_id'] as String?;
+    return DogComment(
+      id: r['id'] as String,
+      body: (r['body'] as String?) ?? '',
+      authorId: (author == null || author.isEmpty) ? null : author,
+      authorName: r['author_name'] as String?,
+      createdAt: time(r['created_at']),
+      deletedAt: time(r['deleted_at']),
+    );
+  }
+
+  @override
+  Stream<List<DogComment>> watchComments(String dogId) => watchRead(
+        _db,
+        'comments',
+        () async => [
+          for (final r in await _db
+              .from('comments')
+              .select()
+              .eq('dog_id', dogId)
+              .order('created_at')
+              .order('id'))
+            comment(r),
+        ],
+        filter: sb.PostgresChangeFilter(
+            type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+      );
+
+  @override
+  Future<void> postComment({
+    required String dogId,
+    required String body,
+    required String authorId,
+    required String authorName,
+  }) async {
+    await _db.from('comments').insert({'dog_id': dogId, 'body': body, 'author_name': authorName});
+  }
+
+  /// An empty body is the tombstone; the trigger stamps `deleted_at`.
+  @override
+  Future<void> deleteOwnComment({required String dogId, required String commentId}) async {
+    await _db.from('comments').update({'body': ''}).eq('id', commentId).eq('dog_id', dogId);
+  }
+
+  @override
+  Future<void> reportComment({
+    required String dogId,
+    required DogComment comment,
+    required ReportReason reason,
+    required String reporterId,
+  }) =>
+      _report(ReportTarget.comment, dogId, comment.body, reason,
+          commentId: comment.id, authorId: comment.authorId);
+
+  @override
+  Future<void> reportDog({
+    required Dog dog,
+    required ReportReason reason,
+    required String reporterId,
+  }) =>
+      _report(ReportTarget.dog, dog.id, dogReportSnapshot(dog), reason, authorId: dog.registeredBy);
+
+  Future<void> _report(
+    ReportTarget target,
+    String dogId,
+    String snapshot,
+    ReportReason reason, {
+    String? commentId,
+    String? authorId,
+  }) async {
+    await _db.from('reports').insert({
+      'target_type': target.wireValue,
+      'dog_id': dogId,
+      'comment_id': ?commentId,
+      if (authorId != null && authorId.isNotEmpty) 'author_id': authorId,
+      'body_snapshot': snapshot,
+      'reason': reason.wireValue,
+    });
+  }
+
+  @override
+  Stream<Set<String>> watchBlockedUserIds(String uid) => watchRead(
+        _db,
+        'blocks',
+        () async => {
+          for (final r in await _db.from('blocks').select('blocked_id').eq('user_id', uid))
+            r['blocked_id'] as String,
+        },
+        filter: sb.PostgresChangeFilter(
+            type: sb.PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+      );
+
+  @override
+  Future<void> blockUser({required String uid, required String blockedUid}) async {
+    await _db.from('blocks').upsert(
+      {'user_id': uid, 'blocked_id': blockedUid},
+      onConflict: 'user_id,blocked_id',
+      ignoreDuplicates: true,
+    );
+  }
+
+  @override
+  Future<void> unblockUser({required String uid, required String blockedUid}) async {
+    await _db.from('blocks').delete().eq('user_id', uid).eq('blocked_id', blockedUid);
+  }
+}

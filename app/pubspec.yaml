@@ -46,6 +46,11 @@ dependencies:
   firebase_storage: ">=12.3.0 <13.0.0"
   # Round 7 notifications (FCM topics + pushTokens/{uid}); same generation.
   firebase_messaging: ">=15.1.0 <16.0.0"
+  # The Supabase backend (ADR-0049), picked at build time with
+  # --dart-define=BACKEND=supabase; Firebase stays the default until cutover.
+  supabase_flutter: ^2.18.4
+  sign_in_with_apple: ^8.2.0
+  crypto: ^3.0.6
   image_picker: ^1.2.3
   # Live viewfinder for the scan screen's nose-alignment overlay. Sanctioned in
   # docs/04-engineering/dependencies.md ("image_picker alone can't"); image_picker

@@ -12,6 +12,8 @@ import '../../../data/map/map_pin_repository.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../auth/application/auth_controller.dart';
 import 'pick_ranking.dart';
+import '../../../core/env/backend.dart';
+import '../../../data/supabase/client.dart';
 
 /// Works out the dogs to offer for a scan. [known] is the phone's list of dogs.
 typedef PickRoundBuilder = Future<PickRound> Function(
@@ -167,6 +169,22 @@ Future<T> _or<T>(Future<T> Function() read, T otherwise) async {
 /// When the person last met each dog (their own `meets`, ADR-0031).
 final metDogsProvider =
     Provider<Future<Map<String, DateTime>> Function(String? uid)>((ref) {
+  if (kSupabase) {
+    final sbdb = ref.watch(supabaseClientProvider);
+    return (uid) async {
+      if (uid == null) return const {};
+      final rows = await sbdb
+          .from('meets')
+          .select('dog_id, at')
+          .eq('uid', uid)
+          .order('at', ascending: false)
+          .limit(300);
+      return {
+        for (final r in rows)
+          if ((r['dog_id'], dateOf(r['at'])) case (final String id, final DateTime at)) id: at,
+      };
+    };
+  }
   final db = ref.watch(firestoreProvider);
   return (uid) async {
     if (uid == null) return const {};
