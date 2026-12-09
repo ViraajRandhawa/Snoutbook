@@ -37,7 +37,7 @@ The claim works only before the new account is used. A guest who registered dogs
      - Anonymous sign-in is on.
      - Apple is on, native only, with client id `com.snoutbook.app`. It needs no secret.
    - **Google is not on yet.** The app signs in with Google through the browser, so Supabase needs a Google *Web* OAuth client id and secret (Vortex, Google Cloud console). The client's authorised redirect URI is `https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/callback`. Skip this if Q2 drops Google.
-   - **Email is not wired yet.** Supabase's built-in mailer sends only to the organisation's own members, two an hour. Password-reset emails to testers need custom SMTP: Resend, with the `resend-key` file and a sender on snoutbook.in.
+   - **Email goes through Resend** (custom SMTP, set 2026-12-09): `smtp.resend.com:465`, user `resend`, the `resend-key` file as the password, sender "Snoutbook" `<no-reply@snoutbook.in>`. The email rate limit is 30 an hour (it was 2 with the built-in mailer). A real password-reset email was sent to Vortex's address on 2026-12-09, and the test user was deleted afterwards.
    - **A free project pauses after a week without use.** Restarting it is free (dashboard → Restore). Check it is running the day before the window.
 2. Secrets are files under `/srv/appdata/snoutbook-ai/supabase/` (mode 600, owner vortex). Nothing is printed.
    - `service-key`: the legacy service_role JWT.
@@ -45,8 +45,8 @@ The claim works only before the new account is used. A guest who registered dogs
    - `secret-key`: kept, but unused.
    - `db-url`: the session pooler on port 5432. The database password was set through the Management API, and that file is its only copy. To change it, reset it in the dashboard and rewrite the file.
    - `apns.p8` and `ids.env`: the APNs key, Key ID and Team ID. Apple accepted them on 2026-12-09: both its production and sandbox servers answered `BadDeviceToken` to a made-up token, which means everything else was valid.
-   - `resend-key`: still to come.
-   - `/srv/docker/.env` already has `SNOUTBOOK_SUPABASE_URL`, `SNOUTBOOK_APNS_KEY_ID` and `SNOUTBOOK_APNS_TEAM_ID`. They do nothing until `compose.supabase.yaml` is added.
+   - `resend-key`: the send-only Resend key (Vortex, 2026-12-09). It is Supabase's SMTP password and the key for the upkeep mail.
+   - `/srv/docker/.env` already has `SNOUTBOOK_SUPABASE_URL`, `SNOUTBOOK_APNS_KEY_ID`, `SNOUTBOOK_APNS_TEAM_ID`, `SNOUTBOOK_MAIL_FROM` (`noreply@snoutbook.in`) and `SNOUTBOOK_REPORTS_TO` (`reports@snoutbook.in`), the same as Modal's `snoutbook-resend`. They do nothing until `compose.supabase.yaml` is added.
    - GitHub has the variable `SUPABASE_URL` and the secret `SUPABASE_ANON_KEY`. They are used by `ios-testflight.yml` with `backend=supabase`.
 3. **Dry run** into a throwaway Postgres on berry (`postgres:16-alpine` with the auth stub, under `heavy-run`), or into a Supabase branch:
    ```sh
