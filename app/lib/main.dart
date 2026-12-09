@@ -25,7 +25,7 @@ Future<void> main() async {
   // behind it and every build, release included, ran against dev.
   if (kSupabase) {
     // BACKEND=supabase (ADR-0049): no Firebase at all in this build.
-    await sb.Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseAnonKey);
+    await sb.Supabase.initialize(url: kSupabaseUrl, publishableKey: kSupabaseAnonKey);
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   }

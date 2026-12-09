@@ -107,7 +107,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
   @override
   Future<String> registerDog(DogDraft draft,
       {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
-    final dogId = draft.dogId;
+    // A draft with no id yet is a new dog: a Firestore-style auto id.
+    final dogId = draft.dogId ?? newDraftPhotoId('');
     final total = draft.bodyPhotos.length;
     final ids = [for (var i = 0; i < total; i++) draft.uploadedIdOf(i) ?? newDraftPhotoId(dogId)];
     final fresh = [
