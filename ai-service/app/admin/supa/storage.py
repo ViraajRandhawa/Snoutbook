@@ -52,6 +52,15 @@ class Storage:
         r.raise_for_status()
         return bytes(r.content)
 
+    def upload(self, name: str, data: bytes) -> None:
+        """Put ``name`` (overwriting): the migration's photos, already JPEG."""
+        r = self._http.post(
+            f"{self._base}/object/{BUCKET}/{name}",
+            content=data,
+            headers={"Content-Type": "image/jpeg", "x-upsert": "true"},
+        )
+        r.raise_for_status()
+
     def list_names(self, prefix: str) -> list[str]:
         """Object names directly under ``prefix/`` (one dog's photos: never many)."""
         r = self._http.post(
