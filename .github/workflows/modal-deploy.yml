@@ -14,8 +14,10 @@
 #    spend_guard does. If it can't, or the month is already over the stop line,
 #    nothing is deployed: the guard would stop the app within the hour anyway,
 #    and the owner's rule is that the card is never charged (ADR-0024, BUG-043).
-# 3. `modal deploy` of snoutbook_upkeep.py (the expiry job, which outlives a stop by
-#    the guard), then snoutbook_ai.py, as DEPLOY.md says.
+# 3. `modal deploy` of snoutbook_ai.py, then snoutbook_upkeep.py (the jobs that
+#    outlive a stop by the guard). This order because the free-tier workspace allows
+#    5 scheduled functions in all: snoutbook-ai must drop jobs it no longer has
+#    before upkeep adds them (DEPLOY.md). A new cron must fit under 5 workspace-wide.
 # 4. A health check of the live URL (a cold start loads the models first).
 #
 # Cost: the check runs on an eighth of a core for a few seconds, and the health
@@ -78,14 +80,14 @@ jobs:
       - name: Guard token can read billing
         run: modal run deploy/modal/guard_check.py
 
-      - name: Deploy snoutbook-upkeep
-        run: modal deploy deploy/modal/snoutbook_upkeep.py
-
       - name: Deploy snoutbook-ai
         env:
           BREED_GATE: ${{ inputs.breed_gate }}
           LEARN_CONFIRMATIONS: ${{ inputs.learn_confirmations }}
         run: modal deploy deploy/modal/snoutbook_ai.py
+
+      - name: Deploy snoutbook-upkeep
+        run: modal deploy deploy/modal/snoutbook_upkeep.py
 
       - name: Health check
         run: |
