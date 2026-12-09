@@ -257,6 +257,16 @@ def test_the_guard_does_not_stop_the_expiry_job():
     assert "schedule=" in guarded.split("def spend_guard")[0].rsplit("@app.function", 1)[1]
 
 
+def test_the_workspace_has_at_most_5_crons():
+    """Modal's free tier allows 5 scheduled functions across the workspace (DEPLOY.md)."""
+    here = pathlib.Path(__file__).resolve().parent
+    count = sum(
+        len(re.findall(r"^\s+schedule=modal\.", f.read_text(), re.M))
+        for f in (here / "snoutbook_ai.py", here / "snoutbook_upkeep.py")
+    )
+    assert count <= 5
+
+
 def test_the_cutoff_is_the_services():
     source = pathlib.Path(__file__).resolve().parents[2] / "ai-service/app/pipeline/confirmations.py"
     line = re.search(r"^PLAIN_ANSWERS_CUTOFF = dt\.datetime\((.+), tzinfo=dt\.UTC\)$",

@@ -45,9 +45,18 @@ confirmation learning switches are inputs of the run.
 By hand, from the repo root:
 
 ```bash
-modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_upkeep.py \
-  && modal deploy deploy/modal/snoutbook_ai.py
+modal run deploy/modal/guard_check.py && modal deploy deploy/modal/snoutbook_ai.py \
+  && modal deploy deploy/modal/snoutbook_upkeep.py
 ```
+
+**snoutbook-ai first, then snoutbook-upkeep.** The workspace is on Modal's free tier,
+which allows **5 scheduled functions across the whole workspace**, counted per deployed
+app at deploy time. Today there are exactly 5: `spend_guard` in snoutbook-ai and the four
+crons of snoutbook-upkeep. Deploying upkeep first, while the deployed snoutbook-ai still
+held its old jobs, failed on 2026-12-09 with "reached limit of 5 scheduled functions";
+deploying snoutbook-ai first drops jobs it no longer has. **A new cron must fit under 5
+workspace-wide**: retire or merge one first (`test_the_workspace_has_at_most_5_crons`
+counts them).
 
 **Once, for the first deploy with [ADR-0040](../../docs/02-architecture/decisions/ADR-0040-answers-without-opt-in.md):**
 set `PLAIN_ANSWERS_CUTOFF` in `ai-service/app/pipeline/confirmations.py` and in
