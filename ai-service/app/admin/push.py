@@ -5,7 +5,9 @@ Three kinds, each with its own switch on the phone:
 
 - ``nearNew``: a dog was added near you. Sent to the topic ``nearNew_<gh5>`` of
   the dog's map pin, once, when its first checked photo makes it into search
-  (the same moment the pack board counts the add).
+  and the pack board counts the add (not past its adds-a-day cap), at most
+  ``NEAR_NEW_PER_DAY`` times a day per topic: one person registering dogs in a
+  loop must not reach every phone of an area each time.
 - ``nearSeen``: "<name> was spotted near you". Sent to ``nearSeen_<gh5>`` after a
   counted pick, at most once a day (India time) per topic.
 - ``dogScanned``: "Someone met <name>". Sent to the owner's own devices after a
@@ -24,11 +26,14 @@ Records (no client access, ``firestore.rules``):
   updatedAt}``, written by the owner's phone. The service only reads it and
   removes tokens FCM says are dead.
 - ``pushLimits/{key}``: ``{day, at}``, the last day a limited push went out;
-  ``nearSeen_<gh5>`` and ``dogScanned_<dogId>``. Like the board, two racing
+  ``nearSeen_<gh5>`` and ``dogScanned_<dogId>``; ``nearNew_<gh5>`` adds
+  ``count``, how many went out that day. Like the board, two racing
   picks can both send (rare, harmless). The nightly upkeep deletes old ones.
 
 Message ``data`` is ``{type, dogId}``; the app opens the dog's profile. Nothing
-about who scanned, or where, is in any push.
+about who scanned, or where, is in any push. A dog's name goes to other people
+only when it passes the app's word filter (``name_filter.py``); otherwise the
+push says "A dog".
 
 Standalone like ``scoreboard.py``: no ``app`` imports, so the tests run it on
 the in-memory Firestore in ``deploy/modal``.
@@ -48,10 +53,17 @@ try:
 except ImportError:  # tests: any unique marker will do
     DELETE_FIELD = object()
 
+try:
+    from app.admin.name_filter import is_blocked
+except ImportError:  # deploy/modal's tests load this folder's files directly
+    from name_filter import is_blocked  # type: ignore[no-redef]
+
 logger = logging.getLogger(__name__)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30), "IST")
 NEAR_NEW, NEAR_SEEN, DOG_SCANNED = "nearNew", "nearSeen", "dogScanned"
+NEAR_NEW_PER_DAY = 3  # "New dog nearby" pushes per area topic per day (India time)
+UNNAMED = "A dog"
 # Android notification channels the app creates (one per settings switch group).
 CHANNEL = {NEAR_NEW: "nearby", NEAR_SEEN: "nearby", DOG_SCANNED: "dogs"}
 _CELL = re.compile(r"^[0-9b-hjkmnp-z]{5}")  # geohash alphabet: FCM-topic safe
@@ -99,8 +111,12 @@ def _active_dog(db: Any, dog_id: str) -> dict[str, Any] | None:
 
 
 def _name(dog: dict[str, Any]) -> str:
+    """The dog's name for a push to other people: [UNNAMED] when it is blank or
+    holds a word the app's filter refuses."""
     name = dog.get("name")
-    return name.strip() if isinstance(name, str) and name.strip() else "A dog"
+    if not isinstance(name, str) or not name.strip() or is_blocked(name):
+        return UNNAMED
+    return name.strip()
 
 
 def pin_cell(db: Any, dog_id: str) -> str | None:
@@ -123,6 +139,20 @@ def _take(db: Any, key: str, now: dt.datetime) -> bool:
     return True
 
 
+def _take_upto(db: Any, key: str, now: dt.datetime, limit: int) -> bool:
+    """One of the day's [limit] slots for [key]: True and counted, or False."""
+    ref = db.collection("pushLimits").document(key)
+    day = _day(now)
+    doc = _data(ref) or {}
+    count = int(doc.get("count") or 1) if doc.get("day") == day else 0
+    if count >= limit:
+        return False
+    batch = db.batch()
+    batch.set(ref, {"day": day, "count": count + 1, "at": now})
+    batch.commit()
+    return True
+
+
 def token_field(token: str) -> str:
     """``tokens.<token>`` as a Firestore field path (tokens hold ':' and '-')."""
     if _SIMPLE_FIELD.match(token):
@@ -130,15 +160,22 @@ def token_field(token: str) -> str:
     return "tokens.`" + token.replace("\\", "\\\\").replace("`", "\\`") + "`"
 
 
-def dog_added(db: Any, sender: Sender, dog_id: str) -> str | None:
-    """A new dog is in search: tell its pin's cell. Returns the topic, or None."""
+def dog_added(
+    db: Any, sender: Sender, dog_id: str, *, now: dt.datetime | None = None
+) -> str | None:
+    """A new dog is in search: tell its pin's cell, within the cell's daily
+    limit. Returns the topic, or None when nothing was sent."""
+    now = now or dt.datetime.now(dt.UTC)
     dog = _active_dog(db, dog_id)
     cell = pin_cell(db, dog_id) if dog else None
     if dog is None or cell is None:
         return None
-    name = _name(dog)
     topic = f"{NEAR_NEW}_{cell}"
-    sender.to_topic(topic, Push(NEAR_NEW, dog_id, "New dog nearby", f"Say hello to {name}."))
+    if not _take_upto(db, topic, now, NEAR_NEW_PER_DAY):
+        return None
+    name = _name(dog)
+    body = "Say hello when you meet them." if name == UNNAMED else f"Say hello to {name}."
+    sender.to_topic(topic, Push(NEAR_NEW, dog_id, "New dog nearby", body))
     return topic
 
 

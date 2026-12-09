@@ -227,3 +227,21 @@ def test_stub_mode_serves_the_board_routes() -> None:
     c = TestClient(create_app())
     assert c.put("/v1/board/me", json={"showName": False}).status_code == 200
     assert c.post("/v1/meets", json={"dogId": "x"}).json() == {"meet": None, "dog": None}
+
+
+class CappedBoard(RecordingBoard):
+    """The pack board past the person's adds for the day: recorded, 0 points."""
+
+    def record_add(self, uid: str, dog_id: str) -> int | None:
+        super().record_add(uid, dog_id)
+        return 0
+
+
+def test_an_add_past_the_days_cap_announces_nothing() -> None:
+    board = CappedBoard()
+    pipeline = FakePipeline()
+    pipeline.owners["new"] = ME
+    c = client(pipeline, board)
+    assert c.post("/v1/dogs/new/photos/p1/index", json={"storagePath": "x"}).status_code == 200
+    assert board.adds == [(ME, "new")]
+    assert c.app.state.notifier.added == []
