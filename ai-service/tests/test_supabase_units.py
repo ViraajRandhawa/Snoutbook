@@ -250,3 +250,29 @@ def test_deps_turn_a_bad_supabase_token_into_401(signer: Any) -> None:
     assert _verify_token(req(signer()), s) == "uuid-1"
     with pytest.raises(Unauthenticated):
         _verify_token(req(signer(aud="x")), s)
+
+
+def test_report_email_names_no_one() -> None:
+    from app.admin.supa.upkeep import compose_reports
+
+    at = dt.datetime(2026, 12, 9, 6, 0, tzinfo=dt.UTC)
+    rows = [(f"r{i}", at, "spam", "comment", "d1", "c1", "uid-x") for i in range(5)]
+    subject, text = compose_reports(rows, "proj")
+    assert subject == "Snoutbook: 5 new reports (5 spam)"
+    assert "11:30 IST" in text and "comment c1" in text and "likely report spam" in text
+    assert "uid-x" not in text
+
+
+def test_resend_sender_raises_with_the_reason_not_the_key() -> None:
+    from app.admin.supa.upkeep import resend_sender
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["idempotency-key"] == "k1"
+        return httpx.Response(403, text="domain not verified")
+
+    send = resend_sender(
+        "re_secret", "a@x", "b@x", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with pytest.raises(RuntimeError) as err:
+        send("s", "t", "k1")
+    assert "domain not verified" in str(err.value) and "re_secret" not in str(err.value)

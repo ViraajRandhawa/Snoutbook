@@ -69,6 +69,15 @@ class Settings(BaseSettings):
     apns_topic: str = "com.pawid.app"
     apns_sandbox: bool = False
 
+    # Upkeep emails on berry (report and signup alerts) through Resend, the
+    # sender the privacy policy names. Key from a file; addresses are config.
+    resend_key_file: str = ""
+    mail_from: str = ""
+    reports_to: str = ""
+    signups_to: str = ""
+    # Live deletes in the purge and draft jobs; off = log what they would do.
+    upkeep_live: bool = False
+
     # --- Active model ids (Model Registry) ------------------------------------
     # "none" until the M2 bake-off picks winners (TD-003). Real mode requires ids
     # the registry factory recognises (docs/03-ai/model-registry.md).

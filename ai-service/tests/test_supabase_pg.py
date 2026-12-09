@@ -245,3 +245,70 @@ def test_notifier(db: Db, ids: dict[str, str]) -> None:
     kinds = [s[1].kind for s in sender.sent[3:]]
     assert kinds == ["nearSeen", "dogScanned"]  # once a day each
     assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0
+
+
+def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_reports
+
+    rid = f"r{ids['dog']}"
+    db.one(
+        "insert into reports (id, target_type, dog_id, body_snapshot, reason, reporter_id)"
+        " values (%s, 'dog', %s, '', 'spam', %s)",
+        (rid, ids["dog"], ids["other"]),
+    )
+    mails: list[tuple[str, str, str]] = []
+    now = dt.datetime.now(dt.UTC)
+    assert send_reports(db, lambda *m: mails.append(m), "proj", now=now) >= 1
+    assert rid in mails[0][1] and "spam" in mails[0][0] and ids["other"] not in mails[0][1]
+    send_reports(db, lambda *m: mails.append(m), "proj", now=now)
+    assert all(rid not in m[1] for m in mails[1:])  # never twice
+
+
+def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_signups
+
+    db.one("delete from upkeep_state where key = 'signups'")
+    mails: list[tuple[str, str, str]] = []
+    start = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    assert send_signups(db, lambda *m: mails.append(m), now=start) == 0  # first run: watermark
+    uid = str(uuid.uuid4())
+    db.one(
+        'insert into auth.users (id, raw_app_meta_data) values (%s, \'{"provider":"apple"}\')',
+        (uid,),
+    )
+    db.one("insert into profiles (id, display_name) values (%s, 'Zoya')", (uid,))
+    assert send_signups(db, lambda *m: mails.append(m), now=start) >= 1
+    assert "signed in with Apple, no dog added yet" in mails[-1][1] and "Zoya" not in mails[-1][1]
+    assert send_signups(db, lambda *m: mails.append(m), now=start) == 0
+
+
+def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:
+    from app.admin.supa.upkeep import drafts, purge
+
+    dog = ids["dog"]
+    db.one(
+        "insert into reports (id, target_type, dog_id, body_snapshot, reason)"
+        " values (%s, 'dog', %s, '', 'other')",
+        (f"r{dog}", dog),
+    )
+    SupabaseDogEraser(db, FakeStorage()).erase(dog)  # type: ignore[arg-type]
+    storage = FakeStorage()
+    purge(db, storage, live=True)  # still held: the report is open
+    assert db.one("select status from dogs where id = %s", (dog,)) == "deleted"
+    db.one("update reports set handled_at = now() where id = %s", (f"r{dog}",))
+    storage.objects[f"{dog}/{ids['photo']}.jpg"] = b"x"
+    purge(db, storage, live=True)
+    assert db.one("select count(*) from dogs where id = %s", (dog,)) == 0
+    assert storage.removed == [f"{dog}/{ids['photo']}.jpg"]
+    db.one(
+        "insert into storage.objects (bucket_id, name, created_at) values"
+        " ('dog-photos', %s, now() - interval '2 days'), ('dog-photos', %s, now())",
+        (f"{dog}/old.jpg", f"{dog}/new.jpg"),
+    )
+    storage = FakeStorage()
+    drafts(db, storage, live=True)
+    assert f"{dog}/old.jpg" in storage.removed and f"{dog}/new.jpg" not in storage.removed
