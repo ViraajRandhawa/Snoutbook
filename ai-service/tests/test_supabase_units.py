@@ -200,6 +200,10 @@ def test_verify_accepts_a_user_token(signer: Any) -> None:
     assert auth.verify(signer(), URL) == "uuid-1"
 
 
+def test_verify_accepts_a_guest_like_firebase_does(signer: Any) -> None:
+    assert auth.verify(signer(is_anonymous=True), URL) == "uuid-1"
+
+
 @pytest.mark.parametrize(
     "over",
     [
@@ -207,7 +211,6 @@ def test_verify_accepts_a_user_token(signer: Any) -> None:
         {"iss": "https://evil/auth/v1"},
         {"exp": 1},
         {"role": "anon"},
-        {"is_anonymous": True},
         {"sub": None},
     ],
 )

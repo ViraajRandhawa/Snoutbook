@@ -27,6 +27,8 @@ def verify(token: str, supabase_url: str) -> str:
         issuer=f"{supabase_url.rstrip('/')}/auth/v1",
         options={"require": ["exp", "sub", "aud", "iss"]},
     )
-    if claims.get("role") != "authenticated" or claims.get("is_anonymous"):
+    # A guest is an anonymous user with role "authenticated", as a Firebase guest's
+    # token passes verify_id_token; "anon" is the bare publishable key, nobody.
+    if claims.get("role") != "authenticated":
         raise jwt.InvalidTokenError("not a signed-in user")
     return str(claims["sub"])

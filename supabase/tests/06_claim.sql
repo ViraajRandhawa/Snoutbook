@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(12);
+select plan(13);
 
 -- The migration's rows, as ai-service/app/admin/supa/migrate.py writes them: a guest placeholder
 -- and a Google user with its identity (this is the check that auth's real tables take them).
@@ -49,6 +49,9 @@ select is((select count(*)::int from auth.users where id = '00000000-0000-0000-0
 select is((select raw_app_meta_data ->> 'legacy_uid' from auth.users where id = '00000000-0000-0000-0000-0000000000b1'),
           'fbGuest', 'new user carries the legacy uid');
 select is(public.claim_legacy_account('fbGuest', '00000000-0000-0000-0000-0000000000b1'), 0, 'a second claim is a no-op');
+
+select is(public.claim_legacy_account('fbGoogle', '00000000-0000-0000-0000-0000000000b1'), -1,
+          'a placeholder with a Google identity is signed into, not claimed');
 
 set local role authenticated;
 select throws_ok($$select public.claim_legacy_account('fbGoogle', '00000000-0000-0000-0000-0000000000b1')$$,

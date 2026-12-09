@@ -1,0 +1,83 @@
+# Supabase cutover runbook
+
+> **Purpose:** The steps that move the live app from Firebase to Supabase ([ADR-0049](../02-architecture/decisions/ADR-0049-supabase.md)), in order, with commands, checks and the rollback.
+> **Class:** Stable · **Status:** Draft (not run yet)
+> **Up:** [Index](../INDEX.md) · **Related:** [Deployment](deployment.md) · [Data model](../02-architecture/data-model.md) · [API spec](../02-architecture/api-spec.md) § POST /v1/migrate/claim
+
+General runs it. The TestFlight build is Vortex's yes. Free plan only throughout: if any step asks for a card, an upgrade or an add-on, stop.
+
+## What moves, and what does not
+
+`python -m app.admin.supa.migrate` (in `ai-service/`) has four commands: `export` (Firestore to one JSON file, read-only), `plan` (counts only), `load` (one transaction into Postgres, photos to Storage first) and `verify` (counts plus a sha256 per table against the database).
+
+- **Moves:** every person (as an `auth.users` row whose id is `uuid5(legacy namespace, "firebase:" + uid)`, with `raw_app_meta_data.legacy_uid`), profiles, consents, dogs, photos (inline JPEGs go to the `dog-photos` bucket as `<dogId>/<photoId>.jpg`, and embeddings stay), map pins, comments, scores, meets, adds, scan confirmations, dog-board days, reports, alerts, blocks, breeds and scan receipts.
+- **Does not move:** `pendingMeets`, `confirmQuota` and `pushLimits` (they expire within a day), `pushTokens` (FCM tokens mean nothing to APNs, so a device registers again), and draft photos.
+- **Rows that point at something missing** (a comment on a deleted dog) are dropped and listed under `skipped` in the plan.
+- The load runs with `session_replication_role = replica`, so `created_at` and the counters are kept as they were. It then checks every foreign key itself, and the count and hash of every table. Any mismatch rolls the whole load back.
+- **Running it again is safe.** It upserts on primary keys, and a second run gives identical output (dry run, 2026-12-09).
+
+## How people get their accounts back
+
+| Who | How |
+|---|---|
+| Apple / Google | Given the Firebase Auth export, the loader pre-creates their `auth.identities` row (same provider `sub`), so their first Supabase sign-in lands on the migrated account. |
+| Email (App Review, testers) | Pre-created with the email. Vortex sets the App Review password again; anyone else resets theirs by email. |
+| Guests, and anyone without the Auth export | The cutover build still carries `firebase_auth`. On first launch it reads the Firebase ID token, signs in to Supabase anonymously and calls `POST /v1/migrate/claim`. The service checks the token against Google's public certificates, and `claim_legacy_account` moves every row of that legacy uid to the new user in one transaction. A placeholder with its own sign-in identity answers 409 `SIGN_IN_INSTEAD`. |
+
+The claim works only before the new account is used. A guest who registered dogs on the new build before claiming loses its single-row tables (profile, consents, score) to the legacy ones; the claim deletes the new copies first.
+
+## Before the window
+
+1. Phases 1–3 are merged. The Supabase project is live but unused. Every migration has been applied (`supabase/migrations/`). Auth providers are on: Apple, email, anonymous, and Google if Q2 keeps it.
+2. Secrets are files under `/srv/appdata/snoutbook-ai/supabase/` (mode 600): `db-url`, `service-key`, `apns.p8`, `resend-key`. Nothing is printed.
+3. **Dry run** into a throwaway Postgres on berry (`postgres:16-alpine` with the auth stub, under `heavy-run`), or into a Supabase branch:
+   ```sh
+   cd ai-service
+   ../../venv-modal/bin/python -m app.admin.supa.migrate export --sa /srv/appdata/snoutbook-ai/firebase-sa.json --out $D/export.json
+   python -m app.admin.supa.migrate plan   --in $D/export.json
+   python -m app.admin.supa.migrate load   --in $D/export.json --dsn-env SB_TEST_DSN --storage-dir $D/photos
+   python -m app.admin.supa.migrate verify --in $D/export.json --dsn-env SB_TEST_DSN
+   ```
+   `$D` is under `/srv/backups/`, never `/tmp`, in a mode 700 folder: the export is personal data. Load twice and `cmp` the outputs. Done 2026-12-09 on the live export, with no mismatches:
+
+   | profiles | consents | dogs | photos | pins | comments | scores | meets | adds | confirmations |
+   |---|---|---|---|---|---|---|---|---|---|
+   | 28 | 9 | 10 | 26 | 10 | 1 | 5 | 1 | 8 | 6 |
+
+   That made 29 auth users and 0 skipped rows.
+4. Vortex okays the TestFlight build (`BACKEND=supabase`, with `firebase_auth` kept for the claim). Upload it, but do not announce it.
+
+## The window (about 15 minutes at today's size)
+
+Write a deploy-log row for each step.
+
+1. **Firestore goes read-only.** This is the one change to live rules.
+   ```sh
+   python3 deploy/migrate/readonly_rules.py firestore.rules > firestore.readonly.rules
+   ```
+   The script keeps every read exactly as it is and turns every write into `if false` (`check()` asserts this). Deploy it with `firebase deploy --only firestore:rules` from a copy of `firebase.json` that points at the read-only file. Old builds keep reading, and their writes fail with the usual "couldn't save".
+2. **Final export, then load into the hosted project.** Use the same commands with `--dsn-file /srv/appdata/snoutbook-ai/supabase/db-url --supabase-url https://<ref>.supabase.co --service-key-file /srv/appdata/snoutbook-ai/supabase/service-key` in place of the local DSN and `--storage-dir`. Then run `verify`.
+   - Keep the final export at `/srv/backups/snoutbook/firebase-final/` (mode 700).
+   - If you have the Auth export, pass it too, so that Apple, Google and email users get their identities.
+3. **Flip the AI service.**
+   - Set `BACKEND=supabase` by adding `deploy/berry/compose.supabase.yaml` to the compose files, and set `SNOUTBOOK_SUPABASE_URL` in `/srv/docker/.env` (`berry snap` before and after).
+   - Restart the service. The index is built on start: the load did not feed `change_log`, so only a restart sees the migrated photos.
+   - Check `GET /v1/healthz`: `indexSize` should be the number of photos with an embedding (24 in the dry run).
+4. **Retire the Modal upkeep app** (`modal app stop snoutbook-upkeep`). pg_cron and the berry `supabase-upkeep` timer take over. Leave `UPKEEP_LIVE=false` until the first dry report looks right.
+5. **Announce the build** to testers.
+
+**Never run `load` again once the new build is live.** It would write over rows people have changed since. Fix anything later with SQL, on purpose.
+
+## Rollback (within 30 days)
+
+1. Deploy the normal `firestore.rules` again (reads and writes).
+2. Set the AI service back to `BACKEND=firebase` (drop the override) and restart it.
+3. Start the Modal upkeep schedules again, and point testers at the previous build.
+
+Writes made on Supabase in the meantime are not copied back, so decide quickly.
+
+## After 30 days (needs Vortex)
+
+- Archive the final Firestore export on berry and delete the Firebase data.
+- Vortex detaches billing and deletes the GCP projects.
+- The next build drops `firebase_auth`, `POST /v1/migrate/claim` is removed, and the placeholders nobody claimed can be deleted (`raw_app_meta_data ? 'legacy_uid'` and `is_anonymous`).

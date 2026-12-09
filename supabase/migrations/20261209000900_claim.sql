@@ -6,13 +6,16 @@
 --
 -- Where the new user already has a row the legacy one would collide with (a profile made in
 -- the seconds before the claim, a meet of the same dog), the legacy row wins: it is the one
--- with the history. Then the placeholder is deleted; every column that holds a person is
+-- with the history. A placeholder that already has a Google, Apple or email identity (the
+-- migration pre-made it from the Auth export) is not moved: that person signs in with it and
+-- lands on it, so the claim returns -1 and the app says so. Then the placeholder is deleted; every column that holds a person is
 -- listed below, so the cascade has nothing left to take.
 
 create or replace function public.claim_legacy_account(p_legacy text, p_new uuid) returns int
 language plpgsql security definer set search_path = public as $$
 declare
   v_old uuid;
+  v_anon boolean;
   v_n int := 0;
   k int;
   t text;
@@ -24,11 +27,14 @@ begin
   if not exists (select 1 from auth.users where id = p_new) then
     raise exception 'no user %', p_new using errcode = '23503';
   end if;
-  select id into v_old from auth.users
+  select id, coalesce(is_anonymous, false) into v_old, v_anon from auth.users
    where raw_app_meta_data ->> 'legacy_uid' = p_legacy and id <> p_new
    for update;
   if v_old is null then
     return 0;
+  end if;
+  if not v_anon then
+    return -1;
   end if;
 
   -- one row per person: the legacy row replaces the new user's

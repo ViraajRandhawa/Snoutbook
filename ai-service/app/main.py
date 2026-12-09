@@ -25,6 +25,7 @@ from app.api.dogs import router as dogs_router
 from app.api.health import router as health_router
 from app.api.index import router as index_router
 from app.api.meets import router as meets_router
+from app.api.migrate import router as migrate_router
 from app.config import Settings, get_settings
 from app.deps import RateLimiter
 from app.errors import PipelineError, register_error_handlers
@@ -80,6 +81,10 @@ def _supabase_services(app: FastAPI, settings: Settings) -> None:
         app.state.dog_eraser = SupabaseDogEraser(db, storage)
     if getattr(app.state, "board", None) is None:
         app.state.board = SupabaseBoard(db)
+    if getattr(app.state, "claimer", None) is None:
+        from app.admin.supa.claim import Claimer
+
+        app.state.claimer = Claimer(db, settings.firebase_project_id)
     if getattr(app.state, "notifier", None) is None and settings.push_enabled:
         sender = ApnsSender.from_settings(settings)
         if sender is None:
@@ -146,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(index_router, prefix="/v1")
     app.include_router(dogs_router, prefix="/v1")
     app.include_router(meets_router, prefix="/v1")
+    app.include_router(migrate_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.

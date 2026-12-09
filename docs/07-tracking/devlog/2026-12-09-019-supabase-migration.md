@@ -1,0 +1,42 @@
+# Devlog 2026-12-09-019: Firestore to Supabase, the migration and the cutover runbook
+
+> **Purpose:** Records development session 019 of 2026-12-09 (Snoutbook 24, the Supabase move, phase 4).
+> **Class:** Permanent (append-only after session end) · **Status:** Active
+> **Up:** [Devlog Index](README.md) · **Related:** [ADR-0049](../../02-architecture/decisions/ADR-0049-supabase.md) · [Cutover runbook](../../06-operations/supabase-cutover.md)
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-12-09 |
+| **Session objective** | Phase 4 of the Supabase move: a Firestore → Postgres script tested against a local database, a dry run on the live export, the claim path for guests and the cutover runbook. |
+| **Time spent** | ~1 session (agent) |
+| **Overall project progress** | Phases 1–4 are on `feat/supabase`, behind switches. The hosted project waits on the owner's access token. |
+| **Confidence level** | Medium-high: the dry run on the real export loaded, reloaded identically and verified. Nothing hosted has run yet. |
+
+## Tasks completed
+
+- **`app.admin.supa.migrate`** (`export|plan|load|verify`):
+  - It reads Firestore read-only into one JSON file, maps it onto the 18 tables and loads them in one transaction. Photos go to Storage first.
+  - Before committing, it checks every foreign key and a count plus sha256 per table; any mismatch rolls the load back.
+  - People become fixed `uuid5` placeholders in `auth.users`. With the Auth export, Apple, Google and email users also get identity rows.
+  - Tests: unit tests, plus Postgres tests (load, reload, verify, claim, and a CHECK violation rolling everything back).
+- **Dry run on the live export** (2026-12-09, local `postgres:16` under `heavy-run`):
+  - Rows: 28 profiles, 10 dogs and 26 photos (24 with embeddings), with 0 rows skipped.
+  - A second load gave identical output, and `verify` matched every table.
+  - The export itself stays on berry (mode 600) and is not in the repo.
+- **The claim:**
+  - `claim_legacy_account` (migration `…0900_claim.sql`, pgTAP `06_claim.sql`) moves every row of a legacy uid to the new user. It returns -1 when the placeholder has its own sign-in.
+  - `POST /v1/migrate/claim` checks the old Firebase ID token against Google's public certificates first ([api-spec](../../02-architecture/api-spec.md)).
+- **Fix from phase 2:** the Supabase token check refused anonymous users, which would have locked every guest out. Guests are now accepted, as Firebase's `verify_id_token` accepted them.
+- **`deploy/migrate/readonly_rules.py`** writes the cutover's read-only Firestore rules: reads stay unchanged and every write becomes `if false`. It is tested on the real rules (49 writes closed).
+- **Docs:** the [cutover runbook](../../06-operations/supabase-cutover.md), ADR-0049 § 8 and a decision-log row.
+
+## Open
+
+- **Hosted project:** blocked on the owner's PAT (the current one gets 403). Then: check the free plan, apply migrations 0100–0900, turn on the auth providers, and store the keys as files.
+- **The app's half of the claim:** on first launch, the cutover build reads the Firebase ID token and calls the endpoint. This is a follow-up on `feat/supabase-app`.
+- **needs-Vortex:**
+  - The Firebase Auth export, or an IAM grant so the export can list users. Without it, Apple and Google users claim like guests.
+  - The APNs `.p8` key.
+  - The Sign in with Apple key.
+- **Legal text** (plan § 6: privacy processors, `PrivacyInfo.xcprivacy`, the APNs setup) is not drafted yet.
+- **`tests/test_area_picks.py::test_not_name_needs_a_scan_id` fails** (400 vs 422). It fails on this branch without these changes too, so it is not from this work.
