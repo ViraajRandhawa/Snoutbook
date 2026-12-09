@@ -1,63 +1,29 @@
 rules_version = '2';
 
-// Mirrors firestore.rules' dogs/{dogId}/photos/{photoId} access
-// (security.md § Authorization: "Storage dogs/**" row) and the layout in
-// data-model.md § Cloud Storage layout:
-//   dogs/{dogId}/photos/{photoId}.jpg   body/face photos
-//   dogs/{dogId}/nose/{photoId}.jpg     nose prints
+// Cloud Storage holds only the dog photos uploaded before 2026-11-16. Since
+// ee00e38 ("photos inline in Firestore") the app never uploads: a photo is a
+// base64 field on dogs/{dogId}/photos/{photoId}, which firestore.rules limits to
+// the dog's registrant, and the AI service reads it from there. The old objects
+// are still shown where a photo doc carries a `storagePath`.
 //
-// TD-STORAGE-RULES (2026-07-25 -> hardened 2026-07-27). The intended rule is
-// registrant-only, via
-//     firestore.get(/databases/(default)/documents/dogs/$(dogId))
-//       .data.registeredBy == request.auth.uid
-// which reproducibly failed with permission-denied even though the ownership
-// values genuinely matched. Root cause found 2026-07-27, and it is not the rule:
-// cross-service Rules require a one-time IAM grant this project never got. The
-// Firebase Rules service agent
-//     service-176910634345@firebase-rules.iam.gserviceaccount.com
-// holds only roles/firebaserules.system -- it has no read access to Firestore,
-// so the firestore.get() call is unauthorized regardless of what it asks for.
-// (The earlier region-mismatch theory -- bucket US-EAST1 vs Firestore
-// asia-south1 -- is NOT supported by Firebase's docs, which state no such
-// limitation for cross-service Rules.)
+// So no client writes anything here (sb23 launch review, S3). The rule this
+// replaces let ANY signed-in account, guests included, create unlimited 5 MB
+// images in any dog's folder, publicly readable: free image hosting on our
+// bucket, with our name on it. Owner-only writes via firestore.get() were never
+// an option without an IAM grant (TD-STORAGE-RULES), and are not needed while
+// nothing uploads. If an upload ever comes back, write that rule then:
+// registrant-only, fixed names (photos|nose/{photoId}.jpg), no anonymous
+// accounts, image/jpeg under 5 MB, and add it to tools/storage_suite.js.
 //
-// Enabling registrant-only is therefore one grant plus one deploy:
-//   gcloud projects add-iam-policy-binding pawid-app-dev2 \
-//     --member="serviceAccount:service-176910634345@firebase-rules.iam.gserviceaccount.com" \
-//     --role="roles/datastore.viewer"
-// then add the firestore.get() clause to `create` below and verify a real
-// registrant upload on-device before trusting it.
-//
-// Until then the write rule below is deliberately NOT the old auth-only one.
-// It removes the harm that actually mattered, with no cross-service call:
-//
-//   * update/delete denied outright -- nobody can overwrite or destroy another
-//     dog's photos, which was the whole S1 risk. The app never does either:
-//     every upload uses a fresh uuid photoId, and no client code deletes from
-//     Storage (the AI service uses the Admin SDK, which bypasses Rules).
-//   * create still requires only sign-in, but a stray upload into someone
-//     else's folder is inert: the app renders a photo only when a Firestore
-//     dogs/{dogId}/photos/{photoId} doc points at it, and firestore.rules
-//     already restricts creating that doc to the dog's registrant.
-//
-// Residual gap: a signed-in user can still write orphan image objects into
-// another dog's folder -- storage-cost noise, not defacement, and bounded by
-// the content-type and size checks below.
+// The AI service and the Modal jobs use the Admin SDK, which bypasses these
+// rules, so their deletes (dog erase, account leftovers) are unaffected.
 service firebase.storage {
   match /b/{bucket}/o {
     match /dogs/{dogId}/{allPaths=**} {
       // Dog photos are public, like the profiles they belong to (ADR-0012).
       allow read: if true;
-
-      // Images only, and comfortably above ADR-0014's 4 MB client-side cap so a
-      // legitimate upload can never be rejected by this bound.
-      allow create: if request.auth != null
-                    && request.resource.contentType.matches('image/.*')
-                    && request.resource.size < 5 * 1024 * 1024;
-
-      // Photos are immutable to clients -- the same stance firestore.rules
-      // takes on the photo document itself ("allow update: if false").
-      allow update, delete: if false;
+      allow write: if false;
     }
+    // Everything else (scans/ included) is closed: no rule, no access.
   }
 }

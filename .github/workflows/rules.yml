@@ -8,10 +8,10 @@ name: Firestore rules
 
 on:
   pull_request:
-    paths: ["firestore.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
+    paths: ["firestore.rules", "storage.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
   push:
     branches: [main]
-    paths: ["firestore.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
+    paths: ["firestore.rules", "storage.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
 
 concurrency:
   group: rules-${{ github.ref }}
@@ -42,3 +42,4 @@ jobs:
           key: firebase-emulators-${{ hashFiles('tools/package-lock.json') }}
       - run: npm ci
       - run: npm run test:rules
+      - run: npm run test:storage
