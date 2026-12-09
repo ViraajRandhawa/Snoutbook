@@ -45,7 +45,16 @@ The claim works only before the new account is used. A guest who registered dogs
    | 28 | 9 | 10 | 26 | 10 | 1 | 5 | 1 | 8 | 6 |
 
    That made 29 auth users and 0 skipped rows.
-4. Vortex okays the TestFlight build (`BACKEND=supabase`, with `firebase_auth` kept for the claim). Upload it, but do not announce it.
+4. Vortex okays the TestFlight build. Upload it, but do not announce it.
+   - Build it with `BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and the same `ENV` as the testers' current build: the claim reads the Firebase account of that project. `CLAIM_FIREBASE` defaults to on.
+   - The AI service's `FIREBASE_PROJECT_ID` must be that same project, because the claim checks the old token's audience against it.
+   - The Supabase build has no Modal fallback (`EnvConfig.resolve`). Its AI URL must be berry's (`ENV=dev`, or `AI_BASE_URL`): prod's default is the closed Cloud Run.
+   - In the app (`lib/data/supabase/legacy_claim.dart`), on first launch:
+     - An old guest is signed in anonymously and claimed before the first screen.
+     - An Apple, Google or email account gets a note on the sign-in screen naming that sign-in, and the claim runs when they sign in.
+     - Signing in another way when the old account has its own identity fails the sign-in with "This phone's Snoutbook account used Apple…".
+     - Offline or a server error: the claim tries again on the next launch.
+5. Legal text: [the drafts](store-submission/supabase-legal-drafts.md) go live in the same hour as window step 3, not before.
 
 ## The window (about 15 minutes at today's size)
 
@@ -63,7 +72,10 @@ Write a deploy-log row for each step.
    - Set `BACKEND=supabase` by adding `deploy/berry/compose.supabase.yaml` to the compose files, and set `SNOUTBOOK_SUPABASE_URL` in `/srv/docker/.env` (`berry snap` before and after).
    - Restart the service. The index is built on start: the load did not feed `change_log`, so only a restart sees the migrated photos.
    - Check `GET /v1/healthz`: `indexSize` should be the number of photos with an embedding (24 in the dry run).
-4. **Retire the Modal upkeep app** (`modal app stop snoutbook-upkeep`). pg_cron and the berry `supabase-upkeep` timer take over. Leave `UPKEEP_LIVE=false` until the first dry report looks right.
+4. **Retire the Modal apps.**
+   - `modal app stop snoutbook-upkeep`: pg_cron and the berry `supabase-upkeep` timer take over. Leave `UPKEEP_LIVE=false` until the first dry report looks right.
+   - `modal app stop snoutbook-ai`: the fallback reads Firestore, and only old builds still call it. Stop it once the new build is announced, or at the latest with the rules rollback window closing.
+   - Publish the privacy policy ([drafts](store-submission/supabase-legal-drafts.md) § 1).
 5. **Announce the build** to testers.
 
 **Never run `load` again once the new build is live.** It would write over rows people have changed since. Fix anything later with SQL, on purpose.

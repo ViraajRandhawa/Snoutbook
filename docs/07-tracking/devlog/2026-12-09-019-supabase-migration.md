@@ -33,10 +33,26 @@
 ## Open
 
 - **Hosted project:** blocked on the owner's PAT (the current one gets 403). Then: check the free plan, apply migrations 0100–0900, turn on the auth providers, and store the keys as files.
-- **The app's half of the claim:** on first launch, the cutover build reads the Firebase ID token and calls the endpoint. This is a follow-up on `feat/supabase-app`.
 - **needs-Vortex:**
   - The Firebase Auth export, or an IAM grant so the export can list users. Without it, Apple and Google users claim like guests.
   - The APNs `.p8` key.
   - The Sign in with Apple key.
-- **Legal text** (plan § 6: privacy processors, `PrivacyInfo.xcprivacy`, the APNs setup) is not drafted yet.
-- **`tests/test_area_picks.py::test_not_name_needs_a_scan_id` fails** (400 vs 422). It fails on this branch without these changes too, so it is not from this work.
+
+## Later the same session: the app's claim, three wrong ids, the legal drafts
+
+- **The app's half of the claim** (`lib/data/supabase/legacy_claim.dart`, `CLAIM_FIREBASE`, on by default in the Supabase build):
+  - Before the first screen, the app reads the Firebase account kept on the phone. An old guest is signed in anonymously and claimed straight away.
+  - An Apple, Google or email account gets a note on the sign-in screen naming that sign-in.
+  - Every Supabase sign-in runs the claim before it returns. A 409 `SIGN_IN_INSTEAD` signs out and fails the sign-in with `AuthFailureKind.useEarlierSignIn`.
+  - Offline or a server error leaves the claim pending for the next launch.
+  - Tests: `test/data/supabase/legacy_claim_test.dart`. They run in CI; berry has no Flutter.
+- **A bundle id that is no app:** phases 2–3 used `com.pawid.app` for the APNs topic, the Apple client id and the OAuth return, and no URL scheme was registered for the return. As written, every push and every Apple and Google sign-in in the Supabase build would have failed.
+  - All three now use `com.snoutbook.app`.
+  - The return `com.snoutbook.app://login-callback` is registered in Info.plist, in an Android intent filter and in the auth allow list.
+- **No Modal fallback in the Supabase build:** the Modal service reads Firestore and accepts only Firebase tokens, so falling back to it would have turned a busy berry into a 401 on every scan.
+- **Legal drafts** ([supabase-legal-drafts.md](../../06-operations/store-submission/supabase-legal-drafts.md), not published):
+  - Privacy policy: Supabase replaces Firebase, with Firebase kept for 30 days as a frozen copy. Modal and its fallback go. The Resend entry adds signup notices.
+  - A new clause 5.10 on notifications, which the policy never mentioned.
+  - No change to the terms or the App Privacy answers. The privacy manifest gets one comment, in the build that drops Firebase.
+  - The APNs setup becomes key to berry instead of key to Firebase.
+- `test_area_picks::test_not_name_needs_a_scan_id` fixed: the app's validation errors are the 400 envelope, and the test still expected 422.
