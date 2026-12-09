@@ -27,7 +27,7 @@ def _at(data: dict[str, Any], path: str) -> Any:
     return _at(data[head], rest) if rest else data[head]
 
 
-_OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.ge}
+_OPS = {"==": operator.eq, "<=": operator.le, "<": operator.lt, ">=": operator.ge, ">": operator.gt}
 
 
 # --- a fake with the Admin SDK's shape --------------------------------------
