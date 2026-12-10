@@ -86,7 +86,7 @@ There is one build, and it is the Supabase one (Vortex, 2026-12-09: "build when 
    - If the deploy fails anyway, the fallback is to tell testers to stop writing for the window. Without read-only rules, anything an old build writes after the final export is lost.
 4. **The Firebase Auth export** is `/srv/appdata/snoutbook-ai/supabase/firebase-users.json` (mode 600, it holds emails). It is a raw Identity Toolkit `batchGet` with 38 users. Pass it to `plan`, `load` and `verify` as `--auth-export`.
    - Apple (3) and Google (4) users get their own identities, so their first Supabase sign-in lands on the migrated account. The 30 guests come back through the claim.
-   - The one email user keeps the address, but not the password: Supabase can't check Firebase's scrypt hash. That user sets a new password with "Forgot password", which is sent through Resend.
+   - The one email user kept the address, but not the password: the loader leaves Firebase's hash behind. (Supabase *can* check it: GoTrue reads a `$fbscrypt$` hash, proved on the hosted project on 2026-12-10 with a throwaway user; the hash needs `accounts:batchGet` and the project's hash config. That account was deleted on 2026-12-10 by Vortex's order, so nothing was imported.) An email user sets a new password with "Forgot password", which is sent through Resend.
    - The dry run on 2026-12-10 loaded 38 users and 8 identities, reloaded identically, and verified clean.
 
 **On the day (idle gate: no Minecraft players, no Jellyfin viewers, load < 8)**

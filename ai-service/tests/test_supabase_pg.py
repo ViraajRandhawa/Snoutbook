@@ -14,6 +14,7 @@ import pytest
 
 from app.admin.push import Push
 from app.admin.supa.board import SupabaseBoard
+from app.admin.supa.claim import Claimer
 from app.admin.supa.db import Db
 from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
 from app.admin.supa.push import SupabaseNotifier
@@ -337,3 +338,42 @@ def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:
     storage = FakeStorage()
     drafts(db, storage, live=True)
     assert f"{dog}/old.jpg" in storage.removed and f"{dog}/new.jpg" not in storage.removed
+
+
+def test_claim_moves_a_guest_and_refuses_a_signed_in_account(db: Db, ids: dict[str, str]) -> None:
+    """The real Claimer against the real SQL (the route's 500 of 2026-12-10 came from
+    indexing Db.one's scalar)."""
+    tag = uuid.uuid4().hex[:8]
+    guest, apple, new = (str(uuid.uuid4()) for _ in range(3))
+    db.one(
+        "insert into auth.users (id, is_anonymous, raw_app_meta_data) values"
+        " (%s, true, jsonb_build_object('legacy_uid', %s::text)),"
+        " (%s, false, jsonb_build_object('legacy_uid', %s::text)), (%s, false, '{}')",
+        (guest, f"fbG{tag}", apple, f"fbA{tag}", new),
+    )
+    db.one("update dogs set registered_by = %s where id = %s", (guest, ids["dog"]))
+    claimer = Claimer(db, "unused")
+    moved = claimer.claim(f"fbG{tag}", new)
+    assert isinstance(moved, int) and moved >= 1
+    assert db.one("select registered_by::text from dogs where id = %s", (ids["dog"],)) == new
+    assert claimer.claim(f"fbG{tag}", new) == 0  # idempotent
+    assert claimer.claim(f"fbNobody{tag}", new) == 0
+    assert claimer.claim(f"fbA{tag}", new) == -1  # has its own sign-in: 409
+
+
+def test_embeddings_read_exactly_under_hosted_float_output(db: Db, ids: dict[str, str]) -> None:
+    """The hosted server runs with extra_float_digits = 0, which prints real[] with 6
+    digits; the index must still get the stored float32 values exactly."""
+    import struct
+
+    def f32(x: float) -> float:
+        return struct.unpack("f", struct.pack("f", x))[0]
+
+    db.one("set extra_float_digits = 0")
+    vec = [f32(x) for x in (1 / 3, 0.1234567, -2.718281, 1e-7)]
+    store = _store(db)
+    store.write_photo_embedding(
+        ids["dog"], ids["photo"], embedding=vec, embedding_model_id="m-f32", quality=Q
+    )
+    got = [v for p, _, v in store.iter_active_embeddings("m-f32") if p == ids["photo"]]
+    assert got == [vec]

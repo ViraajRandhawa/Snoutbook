@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from app.admin.supa.claim import firebase_uid
+from app.admin.supa.claim import Claimer, firebase_uid
 from tests.conftest import build_client
 
 PROJECT = "pawid-app-dev2"
@@ -73,17 +73,31 @@ def test_anything_else_is_refused(over: dict[str, Any]) -> None:
         firebase_uid(token(**over), PROJECT, lambda: CERTS)
 
 
-class FakeClaimer:
+class ScalarDb:
+    """Db.one's contract: the first column of the first row, a scalar (not the row)."""
+
+    def __init__(self, value: int) -> None:
+        self.value = value
+        self.calls: list[tuple[str, Any]] = []
+
+    def one(self, sql: str, params: Any = ()) -> int:  # noqa: ANN401
+        self.calls.append((sql, params))
+        return self.value
+
+
+class FakeClaimer(Claimer):
+    """The real Claimer over a stand-in Db; only the certificate fetch is faked."""
+
     def __init__(self, moved: int) -> None:
-        self.moved = moved
-        self.calls: list[tuple[str, str]] = []
+        self.db = ScalarDb(moved)
+        super().__init__(self.db, PROJECT)
 
-    def legacy_uid(self, t: str) -> str:
-        return firebase_uid(t, PROJECT, lambda: CERTS)
+    def legacy_uid(self, firebase_token: str) -> str:
+        return firebase_uid(firebase_token, PROJECT, lambda: CERTS)
 
-    def claim(self, legacy: str, new: str) -> int:
-        self.calls.append((legacy, new))
-        return self.moved
+    @property
+    def calls(self) -> list[tuple[str, str]]:
+        return [p for _, p in self.db.calls]
 
 
 @pytest.mark.parametrize(("moved", "status"), [(7, 200), (0, 200), (-1, 409)])
@@ -98,6 +112,7 @@ def test_route(moved: int, status: int) -> None:
     else:
         assert r.json()["error"]["code"] == "SIGN_IN_INSTEAD"
     assert fake.calls and fake.calls[0][0] == "fbGuest"
+    assert "claim_legacy_account" in fake.db.calls[0][0]
 
 
 def test_route_refuses_a_bad_old_token() -> None:
