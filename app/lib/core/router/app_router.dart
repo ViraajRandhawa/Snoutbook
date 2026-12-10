@@ -73,6 +73,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     refreshListenable: refresh,
+    // A link the router has no page for (a sign-in callback such as
+    // com.snoutbook.app://login-callback?code=..., anything else that opens
+    // the app) starts over at the gate instead of failing (sb31).
+    onException: (context, state, router) => router.go('/'),
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       // While auth is resolving, hold wherever we are (the splash gate).

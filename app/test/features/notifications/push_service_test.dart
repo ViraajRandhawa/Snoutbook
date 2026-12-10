@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,11 +37,25 @@ class _Push implements PushRepository {
     return permission;
   }
 
-  @override
-  Future<String?> token() async => tok;
+  /// When set, [token] waits for it (a sync caught mid-way).
+  Completer<void>? tokenGate;
+
+  /// Subscribes tried, failed ones too; [refuse] makes each one fail.
+  int subscribeCalls = 0;
+  Object? refuse;
 
   @override
-  Future<void> subscribe(String topic) async => topics.add(topic);
+  Future<String?> token() async {
+    await tokenGate?.future;
+    return tok;
+  }
+
+  @override
+  Future<void> subscribe(String topic) async {
+    subscribeCalls++;
+    if (refuse case final e?) throw e;
+    topics.add(topic);
+  }
 
   @override
   Future<void> unsubscribe(String topic) async => topics.remove(topic);
@@ -207,6 +223,31 @@ void main() {
     expect(fake.deletes, 2);
     // The choices stay for the next sign-in on this phone.
     expect(await push.kinds('u1'), kPushAll);
+  });
+
+  test('signing out mid-sync stops it: nothing more is written (sb31)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    final before = fake.subscribeCalls;
+    cell = 'tdr1u'; // a move: nine new cells to write
+    fake.tokenGate = Completer<void>();
+    final running = push.sync('u1');
+    await push.signOut('u1');
+    fake.tokenGate!.complete();
+    await running;
+    expect(fake.subscribeCalls, before);
+  });
+
+  test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
+      () async {
+    fake.refuse = const PushSignedOut();
+    await push.choose('u1', kPushAll, optIn: true);
+    expect(fake.subscribeCalls, 1);
+    expect(fake.topics, isEmpty);
+    // Any other failure is per topic and tried again on the next sync.
+    fake.refuse = StateError('flaky');
+    await push.sync('u1');
+    expect(fake.subscribeCalls, 1 + 18);
   });
 
   test('a changed token is taken off the doc', () async {

@@ -16,6 +16,16 @@ import '../supabase/supabase_push_repository.dart';
 /// on, and `pushTokens/{uid}`, which the service reads to send "your dog was
 /// scanned". Everything the app does with FCM goes through here, so tests use
 /// a fake.
+/// A push write the server can only take from a signed-in person, asked for
+/// with nobody signed in (or refused for want of a session: 401, 42501, an
+/// expired JWT). Trying again can't help until someone signs in, so the
+/// caller stops rather than retries (sb31: bursts of 401s on `push_cells`).
+class PushSignedOut implements Exception {
+  const PushSignedOut();
+  @override
+  String toString() => 'PushSignedOut';
+}
+
 abstract class PushRepository {
   /// Asks the phone's permission (iOS, Android 13+); true when granted.
   Future<bool> requestPermission();

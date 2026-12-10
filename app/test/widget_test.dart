@@ -1,7 +1,6 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -356,6 +355,43 @@ void main() {
     expect(find.text('MY DOGS'), findsOneWidget);
     expect(find.text('ADD DOG'), findsOneWidget);
     expect(find.text('YOU'), findsOneWidget);
+  });
+
+  // sb31: the round-7 build broke on return from Google's browser page. A
+  // link that opens the app (the sign-in callback, or anything else) must
+  // land on a real page, signed in or not, and never throw.
+  Future<void> openLink(WidgetTester tester, String url) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/navigation',
+      const JSONMethodCodec().encodeMethodCall(MethodCall(
+          'pushRouteInformation', <String, Object?>{'location': url, 'state': null})),
+      (_) {},
+    );
+    await settle(tester);
+  }
+
+  for (final url in [
+    'com.snoutbook.app://login-callback?code=abc123',
+    'com.snoutbook.app://login-callback#access_token=x&refresh_token=y',
+    'com.snoutbook.app://somewhere/else',
+  ]) {
+    testWidgets('a link back into the app is harmless: $url', (tester) async {
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'))),
+      );
+      await openLink(tester, url);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ScanScreen), findsOneWidget);
+    });
+  }
+
+  testWidgets('signed out, the sign-in callback lands on sign-in', (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository()));
+    await openLink(tester, 'com.snoutbook.app://login-callback?code=abc123');
+    expect(tester.takeException(), isNull);
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 
   testWidgets('the Near you tab opens on the map; the list is one tap away', (

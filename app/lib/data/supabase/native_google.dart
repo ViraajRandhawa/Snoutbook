@@ -1,0 +1,110 @@
+import 'dart:math' as math;
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../auth/auth_repository.dart';
+
+/// The phone's own Google sign-in sheet (sb31). It replaces the browser flow,
+/// which left the app for a Google page naming `<project>.supabase.co` and
+/// came back through a redirect. Here nothing leaves the app and Google shows
+/// the consent screen's own name ("Snoutbook").
+abstract class GoogleIdTokens {
+  /// The nonce whose SHA-256 the ID token carries; passed to Supabase as is.
+  String get rawNonce;
+
+  /// An ID token for the account the person picks. Throws an [AuthFailure]
+  /// ([AuthFailureKind.cancelled] when they back out).
+  Future<String> idToken();
+
+  /// Forgets the picked account, so the next sign-in offers the choice again.
+  Future<void> signOut();
+}
+
+/// [GoogleIdTokens] on `google_sign_in` 7. Its `initialize` may run only once,
+/// so one nonce serves every sign-in until the app restarts.
+class NativeGoogle implements GoogleIdTokens {
+  NativeGoogle({required this.serverClientId, this.clientId, String? rawNonce})
+      : rawNonce = rawNonce ?? randomNonce();
+
+  /// The web client: the ID token's audience (Supabase's Google client).
+  final String serverClientId;
+
+  /// The iOS client (null on Android, which needs only [serverClientId]).
+  final String? clientId;
+
+  @override
+  final String rawNonce;
+
+  Future<void>? _ready;
+
+  Future<void> _init() => _ready ??= _initialize();
+
+  Future<void> _initialize() async {
+    try {
+      await GoogleSignIn.instance.initialize(
+        clientId: clientId,
+        serverClientId: serverClientId,
+        nonce: sha256.convert(utf8.encode(rawNonce)).toString(),
+      );
+    } on Object {
+      _ready = null; // tried again on the next tap
+      rethrow;
+    }
+  }
+
+  @override
+  Future<String> idToken() async {
+    try {
+      await _init();
+      final account = await GoogleSignIn.instance
+          .authenticate(scopeHint: const ['email', 'profile']);
+      final token = account.authentication.idToken;
+      if (token == null || token.isEmpty) {
+        throw const AuthFailure(AuthFailureKind.unknown);
+      }
+      return token;
+    } on GoogleSignInException catch (e) {
+      throw AuthFailure(googleFailure(e.code));
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (_ready == null) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } on Object {
+      // Only the account picker's memory: nothing to tell anyone.
+    }
+  }
+}
+
+/// Google's own sheet on this phone; null on the web and desktops, which
+/// keep the browser flow. Android needs only the web client.
+GoogleIdTokens? nativeGoogleHere({required String web, required String ios}) {
+  if (kIsWeb) return null;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => NativeGoogle(clientId: ios, serverClientId: web),
+    TargetPlatform.android => NativeGoogle(serverClientId: web),
+    _ => null,
+  };
+}
+
+/// `google_sign_in`'s failure codes onto the app's own kinds.
+AuthFailureKind googleFailure(GoogleSignInExceptionCode code) => switch (code) {
+      GoogleSignInExceptionCode.canceled ||
+      GoogleSignInExceptionCode.interrupted =>
+        AuthFailureKind.cancelled,
+      _ => AuthFailureKind.unknown,
+    };
+
+/// 32 random characters from a URL-safe alphabet.
+String randomNonce([int length = 32]) {
+  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._';
+  final r = math.Random.secure();
+  return List.generate(length, (_) => chars[r.nextInt(chars.length)]).join();
+}
+

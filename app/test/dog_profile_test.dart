@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -93,7 +94,11 @@ class _FakeDogRepository implements DogRepository {
   }
 
   @override
-  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(photos);
+  Stream<List<DogPhotoDoc>> watchPhotos(String dogId) =>
+      photoStream ?? Stream.value(photos);
+
+  /// Stands in for the photo list when a test controls when it arrives.
+  Stream<List<DogPhotoDoc>>? photoStream;
 
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
@@ -110,16 +115,27 @@ class _FakeDogRepository implements DogRepository {
   /// What deletePhoto throws, if anything (the service's 409 or a failure).
   Object? deleteFails;
 
+  /// What addBodyPhotos throws, if anything.
+  Object? addFails;
+
+  /// Hold an upload or a removal until the test lets it go (sb31).
+  Completer<void>? addGate;
+  Completer<void>? deleteGate;
+
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {
     log.add('add:${photos.length}');
     added.add(photos);
+    await addGate?.future;
+    final fails = addFails;
+    if (fails != null) throw fails;
     return 0;
   }
 
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {
+    await deleteGate?.future;
     final fails = deleteFails;
     if (fails != null) throw fails;
     log.add('delete:$photoId');
@@ -483,6 +499,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(repo.log, ['delete:p1']);
         expect(find.text('Photo removed.'), findsOneWidget);
+        expect(find.byKey(const Key('edit-photo-p1')), findsNothing,
+            reason: 'gone at once, before the photo list catches up');
       });
 
       testWidgets('a photo with no inline copy (Supabase) can become the key',
@@ -551,7 +569,7 @@ void main() {
 
       testWidgets('Add photo: camera or library; the library gets the room left',
           (tester) async {
-        final repo = withPhotos(3);
+        final repo = withPhotos(2);
         final limits = <int>[];
         final shot = picture();
         final sources = <ImageSource>[];
@@ -575,15 +593,18 @@ void main() {
         expect(find.text('Take a photo'), findsOneWidget);
         await tester.tap(find.text('Choose from library'));
         await tester.pumpAndSettle();
-        expect(limits, [kMaxDogPhotos - 3]);
-        expect(repo.log, ['add:2']);
+        expect(limits, [kMaxDogPhotos - 2]);
+        // One upload per photo, each its own tile (sb31).
+        expect(repo.log, ['add:1', 'add:1']);
+        expect(find.byKey(const Key('upload-0')), findsOneWidget);
+        expect(find.byKey(const Key('upload-1')), findsOneWidget);
 
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
         await tester.pumpAndSettle();
         expect(sources, [ImageSource.camera]);
-        expect(repo.log, ['add:2', 'add:1']);
+        expect(repo.log, ['add:1', 'add:1', 'add:1']);
         expect(repo.added.last.single, same(shot));
       });
 
@@ -600,11 +621,18 @@ void main() {
                 vision: vision,
                 capture: (_) async => picture()));
 
+        // The new tile spins while the dialog asks, so nothing settles: frames.
+        Future<void> frames() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
         await openEdit(tester);
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
-        await tester.pumpAndSettle();
+        await frames();
         expect(find.text('Add this photo?'), findsOneWidget);
         expect(find.textContaining('NO DOG?'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
@@ -614,10 +642,130 @@ void main() {
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
-        await tester.pumpAndSettle();
+        await frames();
         await tester.tap(find.text('Add anyway'));
         await tester.pumpAndSettle();
         expect(repo.log, ['add:1']);
+      });
+
+      // sb31: no silent gap after a tap in the Edit sheet.
+      Finder spinnerIn(String key) => find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(CircularProgressIndicator));
+      Future<void> frames(WidgetTester tester) async {
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      testWidgets('before the photos arrive, each slot has a placeholder (sb31)',
+          (tester) async {
+        final repo = withPhotos(3);
+        final list = StreamController<List<DogPhotoDoc>>.broadcast();
+        addTearDown(list.close);
+        repo.photoStream = list.stream;
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        for (var i = 0; i < kMinDogPhotos; i++) {
+          expect(find.byKey(Key('edit-photo-loading-$i')), findsOneWidget);
+        }
+        list.add(repo.photos);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-photo-loading-0')), findsNothing);
+        for (final id in ['p0', 'p1', 'p2']) {
+          expect(find.byKey(Key('edit-photo-$id')), findsOneWidget);
+        }
+      });
+
+      testWidgets('a new photo shows at once with progress, then as a photo (sb31)',
+          (tester) async {
+        final repo = withPhotos(2)..addGate = Completer<void>();
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await frames(tester);
+        expect(find.byKey(const Key('upload-0')), findsOneWidget);
+        expect(spinnerIn('upload-0'), findsOneWidget);
+        expect(repo.log, ['add:1']);
+
+        repo.addGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('upload-0')), findsOneWidget);
+        expect(spinnerIn('upload-0'), findsNothing);
+        expect(find.byKey(const Key('upload-retry-0')), findsNothing);
+      });
+
+      testWidgets('a photo that fails to upload stays, with Retry (sb31)',
+          (tester) async {
+        final repo = withPhotos(2)..addFails = Exception('offline');
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('upload-retry-0')), findsOneWidget);
+        expect(find.textContaining("didn't upload"), findsOneWidget);
+
+        repo.addFails = null;
+        await tester.tap(find.byKey(const Key('upload-retry-0')));
+        await tester.pumpAndSettle();
+        expect(repo.log, ['add:1', 'add:1']);
+        expect(find.byKey(const Key('upload-retry-0')), findsNothing);
+        expect(find.byKey(const Key('upload-0')), findsOneWidget);
+        expect(find.textContaining("didn't upload"), findsNothing);
+      });
+
+      testWidgets('a refused photo can only be dropped, not retried (sb31)',
+          (tester) async {
+        final repo = withPhotos(2)..addFails = const PhotoTooLargeException();
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('upload-retry-0')), findsNothing);
+        expect(find.textContaining('too large'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('upload-remove-0')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('upload-0')), findsNothing);
+        expect(repo.log, ['add:1']);
+      });
+
+      testWidgets('a photo being removed dims with a spinner; a failure puts '
+          'it back (sb31)', (tester) async {
+        final repo = withPhotos(3)..deleteGate = Completer<void>();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await act(tester, 'p1', 'remove-photo');
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await frames(tester);
+        expect(spinnerIn('edit-photo-p1'), findsOneWidget);
+
+        repo.deleteFails = Exception('offline');
+        repo.deleteGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-photo-p1')), findsOneWidget);
+        expect(spinnerIn('edit-photo-p1'), findsNothing);
+        expect(find.text("That didn't save. Try again."), findsOneWidget);
+        expect(find.text('Photo removed.'), findsNothing);
+      });
+
+      testWidgets('a new key photo moves to the front at once (sb31)',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await act(tester, 'p2', 'photo-make-key');
+        expect(repo.log, ['key:p2']);
+        double x(String id) => tester.getTopLeft(find.byKey(Key('edit-photo-$id'))).dx;
+        expect(x('p2'), lessThan(x('p0')));
       });
 
       testWidgets('at $kMaxDogPhotos photos Add photo says so and opens nothing',
