@@ -19,6 +19,15 @@ import 'key_frame.dart';
 const int kMaxImageEdge = 1280;
 const int kJpegQuality = 80;
 
+/// The longest edge the photo picker and the album are asked for (sb33). A
+/// picked iPhone photo used to arrive full size (12-48 MP, HEIC turned into a
+/// quality-100 JPEG) and take package:image seconds to decode; the phone
+/// shrinks it natively in a fraction of that. No quality is set, so the
+/// picker's JPEG stays near-lossless and [normalizeImage] still does the one
+/// resize to [kMaxImageEdge] and the one real encode (BUG-014). The picker
+/// keeps the photo's EXIF, so the place is still read before it is stripped.
+const double kPickEdge = 2048;
+
 /// The denormalized hero thumbnail written onto the dog document
 /// (`photoBase64`), sized for the largest place it is ever drawn — the
 /// profile's 240 dp fallback on a 3x screen.
@@ -99,8 +108,14 @@ Stream<Uint8List> pickAndPrepareMany(int limit) async* {
   final picker = ImagePicker();
   // pickMultiImage refuses a limit below 2.
   final files = limit == 1
-      ? [?await picker.pickImage(source: ImageSource.gallery)]
-      : await picker.pickMultiImage(limit: limit);
+      ? [
+          ?await picker.pickImage(
+              source: ImageSource.gallery,
+              maxWidth: kPickEdge,
+              maxHeight: kPickEdge),
+        ]
+      : await picker.pickMultiImage(
+          limit: limit, maxWidth: kPickEdge, maxHeight: kPickEdge);
   for (final file in files.take(limit)) {
     yield await compute(normalizeImage, await file.readAsBytes());
   }

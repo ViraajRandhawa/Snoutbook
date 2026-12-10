@@ -36,6 +36,7 @@ from app.errors import (
     RateLimited,
     UploadsUnavailable,
 )
+from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.nsfw import NsfwClassifier, verdict
 
 if TYPE_CHECKING:
@@ -118,11 +119,16 @@ async def upload_photo(
     store, nsfw = _ready(store, nsfw)
     if int(request.headers.get("content-length") or 0) > MAX_PHOTO_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-    data = await request.body()
+    # Where an upload's time goes (sb33): "guard" is the wait for the one model
+    # slot plus "model"; "receive" is the body arriving through the tunnel.
+    timer = StageTimer()
+    with timer("receive"):
+        data = await request.body()
     if not data or len(data) > MAX_PHOTO_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
     image = _open(data, ("JPEG",))
-    reason = store.upload_check(uid, dog_id, photo_id)
+    with timer("check"):
+        reason = store.upload_check(uid, dog_id, photo_id)
     if reason in ("bad-name", "not-your-dog", "exists"):
         raise NotFound("No such dog, or it isn't yours.")
     if reason == "daily-cap":
@@ -136,11 +142,21 @@ async def upload_photo(
         )
 
     def score() -> float:
-        return nsfw.scores([image])[0]
+        with timer("model"):
+            return nsfw.scores([image])[0]
 
-    p = await guard.run(score)
+    with timer("guard"):
+        p = await guard.run(score)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
-    store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
+    with timer("store"):
+        store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
+    log_request_summary(
+        route="/v1/dogs/photos",
+        elapsedMs=timer.elapsed_ms,
+        stages=timer.stages,
+        bytes=len(data),
+        verdict=v,
+    )
     if v == "rejected":
         raise PhotoNotAllowed(NOT_ALLOWED)
     return PhotoUploadResponse(photoId=photo_id, held=v == "held")
@@ -168,10 +184,15 @@ async def check_images(
             raise InvalidImage("Not a photo we can use.") from exc
         images.append(_open(raw, ("JPEG", "PNG")))
 
-    def score() -> list[float]:
-        return nsfw.scores(images)
+    timer = StageTimer()
 
-    scores = await guard.run(score)
+    def score() -> list[float]:
+        with timer("model"):
+            return nsfw.scores(images)
+
+    with timer("guard"):
+        scores = await guard.run(score)
+    log_request_summary(route="/v1/images/check", elapsedMs=timer.elapsed_ms, stages=timer.stages)
     if any(s >= settings.nsfw_hold_at for s in scores):
         raise PhotoNotAllowed(NOT_ALLOWED)
     store.vouch_images(

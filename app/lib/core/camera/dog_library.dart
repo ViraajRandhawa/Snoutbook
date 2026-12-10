@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../images/dog_vision.dart' show kVisionMinDogConfidence;
-import '../images/image_pipeline.dart' show normalizeImage;
+import '../images/image_pipeline.dart' show kPickEdge, normalizeImage;
 import '../location/photo_location.dart';
 import '../location/scan_place.dart';
 import 'camera_shot.dart';
@@ -141,7 +141,8 @@ class ChannelDogLibrary implements DogLibrary {
     if (!_ios) return null;
     try {
       final raw = await channel
-          .invokeMapMethod<String, Object?>('load', {'id': id, 'edge': 2048});
+          .invokeMapMethod<String, Object?>(
+              'load', {'id': id, 'edge': kPickEdge});
       final jpeg = raw?['jpeg'];
       if (raw == null || jpeg is! Uint8List) return null;
       final bytes = await compute(normalizeImage, jpeg);
@@ -220,8 +221,14 @@ Stream<CameraShot> pickLibraryShots(int limit) async* {
   final picker = ImagePicker();
   // pickMultiImage refuses a limit below 2.
   final files = limit == 1
-      ? [?await picker.pickImage(source: ImageSource.gallery)]
-      : await picker.pickMultiImage(limit: limit);
+      ? [
+          ?await picker.pickImage(
+              source: ImageSource.gallery,
+              maxWidth: kPickEdge,
+              maxHeight: kPickEdge),
+        ]
+      : await picker.pickMultiImage(
+          limit: limit, maxWidth: kPickEdge, maxHeight: kPickEdge);
   for (final file in files.take(limit)) {
     try {
       final prepared = await compute(_prepare, await file.readAsBytes());

@@ -81,6 +81,31 @@ class PhotoUploadQueue {
   /// Dog ids a Register has been tried for: maybe saved, so a leave checks
   /// before it deletes.
   final Set<String> _submitted = {};
+
+  /// Photos go to berry one at a time (sb33): berry checks one photo at a
+  /// time and turns a third request away while one runs and one waits
+  /// (LoadGuard's queue of one), so photos picked together got refused.
+  bool _sending = false;
+  final _line = Queue<Completer<void>>();
+
+  /// Null when nothing is being sent (the photo goes at once), else the wait.
+  Future<void>? _takeTurn() {
+    if (!_sending) {
+      _sending = true;
+      return null;
+    }
+    final turn = Completer<void>();
+    _line.add(turn);
+    return turn.future;
+  }
+
+  void _passTurn() {
+    if (_line.isEmpty) {
+      _sending = false;
+    } else {
+      _line.removeFirst().complete();
+    }
+  }
   final _changes = StreamController<void>.broadcast();
   bool _disposed = false;
 
@@ -121,12 +146,23 @@ class PhotoUploadQueue {
   Future<void> _attempt(_Upload u) async {
     if (u.gone || _disposed) return;
     u.retry = null;
-    if (u.attempts++ == 0) _sent.putIfAbsent(u.dogId, () => {}).add(u.photoId);
     u.status = PhotoUploadStatus.uploading;
     _notify();
+    final wait = _takeTurn();
+    if (wait != null) await wait;
+    // Removed or disposed while waiting: never sent, so nothing to delete.
+    if (u.gone || _disposed) {
+      _passTurn();
+      return;
+    }
+    if (u.attempts++ == 0) _sent.putIfAbsent(u.dogId, () => {}).add(u.photoId);
     try {
-      await _store!.uploadDraftPhoto(u.dogId, u.photoId, u.bytes,
-          uploadedBy: u.uploadedBy);
+      try {
+        await _store!.uploadDraftPhoto(u.dogId, u.photoId, u.bytes,
+            uploadedBy: u.uploadedBy);
+      } finally {
+        _passTurn();
+      }
       if (u.gone) return;
       u.status = PhotoUploadStatus.done;
       u.settle();
