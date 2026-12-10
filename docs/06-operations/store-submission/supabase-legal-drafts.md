@@ -36,7 +36,7 @@ If the fallback is ever brought back on Supabase, both sentences come back with 
 The berry upkeep sends two kinds of notice: reports, and new accounts (the signup notice the Modal upkeep already sends today, `SIGNUP_ALERTS_LIVE`). The second kind is not in the policy now, so add it:
 
 ```html
-<div><dt>Resend</dt><dd>Resend, Inc. (United States): sends report notices (clause 9.3) and notices of new accounts to Snoutbook's inbox. A notice of a new account says when it was made, how the User signs in and whether a dog has been added; it does not name the User.</dd></div>
+<div><dt>Resend</dt><dd>Resend, Inc. (United States): sends the account emails to the User's own address (confirmation, password reset and one welcome message; Resend receives that address), and report notices (clause 9.3) and notices of new accounts to Snoutbook's inbox. A notice of a new account says when it was made, how the User signs in and whether a dog has been added; it does not name the User.</dd></div>
 ```
 
 That is what `compose_signups` in `ai-service/app/admin/supa/upkeep.py` writes; keep the two in step.

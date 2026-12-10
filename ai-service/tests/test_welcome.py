@@ -1,0 +1,113 @@
+"""The welcome sender: what goes to Resend, and what each answer does to the queue."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app.admin.supa import welcome
+
+
+class Queue:
+    """Stands in for Db: answers ``room`` and ``claim``, records the writes."""
+
+    def __init__(self, due: list[tuple[str, str | None]], sent: tuple[int, int] = (0, 0)) -> None:
+        self.due, self.sent = list(due), sent
+        self.writes: list[tuple[str, Any]] = []
+
+    def all(self, sql: str, params: Any = ()) -> list[tuple[Any, ...]]:  # noqa: ANN401
+        if sql.startswith("select count(*) filter"):
+            return [self.sent]
+        return [self.due.pop(0)] if self.due else []
+
+    def one(self, sql: str, params: Any = ()) -> None:  # noqa: ANN401
+        self.writes.append((sql, params))
+
+
+def run(q: Queue, send: welcome.Send, **limits: int) -> int:
+    limits = {"per_hour": 30, "per_day": 80, **limits}
+    return welcome.drain(q, send, sleep=lambda _: None, **limits)  # type: ignore[arg-type]
+
+
+def test_sends_and_records_each_with_a_per_user_key() -> None:
+    out: list[tuple[str, str]] = []
+    q = Queue([("u1", "a@example.com"), ("u2", "b@example.com")])
+    assert run(q, lambda to, key: out.append((to, key))) == 2
+    assert out == [("a@example.com", "welcome-u1"), ("b@example.com", "welcome-u2")]
+    assert [p for s, p in q.writes if "set sent_at" in s] == [("u1",), ("u2",)]
+
+
+@pytest.mark.parametrize(("sent", "room"), [((30, 30), 0), ((0, 80), 0), ((29, 29), 1)])
+def test_the_limits_hold(sent: tuple[int, int], room: int) -> None:
+    q = Queue([("u1", "a@example.com"), ("u2", "b@example.com")], sent=sent)
+    assert run(q, lambda *_: None) == room
+
+
+def test_a_rate_limit_stops_the_round_without_using_an_attempt() -> None:
+    def send(*_: str) -> None:
+        raise welcome.RateLimited("Resend 429")
+
+    q = Queue([("u1", "a@example.com"), ("u2", "b@example.com")])
+    assert run(q, send) == 0
+    assert len(q.due) == 1
+    assert "attempts - 1" in q.writes[0][0]
+
+
+@pytest.mark.parametrize(("error", "final"), [(welcome.Rejected, True), (RuntimeError, False)])
+def test_a_failure_is_noted_and_the_next_still_goes(error: type[Exception], final: bool) -> None:
+    def send(to: str, _: str) -> None:
+        if to == "a@example.com":
+            raise error("no")
+
+    q = Queue([("u1", "a@example.com"), ("u2", "b@example.com")])
+    assert run(q, send) == 1
+    assert q.writes[0][1][1] is final
+
+
+def test_an_account_without_an_address_is_dropped() -> None:
+    q = Queue([("u1", None)])
+    assert run(q, lambda *_: pytest.fail("sent")) == 0
+    assert q.writes[0][0].startswith("delete from welcome_emails")
+
+
+class Reply:
+    def __init__(self, status_code: int, text: str = "") -> None:
+        self.status_code, self.text = status_code, text
+
+
+class Http:
+    def __init__(self, reply: Reply) -> None:
+        self.reply = reply
+        self.calls: list[dict[str, Any]] = []
+
+    def post(self, url: str, **kw: Any) -> Reply:  # noqa: ANN401
+        self.calls.append(kw)
+        return self.reply
+
+
+def test_what_resend_gets() -> None:
+    http = Http(Reply(200))
+    welcome.resend_welcome("secret", client=http)("a@example.com", "welcome-u1")
+    body = http.calls[0]["json"]
+    assert body["from"] == "Snoutbook <no-reply@snoutbook.in>"
+    assert body["to"] == ["a@example.com"]
+    assert body["reply_to"] == "support@snoutbook.in"
+    assert body["html"] and body["text"]
+    assert http.calls[0]["headers"]["Idempotency-Key"] == "welcome-u1"
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(429, welcome.RateLimited), (422, welcome.Rejected), (500, RuntimeError)],
+)
+def test_resend_errors_hide_the_address_and_the_key(status: int, error: type[Exception]) -> None:
+    send = welcome.resend_welcome("secret", client=Http(Reply(status, "bad a@example.com")))
+    with pytest.raises(error) as e:
+        send("a@example.com", "k")
+    assert "a@example.com" not in str(e.value) and "secret" not in str(e.value)
+
+
+def test_an_already_accepted_key_counts_as_sent() -> None:
+    reply = Reply(409, '{"name":"invalid_idempotent_request"}')
+    welcome.resend_welcome("secret", client=Http(reply))("a@example.com", "k")
