@@ -64,7 +64,9 @@ select is((select reason || '|' || (moved_at is not null)::text from photo_holds
   'filter|true', 'the borderline photo is attached held, its bytes already private');
 select ok(exists (select 1 from change_log where tbl = 'dog_photos' and id = 'h1'), 'the index hears of the hold');
 
--- drafts: the service owns the object, the person who sent it may still discard it
+-- drafts: the service owns the object, the person who sent it may still discard it.
+-- The Storage API sets this before its own delete; hosted storage refuses a bare one.
+set local storage.allow_delete_query = 'true';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}';
 delete from storage.objects where name = 'new9/q1.jpg';
