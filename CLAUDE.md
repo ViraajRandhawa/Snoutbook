@@ -1,6 +1,6 @@
 # CLAUDE.md — Session Bootstrap
 
-Snoutbook: Flutter + Firebase + Python/FastAPI app giving dogs (especially Indian community dogs) a persistent digital identity. `docs/` is the single source of truth for everything.
+Snoutbook: Flutter + Supabase (since 2026-12; Firebase is read-only until deletion) + Python/FastAPI AI service on berry; an app giving dogs (especially Indian community dogs) a persistent digital identity. `docs/` is the single source of truth for everything.
 
 ## At the start of every session, sync git BEFORE reading anything
 
