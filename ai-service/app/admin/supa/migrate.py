@@ -1030,7 +1030,9 @@ def check(cur: Any, plan: Plan) -> dict[str, dict[str, Any]]:  # noqa: ANN401
     out = {}
     for name, table in TABLES.items():
         meant = plan.rows.get(name, [])
-        cur.execute(f"select {', '.join(table.cols)} from public.{name}")  # noqa: S608
+        # real[] read as float8[]: exact at any extra_float_digits (hosted runs with 0, 6 digits)
+        cols = ", ".join(f"{c}::float8[] as {c}" if c == "embedding" else c for c in table.cols)
+        cur.execute(f"select {cols} from public.{name}")  # noqa: S608
         found = [dict(zip(table.cols, r, strict=True)) for r in cur.fetchall()]
         for r in found:  # real[] comes back as float8 text: compare at float32
             if r.get("embedding"):
