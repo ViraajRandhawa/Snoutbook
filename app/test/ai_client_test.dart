@@ -474,6 +474,72 @@ void _packBoardTests() {
       expect(() => ai(down).undoPick('scan1'), throwsA(isA<AiClientException>()));
     });
   });
+
+  group('photo safety (ADR-0051)', () {
+    const refused =
+        '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"Not allowed."}}';
+
+    test('uploadPhoto PUTs the JPEG bytes and says whether it was held',
+        () async {
+      late http.Request sent;
+      final ok = MockClient((r) async {
+        sent = r;
+        return http.Response('{"photoId":"p1","held":false}', 200);
+      });
+      final jpeg = Uint8List.fromList([0xff, 0xd8, 0xff, 1]);
+      expect(await ai(ok).uploadPhoto('d1', 'p1', jpeg), isFalse);
+      expect(sent.method, 'PUT');
+      expect(sent.url.path, '/v1/dogs/d1/photos/p1');
+      expect(sent.headers['Content-Type'], 'image/jpeg');
+      expect(sent.headers['Authorization'], 'Bearer test-token');
+      expect(sent.bodyBytes, jpeg);
+      final held = MockClient(
+          (_) async => http.Response('{"photoId":"p1","held":true}', 200));
+      expect(await ai(held).uploadPhoto('d1', 'p1', jpeg), isTrue);
+    });
+
+    test('a refused upload is PhotoNotAllowedException, with the app copy',
+        () async {
+      final no = MockClient((_) async => http.Response(refused, 422));
+      await expectLater(ai(no).uploadPhoto('d1', 'p1', Uint8List(4)),
+          throwsA(isA<PhotoNotAllowedException>().having(
+              (e) => e.message, 'message', contains("can't be used"))));
+    });
+
+    test('uploads off (503 UPLOADS_UNAVAILABLE) are not retried', () async {
+      var calls = 0;
+      final off = MockClient((_) async {
+        calls++;
+        return http.Response(
+            '{"error":{"code":"UPLOADS_UNAVAILABLE","message":"x"}}', 503);
+      });
+      await expectLater(ai(off).uploadPhoto('d1', 'p1', Uint8List(4)),
+          throwsA(isA<AiClientException>()));
+      expect(calls, 1);
+    });
+
+    test('checkImages posts the inline images; a refusal throws', () async {
+      late http.Request sent;
+      final ok = MockClient((r) async {
+        sent = r;
+        return http.Response('{"ok":true}', 200);
+      });
+      await ai(ok).checkImages(['aGVybw==', 'dGh1bWI=']);
+      expect(sent.url.path, '/v1/images/check');
+      expect(jsonDecode(sent.body), {
+        'images': ['aGVybw==', 'dGh1bWI=']
+      });
+      final no = MockClient((_) async => http.Response(refused, 422));
+      await expectLater(ai(no).checkImages(['aGVybw==']),
+          throwsA(isA<PhotoNotAllowedException>()));
+      var asked = false;
+      await ai(MockClient((_) async {
+        asked = true;
+        return http.Response('{}', 500);
+      })).checkImages(const []);
+      expect(asked, isFalse, reason: 'nothing to check, no call');
+    });
+  });
 }
 
 class _StubAuthRepository implements AuthRepository {

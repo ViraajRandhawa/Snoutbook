@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/images/image_pipeline.dart';
+import '../ai_client/ai_client.dart' show aiClientProvider;
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show HomePlace, firestoreProvider;
 import 'map_pin.dart';
@@ -129,7 +130,8 @@ String? mapThumbFromHero(String? photoBase64) {
 /// Overridden in tests with a fake, like every other repository provider.
 final mapPinRepositoryProvider = Provider<MapPinRepository>(
   (ref) => kSupabase
-      ? SupabaseMapPinRepository(ref.watch(supabaseClientProvider))
+      ? SupabaseMapPinRepository(
+          ref.watch(supabaseClientProvider), ref.watch(aiClientProvider))
       : MapPinRepository(ref.watch(firestoreProvider)),
 );
 

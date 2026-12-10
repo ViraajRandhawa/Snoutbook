@@ -22,6 +22,7 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
+import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
@@ -271,13 +272,15 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       ));
     } on RegisterInProgress {
       // The first tap is still adding; it ends this.
-    } catch (_) {
+    } catch (e) {
       Haptics.error();
       // The draft is intact and Add is the retry (AC6).
       if (mounted) {
         messenger.showSnackBar(_aboveAddBar(
             context,
-            'Couldn’t add $name. Check your connection and try again.'));
+            e is PhotoNotAllowedException
+                ? e.message
+                : 'Couldn’t add $name. Check your connection and try again.'));
       }
       if (mounted) setState(() => _frozen = null);
     }

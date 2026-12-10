@@ -20,8 +20,9 @@ import 'rows.dart';
 const _bucket = 'dog-photos';
 
 /// Dogs on Supabase (ADR-0049). Photos are objects in the `dog-photos`
-/// bucket (`<dog>/<photo>.jpg`), no longer inline base64; the hero thumbnail
-/// stays inline on the dog. A registration uploads its photos first and then
+/// bucket (`<dog>/<photo>.jpg`), no longer inline base64, and only berry
+/// writes them, after its explicit-photo filter (ADR-0051); the hero
+/// thumbnail stays inline on the dog, vouched for by berry first. A registration uploads its photos first and then
 /// writes the dog, its photos and its pin in one call (`register_dog`), so a
 /// failure publishes nothing; stray uploads are swept after 24 h on berry.
 class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
@@ -80,16 +81,25 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     };
   }
 
-  Future<void> _upload(String dogId, String photoId, Uint8List jpeg, {bool replace = false}) async {
-    final name = objectName(dogId, photoId);
-    const opts = sb.FileOptions(contentType: 'image/jpeg', cacheControl: '31536000');
+  /// Only berry writes dog photos (ADR-0051): it checks the photo with its
+  /// explicit-photo filter and stores it, or keeps it for a review (true), or
+  /// refuses it ([PhotoNotAllowedException]). The same id again replaces it.
+  Future<bool> _upload(String dogId, String photoId, Uint8List jpeg) =>
+      _aiClient.uploadPhoto(dogId, photoId, jpeg);
+
+  /// Inline images (the hero, the map thumbnail) are vouched for by berry
+  /// before they are written; the database refuses any other (ADR-0051).
+  Future<void> _vouch(List<String?> images) =>
+      _aiClient.checkImages([for (final i in images) ?i]);
+
+  /// A write the filter refused in the database: a held key photo (P0451) or
+  /// an inline image nobody vouched for (P0452). Both mean "another photo".
+  static Future<T> _filtered<T>(Future<T> Function() write) async {
     try {
-      await _photos.uploadBinary(name, jpeg, fileOptions: opts);
-    } on sb.StorageException catch (e) {
-      // Objects are immutable; the same draft id again means a new take.
-      if (!replace || (e.statusCode != '409' && e.error != 'Duplicate')) rethrow;
-      await _photos.remove([name]);
-      await _photos.uploadBinary(name, jpeg, fileOptions: opts);
+      return await write();
+    } on sb.PostgrestException catch (e) {
+      if (e.code == 'P0451' || e.code == 'P0452') throw const PhotoNotAllowedException();
+      rethrow;
     }
   }
 
@@ -123,11 +133,14 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     var saved = total - fresh.length;
     if (total > 0) onPhotoSaved?.call(saved, total);
     for (var j = 0; j < fresh.length; j++) {
-      await _upload(dogId, ids[fresh[j]], prepared.jpegs[j], replace: true);
+      await _upload(dogId, ids[fresh[j]], prepared.jpegs[j]);
       onPhotoSaved?.call(++saved, total);
     }
     final hero = prepared.hero;
     final kind = draft.details.kind;
+    final pinThumb =
+        (draft.pinCell != null && kind != null && hero != null) ? mapThumbFromHero(hero) : null;
+    await _vouch([hero, pinThumb]);
     final dogRow = {
       'id': dogId,
       ...detailColumns(draft.details),
@@ -141,16 +154,16 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       },
     };
     try {
-      await _db.rpc<void>('register_dog', params: {
+      await _filtered(() => _db.rpc<void>('register_dog', params: {
         'p_dog': dogRow,
         'p_photos': [
           for (var i = 0; i < total; i++)
             {'id': ids[i], 'type': 'body', 'crop': ?draft.frameOf(i)?.toCrop()},
         ],
         'p_pin': (draft.pinCell != null && kind != null)
-            ? {'cell': draft.pinCell, 'thumb': hero == null ? null : mapThumbFromHero(hero)}
+            ? {'cell': draft.pinCell, 'thumb': pinThumb}
             : null,
-      });
+      }));
     } on sb.PostgrestException catch (e) {
       // An early upload swept away under us (ADR-0045): send them all again.
       if (e.code != '23503' || draft.uploadedPhotoIds.isEmpty) rethrow;
@@ -183,7 +196,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
   @override
   Future<void> uploadDraftPhoto(String dogId, String photoId, Uint8List bytes,
       {required String uploadedBy}) async {
-    await _upload(dogId, photoId, await compute(_jpegOf, bytes), replace: true);
+    await _upload(dogId, photoId, await compute(_jpegOf, bytes));
   }
 
   @override
@@ -309,12 +322,13 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       );
 
   @override
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos, {required String uploadedBy}) async {
-    if (photos.isEmpty) return;
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos, {required String uploadedBy}) async {
+    if (photos.isEmpty) return 0;
     final ids = <String>[];
+    var held = 0;
     for (final p in photos) {
       final id = newDraftPhotoId(dogId);
-      await _upload(dogId, id, await compute(_jpegOf, p));
+      if (await _upload(dogId, id, await compute(_jpegOf, p))) held++;
       await _db.rpc<void>('add_dog_photo', params: {
         'p_dog': dogId,
         'p_photo': {'id': id, 'type': 'body'},
@@ -326,6 +340,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     for (final id in ids) {
       unawaited(_aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id)));
     }
+    return held;
   }
 
   @override
@@ -333,16 +348,17 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       {required String photoId, required Uint8List photo, required KeyFrame frame}) async {
     final hero = await compute(_heroFor, (photo: photo, frame: frame));
     final heroB64 = hero == null ? null : base64Encode(hero);
-    await _db.from('dogs').update({
-      'primary_photo_id': photoId,
-      'key_photo_crop': frame.toCrop(),
-      'key_photo_focus': frame.toFocus(),
-      'photo_base64': ?heroB64,
-    }).eq('id', dogId);
-    await _db.from('dog_photos').update({'crop': frame.toCrop()}).eq('id', photoId).eq('dog_id', dogId);
     final thumb = heroB64 == null ? null : mapThumbFromHero(heroB64);
+    await _vouch([heroB64, thumb]);
+    await _filtered(() => _db.from('dogs').update({
+          'primary_photo_id': photoId,
+          'key_photo_crop': frame.toCrop(),
+          'key_photo_focus': frame.toFocus(),
+          'photo_base64': ?heroB64,
+        }).eq('id', dogId));
+    await _db.from('dog_photos').update({'crop': frame.toCrop()}).eq('id', photoId).eq('dog_id', dogId);
     if (thumb != null) {
-      await _db.from('map_pins').update({'thumb': thumb}).eq('dog_id', dogId);
+      await _filtered(() => _db.from('map_pins').update({'thumb': thumb}).eq('dog_id', dogId));
     }
   }
 

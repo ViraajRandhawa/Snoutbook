@@ -110,10 +110,11 @@ class _FakeDogRepository implements DogRepository {
   Object? deleteFails;
 
   @override
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy}) async {
     log.add('add:${photos.length}');
     added.add(photos);
+    return 0;
   }
 
   @override
@@ -420,6 +421,15 @@ void main() {
         await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
         expect(add, findsOneWidget);
         expect(remove, findsOneWidget);
+      });
+
+      testWidgets('a visitor can report the photo on screen; the owner cannot',
+          (tester) async {
+        final report = find.byKey(const Key('report-photo'));
+        await pump(tester, _app(null, viewerUid: 'bob', repo: withPhotos(3)));
+        expect(report, findsOneWidget);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        expect(report, findsNothing);
       });
 
       testWidgets('remove asks first; Cancel keeps it, Remove deletes it',

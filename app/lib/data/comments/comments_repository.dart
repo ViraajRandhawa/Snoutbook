@@ -41,11 +41,13 @@ abstract class CommentsRepository {
     required String reporterId,
   });
 
-  /// Files a report on a dog profile itself.
+  /// Files a report on a dog profile itself, or with [photoId] on one of
+  /// its photos (ADR-0051: enough reports hide it until reviewed).
   Future<void> reportDog({
     required Dog dog,
     required ReportReason reason,
     required String reporterId,
+    String? photoId,
   });
 
   /// The caller's blocked people. A private, client-side mute: blocked
@@ -121,18 +123,22 @@ class FirestoreCommentsRepository implements CommentsRepository {
         reporterId: reporterId,
       );
 
+  /// Firebase is frozen (ADR-0049): its rules know neither photo reports nor
+  /// the `sexual` reason, so a photo report is a report on the dog, filed as
+  /// "other".
   @override
   Future<void> reportDog({
     required Dog dog,
     required ReportReason reason,
     required String reporterId,
+    String? photoId,
   }) =>
       _report(
         target: ReportTarget.dog,
         dogId: dog.id,
         authorId: dog.registeredBy,
         snapshot: dogReportSnapshot(dog),
-        reason: reason,
+        reason: reason == ReportReason.sexual ? ReportReason.other : reason,
         reporterId: reporterId,
       );
 

@@ -156,16 +156,21 @@ void main() {
   });
 
   group('reports', () {
-    test('wire values match the enum in firestore.rules', () {
+    test('wire values match firestore.rules and the Supabase reports check',
+        () {
+      // 'sexual' and 'photo' are Supabase's only (ADR-0051); Firebase files a
+      // sexual report as 'other' and a photo report as one on the dog.
       expect(ReportReason.values.map((r) => r.wireValue), [
         'spam',
         'harassment',
         'hate',
         'unsafe-advice',
         'personal-info',
+        'sexual',
         'other',
       ]);
-      expect(ReportTarget.values.map((t) => t.wireValue), ['comment', 'dog']);
+      expect(ReportTarget.values.map((t) => t.wireValue),
+          ['comment', 'dog', 'photo']);
     });
 
     test('a report expires inside the window firestore.rules accepts', () {
@@ -278,6 +283,17 @@ void main() {
         reason: ReportReason.other,
         reporterId: 'me',
       ));
+    });
+
+    test('reports one photo of a dog (ADR-0051)', () async {
+      final repo = FakeCommentsRepository();
+      final c = await _container(repo);
+      final ok = await c
+          .read(commentsControllerProvider('d1'))
+          .reportDog(_dog(), ReportReason.sexual, photoId: 'p2');
+      expect(ok, isTrue);
+      expect(repo.reports.single.reason, ReportReason.sexual);
+      expect(repo.reportedPhotos, ['p2']);
     });
 
     test('blocked people\'s comments are hidden', () async {

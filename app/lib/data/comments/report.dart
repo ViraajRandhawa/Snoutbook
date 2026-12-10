@@ -1,7 +1,9 @@
 import '../dogs/dog.dart';
 
 /// Why something was reported. The wire values are mirrored in
-/// `firestore.rules` (`reports/` enum check): change both together.
+/// `firestore.rules` (`reports/` enum check) and in the Supabase `reports`
+/// check: change them together. [sexual] is Supabase's only (ADR-0051;
+/// Firebase is frozen and files it as [other]).
 ///
 /// `unsafeAdvice` covers a stranger telling people a particular street dog is
 /// "safe", which is the harm the app itself refuses to do and fits neither
@@ -12,6 +14,7 @@ enum ReportReason {
   hate('hate', 'Hate speech'),
   unsafeAdvice('unsafe-advice', 'Unsafe advice about a dog'),
   personalInfo('personal-info', "Someone's personal information"),
+  sexual('sexual', 'Sexual or explicit content'),
   other('other', 'Something else');
 
   const ReportReason(this.wireValue, this.label);
@@ -39,7 +42,10 @@ DateTime reportExpireAt(DateTime now) => now.add(kReportKeptFor);
 /// What a report is about. Wire values mirrored in `firestore.rules`.
 enum ReportTarget {
   comment('comment'),
-  dog('dog');
+  dog('dog'),
+
+  /// One photo of a dog (ADR-0051, Supabase only).
+  photo('photo');
 
   const ReportTarget(this.wireValue);
   final String wireValue;
