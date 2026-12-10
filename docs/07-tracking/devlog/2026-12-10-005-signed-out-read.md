@@ -13,7 +13,7 @@
 ## Done
 
 - One long-lived router; the account sheet; gates on scan, add dog, comment, report and block.
-- Migration `20261210000600_anon_read.sql` and `supabase/tests/10_anon_read.sql`. Not applied to hosted.
+- Migration `20261210000400_anon_read.sql` and `supabase/tests/10_anon_read.sql`. Not applied to hosted.
 - Privacy Policy and the in-app notice say what is public; store notes updated.
 
 ## Next
