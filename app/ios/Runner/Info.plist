@@ -40,6 +40,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Links that open the app (the Google sign-in callback) belong to the
+	     Supabase client (app_links), never to the router: go_router fed a
+	     com.snoutbook.app://login-callback URL is what broke the app on return
+	     from the browser in the round-7 test (sb31). -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

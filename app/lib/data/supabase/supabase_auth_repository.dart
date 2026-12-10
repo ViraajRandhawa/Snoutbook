@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -8,16 +9,22 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../auth/app_user.dart';
 import '../auth/auth_repository.dart';
+import 'native_google.dart';
 
 /// Supabase Auth behind the same [AuthRepository] the Firebase build uses
-/// (ADR-0049). Apple is native (an ID token with a hashed nonce); Google is
-/// the browser OAuth flow, as Firebase's `signInWithProvider` was.
+/// (ADR-0049). Apple and, on a phone, Google are native: an ID token with a
+/// hashed nonce, handed to `signInWithIdToken` (sb31). Only the web build
+/// still signs in to Google through the browser.
 class SupabaseAuthRepository implements AuthRepository {
   SupabaseAuthRepository(
     this._client, {
     this.redirect = 'com.snoutbook.app://login-callback',
     this.afterSignIn,
+    this.google,
   });
+
+  /// The phone's own Google sheet; null on the web (the browser flow).
+  final GoogleIdTokens? google;
 
   final sb.SupabaseClient _client;
   final String redirect;
@@ -114,19 +121,49 @@ class SupabaseAuthRepository implements AuthRepository {
         return _signedIn(AppUser(uid: u.id, displayName: name));
       });
 
+  /// Google on a phone: the native sheet's ID token, its nonce checked by
+  /// Supabase. An account with the same email (or a Google identity carried
+  /// over from Firebase, same `sub`) is the same account: Supabase links it.
   @override
   Future<AppUser> signInWithGoogle() => _run(() async {
-        final ok = await _auth.signInWithOAuth(
-          sb.OAuthProvider.google,
-          redirectTo: kIsWeb ? null : redirect,
-          authScreenLaunchMode: sb.LaunchMode.externalApplication,
-        );
-        if (!ok) throw const AuthFailure(AuthFailureKind.cancelled);
-        final state = await _auth.onAuthStateChange
-            .firstWhere((s) => s.event == sb.AuthChangeEvent.signedIn)
-            .timeout(const Duration(minutes: 5));
-        return _signedIn(map(state.session?.user)!);
+        final g = google;
+        if (g == null) return _googleInBrowser();
+        final token = await g.idToken();
+        sb.AuthResponse r;
+        try {
+          r = await _auth.signInWithIdToken(
+            provider: sb.OAuthProvider.google,
+            idToken: token,
+            nonce: g.rawNonce,
+          );
+        } on sb.AuthException catch (e) {
+          // A platform whose Google SDK put no nonce in the token: the same
+          // token without one (Supabase still refuses a token that has one).
+          if (!e.message.toLowerCase().contains('nonce')) rethrow;
+          r = await _auth.signInWithIdToken(
+            provider: sb.OAuthProvider.google,
+            idToken: token,
+          );
+        }
+        final user = map(r.user);
+        if (user == null) throw const AuthFailure(AuthFailureKind.unknown);
+        return _signedIn(user);
       });
+
+  /// The web build's Google: Supabase's OAuth page in the browser.
+  Future<AppUser> _googleInBrowser() async {
+    final ok = await _auth.signInWithOAuth(
+      sb.OAuthProvider.google,
+      redirectTo: kIsWeb ? null : redirect,
+    );
+    if (!ok) throw const AuthFailure(AuthFailureKind.cancelled);
+    final state = await _auth.onAuthStateChange
+        .firstWhere((s) => s.event == sb.AuthChangeEvent.signedIn)
+        .timeout(const Duration(minutes: 5));
+    final user = map(state.session?.user);
+    if (user == null) throw const AuthFailure(AuthFailureKind.unknown);
+    return _signedIn(user);
+  }
 
   @override
   Future<AppUser> signInWithApple() => _run(() async {
@@ -160,7 +197,10 @@ class SupabaseAuthRepository implements AuthRepository {
       _run(() => _auth.resetPasswordForEmail(email.trim()));
 
   @override
-  Future<void> signOut() => _run(() => _auth.signOut());
+  Future<void> signOut() => _run(() async {
+        unawaited(google?.signOut());
+        await _auth.signOut();
+      });
 
   @override
   Future<void> updateDisplayName(String displayName) =>

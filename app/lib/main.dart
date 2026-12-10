@@ -13,6 +13,7 @@ import 'core/widgets/notebook/notebook_paper.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
 import 'data/supabase/legacy_claim.dart';
+import 'data/supabase/native_google.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/signed_out.dart';
 
@@ -57,6 +58,8 @@ Future<void> main() async {
               ? SupabaseAuthRepository(
                   sb.Supabase.instance.client,
                   afterSignIn: claim?.afterSignIn,
+                  google: nativeGoogleHere(
+                      web: kGoogleWebClientId, ios: kGoogleIosClientId),
                 )
               : FirebaseAuthRepository(FirebaseAuth.instance),
         ),

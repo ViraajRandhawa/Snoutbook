@@ -91,16 +91,36 @@ class SupabasePushRepository implements PushRepository {
     return m == null ? null : (m.group(1)!, m.group(2)!);
   }
 
+  /// Rows of the signed-in person only: with no session nothing is sent
+  /// (it would go as anon and come back 401), and a refusal for want of one
+  /// is a [PushSignedOut], which the caller does not retry.
+  Future<void> _asUser(Future<void> Function() write) async {
+    if (_db.auth.currentSession == null) throw const PushSignedOut();
+    try {
+      await write();
+    } on sb.PostgrestException catch (e) {
+      if (signedOutError(e)) throw const PushSignedOut();
+      rethrow;
+    }
+  }
+
+  /// 401 / permission denied (the anon role) / an expired or bad JWT.
+  @visibleForTesting
+  static bool signedOutError(sb.PostgrestException e) =>
+      e.code == '42501' ||
+      e.code == '401' ||
+      (e.code ?? '').startsWith('PGRST30');
+
   @override
   Future<void> subscribe(String topic) async {
     final cell = cellOf(topic);
+    if (cell == null) throw StateError('push: not a cell topic: $topic');
+    if (_db.auth.currentSession == null) throw const PushSignedOut();
     final device = _token ?? await token();
-    if (cell == null || device == null) {
-      throw StateError('push: no token or not a cell topic: $topic');
-    }
-    await _db.from('push_cells').upsert(
+    if (device == null) throw StateError('push: no token for $topic');
+    await _asUser(() => _db.from('push_cells').upsert(
         {'token': device, 'kind': cell.$1, 'cell': cell.$2},
-        ignoreDuplicates: true);
+        ignoreDuplicates: true));
   }
 
   @override
@@ -108,12 +128,12 @@ class SupabasePushRepository implements PushRepository {
     final cell = cellOf(topic);
     final device = _token;
     if (cell == null || device == null) return;
-    await _db
+    await _asUser(() => _db
         .from('push_cells')
         .delete()
         .eq('token', device)
         .eq('kind', cell.$1)
-        .eq('cell', cell.$2);
+        .eq('cell', cell.$2));
   }
 
   @override
@@ -126,17 +146,16 @@ class SupabasePushRepository implements PushRepository {
   Future<void> saveToken(String uid, String token,
       {required bool dogScanned}) async {
     _token = token;
-    await _db.rpc<void>('save_push_device', params: {
-      'p_token': token,
-      'p_platform': 'ios',
-      'p_dog_scanned': dogScanned,
-    });
+    await _asUser(() => _db.rpc<void>('save_push_device', params: {
+          'p_token': token,
+          'p_platform': 'ios',
+          'p_dog_scanned': dogScanned,
+        }));
   }
 
   @override
-  Future<void> removeToken(String uid, String token) async {
-    await _db.from('push_devices').delete().eq('token', token);
-  }
+  Future<void> removeToken(String uid, String token) =>
+      _asUser(() => _db.from('push_devices').delete().eq('token', token));
 
   /// The phone stops taking notifications now. The server's row (its cells go
   /// with it) is deleted afterwards with this account's token, kept for it:
