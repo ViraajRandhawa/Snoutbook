@@ -9,27 +9,28 @@ insert into auth.users (id) values
 insert into dogs (id, name, sex, age_band, ear_notch, registered_by) values
   ('d1', 'Moti', 'female', 'adult', 'yes', '00000000-0000-0000-0000-00000000000a');
 
+-- Uploads go through the AI service (20261210000300): it asks photo_upload_check.
+select is(photo_upload_check('00000000-0000-0000-0000-00000000000b', 'new1', 'p1'), null, 'b may upload for a dog not registered yet');
+select is(photo_upload_check('00000000-0000-0000-0000-00000000000b', 'd1', 'p1'), 'not-your-dog', 'not into a''s dog');
+select is(photo_upload_check('00000000-0000-0000-0000-00000000000b', '../d1', 'p1'), 'bad-name', 'ids only');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
-select ok(photo_upload_allowed('new1/p1.jpg'), 'b may upload for a dog not registered yet');
-select ok(not photo_upload_allowed('d1/p1.jpg'), 'not into a''s dog');
-select ok(not photo_upload_allowed('../d1/p1.jpg'), 'names are <dog>/<photo>.jpg only');
-select ok(not photo_upload_allowed('new1/p1.png'), 'jpg only');
-select throws_ok($$insert into storage.objects (bucket_id, name, owner_id) values ('dog-photos', 'd1/x.jpg', auth.uid()::text)$$,
-  '42501', null, 'the insert policy uses the guard');
+select throws_ok($$select photo_upload_check(auth.uid(), 'new1', 'p1')$$, '42501', null, 'clients can''t call the check');
+select throws_ok($$insert into storage.objects (bucket_id, name, owner_id) values ('dog-photos', 'new1/x.jpg', auth.uid()::text)$$,
+  '42501', null, 'clients can''t upload photos at all');
 reset role; set local request.jwt.claims = '';
-insert into storage.objects (bucket_id, name, owner_id, metadata)
-  select 'dog-photos', 'n/' || g || '.jpg', '00000000-0000-0000-0000-00000000000b', '{"size": 10}' from generate_series(1, 60) g;
+insert into photo_checks (photo_id, dog_id, uid, verdict, score, model_id)
+  select 'x' || g, 'n', '00000000-0000-0000-0000-00000000000b', 'ok', 0, 'm' from generate_series(1, 60) g;
+select is(photo_upload_check('00000000-0000-0000-0000-00000000000b', 'new1', 'p1'), 'daily-cap', 'sixty uploads a day');
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
-select ok(not photo_upload_allowed('new1/p1.jpg'), 'sixty uploads a day');
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
 select ok(photo_uploads_open(), 'uploads open under the cap');
 reset role; set local request.jwt.claims = '';
+insert into storage.objects (bucket_id, name, owner_id, metadata) values ('dog-photos', 'd1/big.jpg', null, '{"size": 1000}');
 update app_limits set value = 500 where key = 'storage_cap_bytes';
+select is(photo_upload_check('00000000-0000-0000-0000-00000000000a', 'd1', 'p1'), 'storage-cap', 'over our cap nobody uploads');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
-select ok(not photo_upload_allowed('d1/p1.jpg'), 'over our cap nobody uploads');
 select ok(not photo_uploads_open(), 'and the app is told');
 select throws_ok($$select job_daily_sweep()$$, '42501', null, 'jobs are not callable by clients');
 
