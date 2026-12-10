@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(32);
+select plan(33);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'),
@@ -69,8 +69,8 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}';
 delete from storage.objects where name = 'new9/q1.jpg';
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}';
-select is((select count(*)::int from storage.objects where name = 'new9/q1.jpg'), 0,
-  'b sees no object (no select policy), so check as the service below');
+select is((select count(*)::int from storage.objects where name = 'new9/q1.jpg'), 1,
+  'b sees its draft (c''s delete did nothing)');
 delete from storage.objects where name = 'new9/q1.jpg';
 reset role; set local request.jwt.claims = '';
 select is((select count(*)::int from storage.objects where name = 'new9/q1.jpg'), 0, 'b discarded the draft');

@@ -93,6 +93,10 @@ $$;
 revoke all on function public.my_draft_photo(text) from public, anon;
 grant execute on function public.my_draft_photo(text) to authenticated;
 
+-- A delete must see the row first (RLS applies the select policies to DELETE ... WHERE).
+drop policy if exists dog_photos_select_own on storage.objects;
+create policy dog_photos_select_own on storage.objects for select to authenticated
+  using (bucket_id = 'dog-photos' and (owner_id = auth.uid()::text or public.my_draft_photo(name)));
 drop policy if exists dog_photos_delete on storage.objects;
 create policy dog_photos_delete on storage.objects for delete to authenticated
   using (bucket_id = 'dog-photos'
