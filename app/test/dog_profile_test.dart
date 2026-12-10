@@ -621,11 +621,18 @@ void main() {
                 vision: vision,
                 capture: (_) async => picture()));
 
+        // The new tile spins while the dialog asks, so nothing settles: frames.
+        Future<void> frames() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
         await openEdit(tester);
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
-        await tester.pumpAndSettle();
+        await frames();
         expect(find.text('Add this photo?'), findsOneWidget);
         expect(find.textContaining('NO DOG?'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
@@ -635,7 +642,7 @@ void main() {
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
-        await tester.pumpAndSettle();
+        await frames();
         await tester.tap(find.text('Add anyway'));
         await tester.pumpAndSettle();
         expect(repo.log, ['add:1']);
