@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.admin.photo_store import PhotoStore
 from app.deps import AuthedUid, GuardDep, SettingsDep
@@ -131,7 +132,7 @@ async def upload_photo(
             raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
         image = _open(data, ("JPEG",))
         with timer("check"):
-            reason = store.upload_check(uid, dog_id, photo_id)
+            reason = await run_in_threadpool(store.upload_check, uid, dog_id, photo_id)
         if reason in ("bad-name", "not-your-dog", "exists"):
             raise NotFound("No such dog, or it isn't yours.")
         if reason == "daily-cap":
@@ -152,7 +153,9 @@ async def upload_photo(
             p = await guard.run(score)
         v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
         with timer("store"):
-            store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
+            await run_in_threadpool(
+                store.put, uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id
+            )
         outcome = v
     except Exception as exc:
         outcome = type(exc).__name__
@@ -215,7 +218,8 @@ async def check_images(
         )
     if any(s >= settings.nsfw_hold_at for s in scores):
         raise PhotoNotAllowed(NOT_ALLOWED)
-    store.vouch_images(
+    await run_in_threadpool(
+        store.vouch_images,
         uid,
         [
             (hashlib.sha256(t.encode()).hexdigest(), s)
@@ -243,7 +247,7 @@ async def upload_avatar(
     if not data or len(data) > MAX_AVATAR_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
     image = _open(data, ("JPEG",))
-    reason = store.avatar_check(uid)
+    reason = await run_in_threadpool(store.avatar_check, uid)
     if reason == "no-profile":
         raise NotFound("Set your name first.")
     if reason == "daily-cap":
@@ -261,7 +265,9 @@ async def upload_avatar(
 
     p = await guard.run(score)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
-    path = store.put_avatar(uid, data, verdict=v, score=p, model_id=nsfw.model_id)
+    path = await run_in_threadpool(
+        store.put_avatar, uid, data, verdict=v, score=p, model_id=nsfw.model_id
+    )
     if path is None:
         raise PhotoNotAllowed(NOT_ALLOWED)
     return AvatarResponse(avatarPath=path)
@@ -273,4 +279,4 @@ async def remove_avatar(store: PhotoStoreDep, uid: AuthedUid) -> None:
         raise UploadsUnavailable(
             "Photo uploads aren't available right now.", detail={"reason": "no_filter"}
         )
-    store.remove_avatar(uid)
+    await run_in_threadpool(store.remove_avatar, uid)
