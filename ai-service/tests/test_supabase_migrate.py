@@ -44,12 +44,16 @@ def export(run: str = "") -> dict[str, Any]:
             },
             {
                 "uid": bob,
-                "email": "b@example.com",
+                "email": f"b{run}@example.com",
                 "email_verified": False,
                 "created": None,
                 "claims": {},
                 "providers": [
-                    {"provider": "password", "sub": "b@example.com", "email": "b@example.com"}
+                    {
+                        "provider": "password",
+                        "sub": f"b{run}@example.com",
+                        "email": f"b{run}@example.com",
+                    }
                 ],
             },
         ],
