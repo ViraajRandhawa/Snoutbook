@@ -15,7 +15,7 @@ from typing import Any
 from app.admin.dog_purge import DogOutcome
 from app.admin.photo_eraser import PhotoRef, photo_to_delete
 from app.admin.supa.db import Db
-from app.admin.supa.storage import Storage
+from app.admin.supa.storage import BUCKET, HELD_BUCKET, Storage
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class SupabaseDogEraser:
         outcome = erase_dog(self._db, dog_id)
         if not outcome.held_by_dog_report:
             try:
-                self._storage.remove(self._storage.list_names(dog_id))
+                self._storage.remove_dog(dog_id)
             except Exception as exc:  # noqa: BLE001 — logged, never fatal
                 log.warning("dog %s: Storage cleanup skipped (%s)", dog_id, type(exc).__name__)
         log.info(outcome.line(dry_run=False))
@@ -76,7 +76,8 @@ class SupabasePhotoEraser:
         if target.storage_path and target.storage_path.startswith(f"{dog_id}/"):
             names.add(target.storage_path)
         try:
-            self._storage.remove(sorted(names))
+            for bucket in (BUCKET, HELD_BUCKET):  # a held photo's bytes are private
+                self._storage.remove(sorted(names), bucket=bucket)
         except Exception as exc:  # noqa: BLE001 — logged, never fatal: the row is gone
             log.warning("dog %s: Storage cleanup skipped (%s)", dog_id, type(exc).__name__)
         log.info("dog %s: photo %s removed by its owner", dog_id, photo_id)

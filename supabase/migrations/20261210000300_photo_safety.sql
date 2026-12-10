@@ -1,26 +1,22 @@
--- Photo safety (sb29, ADR-0051): no explicit or sexual image becomes a dog photo, and one
--- that slips through can be reported and taken down fast (App Store guideline 1.2).
+-- Photo safety, part 1 of 2 (sb29, ADR-0051): no explicit or sexual image becomes a dog
+-- photo, and one that slips through can be reported and taken down fast (App Store
+-- guideline 1.2). This part only adds: safe to apply before the app build that uses it.
+-- Part 2 (..._photo_safety_enforce.sql) takes the app's own writes away and must go
+-- live with that build.
 --
--- * The server is the only writer of dog photos. The app sends each photo to the AI
---   service (PUT /v1/dogs/{dogId}/photos/{photoId}), which checks the caps, runs the NSFW
---   filter and stores the photo itself: clean -> dog-photos (public), borderline ->
---   dog-photos-held (private), explicit -> nowhere (422 PHOTO_NOT_ALLOWED). It leaves a
---   photo_checks row; _attach_photo attaches only a photo that has one. Clients lose
---   their Storage insert.
--- * The inline copies of the key photo (dogs.photo_base64, map_pins.thumb) are written
---   by the client, so each new value must have passed POST /v1/images/check first: the
---   service records the sha256 of the exact base64 text in image_checks.
+-- * The AI service stores dog photos itself (PUT /v1/dogs/{dogId}/photos/{photoId}):
+--   clean -> dog-photos, borderline -> dog-photos-held (private), explicit -> nowhere
+--   (422 PHOTO_NOT_ALLOWED), leaving a photo_checks row (the daily cap counts these).
+-- * POST /v1/images/check records the sha256 of a hero or thumbnail the filter passed
+--   (image_checks); part 2 lets the app write only those.
 -- * A held photo (photo_holds) is hidden from everyone: the photos_read policy, the
 --   search index (change_log) and, for the key photo, the hero and map thumbnail
---   (stashed in held_heroes until a reviewer approves).
+--   (kept in held_heroes until a reviewer approves).
 -- * Reports may name a photo. N distinct open reporters (app_limits.photo_report_hide_at)
 --   or one trusted reviewer hold it at once. Vortex approves or removes with
 --   `python -m app.admin.supa.photo_review`.
 
--- ------------------------------------------------------------ Storage: server-only writes
-
-drop policy if exists dog_photos_insert on storage.objects;
-revoke execute on function public.photo_upload_allowed(text) from authenticated;
+-- ------------------------------------------------------------ Storage and checks
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('dog-photos-held', 'dog-photos-held', false, 716800, array['image/jpeg'])
@@ -192,63 +188,6 @@ begin
   return true;
 end $$;
 revoke all on function public.release_photo(text) from public, anon, authenticated;
-
--- ------------------------------------------------------------ attaching photos
-
--- One stored photo becomes a photo of the dog: the service must have stored it for `me`.
--- A held one is attached already held, and can't be the key photo.
-create or replace function public._attach_photo(p_dog text, ph jsonb, me uuid) returns void
-language plpgsql security definer set search_path = public as $$
-declare
-  v_pid text := ph->>'id';
-  v_path text;
-  c public.photo_checks;
-begin
-  if v_pid is null or v_pid !~ '^[A-Za-z0-9_-]{1,128}$' then
-    raise exception 'bad photo id' using errcode = '23514';
-  end if;
-  v_path := p_dog || '/' || v_pid || '.jpg';
-  select * into c from photo_checks
-   where photo_id = v_pid and dog_id = p_dog and uid = me and verdict in ('ok', 'held');
-  if c.photo_id is null or not exists (
-       select 1 from storage.objects o
-        where o.bucket_id = case c.verdict when 'held' then 'dog-photos-held' else 'dog-photos' end
-          and o.name = v_path) then
-    raise exception 'photo % was not uploaded', v_pid using errcode = '23503';
-  end if;
-  if c.verdict = 'held' and exists (select 1 from dogs where id = p_dog and primary_photo_id = v_pid) then
-    raise exception 'photo % is waiting for review and cannot be the key photo', v_pid
-      using errcode = 'P0451';
-  end if;
-  insert into dog_photos (id, dog_id, type, storage_path, uploaded_by, crop)
-  values (v_pid, p_dog, coalesce(ph->>'type', 'body'), v_path, me, ph->'crop');
-  if c.verdict = 'held' then
-    insert into photo_holds (photo_id, dog_id, reason, score, moved_at)
-    values (v_pid, p_dog, 'filter', c.score, now());
-  end if;
-end $$;
-revoke all on function public._attach_photo(text, jsonb, uuid) from public, anon, authenticated;
-
--- ------------------------------------------------------------ inline copies
-
--- A client's new hero or map thumbnail must be one the filter passed (POST
--- /v1/images/check); clearing one is always fine. The column is tg_argv[0].
-create or replace function public.tg_inline_image() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  v text := to_jsonb(new) ->> tg_argv[0];
-begin
-  if public.is_service() or v is null or v = '' then return new; end if;
-  if tg_op = 'UPDATE' and v is not distinct from (to_jsonb(old) ->> tg_argv[0]) then return new; end if;
-  if not exists (select 1 from image_checks where sha256 = encode(sha256(convert_to(v, 'UTF8')), 'hex')) then
-    raise exception 'image was not checked' using errcode = 'P0452';
-  end if;
-  return new;
-end $$;
-create trigger dogs_hero_checked before insert or update of photo_base64 on public.dogs
-  for each row execute function public.tg_inline_image('photo_base64');
-create trigger pins_thumb_checked before insert or update of thumb on public.map_pins
-  for each row execute function public.tg_inline_image('thumb');
 
 -- A held photo can't become the key photo.
 create or replace function public.tg_dog_key_not_held() returns trigger

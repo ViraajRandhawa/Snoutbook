@@ -15,7 +15,7 @@ from typing import Any
 
 from app.admin.firebase import dog_meta_from_doc
 from app.admin.supa.db import Db
-from app.admin.supa.storage import Storage, object_name
+from app.admin.supa.storage import HELD_BUCKET, Storage, object_name
 from app.api.schemas import Quality
 from app.errors import NotFound
 from app.pipeline.confirmations import ConfirmationRecord, learned_stamp, may_learn
@@ -29,6 +29,20 @@ DOG_COLUMNS = (
     " registered_by::text"
 )
 CONF_COLUMNS = "scan_id, dog_id, created_at, reviewed_at, learned, pick is not null, training_ok"
+
+
+NOT_HELD = " and not exists (select 1 from photo_holds h where h.photo_id = dog_photos.id)"
+
+
+def not_held(db: Db) -> str:
+    """The held-photo filter; empty on a database without photo_holds yet (the
+    service may go live before part 1 of the photo-safety migration)."""
+    if getattr(db, "has_photo_holds", False):  # once there, it stays: ask no more
+        return NOT_HELD
+    if not db.one("select to_regclass('public.photo_holds') is not null"):
+        return ""
+    db.has_photo_holds = True  # type: ignore[attr-defined]
+    return NOT_HELD
 
 
 def dog_meta_from_row(row: tuple[Any, ...]) -> DogMeta:
@@ -107,6 +121,9 @@ class SupabaseAdminStore:
         )
 
     # -- photos -----------------------------------------------------------------
+    # A held photo (ADR-0051, photo_holds) is never in the index: every read of
+    # vectors below filters it out, and a hold or release is logged as the photo's
+    # change, so the watcher drops or adds it like any other.
 
     def fetch_image(self, storage_path: str) -> bytes:
         name = object_name(storage_path)
@@ -119,7 +136,11 @@ class SupabaseAdminStore:
             "select 1 from dog_photos where dog_id = %s and id = %s", (dog_id, photo[:-4])
         ):
             raise NotFound(f"No photo at {storage_path}")
-        return self._storage.download(name)
+        try:
+            return self._storage.download(name)
+        except NotFound:
+            # Held at upload: its vector is written but stays out of the index.
+            return self._storage.download(name, bucket=HELD_BUCKET)
 
     def write_photo_embedding(
         self,
@@ -172,7 +193,7 @@ class SupabaseAdminStore:
     ) -> Iterable[tuple[str, str, list[float]]]:
         rows = self._db.all(
             "select id, dog_id, embedding::float8[] from dog_photos where embedding_model_id = %s"
-            " and embedding is not null",
+            " and embedding is not null" + not_held(self._db),
             (embedding_model_id,),
         )
         for photo_id, dog_id, vector in rows:
@@ -182,7 +203,8 @@ class SupabaseAdminStore:
     def iter_indexable_photos(self) -> Iterable[tuple[str, str, bytes | None]]:
         rows = self._db.all(
             "select dog_id, id, storage_path from dog_photos where type in ('body', 'face')"
-            " order by dog_id, id"
+            + not_held(self._db)
+            + " order by dog_id, id"
         )
         for dog_id, photo_id, path in rows:
             try:
@@ -363,9 +385,11 @@ class ChangeLogWatch:
             cursor, recent = cur.fetchone()
             cur.execute(f"select {DOG_COLUMNS} from dogs")
             dogs = cur.fetchall()
+            cur.execute("select to_regclass('public.photo_holds') is not null")
+            held = NOT_HELD if cur.fetchone()[0] else ""
             cur.execute(
                 "select id, dog_id, embedding::float8[] from dog_photos"
-                " where embedding_model_id = %s and embedding is not null",
+                " where embedding_model_id = %s and embedding is not null" + held,
                 (self._model,),
             )
             photos = cur.fetchall()
@@ -449,7 +473,7 @@ class ChangeLogWatch:
                 r[0]: r
                 for r in self._db.all(
                     "select id, dog_id, embedding::float8[] from dog_photos where id = any(%s)"
-                    " and embedding_model_id = %s and embedding is not null",
+                    " and embedding_model_id = %s and embedding is not null" + not_held(self._db),
                     (list(photos), self._model),
                 )
             }

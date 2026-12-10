@@ -13,6 +13,8 @@ from app.admin.supa.db import read_secret
 from app.errors import NotFound
 
 BUCKET = "dog-photos"
+# Held photos (ADR-0051): private, read only by the service and its review CLI.
+HELD_BUCKET = "dog-photos-held"
 
 
 def object_name(storage_path: str) -> str | None:
@@ -45,34 +47,56 @@ class Storage:
             raise RuntimeError("SUPABASE_URL is not set")
         return cls(url, read_secret(key_file, "SUPABASE_SERVICE_KEY_FILE"))
 
-    def download(self, name: str) -> bytes:
-        r = self._http.get(f"{self._base}/object/authenticated/{BUCKET}/{name}")
+    def download(self, name: str, *, bucket: str = BUCKET) -> bytes:
+        r = self._http.get(f"{self._base}/object/authenticated/{bucket}/{name}")
         if r.status_code in (400, 404):
             raise NotFound(f"No image at {name}")
         r.raise_for_status()
         return bytes(r.content)
 
-    def upload(self, name: str, data: bytes) -> None:
-        """Put ``name`` (overwriting): the migration's photos, already JPEG."""
+    def upload(self, name: str, data: bytes, *, bucket: str = BUCKET, max_age: int = 3600) -> None:
+        """Put ``name`` (overwriting), already JPEG. A short CDN max-age: a photo
+        taken down must stop being served soon (ADR-0051)."""
         r = self._http.post(
-            f"{self._base}/object/{BUCKET}/{name}",
+            f"{self._base}/object/{bucket}/{name}",
             content=data,
-            headers={"Content-Type": "image/jpeg", "x-upsert": "true"},
+            headers={
+                "Content-Type": "image/jpeg",
+                "x-upsert": "true",
+                "cache-control": f"max-age={max_age}",
+            },
         )
         r.raise_for_status()
 
-    def list_names(self, prefix: str) -> list[str]:
+    def list_names(self, prefix: str, *, bucket: str = BUCKET) -> list[str]:
         """Object names directly under ``prefix/`` (one dog's photos: never many)."""
         r = self._http.post(
-            f"{self._base}/object/list/{BUCKET}",
+            f"{self._base}/object/list/{bucket}",
             json={"prefix": prefix, "limit": 1000, "offset": 0},
         )
         r.raise_for_status()
         return [f"{prefix}/{o['name']}" for o in r.json() if o.get("id")]
 
-    def remove(self, names: list[str]) -> None:
+    def remove(self, names: list[str], *, bucket: str = BUCKET) -> None:
         if names:
             r = self._http.request(
-                "DELETE", f"{self._base}/object/{BUCKET}", json={"prefixes": names}
+                "DELETE", f"{self._base}/object/{bucket}", json={"prefixes": names}
             )
             r.raise_for_status()
+
+    def sign(self, name: str, *, bucket: str, seconds: int) -> str:
+        """A link to one object that works for ``seconds`` (the review CLI)."""
+        url = f"{self._base}/object/sign/{bucket}/{name}"
+        r = self._http.post(url, json={"expiresIn": seconds})
+        r.raise_for_status()
+        return self._base + str(r.json()["signedURL"])
+
+    def remove_dog(self, dog_id: str) -> None:
+        """Every object of one dog, public and held."""
+        for bucket in (BUCKET, HELD_BUCKET):
+            self.remove(self.list_names(dog_id, bucket=bucket), bucket=bucket)
+
+    def move(self, name: str, *, src: str, dst: str) -> None:
+        """Copy then delete (a move across buckets), for holds and approvals."""
+        self.upload(name, self.download(name, bucket=src), bucket=dst)
+        self.remove([name], bucket=src)

@@ -49,6 +49,9 @@ services:
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
       HF_HUB_OFFLINE: "1"
+      # The explicit-photo filter (ADR-0051): berry stores every dog photo after
+      # it. Here, not models.env: Modal stores none. +86 MB measured.
+      ACTIVE_NSFW: nsfw-marqo-vit-tiny-384-v1
     ports:
       - "127.0.0.1:8095:8080" # cloudflared on the host is the only way in
     volumes:

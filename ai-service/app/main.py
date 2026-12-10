@@ -20,6 +20,7 @@ from app.admin.board import RecordingBoard
 from app.admin.dog_eraser import RecordingDogEraser
 from app.admin.notifier import RecordingNotifier
 from app.admin.photo_eraser import InMemoryPhotoEraser
+from app.admin.photo_store import InMemoryPhotoStore
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
 from app.api.dogs import router as dogs_router
@@ -27,11 +28,13 @@ from app.api.health import router as health_router
 from app.api.index import router as index_router
 from app.api.meets import router as meets_router
 from app.api.migrate import router as migrate_router
+from app.api.photos import router as photos_router
 from app.config import Settings, get_settings
 from app.deps import RateLimiter
 from app.errors import PipelineError, register_error_handlers
 from app.load_guard import LoadGuard
 from app.logging_config import setup_logging
+from app.pipeline.nsfw import StubNsfw
 from app.service import build_pipeline
 
 logger = logging.getLogger("pawid")
@@ -46,6 +49,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     if settings.backend == "supabase":
         _supabase_services(app, settings)
+    if getattr(app.state, "nsfw", None) is None:
+        from app.pipeline.nsfw import build_nsfw
+
+        app.state.nsfw = build_nsfw(settings.active_nsfw)  # None: uploads answer 503
     if getattr(app.state, "dog_eraser", None) is None:
         # After the pipeline: its FirebaseAdminStore initialises the Admin SDK.
         from app.admin.dog_eraser import FirestoreDogEraser
@@ -88,6 +95,10 @@ def _supabase_services(app: FastAPI, settings: Settings) -> None:
         app.state.photo_eraser = SupabasePhotoEraser(db, storage)
     if getattr(app.state, "board", None) is None:
         app.state.board = SupabaseBoard(db)
+    if getattr(app.state, "photo_store", None) is None:
+        from app.admin.supa.photos import SupabasePhotoStore
+
+        app.state.photo_store = SupabasePhotoStore(db, storage)
     if getattr(app.state, "claimer", None) is None:
         from app.admin.supa.claim import Claimer
 
@@ -159,6 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(dogs_router, prefix="/v1")
     app.include_router(meets_router, prefix="/v1")
     app.include_router(migrate_router, prefix="/v1")
+    app.include_router(photos_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.
@@ -168,6 +180,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.photo_eraser = InMemoryPhotoEraser()
         app.state.board = RecordingBoard()
         app.state.notifier = RecordingNotifier()
+        app.state.nsfw = StubNsfw()
+        app.state.photo_store = InMemoryPhotoStore()
     else:
         app.state.pipeline = None
 

@@ -72,6 +72,19 @@ class LowQuality(PipelineError):
         self.reason = reason
 
 
+class PhotoNotAllowed(PipelineError):
+    """The explicit-photo filter refused it (ADR-0051). The app shows its own copy."""
+
+    code, status = "PHOTO_NOT_ALLOWED", 422
+
+
+class UploadsUnavailable(PipelineError):
+    """Photo uploads are off: no filter loaded here, or the storage cap is reached
+    (``detail.reason``: ``no_filter`` | ``storage_cap``)."""
+
+    code, status = "UPLOADS_UNAVAILABLE", 503
+
+
 class RateLimited(PipelineError):
     code, status = "RATE_LIMITED", 429
 

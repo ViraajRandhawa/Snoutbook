@@ -18,6 +18,7 @@ from app.admin.supa.claim import Claimer
 from app.admin.supa.db import Db
 from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
 from app.admin.supa.push import SupabaseNotifier
+from app.admin.supa.storage import BUCKET, HELD_BUCKET
 from app.admin.supa.store import SupabaseAdminStore
 from app.api.schemas import Quality
 from app.errors import Conflict, NotFound
@@ -28,20 +29,40 @@ pytestmark = pytest.mark.skipif(not DSN, reason="SB_TEST_DSN not set")
 
 
 class FakeStorage:
+    """Both buckets; ``removed`` lists what left the public one."""
+
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.held: dict[str, bytes] = {}
         self.removed: list[str] = []
+        self.removed_held: list[str] = []
 
-    def download(self, name: str) -> bytes:
-        if name not in self.objects:
+    def _b(self, bucket: str) -> dict[str, bytes]:
+        return self.objects if bucket == BUCKET else self.held
+
+    def download(self, name: str, *, bucket: str = BUCKET) -> bytes:
+        if name not in self._b(bucket):
             raise NotFound(name)
-        return self.objects[name]
+        return self._b(bucket)[name]
 
-    def list_names(self, prefix: str) -> list[str]:
-        return [n for n in self.objects if n.startswith(prefix + "/")]
+    def upload(self, name: str, data: bytes, *, bucket: str = BUCKET, max_age: int = 3600) -> None:
+        self._b(bucket)[name] = data
 
-    def remove(self, names: list[str]) -> None:
-        self.removed += names
+    def list_names(self, prefix: str, *, bucket: str = BUCKET) -> list[str]:
+        return [n for n in self._b(bucket) if n.startswith(prefix + "/")]
+
+    def remove(self, names: list[str], *, bucket: str = BUCKET) -> None:
+        (self.removed if bucket == BUCKET else self.removed_held).extend(names)
+        for n in names:
+            self._b(bucket).pop(n, None)
+
+    def remove_dog(self, dog_id: str) -> None:
+        for bucket in (BUCKET, HELD_BUCKET):
+            self.remove(self.list_names(dog_id, bucket=bucket), bucket=bucket)
+
+    def move(self, name: str, *, src: str, dst: str) -> None:
+        self.upload(name, self.download(name, bucket=src), bucket=dst)
+        self.remove([name], bucket=src)
 
 
 class RecordingSender:
@@ -335,9 +356,15 @@ def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:
         " ('dog-photos', %s, now() - interval '2 days'), ('dog-photos', %s, now())",
         (f"{dog}/old.jpg", f"{dog}/new.jpg"),
     )
+    db.one(
+        "insert into storage.objects (bucket_id, name, created_at) values"
+        " ('dog-photos-held', %s, now() - interval '2 days')",
+        (f"{dog}/oldheld.jpg",),
+    )
     storage = FakeStorage()
     drafts(db, storage, live=True)
     assert f"{dog}/old.jpg" in storage.removed and f"{dog}/new.jpg" not in storage.removed
+    assert f"{dog}/oldheld.jpg" in storage.removed_held
 
 
 def test_claim_moves_a_guest_and_refuses_a_signed_in_account(db: Db, ids: dict[str, str]) -> None:
@@ -377,3 +404,109 @@ def test_embeddings_read_exactly_under_hosted_float_output(db: Db, ids: dict[str
     )
     got = [v for p, _, v in store.iter_active_embeddings("m-f32") if p == ids["photo"]]
     assert [[f32(x) for x in v] for v in got] == [vec]  # the index keeps float32
+
+
+def _jpeg(colour: tuple[int, int, int]) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (32, 32), colour).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def test_photo_store_put_and_check(db: Db, ids: dict[str, str]) -> None:
+    """ADR-0051: the service writes the check and the object; a held photo's
+    object goes to the private bucket; a refused one is recorded, never stored."""
+    from app.admin.supa.photos import SupabasePhotoStore
+
+    storage = FakeStorage()
+    store = SupabasePhotoStore(db, storage)  # type: ignore[arg-type]
+    dog, owner = ids["dog"], ids["owner"]
+    new = f"{ids['photo']}x"
+    assert store.upload_check(owner, dog, new) is None
+    assert store.upload_check(ids["other"], dog, new) == "not-your-dog"
+    assert store.upload_check(owner, dog, ids["photo"]) == "exists"
+    store.put(owner, dog, new, b"j", verdict="held", score=0.5, model_id="nsfw-stub")
+    assert storage.held == {f"{dog}/{new}.jpg": b"j"} and not storage.objects
+    store.put(owner, dog, new, b"k", verdict="ok", score=0.01, model_id="nsfw-stub")
+    assert storage.objects == {f"{dog}/{new}.jpg": b"k"} and not storage.held
+    assert db.one("select verdict from photo_checks where photo_id = %s", (new,)) == "ok"
+    store.put(owner, dog, new, b"r", verdict="rejected", score=0.97, model_id="nsfw-stub")
+    assert db.one("select verdict from photo_checks where photo_id = %s", (new,)) == "rejected"
+    store.vouch_images(owner, [("ab" * 32, 0.01)])
+    assert db.one("select score from image_checks where sha256 = %s", ("ab" * 32,)) == 0.01
+
+
+def test_held_photo_leaves_the_index_and_review_brings_it_back(db: Db, ids: dict[str, str]) -> None:
+    from app.admin.supa import photo_review as pr
+
+    storage = FakeStorage()
+    store = _store(db, storage)
+    dog, key = ids["dog"], ids["photo"]
+    other = f"{key}b"
+    db.one(
+        "insert into dog_photos (id, dog_id, type, storage_path, created_at)"
+        " values (%s, %s, 'body', %s, now() + interval '1 second')",
+        (other, dog, f"{dog}/{other}.jpg"),
+    )
+    for p in (key, other):
+        storage.objects[f"{dog}/{p}.jpg"] = b"jpeg"
+        store.write_photo_embedding(
+            dog, p, embedding=[0.5] * 4, embedding_model_id="m-h", quality=Q
+        )
+    assert pr.hold(db, storage, other)
+    assert [p for p, _, _ in store.iter_active_embeddings("m-h")] == [key]
+    assert [p for d, p, _ in store.iter_indexable_photos() if d == dog] == [key]
+    assert storage.held == {f"{dog}/{other}.jpg": b"jpeg"}  # swept out of public
+    assert store.fetch_image(f"dogs/{dog}/photos/{other}.jpg") == b"jpeg"
+    held = pr.list_holds(db)
+    assert [(r[0], r[3]) for r in held if r[1] == dog] == [(other, "admin")]
+    assert pr.pending(db) >= 1 and pr.pending(db) == 0
+    assert pr.approve(db, storage, other)
+    assert f"{dog}/{other}.jpg" in storage.objects and not storage.held
+    assert sorted(p for p, d, _ in store.iter_active_embeddings("m-h") if d == dog) == [key, other]
+    assert not pr.approve(db, storage, other)  # not held any more
+    pr.remove(db, storage, other)
+    assert db.one("select count(*) from dog_photos where id = %s", (other,)) == 0
+    assert f"{dog}/{other}.jpg" in storage.removed
+
+
+def test_scan_holds_only_what_it_flags(db: Db, ids: dict[str, str]) -> None:
+    """The backfill: read-only without --apply; with it a flagged photo is held,
+    and a flagged hero holds the key photo (which hides hero and thumbnail)."""
+    import base64
+
+    from app.admin.supa import photo_review as pr
+    from app.pipeline.nsfw import StubNsfw
+
+    storage = FakeStorage()
+    dog, key = ids["dog"], ids["photo"]
+    bad = f"{key}r"
+    db.one(
+        "insert into dog_photos (id, dog_id, type, storage_path) values (%s, %s, 'body', %s)",
+        (bad, dog, f"{dog}/{bad}.jpg"),
+    )
+    storage.objects[f"{dog}/{key}.jpg"] = _jpeg((20, 120, 40))
+    storage.objects[f"{dog}/{bad}.jpg"] = _jpeg((230, 20, 20))
+    db.one("set session_replication_role = replica")  # an old hero, written before the check
+    try:
+        db.one(
+            "update dogs set primary_photo_id = %s, photo_base64 = %s where id = %s",
+            (key, base64.b64encode(_jpeg((230, 220, 20))).decode(), dog),
+        )
+    finally:
+        db.one("set session_replication_role = origin")
+    lines: list[str] = []
+    kw = {"hold_at": 0.25, "reject_at": 0.85, "out": lines.append}
+    counts = pr.scan(db, storage, StubNsfw(), apply=False, **kw)
+    assert counts["flagged"] >= 2 and counts["held"] == 0
+    assert not db.one("select count(*) from photo_holds where dog_id = %s", (dog,))
+    pr.scan(db, storage, StubNsfw(), apply=True, **kw)
+    held = {r[0] for r in db.all("select photo_id from photo_holds where dog_id = %s", (dog,))}
+    assert held == {key, bad}
+    assert db.one("select photo_base64 is null from dogs where id = %s", (dog,))
+    assert f"{dog}/{bad}.jpg" in storage.held and f"{dog}/{bad}.jpg" not in storage.objects
+    # nothing deleted
+    assert db.one("select count(*) from dog_photos where dog_id = %s", (dog,)) == 2
