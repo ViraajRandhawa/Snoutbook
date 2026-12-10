@@ -164,7 +164,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                               .read(authControllerProvider.notifier)
                               .signInWithApple(),
                       icon: Icon(PhosphorIcons.appleLogo(), size: 22),
-                      child: const Text('Sign in with Apple'),
                       // Apple's own look, not the pencil edge (R9-10).
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.black,
@@ -178,6 +177,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                         side: BorderSide.none,
                       ),
+                      child: const Text('Sign in with Apple'),
                     ),
                     const SizedBox(height: AppSpace.s),
                   ],
@@ -193,7 +193,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     icon: const Text('G',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w700)),
-                    child: const Text('Continue with Google'),
                     // Google's plain outline, not the pencil edge (R9-10).
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
@@ -202,6 +201,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                       side: BorderSide(color: context.snout.rule, width: 1.5),
                     ),
+                    child: const Text('Continue with Google'),
                   ),
                   if (pending == SignInMethod.google)
                     TextButton(
