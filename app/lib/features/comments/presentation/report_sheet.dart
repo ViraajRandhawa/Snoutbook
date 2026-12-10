@@ -6,6 +6,7 @@ import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../../core/widgets/busy.dart';
 
 /// Asks why, sends the report with [send], then says whether it was sent.
 /// Used for both comments and dog profiles.
@@ -49,7 +50,7 @@ Future<void> reportWithReason(
     ),
   );
   if (reason == null || !context.mounted) return;
-  final ok = await send(reason);
+  final ok = await whileBusy(context, () => send(reason));
   if (!context.mounted) return;
   // Never confirm a report that did not land: someone told it worked stops
   // trying.

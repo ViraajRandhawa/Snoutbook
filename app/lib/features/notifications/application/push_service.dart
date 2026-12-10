@@ -186,10 +186,24 @@ class PushService {
     }
   }
 
-  /// Before signing out, while the account may still write its token doc.
-  /// Gives up after a few seconds, so being offline can't hold up sign-out.
-  Future<void> signOut(String uid) =>
-      _clear(uid: uid).timeout(_patience, onTimeout: () {});
+  /// Before the session goes. Quick on Supabase (nothing waits for the
+  /// network); returns the server's part, to run once signed out. The choices
+  /// stay, for the next sign-in on this phone.
+  Future<Future<void> Function()> signOut(String uid) async {
+    Future<void> nothing() async {}
+    final repo = _repo;
+    if (repo == null) return nothing;
+    final p = await SharedPreferences.getInstance();
+    final topics = p.getStringList(_topicsKey) ?? const <String>[];
+    final token = p.getString(_tokenKey);
+    if (topics.isEmpty && token == null) return nothing;
+    await p.remove(_savedKey(uid));
+    await p.remove(_topicsKey);
+    await p.remove(_tokenKey);
+    return repo
+        .detach(uid, token, topics)
+        .timeout(_patience, onTimeout: () => nothing);
+  }
 
   /// After the account's data is gone (its token doc with it).
   Future<void> forget() => _clear();

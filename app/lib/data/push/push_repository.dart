@@ -45,6 +45,12 @@ abstract class PushRepository {
   /// Takes [token] off `pushTokens/{uid}`.
   Future<void> removeToken(String uid, String token);
 
+  /// Takes this phone off [uid] at sign-out. What must happen before the
+  /// session goes is done here; the returned work (the server's part) can run
+  /// after it, and doesn't need the session.
+  Future<Future<void> Function()> detach(
+      String uid, String? token, List<String> topics);
+
   /// The `data` of a notification the person tapped: first the one that
   /// opened the app, then any tapped while it was running.
   Stream<Map<String, Object?>> taps();
@@ -179,6 +185,23 @@ class FirebasePushRepository implements PushRepository {
       FieldPath(<String>['tokens', token]): FieldValue.delete(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Firestore writes need the session, so it all happens now (this backend
+  /// is frozen read-only, ADR-0049).
+  @override
+  Future<Future<void> Function()> detach(
+      String uid, String? token, List<String> topics) async {
+    try {
+      for (final topic in topics) {
+        await unsubscribe(topic);
+      }
+      if (token != null) await removeToken(uid, token);
+      await deleteToken();
+    } on Object catch (e) {
+      debugPrint('push detach: $e');
+    }
+    return () async {};
   }
 
   @override

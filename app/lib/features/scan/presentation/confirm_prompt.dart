@@ -9,6 +9,7 @@ import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../../core/widgets/busy.dart';
 
 /// "Is this Fofo? Yes / No" under the top row of a scan (ADR-0036 §6). Asked
 /// once per scan. No answer here
@@ -52,6 +53,9 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
   bool _busy = false;
   bool _failed = false;
 
+  /// The answer being sent was "yes".
+  bool _sendingYes = false;
+
   Future<void> _answer(bool yes) async {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
@@ -60,6 +64,7 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
     if (!mounted) return;
     setState(() {
       _busy = true;
+      _sendingYes = yes;
       _failed = false;
     });
     try {
@@ -145,18 +150,20 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: AsyncButton.outlined(
+                busy: _busy && _sendingYes,
+                ownSpinner: false, // the first "yes" explains itself
                 onPressed: _busy ? null : () => _answer(true),
                 icon: Icon(PhosphorIcons.checkCircle(), size: 18),
-                label: const Text('Yes'),
+                child: const Text('Yes'),
               ),
             ),
             const SizedBox(width: AppSpace.s),
             Expanded(
-              child: OutlinedButton.icon(
+              child: AsyncButton.outlined(
                 onPressed: _busy ? null : () => _answer(false),
                 icon: Icon(PhosphorIcons.x(), size: 18),
-                label: const Text('No'),
+                child: const Text('No'),
               ),
             ),
           ],

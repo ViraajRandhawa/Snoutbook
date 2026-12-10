@@ -34,9 +34,11 @@ Future<void> main() async {
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,
       );
-      // Before the first screen, so nothing is read for the empty account
-      // first.
-      await claim.run();
+      // Signed in: before the first screen, so nothing is read for the empty
+      // account first. Signed out: the sign-in screen doesn't wait for it
+      // (its note appears when the answer does).
+      final first = claim.run();
+      if (sb.Supabase.instance.client.auth.currentSession != null) await first;
     }
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));

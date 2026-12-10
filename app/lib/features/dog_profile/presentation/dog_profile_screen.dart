@@ -47,12 +47,26 @@ import 'breed_knowledge_block.dart';
 import 'photo_pages.dart';
 import 'remove_dog.dart';
 import '../../../core/env/backend.dart';
+import '../../../core/widgets/busy.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
 /// re-renders what was actually persisted (F-006 AC4).
 final dogByIdProvider = FutureProvider.family<Dog?, String>(
   (ref, id) => ref.watch(dogRepositoryProvider).getDog(id),
 );
+
+/// The dog for its page: until the read answers, the copy the lists already
+/// hold, so the page opens at once. The read's answer wins, "gone" included.
+AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
+  final read = ref.watch(dogByIdProvider(id));
+  if (!read.isLoading || read.hasValue || !ref.exists(dogsProvider)) {
+    return read;
+  }
+  for (final dog in ref.read(dogsProvider).value ?? const <Dog>[]) {
+    if (dog.id == id) return AsyncData<Dog?>(dog);
+  }
+  return read;
+}
 
 /// "Registered by …" attribution. Null resolves to a fallback in the UI;
 /// signed-out readers can't read `users/` (rules) and simply get the fallback.
@@ -119,7 +133,7 @@ class _DogProfileScreenState extends ConsumerState<DogProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dog = ref.watch(dogByIdProvider(widget.dogId));
+    final dog = watchDogForPage(ref, widget.dogId);
     final name = dog.value?.name;
 
     return Scaffold(
@@ -178,7 +192,7 @@ class DogProfileBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dog = ref.watch(dogByIdProvider(dogId));
+    final dog = watchDogForPage(ref, dogId);
     // Every state scrolls, so a sheet can always be dragged.
     Widget scroll(Widget child) =>
         ListView(controller: scrollController, children: [child]);
@@ -512,9 +526,10 @@ class _GalleryState extends ConsumerState<_Gallery>
     // A failed upload says so, with the warning haptic (spec §4).
     final repo = ref.read(dogRepositoryProvider);
     try {
-      final held = await repo.addBodyPhotos(
-          widget.dog.id, picked.take(room).toList(),
-          uploadedBy: me.uid);
+      final held = await whileBusy(
+          context,
+          () => repo.addBodyPhotos(widget.dog.id, picked.take(room).toList(),
+              uploadedBy: me.uid));
       if (held > 0) {
         _say(held == 1
             ? 'One photo is waiting for a quick review before it shows.'
@@ -569,7 +584,7 @@ class _GalleryState extends ConsumerState<_Gallery>
     if (ok != true || !mounted) return;
 
     final repo = ref.read(dogRepositoryProvider);
-    try {
+    Future<void> removeIt() async {
       final next = nextKey;
       if (next != null) {
         final bytes = base64Decode(next.inlineData!);
@@ -579,6 +594,10 @@ class _GalleryState extends ConsumerState<_Gallery>
             photoId: next.id, photo: bytes, frame: frame);
       }
       await repo.deletePhoto(dog.id, doc.id);
+    }
+
+    try {
+      await whileBusy(context, removeIt);
     } on PhotoKeptException catch (e) {
       Haptics.warning();
       _say(e.reason == PhotoKeptReason.keyPhoto
@@ -647,7 +666,7 @@ class _GalleryState extends ConsumerState<_Gallery>
 
   Future<bool> _save(Future<void> Function() write) async {
     try {
-      await write();
+      await whileBusy(context, write);
       ref.invalidate(dogByIdProvider(widget.dog.id));
       ref.invalidate(dogPhotosProvider(widget.dog.id));
       return true;
@@ -1234,9 +1253,10 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
                 child: Text('Edit ${widget.dog.name}',
                     style: theme.textTheme.titleLarge),
               ),
-              FilledButton(
-                onPressed: _saving || !_valid ? null : _save,
-                child: Text(_saving ? 'Saving…' : 'Save'),
+              AsyncButton.filled(
+                busy: _saving,
+                onPressed: !_valid ? null : _save,
+                child: const Text('Save'),
               ),
             ],
           ),
