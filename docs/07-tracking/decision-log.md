@@ -8,7 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
-| 2026-12-10 | **A dog's photos are edited in the Edit sheet, not on the dog page** (sb28, Vortex): add, remove, frame and choose the key photo; changes save at once; no reordering (no position column) | [devlog](devlog/2026-12-10-006-photos-in-edit.md) |
+| 2026-12-10 | **A dog's photos are edited in the Edit sheet, not on the dog page** (sb28, Vortex): add, remove, frame and choose the key photo; changes save at once; no reordering (no position column) | [devlog](devlog/2026-12-10-007-photos-in-edit.md) |
 | 2026-12-10 | **Only berry writes dog photos, through an explicit-photo filter; photos can be reported and held** (sb29, Vortex via General): Marqo nsfw-384 on the Pi refuses ≥ 0.85 and holds ≥ 0.25 for review; inline heroes and thumbnails need a check first; 3 reporters or one trusted reviewer hold a photo; Vortex reviews with `photo_review`; the migration's part 2 goes with the build | [ADR-0052](../02-architecture/decisions/ADR-0052-photo-safety.md) |
 | 2026-12-10 | **Signed-out people can look, not touch** (sb28, Vortex via General): read-only browsing, a sign-up sheet on writes, scanning needs an account | [ADR-0051](../02-architecture/decisions/ADR-0051-signed-out-read-only.md) |
 | 2026-12-10 | **Nothing waits on screen for work it needn't** (sb28, Vortex via General): sign-out finishes behind the sign-in screen, the profile row is not awaited, every waiting action uses `core/widgets/busy.dart` | [devlog](devlog/2026-12-10-004-feels-fast.md) |
