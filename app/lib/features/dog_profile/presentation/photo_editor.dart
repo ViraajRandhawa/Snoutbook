@@ -15,6 +15,7 @@ import '../../../core/images/key_frame.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
+import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/ai_client/ai_client.dart'
@@ -51,6 +52,30 @@ String? photoCheckTag(DogVerdict verdict) => switch (verdict) {
 
 enum _PhotoAction { makeKey, frame, remove }
 
+/// Where a photo being added is (sb31): it shows as its own tile from the
+/// moment it is picked, so a tap is never followed by a silent gap.
+enum _UploadState { checking, waiting, sending, failed, done }
+
+class _Upload {
+  _Upload(this.bytes, this.n);
+
+  final Uint8List bytes;
+
+  /// Its number in this sheet, for its key.
+  final int n;
+  _UploadState state = _UploadState.checking;
+
+  /// False when trying again can't help (too large, refused by the filter).
+  bool canRetry = true;
+
+  /// The photo list it was saved against: the tile gives way to the real one
+  /// when the next list comes.
+  Object? doneWith;
+
+  bool get busy =>
+      state != _UploadState.failed && state != _UploadState.done;
+}
+
 /// The photos part of the owner's Edit sheet: add, remove, frame and choose
 /// the key photo. Each change saves at once, apart from the sheet's Save.
 /// Messages show here, because a snack bar would sit behind the sheet.
@@ -72,6 +97,32 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
 
   String? _notice;
 
+  /// Photos being added, in the order picked (sb31).
+  final _uploads = <_Upload>[];
+  var _uploadCount = 0;
+  bool _sending = false;
+
+  /// Photos being removed (dimmed, with a spinner), and removed ones the
+  /// photo list hasn't caught up with yet.
+  final _removing = <String>{};
+  final _gone = <String>{};
+
+  /// The key photo just chosen, until the dog's own record says so.
+  String? _keyId;
+
+  /// The photo list as last built.
+  Object? _listSeen;
+
+  /// setState, or just the change once the sheet has closed (an upload
+  /// carries on without it).
+  void _set(VoidCallback change) {
+    if (mounted) {
+      setState(change);
+    } else {
+      change();
+    }
+  }
+
   void _say(String? text) {
     if (mounted) setState(() => _notice = text);
   }
@@ -89,12 +140,13 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
   /// Camera or library, up to [kMaxDogPhotos] in all, with the wizard's check
   /// (Apple Vision: a dog, big and sharp enough). A photo it flags is asked
   /// about, not refused, as in the wizard; the AI service's own gate decides
-  /// whether scans can use it.
+  /// whether scans can use it. Each photo shows as a tile at once, with its
+  /// own progress, and one that fails stays with Retry (sb31).
   Future<void> _add() async {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
     _say(null);
-    final room = kMaxDogPhotos - _shown.length;
+    final room = kMaxDogPhotos - _shown.length - _uploads.length;
     if (room <= 0) {
       _warn('A dog has at most $kMaxDogPhotos photos. Remove one first.');
       return;
@@ -115,43 +167,97 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     }
     if (picked.isEmpty || !mounted) return;
 
+    final batch = [
+      for (final bytes in picked.take(room)) _Upload(bytes, _uploadCount++),
+    ];
+    setState(() => _uploads.addAll(batch));
+
     final vision = ref.read(dogVisionProvider);
     final tags = [
-      for (final bytes in picked)
-        ?photoCheckTag((await vision.check(bytes)).verdict),
+      for (final u in batch) ?photoCheckTag((await vision.check(u.bytes)).verdict),
     ];
     if (!mounted) return;
     if (tags.isNotEmpty) {
       final go = await showDialog<bool>(
         context: context,
         builder: (context) =>
-            AddFlaggedPhotoDialog(tags: tags, count: picked.length),
+            AddFlaggedPhotoDialog(tags: tags, count: batch.length),
       );
-      if (go != true || !mounted) return;
-    }
-    final repo = ref.read(dogRepositoryProvider);
-    try {
-      final held = await whileBusy(
-          context,
-          () => repo.addBodyPhotos(_dog.id, picked.take(room).toList(),
-              uploadedBy: me.uid));
-      if (held > 0) {
-        _say(held == 1
-            ? 'One photo is waiting for a quick review before it shows.'
-            : '$held photos are waiting for a quick review before they show.');
+      if (!mounted) return;
+      if (go != true) {
+        setState(() => _uploads.removeWhere(batch.contains));
+        return;
       }
-    } on PhotoTooLargeException {
-      _warn('That photo is too large. Try another one.');
-      return;
-    } on PhotoNotAllowedException catch (e) {
-      _warn(e.message);
-      if (mounted) _reload(); // any before it saved
-      return;
-    } catch (_) {
-      _warn("That didn't save. Try again.");
-      return;
     }
-    if (mounted) _reload();
+    setState(() {
+      for (final u in batch) {
+        u.state = _UploadState.waiting;
+      }
+    });
+    await _send(me.uid);
+  }
+
+  /// Sends the waiting photos one at a time. Keeps going if the sheet is
+  /// closed: the photos still save.
+  Future<void> _send(String uid) async {
+    if (_sending) return;
+    _sending = true;
+    final repo = ref.read(dogRepositoryProvider);
+    final dogId = _dog.id;
+    var held = 0;
+    try {
+      while (true) {
+        final next =
+            _uploads.where((u) => u.state == _UploadState.waiting).firstOrNull;
+        if (next == null) break;
+        _set(() => next.state = _UploadState.sending);
+        try {
+          held += await repo.addBodyPhotos(dogId, [next.bytes],
+              uploadedBy: uid);
+          _set(() {
+            next.state = _UploadState.done;
+            next.doneWith = _listSeen;
+          });
+          if (mounted) _reload();
+        } on PhotoTooLargeException {
+          _failed(next, 'That photo is too large. Try another one.',
+              retry: false);
+        } on PhotoNotAllowedException catch (e) {
+          _failed(next, e.message, retry: false);
+        } catch (_) {
+          _failed(next, "That photo didn't upload. Tap it to try again.");
+        }
+      }
+    } finally {
+      _sending = false;
+    }
+    if (held > 0) {
+      _say(held == 1
+          ? 'One photo is waiting for a quick review before it shows.'
+          : '$held photos are waiting for a quick review before they show.');
+    }
+  }
+
+  void _failed(_Upload u, String why, {bool retry = true}) {
+    if (mounted) Haptics.warning();
+    _set(() {
+      u.state = _UploadState.failed;
+      u.canRetry = retry;
+    });
+    _say(why);
+  }
+
+  void _retry(_Upload u) {
+    final me = ref.read(currentUserProvider);
+    if (me == null) return;
+    _say(null);
+    setState(() => u.state = _UploadState.waiting);
+    _send(me.uid);
+  }
+
+  void _discard(_Upload u) {
+    _say(null);
+    setState(() => _uploads.remove(u));
   }
 
   /// Asks first, then the AI service deletes the photo, its Storage object and
@@ -162,14 +268,14 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     final tooFew = '${_dog.name} needs at least $kMinDogPhotos photos. '
         'Add one before you remove one.';
     const keyFirst = 'Make another photo the key photo first.';
-    if (_shown.length <= kMinDogPhotos) {
+    if (_shown.length - _removing.length <= kMinDogPhotos) {
       _warn(tooFew);
       return;
     }
     DogPhotoDoc? nextKey;
     if (isKey) {
       for (final other in _shown) {
-        if (other.id != doc.id) {
+        if (other.id != doc.id && !_removing.contains(other.id)) {
           nextKey = other;
           break;
         }
@@ -181,23 +287,33 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     );
     if (ok != true || !mounted) return;
 
+    // The tile dims with a spinner until the server answers (sb31); a
+    // failure puts it back as it was, with why.
     final repo = ref.read(dogRepositoryProvider);
+    final dogId = _dog.id;
     final next = nextKey;
+    _say(null);
+    setState(() => _removing.add(doc.id));
     try {
-      await whileBusy(context, () async {
-        if (next != null) await _setKey(next);
-        await repo.deletePhoto(_dog.id, doc.id);
-      });
+      if (next != null) await _setKey(next);
+      await repo.deletePhoto(dogId, doc.id);
     } on PhotoKeptException catch (e) {
+      _set(() => _removing.remove(doc.id));
       _warn(e.reason == PhotoKeptReason.keyPhoto ? keyFirst : tooFew);
       return;
     } on PhotoNotAllowedException catch (e) {
+      _set(() => _removing.remove(doc.id));
       _warn(e.message);
       return;
     } catch (_) {
+      _set(() => _removing.remove(doc.id));
       _warn("That didn't save. Try again.");
       return;
     }
+    _set(() {
+      _removing.remove(doc.id);
+      _gone.add(doc.id);
+    });
     if (!mounted) return;
     _reload();
     _say('Photo removed.');
@@ -227,6 +343,8 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     if (frame == null) throw StateError('No frame for photo ${doc.id}');
     await repo.setKeyPhoto(_dog.id,
         photoId: doc.id, photo: bytes, frame: frame);
+    // The KEY mark moves now, not when the dog's record next arrives.
+    _set(() => _keyId = doc.id);
   }
 
   /// Runs a key-photo or framing write, saying so if it fails.
@@ -293,15 +411,24 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     final theme = Theme.of(context);
     final t = context.snout;
     _dog = watchDogForPage(ref, widget.dog.id).value ?? widget.dog;
+    if (_keyId == _dog.primaryPhotoId) _keyId = null;
+    final listed = ref.watch(dogPhotosProvider(widget.dog.id)).value;
+    if (!identical(listed, _listSeen)) {
+      // A new list: added photos are in it now (or held for review), and
+      // removed ones gone from it.
+      _listSeen = listed;
+      _uploads.removeWhere((u) =>
+          u.state == _UploadState.done && !identical(u.doneWith, listed));
+      _gone.retainWhere((id) => listed?.any((d) => d.id == id) ?? false);
+    }
     final photos = [
-      for (final doc
-          in ref.watch(dogPhotosProvider(widget.dog.id)).value ??
-              const <DogPhotoDoc>[])
+      for (final doc in listed ?? const <DogPhotoDoc>[])
         // Nose photos stored before 2026-11-13 stay out of the gallery.
-        if (doc.type != 'nose') doc,
+        if (doc.type != 'nose' && !_gone.contains(doc.id)) doc,
     ];
     // The key photo leads. Dogs from before key photos: the first one.
-    final keyAt = photos.indexWhere((d) => d.id == _dog.primaryPhotoId);
+    final keyId = _keyId ?? _dog.primaryPhotoId;
+    final keyAt = photos.indexWhere((d) => d.id == keyId);
     if (keyAt > 0) photos.insert(0, photos.removeAt(keyAt));
     _shown = List.unmodifiable(photos);
     final notice = _notice;
@@ -318,19 +445,32 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            // Before the list arrives: a placeholder in each slot, never a
+            // blank sheet (sb31).
+            if (listed == null)
+              for (var i = 0; i < kMinDogPhotos; i++)
+                _PhotoSlot(key: Key('edit-photo-loading-$i')),
             for (var i = 0; i < photos.length; i++)
               _PhotoTile(
                 key: Key('edit-photo-${photos[i].id}'),
                 doc: photos[i],
                 isKey: i == 0,
+                busy: _removing.contains(photos[i].id),
                 onTap: () => _actions(photos[i], isKey: i == 0),
+              ),
+            for (final u in _uploads)
+              _UploadTile(
+                key: Key('upload-${u.n}'),
+                upload: u,
+                onRetry: () => _retry(u),
+                onDiscard: () => _discard(u),
               ),
             Semantics(
               button: true,
               label: 'Add photo',
               child: InkWell(
                 key: const Key('add-photo'),
-                onTap: _add,
+                onTap: listed == null ? null : _add,
                 child: Container(
                   width: _PhotoTile.size,
                   height: _PhotoTile.size,
@@ -366,13 +506,17 @@ class _PhotoTile extends StatefulWidget {
       {super.key,
       required this.doc,
       required this.isKey,
-      required this.onTap});
+      required this.onTap,
+      this.busy = false});
 
   static const size = 76.0;
 
   final DogPhotoDoc doc;
   final bool isKey;
   final VoidCallback onTap;
+
+  /// Being removed: dimmed, with a spinner, and taps wait.
+  final bool busy;
 
   @override
   State<_PhotoTile> createState() => _PhotoTileState();
@@ -401,7 +545,7 @@ class _PhotoTileState extends State<_PhotoTile> {
       button: true,
       label: widget.isKey ? 'Key photo' : 'Photo',
       child: InkWell(
-        onTap: widget.onTap,
+        onTap: widget.busy ? null : widget.onTap,
         child: SizedBox(
           width: _PhotoTile.size,
           height: _PhotoTile.size,
@@ -410,15 +554,21 @@ class _PhotoTileState extends State<_PhotoTile> {
             child: Stack(
               fit: StackFit.expand,
               children: [
+                // Under the photo until it paints: never a blank slot.
+                ColoredBox(color: t.skeleton),
                 if (bytes != null)
                   Image.memory(bytes,
                       fit: BoxFit.cover,
                       cacheWidth: decode,
+                      gaplessPlayback: true,
                       errorBuilder: (_, _, _) => broken)
                 else if (url != null)
+                  // The profile gallery's own size, so the photo it already
+                  // loaded is reused, not fetched again (sb31).
                   Image.network(url,
                       fit: BoxFit.cover,
-                      cacheWidth: decode,
+                      cacheWidth: decodeWidth(context),
+                      gaplessPlayback: true,
                       errorBuilder: (_, _, _) => broken)
                 else
                   broken,
@@ -435,8 +585,132 @@ class _PhotoTileState extends State<_PhotoTile> {
                       ),
                     ),
                   ),
+                if (widget.busy) const _Working(),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A photo's slot while the list loads.
+class _PhotoSlot extends StatelessWidget {
+  const _PhotoSlot({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Loading photo',
+        child: Container(
+          width: _PhotoTile.size,
+          height: _PhotoTile.size,
+          decoration: BoxDecoration(
+            color: context.snout.skeleton,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      );
+}
+
+/// Dims a tile with a spinner while its change is on its way.
+class _Working extends StatelessWidget {
+  const _Working();
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+        color: Colors.black45,
+        child: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
+                strokeWidth: 2.5, color: Colors.white),
+          ),
+        ),
+      );
+}
+
+/// A photo being added (sb31): the picked image at once, under a spinner
+/// while it checks and uploads; on failure, why, with Retry (or Remove when
+/// trying again can't help) and an x to drop it.
+class _UploadTile extends StatelessWidget {
+  const _UploadTile(
+      {super.key,
+      required this.upload,
+      required this.onRetry,
+      required this.onDiscard});
+
+  final _Upload upload;
+  final VoidCallback onRetry;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = context.snout;
+    final u = upload;
+    final failed = u.state == _UploadState.failed;
+    final white = theme.textTheme.labelSmall?.copyWith(color: Colors.white);
+    return Semantics(
+      label: switch (u.state) {
+        _UploadState.failed =>
+          u.canRetry ? 'Photo did not upload. Retry' : 'Photo refused. Remove',
+        _UploadState.done => 'Photo',
+        _ => 'Uploading photo',
+      },
+      button: failed,
+      child: SizedBox(
+        width: _PhotoTile.size,
+        height: _PhotoTile.size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: t.skeleton),
+              Image.memory(u.bytes,
+                  fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true),
+              if (u.busy) const _Working(),
+              if (failed)
+                Material(
+                  color: Colors.black54,
+                  child: InkWell(
+                    key: Key('upload-${u.canRetry ? 'retry' : 'remove'}-${u.n}'),
+                    onTap: u.canRetry ? onRetry : onDiscard,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                            u.canRetry
+                                ? PhosphorIcons.arrowClockwise()
+                                : PhosphorIcons.warning(),
+                            color: Colors.white,
+                            size: 20),
+                        const SizedBox(height: 2),
+                        Text(u.canRetry ? 'Retry' : 'Remove', style: white),
+                      ],
+                    ),
+                  ),
+                ),
+              if (failed && u.canRetry)
+                Align(
+                  alignment: Alignment.topRight,
+                  child: Semantics(
+                    button: true,
+                    label: 'Drop this photo',
+                    child: InkWell(
+                      key: Key('upload-discard-${u.n}'),
+                      onTap: onDiscard,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(PhosphorIcons.x(),
+                            color: Colors.white, size: 14),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
