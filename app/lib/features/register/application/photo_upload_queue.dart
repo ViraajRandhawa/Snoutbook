@@ -60,10 +60,15 @@ class PhotoUploadQueue {
     this._store, {
     this.maxAttempts = 5,
     Duration Function(int failures)? backoff,
+    this.turnLimit = const Duration(seconds: 20),
   }) : _backoff = backoff ?? _defaultBackoff;
 
   final DraftPhotoStore? _store;
   final int maxAttempts;
+
+  /// How long one upload may hold the line before the next photo goes anyway
+  /// (a photo is ~1-2 s on berry; a stuck request must not stop the rest).
+  final Duration turnLimit;
   final Duration Function(int failures) _backoff;
 
   static const _pauses = [2, 4, 8, 16, 32];
@@ -81,6 +86,32 @@ class PhotoUploadQueue {
   /// Dog ids a Register has been tried for: maybe saved, so a leave checks
   /// before it deletes.
   final Set<String> _submitted = {};
+
+  /// Photos go to berry one at a time (sb33). berry checks one photo at a
+  /// time and turns a third request away while one runs and one waits
+  /// (LoadGuard's queue of one), so photos picked together would refuse each
+  /// other. Requests from elsewhere can still be turned away.
+  bool _sending = false;
+  final _line = Queue<Completer<void>>();
+
+  /// Null when nothing is being sent (the photo goes at once), else the wait.
+  Future<void>? _takeTurn() {
+    if (!_sending) {
+      _sending = true;
+      return null;
+    }
+    final turn = Completer<void>();
+    _line.add(turn);
+    return turn.future;
+  }
+
+  void _passTurn() {
+    if (_line.isEmpty) {
+      _sending = false;
+    } else {
+      _line.removeFirst().complete();
+    }
+  }
   final _changes = StreamController<void>.broadcast();
   bool _disposed = false;
 
@@ -121,12 +152,32 @@ class PhotoUploadQueue {
   Future<void> _attempt(_Upload u) async {
     if (u.gone || _disposed) return;
     u.retry = null;
-    if (u.attempts++ == 0) _sent.putIfAbsent(u.dogId, () => {}).add(u.photoId);
     u.status = PhotoUploadStatus.uploading;
     _notify();
+    final wait = _takeTurn();
+    if (wait != null) await wait;
+    // Removed or disposed while waiting: never sent, so nothing to delete.
+    if (u.gone || _disposed) {
+      _passTurn();
+      return;
+    }
+    if (u.attempts++ == 0) _sent.putIfAbsent(u.dogId, () => {}).add(u.photoId);
+    var passed = false;
+    void pass() {
+      if (passed) return;
+      passed = true;
+      _passTurn();
+    }
+
+    final limit = Timer(turnLimit, pass);
     try {
-      await _store!.uploadDraftPhoto(u.dogId, u.photoId, u.bytes,
-          uploadedBy: u.uploadedBy);
+      try {
+        await _store!.uploadDraftPhoto(u.dogId, u.photoId, u.bytes,
+            uploadedBy: u.uploadedBy);
+      } finally {
+        limit.cancel();
+        pass();
+      }
       if (u.gone) return;
       u.status = PhotoUploadStatus.done;
       u.settle();
@@ -272,6 +323,10 @@ class PhotoUploadQueue {
         u.retry?.cancel();
         u.settle();
       }
+    }
+    // Photos waiting their turn wake, see _disposed and stop.
+    while (_line.isNotEmpty) {
+      _line.removeFirst().complete();
     }
     _changes.close();
   }

@@ -40,6 +40,15 @@ class _Store implements DraftPhotoStore {
   }
 
   void ok([int i = -1]) => calls[i < 0 ? calls.length - 1 : i].reply.complete();
+
+  /// Answers the first [n] uploads yes, each once the queue has sent it (it
+  /// sends one at a time).
+  Future<void> okInTurn(int n) async {
+    for (var i = 0; i < n; i++) {
+      await _settle();
+      ok(i);
+    }
+  }
   void refuse([int i = -1]) => calls[i < 0 ? calls.length - 1 : i]
       .reply
       .completeError(StateError('permission-denied'));
@@ -88,11 +97,51 @@ void main() {
   });
 
   test('photos are known by identity: equal bytes picked twice are two photos',
-      () {
+      () async {
     queue
       ..start('dog', _photo(1), uploadedBy: 'me')
       ..start('dog', _photo(1), uploadedBy: 'me');
-    expect(store.calls, hasLength(2));
+    await store.okInTurn(2);
+    expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+  });
+
+  test('an upload that never answers lets the next photo go after turnLimit',
+      () async {
+    final q = PhotoUploadQueue(store,
+        backoff: (_) => Duration.zero,
+        turnLimit: const Duration(milliseconds: 1));
+    addTearDown(q.dispose);
+    q
+      ..start('dog', _photo(1), uploadedBy: 'me')
+      ..start('dog', _photo(2), uploadedBy: 'me');
+    await _settle();
+    expect(store.calls, hasLength(1));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await _settle();
+    expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+  });
+
+  test('photos go one at a time: the next is sent when the last is answered',
+      () async {
+    final a = _photo(1), b = _photo(2), c = _photo(3);
+    queue
+      ..start('dog', a, uploadedBy: 'me')
+      ..start('dog', b, uploadedBy: 'me')
+      ..start('dog', c, uploadedBy: 'me');
+    await _settle();
+    expect(store.calls, hasLength(1));
+    store.refuse(0); // an answer either way frees the line
+    await _settle();
+    expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+    queue.remove('dog', c); // removed while waiting: never sent
+    store.ok(1);
+    await _settle();
+    expect(store.calls.map((c) => c.photoId), ['p1', 'p2', 'p1']);
+    store.ok(2);
+    await _settle();
+    expect(store.deleted, isEmpty); // c was never sent
+    expect(queue.statusOf(a), PhotoUploadStatus.done);
+    expect(queue.statusOf(b), PhotoUploadStatus.done);
   });
 
   test('removing a photo on its way deletes it, and its reply changes nothing',
@@ -158,10 +207,7 @@ void main() {
       ..start('dog', a, uploadedBy: 'me')
       ..start('dog', b, uploadedBy: 'me')
       ..start('dog', c, uploadedBy: 'me');
-    store
-      ..ok(0)
-      ..ok(1)
-      ..ok(2);
+    await store.okInTurn(3);
     await _settle();
     queue.remove('dog', a);
     await _settle();
@@ -178,9 +224,7 @@ void main() {
     queue
       ..start('dog', a, uploadedBy: 'me')
       ..start('dog', b, uploadedBy: 'me');
-    store
-      ..ok(0)
-      ..ok(1);
+    await store.okInTurn(2);
     await _settle();
     queue.remove('dog', a);
     await _settle();
@@ -233,9 +277,7 @@ void main() {
     queue
       ..start('dog', a, uploadedBy: 'me')
       ..start('dog', b, uploadedBy: 'me');
-    store
-      ..ok(0)
-      ..ok(1);
+    await store.okInTurn(2);
     await _settle();
     final counts = <int>[];
     expect(await queue.settle('dog', [a, b], onUploaded: counts.add),
