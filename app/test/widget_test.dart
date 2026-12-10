@@ -508,20 +508,60 @@ void main() {
     expect(find.text('ADD DOG'), findsOneWidget);
   });
 
-  testWidgets('guest sign-in navigates from welcome to the scanner', (
-    tester,
-  ) async {
+  testWidgets('there is no way in without an account', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository()));
 
     await tester.scrollUntilVisible(
-      find.text('Continue without an account'),
+      find.text('Create account'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Continue without an account'));
+    expect(find.textContaining('without an account'), findsNothing);
+    expect(find.textContaining('guest'), findsNothing);
+  });
+
+  testWidgets('a new account is told to confirm its email, and can resend', (
+    tester,
+  ) async {
+    final auth = FakeAuthRepository()..confirmEmails = true;
+    await pumpApp(tester, _app(auth));
+
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Asha');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'asha@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'correct-horse',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
     await settle(tester);
 
-    expect(find.text('ADD DOG'), findsOneWidget);
+    // Back on sign-in, not signed in, the address filled in.
+    expect(find.byKey(const Key('confirm-email-note')), findsOneWidget);
+    expect(find.textContaining('asha@example.com'), findsWidgets);
+    expect(find.text('ADD DOG'), findsNothing);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller
+          .text,
+      'asha@example.com',
+    );
+
+    await tester.ensureVisible(find.text('Send it again'));
+    await tester.tap(find.text('Send it again'));
+    await settle(tester);
+    expect(auth.resentEmails, ['asha@example.com']);
+    expect(find.text('Sent. Check your email.'), findsOneWidget);
   });
 
   testWidgets('email sign-in works and ensures the users/{uid} profile', (
@@ -664,16 +704,10 @@ void main() {
     );
     await settle(tester);
 
-    await tester.scrollUntilVisible(
-      find.text('Continue without an account'),
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Continue without an account'));
+    await tester.tap(find.text('Continue with Google'));
     await settle(tester);
 
     expect(find.textContaining('isn’t available'), findsOneWidget);
-    expect(find.text('Try again as a guest'), findsOneWidget);
     // The spinner must be gone: a stuck user with no message never reports it.
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
@@ -839,7 +873,7 @@ class _FailingAuthRepository implements AuthRepository {
   Future<AppUser> signInWithApple() => throw AuthFailure(kind);
 
   @override
-  Future<AppUser> signInAsGuest() => throw AuthFailure(kind);
+  Future<void> resendConfirmation(String email) => throw AuthFailure(kind);
 
   @override
   Future<void> sendPasswordReset(String email) => throw AuthFailure(kind);

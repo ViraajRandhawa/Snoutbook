@@ -33,8 +33,8 @@ The claim works only before the new account is used. A guest who registered dogs
    - Migrations 0100–1100 are applied (0100–0900 on 2026-12-09, 1000 photo edit and 1100 push registration on 2026-12-10) and recorded in `supabase_migrations.schema_migrations`, as `supabase db push` would. All 120 pgTAP tests pass there against real pgTAP; every test rolls back.
    - Auth on 2026-12-09:
      - Site URL `https://snoutbook.in`, with the redirect `com.snoutbook.app://login-callback` allowed.
-     - Email sign-up is on, without confirmation.
-     - Anonymous sign-in is on.
+     - Email sign-up is on, without confirmation (see § Email confirmation).
+     - Anonymous sign-in is off since 2026-12-10 ([ADR-0050](../02-architecture/decisions/ADR-0050-no-guests-one-account.md)).
      - Apple is on, native only, with client id `com.snoutbook.app`. It needs no secret.
    - **Google is on (2026-12-10).** The Web OAuth client (Vortex) is the file `google-oauth`. Its redirect URI is `https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/callback`. `/auth/v1/authorize?provider=google` sends the user on to Google.
    - **Email goes through Resend** (custom SMTP, set 2026-12-09): `smtp.resend.com:465`, user `resend`, the `resend-key` file as the password, sender "Snoutbook" `<no-reply@snoutbook.in>`. The email rate limit is 30 an hour (it was 2 with the built-in mailer). A real password-reset email was sent to Vortex's address on 2026-12-09, and the test user was deleted afterwards.
@@ -176,3 +176,25 @@ Writes made on Supabase in the meantime are not copied back, so decide quickly.
 - Archive the final Firestore export on berry and delete the Firebase data.
 - Vortex detaches billing and deletes the GCP projects.
 - The next build drops `firebase_auth`, `POST /v1/migrate/claim` is removed, and the placeholders nobody claimed can be deleted (`raw_app_meta_data ? 'legacy_uid'` and `is_anonymous`).
+
+## Email confirmation and the account-link page
+
+[ADR-0050](../02-architecture/decisions/ADR-0050-no-guests-one-account.md). Run from the repo root. The token is read from its file and never printed.
+
+**A. After `site/` is deployed** (fixes password reset; safe with any build):
+
+```bash
+python3 -c 'import json; t=lambda n: open(f"supabase/templates/{n}.html").read(); print(json.dumps({"password_min_length": 8, "mailer_templates_confirmation_content": t("confirmation"), "mailer_templates_recovery_content": t("recovery")}))' |
+  curl -sf -o /dev/null -X PATCH https://api.supabase.com/v1/projects/lyjpasohztmhrnvsmomr/config/auth \
+    -H "Authorization: Bearer $(cat /srv/appdata/snoutbook-ai/supabase-pat)" -H "Content-Type: application/json" -d @- && echo ok
+```
+
+**B. Once the build that says "Check your email" is approved:**
+
+```bash
+curl -sf -o /dev/null -X PATCH https://api.supabase.com/v1/projects/lyjpasohztmhrnvsmomr/config/auth \
+  -H "Authorization: Bearer $(cat /srv/appdata/snoutbook-ai/supabase-pat)" -H "Content-Type: application/json" \
+  -d '{"mailer_autoconfirm": false}' && echo ok
+```
+
+Duplicate addresses (none on 2026-12-10), from `ai-service/`: `python -m app.admin.supa.merge --dsn-file <db url file>`.

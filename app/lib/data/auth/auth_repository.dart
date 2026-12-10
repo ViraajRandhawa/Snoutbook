@@ -42,16 +42,23 @@ enum AuthFailureKind {
   /// brings its dogs back, this way would start an empty account.
   useEarlierSignIn,
 
+  /// An email account whose address is not confirmed yet: the link is in
+  /// [AuthFailure.email]'s inbox. Not an error to show in red.
+  confirmEmail,
+
   unknown,
 }
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.kind, {this.providers = const []});
+  const AuthFailure(this.kind, {this.providers = const [], this.email});
 
   final AuthFailureKind kind;
 
   /// For [AuthFailureKind.useEarlierSignIn]: Firebase provider ids.
   final List<String> providers;
+
+  /// For [AuthFailureKind.confirmEmail]: where the link went.
+  final String? email;
 
   @override
   String toString() => 'AuthFailure($kind)';
@@ -89,9 +96,9 @@ abstract class AuthRepository {
   /// next to Google sign-in.
   Future<AppUser> signInWithApple();
 
-  /// Anonymous guest session — the beta's zero-friction path, kept alongside
-  /// F-002's named accounts so a stranger can still try Snoutbook in seconds.
-  Future<AppUser> signInAsGuest();
+  /// Sends the confirmation link again (after
+  /// [AuthFailureKind.confirmEmail]).
+  Future<void> resendConfirmation(String email);
 
   /// Fires Firebase's standard password-reset email. Completes normally even
   /// for unknown addresses where the backend says so (no account enumeration).
@@ -137,11 +144,29 @@ class FakeAuthRepository implements AuthRepository {
   Future<String?> idToken({bool forceRefresh = false}) async =>
       _user == null ? null : 'fake-id-token';
 
+  /// When true, new accounts must confirm their email before signing in, as
+  /// on Supabase with confirmation on.
+  bool confirmEmails = false;
+
+  /// Accounts waiting for that confirmation.
+  final Set<String> unconfirmed = {};
+
+  /// Emails [resendConfirmation] was called with, for assertions.
+  final List<String> resentEmails = [];
+
+  @override
+  Future<void> resendConfirmation(String email) async {
+    resentEmails.add(email);
+  }
+
   @override
   Future<AppUser> signInWithEmail(String email, String password) async {
     final account = accounts[email];
     if (account == null || account.$1 != password) {
       throw const AuthFailure(AuthFailureKind.invalidCredentials);
+    }
+    if (unconfirmed.contains(email)) {
+      throw AuthFailure(AuthFailureKind.confirmEmail, email: email);
     }
     return _user = AppUser(uid: 'uid-$email', displayName: account.$2);
   }
@@ -156,6 +181,10 @@ class FakeAuthRepository implements AuthRepository {
       throw const AuthFailure(AuthFailureKind.emailInUse);
     }
     accounts[email] = (password, displayName);
+    if (confirmEmails) {
+      unconfirmed.add(email);
+      throw AuthFailure(AuthFailureKind.confirmEmail, email: email);
+    }
     return _user = AppUser(uid: 'uid-$email', displayName: displayName);
   }
 
@@ -167,12 +196,6 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<AppUser> signInWithApple() async {
     return _user = const AppUser(uid: 'apple-uid', displayName: 'Apple User');
-  }
-
-  @override
-  Future<AppUser> signInAsGuest() async {
-    const uid = 'fake-uid';
-    return _user = const AppUser(uid: uid, displayName: '');
   }
 
   @override

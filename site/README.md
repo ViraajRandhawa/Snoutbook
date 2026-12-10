@@ -1,7 +1,9 @@
 # site/ — snoutbook.in
 
 The public website: home, `/privacy`, `/terms`, `/support`, `/delete-account`. Plain static HTML and CSS,
-no build step, no JavaScript, no third-party requests (fonts are self-hosted). Hosted on Vercel, project
+no build step, no third-party requests (fonts are self-hosted). One page has JavaScript: `/account-link`,
+where the sign-up and password-reset emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md));
+it talks only to Supabase Auth. Hosted on Vercel, project
 `snoutbook-site` (team `vortex-s-projects3`), with **Root Directory = `site`** and no framework.
 
 | File | What |
@@ -11,7 +13,7 @@ no build step, no JavaScript, no third-party requests (fonts are self-hosted). H
 | `fonts/` | IBM Plex Sans/Mono and Instrument Serif, subset to Latin with `pyftsubset … --flavor=woff2` from `app/assets/google_fonts/`. SIL OFL 1.1; the licences sit beside them. |
 | `img/` | Icons resized from the iOS app icon (`Icon-App-1024x1024@1x.png`); `og.png` is the 1200×630 share card. |
 | `img/shots/` | The app's screens on the home page, WebP. Real screenshots only (never mockups, never botcam); drawn illustrations stay in HTML/CSS. |
-| `vercel.json` | `cleanUrls` (so `/privacy` serves `privacy.html`), security headers (CSP allows only same-origin, no scripts), and 301s from the old `*.html` URLs. |
+| `vercel.json` | `cleanUrls` (so `/privacy` serves `privacy.html`), security headers (CSP allows only same-origin, no scripts, except `/account-link`), and 301s from the old `*.html` URLs. |
 
 **Screenshots.** For now only `mydogs.webp` (light) is real, from the CI simulator run of build 2462; the
 pack board is drawn in HTML/CSS (`.packboard`, like the map card) and the three steps have no picture. The
