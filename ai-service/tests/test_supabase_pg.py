@@ -376,4 +376,4 @@ def test_embeddings_read_exactly_under_hosted_float_output(db: Db, ids: dict[str
         ids["dog"], ids["photo"], embedding=vec, embedding_model_id="m-f32", quality=Q
     )
     got = [v for p, _, v in store.iter_active_embeddings("m-f32") if p == ids["photo"]]
-    assert got == [vec]
+    assert [[f32(x) for x in v] for v in got] == [vec]  # the index keeps float32
