@@ -2,7 +2,7 @@
 
 > **Purpose:** Records what somebody without an account can see and do.
 > **Class:** Permanent · **Status:** Accepted · **Amends:** [ADR-0050](ADR-0050-no-guests-one-account.md) (the sign-in wall; there is still no guest account)
-> **Up:** [ADR Index](README.md) · **Related:** `supabase/migrations/20261210000600_anon_read.sql` · `app/lib/features/auth/presentation/account_sheet.dart`
+> **Up:** [ADR Index](README.md) · **Related:** `supabase/migrations/20261210000400_anon_read.sql` · `app/lib/features/auth/presentation/account_sheet.dart`
 
 ## Context
 
