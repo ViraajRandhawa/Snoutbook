@@ -13,7 +13,7 @@ from app.admin.supa.db import read_secret
 from app.errors import NotFound
 
 BUCKET = "dog-photos"
-# Held photos (ADR-0051): private, read only by the service and its review CLI.
+# Held photos (ADR-0052): private, read only by the service and its review CLI.
 HELD_BUCKET = "dog-photos-held"
 
 
@@ -56,7 +56,7 @@ class Storage:
 
     def upload(self, name: str, data: bytes, *, bucket: str = BUCKET, max_age: int = 3600) -> None:
         """Put ``name`` (overwriting), already JPEG. A short CDN max-age: a photo
-        taken down must stop being served soon (ADR-0051)."""
+        taken down must stop being served soon (ADR-0052)."""
         r = self._http.post(
             f"{self._base}/object/{bucket}/{name}",
             content=data,

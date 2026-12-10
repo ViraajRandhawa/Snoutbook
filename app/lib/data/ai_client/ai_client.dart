@@ -46,7 +46,7 @@ class PhotoKeptException extends AiClientException {
   String toString() => 'PhotoKeptException(${reason.name})';
 }
 
-/// The explicit-photo filter refused a photo (ADR-0051, `PHOTO_NOT_ALLOWED`),
+/// The explicit-photo filter refused a photo (ADR-0052, `PHOTO_NOT_ALLOWED`),
 /// or a write named one the filter never passed (Postgres P0451 / P0452). The
 /// message is the app's own copy, shown as it is.
 class PhotoNotAllowedException extends AiClientException {
@@ -534,7 +534,7 @@ class AiClient {
     throw AiClientException('Delete failed (${response.statusCode})');
   }
 
-  /// Stores one dog photo (ADR-0051, api-spec.md
+  /// Stores one dog photo (ADR-0052, api-spec.md
   /// `PUT /v1/dogs/{dogId}/photos/{photoId}`): only berry writes dog photos,
   /// after its explicit-photo filter. Returns true when the photo was kept
   /// for a review before it shows. Throws [PhotoNotAllowedException] when the
@@ -572,7 +572,7 @@ class AiClient {
   }
 
   /// A hero or map thumbnail is written inline, so berry checks it first and
-  /// vouches for it (ADR-0051, `POST /v1/images/check`); the database refuses
+  /// vouches for it (ADR-0052, `POST /v1/images/check`); the database refuses
   /// an inline image nobody vouched for. Throws [PhotoNotAllowedException] or
   /// [AiClientException].
   Future<void> checkImages(List<String> base64Images) async {

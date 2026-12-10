@@ -73,7 +73,7 @@ class LowQuality(PipelineError):
 
 
 class PhotoNotAllowed(PipelineError):
-    """The explicit-photo filter refused it (ADR-0051). The app shows its own copy."""
+    """The explicit-photo filter refused it (ADR-0052). The app shows its own copy."""
 
     code, status = "PHOTO_NOT_ALLOWED", 422
 

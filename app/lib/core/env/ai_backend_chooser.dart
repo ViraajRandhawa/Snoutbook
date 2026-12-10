@@ -120,7 +120,7 @@ class AiFailoverClient extends http.BaseClient {
       (request.url.path.endsWith('/v1/meets') ||
           request.url.path.endsWith('/v1/meets/undo'));
 
-  /// Dog photo writes (ADR-0051): only berry has the explicit-photo filter
+  /// Dog photo writes (ADR-0052): only berry has the explicit-photo filter
   /// and stores photos, so these never go to Modal, which has no such route.
   /// They wait longer than the Pi's usual cap (an upload of up to 700 KB on a
   /// phone network, then the filter): there is nowhere else to send them.

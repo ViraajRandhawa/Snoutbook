@@ -417,7 +417,7 @@ def _jpeg(colour: tuple[int, int, int]) -> bytes:
 
 
 def test_photo_store_put_and_check(db: Db, ids: dict[str, str]) -> None:
-    """ADR-0051: the service writes the check and the object; a held photo's
+    """ADR-0052: the service writes the check and the object; a held photo's
     object goes to the private bucket; a refused one is recorded, never stored."""
     from app.admin.supa.photos import SupabasePhotoStore
 

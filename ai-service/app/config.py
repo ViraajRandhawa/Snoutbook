@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     active_detector: str = "none"
     active_embedder: str = "none"
     active_breed: str = "none"
-    # The explicit-photo filter (ADR-0051, app/pipeline/nsfw.py). Berry only: set
+    # The explicit-photo filter (ADR-0052, app/pipeline/nsfw.py). Berry only: set
     # in deploy/berry/compose.yaml, not models.env (Modal stores no photos).
     # "none" = photo uploads answer 503.
     active_nsfw: str = "none"

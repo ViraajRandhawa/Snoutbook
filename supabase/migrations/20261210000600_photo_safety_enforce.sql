@@ -1,4 +1,4 @@
--- Photo safety, part 2 of 2 (sb29, ADR-0051): the server is the only writer of dog
+-- Photo safety, part 2 of 2 (sb29, ADR-0052): the server is the only writer of dog
 -- photos. Goes live WITH the app build that uploads through the AI service: an older
 -- build can no longer add photos once this is applied.
 --

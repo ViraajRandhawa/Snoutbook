@@ -475,7 +475,7 @@ void _packBoardTests() {
     });
   });
 
-  group('photo safety (ADR-0051)', () {
+  group('photo safety (ADR-0052)', () {
     const refused =
         '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"Not allowed."}}';
 

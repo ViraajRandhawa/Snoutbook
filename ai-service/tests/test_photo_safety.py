@@ -1,4 +1,4 @@
-"""ADR-0051: the server stores every dog photo after the explicit-photo filter.
+"""ADR-0052: the server stores every dog photo after the explicit-photo filter.
 Stub mode: StubNsfw reads mostly red as explicit, mostly yellow as borderline."""
 
 from __future__ import annotations

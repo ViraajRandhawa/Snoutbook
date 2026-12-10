@@ -11,7 +11,7 @@ expired receipts and answers, the daily sweep). What is left needs the outside:
 - ``drafts``: photos uploaded but never attached to a registered dog, after
   24 h (ADR-0045), held ones too; filter vouchers for heroes older than 2 days.
 - ``holds``: bytes of photos held after upload (reports, a reviewer) leave the
-  public bucket (ADR-0051, ``photo_review sweep``). Always live: it hides, never
+  public bucket (ADR-0052, ``photo_review sweep``). Always live: it hides, never
   deletes.
 
 ``python -m app.admin.supa.upkeep alerts|purge|drafts|holds|all``. Deletes only with

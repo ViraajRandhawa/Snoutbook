@@ -803,7 +803,7 @@ class _GalleryState extends ConsumerState<_Gallery>
             ],
           ),
         ],
-        // Anyone else can report the photo on screen (ADR-0051): a few
+        // Anyone else can report the photo on screen (ADR-0052): a few
         // reports, or one from a trusted reviewer, hide it until reviewed.
         if (me != null && !isRegistrant && current != null)
           Align(

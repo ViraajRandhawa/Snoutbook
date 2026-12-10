@@ -225,7 +225,7 @@ abstract class DogRepository {
   /// Adds body photos from the profile's edit mode (F-006 / F-004, sb26):
   /// the same inline photo docs and AI indexing as registration. Throws
   /// [PhotoTooLargeException] before writing anything if one can't fit, and
-  /// [PhotoNotAllowedException] when the photo filter refuses one (ADR-0051;
+  /// [PhotoNotAllowedException] when the photo filter refuses one (ADR-0052;
   /// the ones before it are saved). Returns how many are kept for a review
   /// before they show.
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,

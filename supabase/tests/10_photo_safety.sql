@@ -1,4 +1,4 @@
--- Photo safety (20261210000300, ADR-0051): server-stored photos only, checked heroes and
+-- Photo safety (20261210000300, ADR-0052): server-stored photos only, checked heroes and
 -- thumbnails, held photos hidden, reports that hold a photo, and the release.
 begin;
 create extension if not exists pgtap with schema extensions;

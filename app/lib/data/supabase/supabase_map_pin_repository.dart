@@ -14,7 +14,7 @@ class SupabaseMapPinRepository implements MapPinRepository {
   SupabaseMapPinRepository(this._db, this._aiClient);
   final sb.SupabaseClient _db;
 
-  /// Vouches for a thumbnail before it is written (ADR-0051).
+  /// Vouches for a thumbnail before it is written (ADR-0052).
   final AiClient _aiClient;
 
   static MapPin? pin(Map<String, dynamic> r) => MapPin.fromMap(r['dog_id'] as String, camelKeys(r));

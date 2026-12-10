@@ -42,7 +42,7 @@ abstract class CommentsRepository {
   });
 
   /// Files a report on a dog profile itself, or with [photoId] on one of
-  /// its photos (ADR-0051: enough reports hide it until reviewed).
+  /// its photos (ADR-0052: enough reports hide it until reviewed).
   Future<void> reportDog({
     required Dog dog,
     required ReportReason reason,

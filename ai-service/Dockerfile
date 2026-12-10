@@ -38,7 +38,7 @@ COPY scripts ./scripts
 COPY models.env ./
 ENV TORCH_HOME=/opt/models/torch \
     HF_HOME=/opt/models/hf
-# The explicit-photo filter (ADR-0051) is berry's alone (ACTIVE_NSFW in
+# The explicit-photo filter (ADR-0052) is berry's alone (ACTIVE_NSFW in
 # deploy/berry/compose.yaml); its loader checks the pinned sha256.
 # The active detector IS both models (cascade), so both sets of weights are
 # required rather than merely prudent — and having both baked also makes a

@@ -1,4 +1,4 @@
-"""The explicit-photo filter (ADR-0051): one score per image, P(NSFW) in 0..1.
+"""The explicit-photo filter (ADR-0052): one score per image, P(NSFW) in 0..1.
 
 Every dog photo, and every hero or map thumbnail the app makes from one, goes
 through it before it is stored (``app/api/photos.py``). It sits beside the dog

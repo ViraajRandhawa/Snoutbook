@@ -1,4 +1,4 @@
-"""Review held and reported dog photos (ADR-0051). Vortex's tool, on berry:
+"""Review held and reported dog photos (ADR-0052). Vortex's tool, on berry:
 
     docker exec -it snoutbook-ai python -m app.admin.supa.photo_review <command>
 

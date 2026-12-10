@@ -171,7 +171,7 @@ void main() {
     });
   });
 
-  group('dog photo writes go to the Pi only (ADR-0051)', () {
+  group('dog photo writes go to the Pi only (ADR-0052)', () {
     test('an upload is never sent to Modal, even when the Pi is known down',
         () async {
       chooser.markDown();

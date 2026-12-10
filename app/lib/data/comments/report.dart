@@ -2,7 +2,7 @@ import '../dogs/dog.dart';
 
 /// Why something was reported. The wire values are mirrored in
 /// `firestore.rules` (`reports/` enum check) and in the Supabase `reports`
-/// check: change them together. [sexual] is Supabase's only (ADR-0051;
+/// check: change them together. [sexual] is Supabase's only (ADR-0052;
 /// Firebase is frozen and files it as [other]).
 ///
 /// `unsafeAdvice` covers a stranger telling people a particular street dog is
@@ -44,7 +44,7 @@ enum ReportTarget {
   comment('comment'),
   dog('dog'),
 
-  /// One photo of a dog (ADR-0051, Supabase only).
+  /// One photo of a dog (ADR-0052, Supabase only).
   photo('photo');
 
   const ReportTarget(this.wireValue);

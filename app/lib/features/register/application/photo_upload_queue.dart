@@ -132,7 +132,7 @@ class PhotoUploadQueue {
       u.settle();
     } catch (e) {
       if (u.gone) return;
-      // A photo the filter refused (ADR-0051) fails the same way every time.
+      // A photo the filter refused (ADR-0052) fails the same way every time.
       if (e is PhotoNotAllowedException ||
           u.hurry ||
           u.attempts >= maxAttempts ||

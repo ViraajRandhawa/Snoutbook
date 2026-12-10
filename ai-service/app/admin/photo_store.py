@@ -1,4 +1,4 @@
-"""Where the service stores a checked dog photo (ADR-0051), behind one interface.
+"""Where the service stores a checked dog photo (ADR-0052), behind one interface.
 
 ``SupabasePhotoStore`` (``app/admin/supa/photos.py``) is the real one: the
 ``photo_checks`` row, the object in ``dog-photos`` or ``dog-photos-held``.

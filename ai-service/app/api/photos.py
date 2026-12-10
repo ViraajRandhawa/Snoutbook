@@ -1,4 +1,4 @@
-"""Photo uploads through the explicit-photo filter (ADR-0051).
+"""Photo uploads through the explicit-photo filter (ADR-0052).
 
 PUT  /v1/dogs/{dogId}/photos/{photoId}  body: the JPEG (image/jpeg, <= 700 KB)
 POST /v1/images/check                   body: {"images": [base64, ...]} (<= 2)

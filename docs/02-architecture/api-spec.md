@@ -26,6 +26,7 @@ Both sides implement exactly this document: the app's `ai_client/` and the servi
 | 401 | `UNAUTHENTICATED` | Missing/invalid/expired token → app refreshes token, retries once |
 | 404 | `NOT_FOUND` | Unknown dogId/photoId on index calls |
 | 422 | `NO_DOG_DETECTED` | Quality gate: no dog → "No dog found" + tips (S-06 REJECTED) |
+| 422 | `PHOTO_NOT_ALLOWED` | The explicit-photo filter refused the photo ([ADR-0052](decisions/ADR-0052-photo-safety.md)) → "This photo can't be used on Snoutbook. Please choose another photo of the dog." Never retried |
 | 422 | `LOW_QUALITY` | Dog found but unusable (`detail.reason`: `too_small` \| `too_blurry`) → targeted retake tip |
 | 429 | `RATE_LIMITED` | Per-user limit exceeded → backoff message |
 | 500 | `INTERNAL` | Unexpected → generic error, retry affordance |
@@ -125,6 +126,14 @@ Removes one photo of a registered dog (sb26, the dog page's **Remove**). Clients
 - **Key photo:** the key photo (`primaryPhotoId`, else the oldest gallery photo) is never deleted here, because its hero and map thumbnail are cut on the phone. The app makes the next photo the key first (`setKeyPhoto`), then deletes.
 
 **Request:** no body. **200:** `{ "removed": true }` (the vector result; also when the photo had no vector). **Errors:** `NOT_FOUND` (not the caller's dog, no such dog, no such gallery photo; the app reads it as "already gone"), `CONFLICT` (409) with `detail.reason` `too_few_photos` (and `detail.minimum`) or `key_photo`, `UNAUTHENTICATED`, `RATE_LIMITED`, `MODEL_WARMING_UP` (503, retried by the app).
+
+## PUT /v1/dogs/{dogId}/photos/{photoId}
+
+Supabase backend only, berry only ([ADR-0052](decisions/ADR-0052-photo-safety.md)): the one way a dog photo is stored. The app never sends it to the fallback. **Request:** the raw JPEG as the body (`Content-Type: image/jpeg`, ≤ 716 800 bytes). The caller must be the dog's registrant, or the dog must not exist yet (a registration's draft). An attached photo cannot be replaced; a draft can, by its sender. The explicit-photo filter scores it: below 0.25 it goes to `dog-photos`; from 0.25 it goes to the private `dog-photos-held` and waits for a review; from 0.85 nothing is stored. **200:** `{ "photoId": "p1", "held": false }`. **Errors:** `PHOTO_NOT_ALLOWED` (422), `INVALID_IMAGE` (not a JPEG, too large), `NOT_FOUND` (not the caller's dog, or a photo id already attached), `RATE_LIMITED` (`detail.reason` `daily_cap`, 60 a day), `UPLOADS_UNAVAILABLE` (503, `detail.reason` `no_filter` or `storage_cap`), `UNAUTHENTICATED`, `WARMING_UP` (retried by the app).
+
+## POST /v1/images/check
+
+Supabase backend only, berry only ([ADR-0052](decisions/ADR-0052-photo-safety.md)). It vouches for the inline images the app writes itself (the hero on `dogs`, the thumbnail on `map_pins`): the database refuses an inline image with no check recorded (P0452). **Request:** `{ "images": ["<base64 JPEG>", …] }`, one or two. Each must score below 0.25, because an inline image cannot be held. **200:** `{ "ok": true }`, and the sha256 of each image is recorded for 2 days. **Errors:** `PHOTO_NOT_ALLOWED` (422), `INVALID_IMAGE`, `UPLOADS_UNAVAILABLE` (503 `no_filter`), `UNAUTHENTICATED`.
 
 ## DELETE /v1/dogs/{dogId}
 

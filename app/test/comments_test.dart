@@ -158,7 +158,7 @@ void main() {
   group('reports', () {
     test('wire values match firestore.rules and the Supabase reports check',
         () {
-      // 'sexual' and 'photo' are Supabase's only (ADR-0051); Firebase files a
+      // 'sexual' and 'photo' are Supabase's only (ADR-0052); Firebase files a
       // sexual report as 'other' and a photo report as one on the dog.
       expect(ReportReason.values.map((r) => r.wireValue), [
         'spam',
@@ -285,7 +285,7 @@ void main() {
       ));
     });
 
-    test('reports one photo of a dog (ADR-0051)', () async {
+    test('reports one photo of a dog (ADR-0052)', () async {
       final repo = FakeCommentsRepository();
       final c = await _container(repo);
       final ok = await c

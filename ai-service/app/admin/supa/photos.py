@@ -1,4 +1,4 @@
-"""``PhotoStore`` on Postgres and Storage (ADR-0051, migration ..._photo_safety.sql).
+"""``PhotoStore`` on Postgres and Storage (ADR-0052, migration ..._photo_safety.sql).
 
 The service is the only writer of dog photos: a clean one goes to the public
 ``dog-photos`` bucket, a borderline one to the private ``dog-photos-held``, a

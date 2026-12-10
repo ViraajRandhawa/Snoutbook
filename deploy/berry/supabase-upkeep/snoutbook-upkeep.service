@@ -9,6 +9,6 @@ Description=Snoutbook upkeep (Supabase)
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/docker exec snoutbook-ai python -m app.admin.supa.upkeep all
-# Photos newly held for review (ADR-0051): a question on Vortex's phone. After
+# Photos newly held for review (ADR-0052): a question on Vortex's phone. After
 # the run whatever its outcome; counts only, never a name.
 ExecStopPost=/bin/sh -c 'n=$$(/usr/bin/docker exec snoutbook-ai python -m app.admin.supa.photo_review pending 2>/dev/null | tail -n 1); [ "$${n:-0}" -gt 0 ] 2>/dev/null && %h/agent-teams/bin/vping question "Snoutbook: $$n photo(s) held for review" "docker exec -it snoutbook-ai python -m app.admin.supa.photo_review list" || true'

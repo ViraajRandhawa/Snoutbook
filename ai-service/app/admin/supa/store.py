@@ -121,7 +121,7 @@ class SupabaseAdminStore:
         )
 
     # -- photos -----------------------------------------------------------------
-    # A held photo (ADR-0051, photo_holds) is never in the index: every read of
+    # A held photo (ADR-0052, photo_holds) is never in the index: every read of
     # vectors below filters it out, and a hold or release is logged as the photo's
     # change, so the watcher drops or adds it like any other.
 
