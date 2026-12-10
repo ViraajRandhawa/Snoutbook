@@ -37,7 +37,7 @@
   <h1>Privacy Policy</h1>
   <dl class="ledger meta">
     <div><dt>Effective date</dt><dd>2 December 2026</dd></div>
-    <div><dt>Last updated</dt><dd>2 December 2026</dd></div>
+    <div><dt>Last updated</dt><dd>10 December 2026</dd></div>
     <div><dt>Data Fiduciary</dt><dd>Viraaj Randhawa, India</dd></div>
     <div><dt>Privacy</dt><dd><a href="mailto:privacy@snoutbook.in">privacy@snoutbook.in</a></dd></div>
     <div><dt>Grievances</dt><dd><a href="mailto:grievance@snoutbook.in">grievance@snoutbook.in</a> (<a href="#grievance-officer">section 18</a>)</dd></div>
@@ -105,6 +105,7 @@
   <p>5.7 <strong>Dog walks</strong> are calculated on the device. If a User opens a dog walk in Apple Maps, the link contains the positions of the dogs' Map Pins and not the User's position.</p>
   <p>5.8 All photographs have their embedded metadata (EXIF), including GPS coordinates, removed on the device before upload.</p>
   <p>5.9 <strong>Where a new dog lives.</strong> When a User registers a dog, the device suggests the dog's area from what it has: the location and time embedded in the photographs, the device's position, a place the User picks on the map or a locality the User types. The photographs' location and time and the device's position are read and compared on the device only; they are not sent. Only the area the User confirms is saved, as the cell in clause 5.2, with a note of how it was found (for example “from the photo” or “typed”) and how certain that is. Where two of those sources are more than 5 km apart, the cell of the place not chosen, of the same size, is also saved with the Dog Record, so that Snoutbook can check the dog's area later; it holds no time, no coordinates and no smaller cell. To show the name of a place, the device may look up its position with its own map service (on iPhone, Apple's), as in clause 5.5.</p>
+  <p>5.10 <strong>Notifications.</strong> If a User turns on notifications, the device sends Snoutbook its notification token and the cells (approximately 5 km across) of the areas the User chose to hear about. They are stored with the token until the User turns notifications off or deletes the account, and are used only to send the notifications the User chose. On iPhone, notifications are delivered by the Apple Push Notification service.</p>
 
   <h2 id="map">6. Map Pins</h2>
   <p>6.1 A dog appears on the map only while it has a Map Pin.</p>
@@ -146,14 +147,15 @@
   <h2 id="processors">10. Service providers and other recipients</h2>
   <p>10.1 Snoutbook uses the following providers. Each processes personal data only to provide its service to Snoutbook, on Snoutbook's instructions and under its own terms.</p>
   <dl class="ledger">
-    <div><dt>Google Firebase</dt><dd>Authentication, the database (Dog Records, photographs, scan confirmations, Map Pins, comments and the Pack Board) and technical logs. The database is located in Mumbai, India. Authentication records are held on Google's global infrastructure. Photographs added before 16 November 2026 may also be held in Google Cloud Storage in the United States.</dd></div>
+    <div><dt>Supabase</dt><dd>Supabase, Inc. (United States): authentication, the database (Dog Records, scan confirmations, Map Pins, comments and the Pack Board), the storage of photographs, and technical logs. The database, the photographs and the authentication records are located in Mumbai, India.</dd></div>
+    <div><dt>Google Firebase</dt><dd>Until 9 January 2027 only: a copy of the data held before 10 December 2026, which can no longer be changed, kept in case the move to Supabase has to be reversed and then deleted. Photographs added before 16 November 2026 may also be held in Google Cloud Storage in the United States until then.</dd></div>
     <div><dt>Recognition server</dt><dd>A server operated by Snoutbook in India, which processes scans, photographs and confirmed pictures as described in section 7.</dd></div>
     <div><dt>Cloudflare</dt><dd>Cloudflare, Inc. (United States): relays connections to the recognition server in India, and forwards email sent to snoutbook.in addresses to Snoutbook's mailbox.</dd></div>
-    <div><dt>Modal</dt><dd>Modal Labs, Inc. (United States): the fallback recognition service (section 7.2), and scheduled tasks that recalculate Pack Board points, complete deletions and send report notices.</dd></div>
-    <div><dt>Resend</dt><dd>Resend, Inc. (United States): sends report notices to Snoutbook's moderation inbox (clause 9.3).</dd></div>
+    <div><dt>Modal</dt><dd>Modal Labs, Inc. (United States): the fallback recognition service (section 7.2), used only by versions of the App released before 10 December 2026.</dd></div>
+    <div><dt>Resend</dt><dd>Resend, Inc. (United States): sends report notices (clause 9.3) and notices of new accounts to Snoutbook's inbox. A notice of a new account says when it was made, how the User signs in and whether a dog has been added; it does not name the User.</dd></div>
     <div><dt>Email</dt><dd>Google (Gmail): hosts the mailbox in which correspondence sent to snoutbook.in addresses is received.</dd></div>
     <div><dt>Sign-in</dt><dd>Google Sign-In and Sign in with Apple, only where the User chooses them.</dd></div>
-    <div><dt>Apple</dt><dd>The device's map look-up, only when a User types an area (clause 5.5), and Apple Maps, only when a User opens a dog walk there.</dd></div>
+    <div><dt>Apple</dt><dd>The Apple Push Notification service, which delivers notifications to iPhones (clause 5.10); the device's map look-up, only when a User types an area (clause 5.5); and Apple Maps, only when a User opens a dog walk there.</dd></div>
     <div><dt>Map images</dt><dd>OpenFreeMap (Hungary), possibly through Cloudflare (clause 6.8).</dd></div>
     <div><dt>Website</dt><dd>Vercel Inc. (United States) hosts snoutbook.in and processes visitors' IP addresses in order to serve it. The website sets no cookies and loads nothing from third parties.</dd></div>
   </dl>

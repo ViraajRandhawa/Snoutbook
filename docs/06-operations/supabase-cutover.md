@@ -114,10 +114,11 @@ There is one build, and it is the Supabase one (Vortex, 2026-12-09: "build when 
    Run these commands, with `berry snap` before and after:
    ```sh
    cd /srv/docker/snoutbook
-   echo 'COMPOSE_FILE=compose.yaml:compose.supabase.yaml' >> .env
-   docker compose up -d snoutbook-ai
+   ln -s compose.supabase.yaml compose.override.yaml
+   berry recreate snoutbook
    ```
-   `COMPOSE_FILE` keeps the override in place for every later `up -d`.
+   - Don't use `COMPOSE_FILE`: `snoutbook/.env` is a link to the shared `/srv/docker/.env`, which every stack reads.
+   - Plain `docker compose` picks up `compose.override.yaml` on its own. `berry`'s `dc()` adds it too when it exists (since 2026-12-10). `install.sh` doesn't touch it.
 
    Then check `/v1/healthz`: `indexSize` must equal the number of photos with an embedding.
 8. Turn on upkeep, then stop Modal's:
@@ -153,7 +154,7 @@ Write a deploy-log row for each step.
 3. **Flip the AI service.**
    - Set `BACKEND=supabase` by adding `deploy/berry/compose.supabase.yaml` to the compose files, and set `SNOUTBOOK_SUPABASE_URL` in `/srv/docker/.env` (`berry snap` before and after).
    - Restart the service. The index is built on start: the load did not feed `change_log`, so only a restart sees the migrated photos.
-   - Check `GET /v1/healthz`: `indexSize` should be the number of photos with an embedding (24 in the dry run).
+   - Check `GET /v1/healthz`: `indexSize` should be the number of photos with an embedding (24 in the dry run, 25 at cutover).
 4. **Retire the Modal apps.**
    - `modal app stop snoutbook-upkeep`: pg_cron and the berry `supabase-upkeep` timer take over. Leave `UPKEEP_LIVE=false` until the first dry report looks right.
    - `modal app stop snoutbook-ai`: the fallback reads Firestore, and only old builds still call it. Stop it once the new build is announced, or at the latest with the rules rollback window closing.
@@ -164,8 +165,8 @@ Write a deploy-log row for each step.
 
 ## Rollback (within 30 days)
 
-1. Deploy the normal `firestore.rules` again (reads and writes).
-2. Set the AI service back to `BACKEND=firebase` (drop the override) and restart it.
+1. Deploy the normal rules again (reads and writes). The release pointed at ruleset `c612206b-7425-48f3-a263-7f33914b3fd7` before cutover; that ruleset is the live source, which has fewer write checks than the repo's `firestore.rules`.
+2. Set the AI service back to `BACKEND=firebase`: `rm /srv/docker/snoutbook/compose.override.yaml && berry recreate snoutbook` (`berry snap` before and after).
 3. Start the Modal upkeep schedules again, and point testers at the previous build.
 
 Writes made on Supabase in the meantime are not copied back, so decide quickly.
