@@ -21,6 +21,11 @@ Viewers come from the idle gate's ``status.json`` (``app.cpu_policy``); a
 missing or unreadable file means nobody is streaming. Its age means nothing:
 the gate rewrites it only when something changes, so a quiet hour leaves it
 an hour old (measured on berry 2026-11-21). A dead gate is berry doctor's job.
+
+With ``busy_marker_path`` set (berry only) every heavy request touches that file,
+at most once per ``BUSY_MARK_EVERY`` seconds so the SD card sees two writes a
+minute at most. The host's subfix local ASR waits while it is under two minutes
+old (sb33: subfix made the photo filter about 2.5x slower).
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -40,6 +46,8 @@ from app.errors import PipelineError
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+BUSY_MARK_EVERY = 30.0
 
 
 class ServerBusy(PipelineError):
@@ -87,6 +95,7 @@ class LoadGuard:
         self.inflight = 0
         self.queued = 0
         self.shed: dict[str, int] = {}
+        self._marked = -BUSY_MARK_EVERY
 
     def busy_reason(self) -> str | None:
         """Why a new heavy request should be refused right now, or None."""
@@ -104,7 +113,20 @@ class LoadGuard:
             return "memory"
         return None
 
+    def _mark_busy(self) -> None:
+        path = self._settings.busy_marker_path
+        now = time.monotonic()
+        if not path or now - self._marked < BUSY_MARK_EVERY:
+            return
+        self._marked = now
+        try:
+            with open(path, "a"):
+                os.utime(path)
+        except OSError as exc:
+            logger.warning("busy marker not written", extra={"error": str(exc)})
+
     async def run(self, fn: Callable[..., T], *args: object) -> T:
+        self._mark_busy()
         reason = self.busy_reason()
         if reason is not None:
             self.shed[reason] = self.shed.get(reason, 0) + 1

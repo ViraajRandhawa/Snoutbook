@@ -35,6 +35,7 @@ if [ "$BUILD" = 1 ]; then
 fi
 
 mkdir -p "$DEST"
+mkdir -p /srv/appdata/snoutbook-ai/busy  # the busy marker subfix reads (compose.yaml); docker would make it root's
 for f in compose.yaml compose.supabase.yaml; do  # the override is inert until named (supabase-cutover.md)
   [ -f "$DEST/$f" ] && cp -a "$DEST/$f" "$DEST/$f.bak-$(date +%Y%m%d-%H%M%S)"
   cp "$REPO/deploy/berry/$f" "$DEST/$f"

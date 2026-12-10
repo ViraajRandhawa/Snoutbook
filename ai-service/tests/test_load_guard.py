@@ -140,3 +140,22 @@ def test_shedding_logs_at_info_not_error(caplog: pytest.LogCaptureFixture) -> No
         log.removeHandler(caplog.handler)
     busy = [r for r in caplog.records if "SERVER_BUSY" in r.getMessage()]
     assert busy and all(r.levelname == "INFO" for r in busy)
+
+
+def test_heavy_requests_touch_the_busy_marker_at_most_every_30s(tmp_path: Path) -> None:
+    marker = tmp_path / "busy"
+    g = _guard(busy_marker_path=str(marker))
+    assert asyncio.run(g.run(lambda: "a")) == "a"
+    assert time.time() - marker.stat().st_mtime < 5  # created: subfix pauses
+    os.utime(marker, (0, 0))
+    asyncio.run(g.run(lambda: "b"))
+    assert marker.stat().st_mtime == 0  # within 30 s: no second write to the SD card
+    g._marked -= 31
+    asyncio.run(g.run(lambda: "c"))
+    assert time.time() - marker.stat().st_mtime < 5
+
+
+def test_an_unwritable_busy_marker_never_fails_a_request(tmp_path: Path) -> None:
+    g = _guard(busy_marker_path=str(tmp_path / "missing-dir" / "busy"))
+    assert asyncio.run(g.run(lambda: "ok")) == "ok"
+    assert not (tmp_path / "missing-dir").exists()

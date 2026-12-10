@@ -186,6 +186,8 @@ class Settings(BaseSettings):
     shed_mem_psi: float = 10.0
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
+    # Touched on each heavy request so the host's subfix pauses (berry only; "" = off).
+    busy_marker_path: str = ""
     # Scan CPU (ADR-0034, berry only): threads per stage while nobody streams on
     # Jellyfin, and while someone does; breed and embed side by side when
     # nobody streams. 0 leaves torch's own count (Modal, Cloud Run).
