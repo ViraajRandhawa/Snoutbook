@@ -227,7 +227,8 @@ _CSS = (
     + "a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;}"
     + "@media (max-width:620px){.outer{padding:0!important;}.pad{padding-left:24px!important;"
     + "padding-right:24px!important;}.card{border-left:0!important;border-right:0!important;"
-    + "border-radius:0!important;}.head{border-radius:0!important;}.title{font-size:36px!important;}"
+    + "border-radius:0!important;}.head{border-radius:0!important;}"
+    + ".title{font-size:36px!important;}"
     + "}"
     + "@media (prefers-color-scheme:dark){"
     + "".join(f"{s}{{color:{c}!important;}}" for s, c in _DARK_TEXT)
@@ -262,8 +263,8 @@ def html(mail: Email) -> str:
         style="width:100%;",
     )
     card = _table(
-        f'<tr><td class="head pad" bgcolor="{INK}" style="background-color:{INK};padding:16px 44px 16px '
-        f'32px;border-radius:7px 7px 0 0;">{head}</td></tr>'
+        f'<tr><td class="head pad" bgcolor="{INK}" style="background-color:{INK};'
+        f'padding:16px 44px 16px 32px;border-radius:7px 7px 0 0;">{head}</td></tr>'
         f'<tr><td bgcolor="{YELLOW}" height="5" style="height:5px;background-color:{YELLOW};'
         'font-size:0;line-height:0;">&nbsp;</td></tr>'
         '<tr><td class="pad" style="padding:38px 44px 14px;">'
