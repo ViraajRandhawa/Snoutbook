@@ -52,8 +52,19 @@ class SupabaseAuthRepository implements AuthRepository {
     }
   }
 
+  /// There are no guests any more (ADR-0050): a guest session left on the
+  /// phone is dropped, and the person lands on sign-in.
   @override
-  Future<AppUser?> currentUser() async => map(_auth.currentUser);
+  Future<AppUser?> currentUser() async {
+    final u = _auth.currentUser;
+    if (u == null || !u.isAnonymous) return map(u);
+    try {
+      await _auth.signOut(scope: sb.SignOutScope.local);
+    } on sb.AuthException {
+      // Signed out or not, it is not shown as signed in.
+    }
+    return null;
+  }
 
   @override
   Future<String?> idToken({bool forceRefresh = false}) async {
@@ -70,8 +81,13 @@ class SupabaseAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser> signInWithEmail(String email, String password) => _run(() async {
-        final r = await _auth.signInWithPassword(email: email.trim(), password: password);
-        return _signedIn(map(r.user)!);
+        try {
+          final r = await _auth.signInWithPassword(email: email.trim(), password: password);
+          return _signedIn(map(r.user)!);
+        } on sb.AuthException catch (e) {
+          if (e.code != 'email_not_confirmed') rethrow;
+          throw AuthFailure(AuthFailureKind.confirmEmail, email: email.trim());
+        }
       });
 
   @override
@@ -88,8 +104,12 @@ class SupabaseAuthRepository implements AuthRepository {
           data: {if (name.isNotEmpty) 'display_name': name},
         );
         final u = r.user;
-        if (u == null || r.session == null) {
-          throw const AuthFailure(AuthFailureKind.unknown);
+        if (u == null) throw const AuthFailure(AuthFailureKind.unknown);
+        // Confirmation is on (ADR-0050): no session until the link is opened.
+        // An address that already has an account gets this same answer and no
+        // mail, so nobody can find out who has one.
+        if (r.session == null) {
+          throw AuthFailure(AuthFailureKind.confirmEmail, email: email.trim());
         }
         return _signedIn(AppUser(uid: u.id, displayName: name));
       });
@@ -132,10 +152,8 @@ class SupabaseAuthRepository implements AuthRepository {
       });
 
   @override
-  Future<AppUser> signInAsGuest() => _run(() async {
-        final r = await _auth.signInAnonymously();
-        return _signedIn(map(r.user)!);
-      });
+  Future<void> resendConfirmation(String email) =>
+      _run(() => _auth.resend(type: sb.OtpType.signup, email: email.trim()));
 
   @override
   Future<void> sendPasswordReset(String email) =>
@@ -179,7 +197,6 @@ AuthFailure authFailureFromSupabase(sb.AuthException e) {
     'email_address_invalid' || 'validation_failed' => AuthFailureKind.invalidEmail,
     'provider_disabled' ||
     'signup_disabled' ||
-    'anonymous_provider_disabled' ||
     'email_provider_disabled' =>
       AuthFailureKind.signInDisabled,
     'session_expired' || 'reauthentication_needed' => AuthFailureKind.requiresRecentLogin,

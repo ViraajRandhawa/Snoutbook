@@ -31,11 +31,20 @@ site_url = "https://snoutbook.in"
 # Google sign-in returns to the app here (SupabaseAuthRepository.redirect; URL scheme in Info.plist).
 additional_redirect_urls = ["com.snoutbook.app://login-callback"]
 enable_signup = true
-enable_anonymous_sign_ins = true
+enable_anonymous_sign_ins = false
 
 [auth.email]
 enable_signup = true
-enable_confirmations = false
+enable_confirmations = true
+
+# The emails' links open site/account-link (ADR-0050). Hosted gets them by PATCH.
+[auth.email.template.confirmation]
+subject = "Confirm your email address"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your password"
+content_path = "./supabase/templates/recovery.html"
 
 [auth.external.apple]
 enabled = true

@@ -58,6 +58,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0046](ADR-0046-no-draft-under-a-public-dog.md) | Register deletes the drafts of removed photos in the dog's batch (the rules allow deleting one already gone, registrant only), and every app reader skips drafts; amends ADR-0045 point 2 | Accepted |
 | [ADR-0047](ADR-0047-place-trust.md) | A dog's place records its source (`here`, `photo`, `pinned`, `typed`, `upload`, `conflict`) and a matching confidence; the phone judges, one inline question settles a conflict, and only a ~4.9 km cell of a losing clue is kept | Accepted |
 | [ADR-0048](ADR-0048-100m-circle.md) | The circle around a pin is 100 m (was 200 m); the pin stays geohash-8; supersedes ADR-0033 point 4 | Accepted |
+| [ADR-0050](ADR-0050-no-guests-one-account.md) | No guest sign-in; sign-ins that share a verified email are one account, with email confirmation on and the email links on snoutbook.in | Accepted |
 | [ADR-0049](ADR-0049-supabase.md) | Move the backend from Firebase to one Supabase project on the free plan: Postgres with RLS and SECURITY DEFINER functions for batches, photos in a capped Storage bucket, Supabase Auth, pg_cron upkeep, APNs push; behind switches until cutover | Proposed |
 
 Next available number: **ADR-0050**.

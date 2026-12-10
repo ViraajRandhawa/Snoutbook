@@ -8,7 +8,7 @@ import '../../notifications/application/push_service.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
 /// states cannot be forgotten (ADR-0016 / Screens). All of F-002's entry
-/// points (email, Google, create-account, guest) funnel through here, and every
+/// points (email, Google, Apple, create-account) funnel through here, and every
 /// signed-in outcome ensures the `users/{uid}` profile doc exists (F002-T2).
 class AuthController extends AsyncNotifier<AppUser?> {
   @override
@@ -39,13 +39,14 @@ class AuthController extends AsyncNotifier<AppUser?> {
   Future<void> signInWithApple() =>
       _signIn(() => ref.read(authRepositoryProvider).signInWithApple());
 
-  Future<void> signInAsGuest() =>
-      _signIn(() => ref.read(authRepositoryProvider).signInAsGuest());
-
   /// Fire-and-confirm; the screen shows its own "sent" affordance. Kept off
   /// [state] so a reset request doesn't knock a visible auth error off screen.
   Future<void> sendPasswordReset(String email) =>
       ref.read(authRepositoryProvider).sendPasswordReset(email);
+
+  /// Off [state] too, so the "check your email" card stays on screen.
+  Future<void> resendConfirmation(String email) =>
+      ref.read(authRepositoryProvider).resendConfirmation(email);
 
   Future<void> signOut() async {
     // While still signed in: the token comes off `pushTokens/{uid}` and the

@@ -8,7 +8,7 @@
 
 Snoutbook gives dogs — especially Indian community dogs — a persistent digital identity. The beta exercises the full V1 surface as it exists today: **register a dog, see the dogs you registered, scan a dog to find out whether it is already registered (real recognition), and talk to other caretakers in Paw Pack Chats.**
 
-No account setup is needed: tapping **Get started** signs you in anonymously. Your identity persists on the device.
+Sign in with Apple or Google, or create an account with your email. There is no guest access.
 
 ## Installing
 
