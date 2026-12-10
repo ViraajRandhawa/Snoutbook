@@ -1,7 +1,7 @@
 -- Photo safety, part 1 of 2 (sb29, ADR-0051): no explicit or sexual image becomes a dog
 -- photo, and one that slips through can be reported and taken down fast (App Store
 -- guideline 1.2). This part only adds: safe to apply before the app build that uses it.
--- Part 2 (..._photo_safety_enforce.sql) takes the app's own writes away and must go
+-- Part 2 (20261210000600_photo_safety_enforce.sql) takes the app's own writes away and must go
 -- live with that build.
 --
 -- * The AI service stores dog photos itself (PUT /v1/dogs/{dogId}/photos/{photoId}):
