@@ -32,6 +32,7 @@ import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/dog_profile/presentation/photo_editor.dart';
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
@@ -183,6 +184,7 @@ Widget _app(
   FakeDogVision? vision,
   Stream<Uint8List> Function(int limit)? galleryPick,
   Future<Uint8List?> Function(ImageSource)? capture,
+  Future<Uint8List?> Function(DogPhotoDoc)? photoBytes,
 }) {
   return ProviderScope(
     overrides: [
@@ -198,6 +200,7 @@ Widget _app(
       dogVisionProvider.overrideWithValue(vision ?? FakeDogVision()),
       if (galleryPick != null) galleryPickProvider.overrideWithValue(galleryPick),
       if (capture != null) imageCaptureProvider.overrideWithValue(capture),
+      if (photoBytes != null) photoBytesProvider.overrideWithValue(photoBytes),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
@@ -270,6 +273,22 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> openEdit(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Edit details'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openPhoto(WidgetTester tester, String id) async {
+      await tester.tap(find.byKey(Key('edit-photo-$id')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> act(WidgetTester tester, String id, String action) async {
+      await openPhoto(tester, id);
+      await tester.tap(find.byKey(Key(action)));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('shows identity, chips, notes, and attribution to a visitor',
         (tester) async {
       await pump(tester, _app(
@@ -327,7 +346,10 @@ void main() {
       await pump(tester, _app(_dog(), viewerUid: 'alice'));
 
       expect(find.byTooltip('Edit details'), findsOneWidget);
-      expect(find.text('Add photo'), findsOneWidget);
+      // Photos are managed in the Edit sheet, not on the page.
+      expect(find.byKey(const Key('add-photo')), findsNothing);
+      await openEdit(tester);
+      expect(find.byKey(const Key('add-photo')), findsOneWidget);
       // Nose capture was dropped (ADR-0022): no nudge, even with no nose print.
       expect(find.textContaining('nose print'), findsNothing);
     });
@@ -356,9 +378,12 @@ void main() {
       ]);
       await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
 
+      await openEdit(tester);
+
       // The key photo: framed again, and its hero with it.
-      expect(find.text('Make key'), findsNothing);
-      await tester.tap(find.text('Frame'));
+      await openPhoto(tester, 'p1');
+      expect(find.byKey(const Key('photo-make-key')), findsNothing);
+      await tester.tap(find.byKey(const Key('photo-frame')));
       await tester.pumpAndSettle();
       expect(find.text('Frame the photo'), findsOneWidget);
       await tester.tap(find.text('Done'));
@@ -366,10 +391,7 @@ void main() {
       expect(repo.keyPhotos.single.$2, 'p1');
 
       // Another photo: framed on its own, the key photo unchanged.
-      await tester.drag(find.byType(PageView), const Offset(-600, 0));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Frame'));
-      await tester.pumpAndSettle();
+      await act(tester, 'p2', 'photo-frame');
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       final (_, framedId, framed) = repo.photoFrames.single;
@@ -380,8 +402,7 @@ void main() {
       expect(repo.keyPhotos, hasLength(1));
 
       // Making it the key photo is a separate step, no framer.
-      await tester.tap(find.text('Make key'));
-      await tester.pumpAndSettle();
+      await act(tester, 'p2', 'photo-make-key');
       expect(find.text('Frame the photo'), findsNothing);
       final (dogId, photoId, frame) = repo.keyPhotos.last;
       expect((dogId, photoId), ('d1', 'p2'));
@@ -409,18 +430,17 @@ void main() {
 
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
-      testWidgets('a visitor sees neither Add photo nor Remove',
+      testWidgets('the dog page has no photo buttons, for anyone',
           (tester) async {
-        await pump(tester, _app(null, viewerUid: 'bob', repo: withPhotos(3)));
-        expect(add, findsNothing);
-        expect(remove, findsNothing);
-        expect(find.text('Frame'), findsNothing);
-      });
-
-      testWidgets('the owner sees both', (tester) async {
-        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
-        expect(add, findsOneWidget);
-        expect(remove, findsOneWidget);
+        for (final viewer in ['bob', 'alice']) {
+          await pump(
+              tester, _app(null, viewerUid: viewer, repo: withPhotos(3)));
+          expect(add, findsNothing);
+          expect(remove, findsNothing);
+          expect(find.text('Frame'), findsNothing);
+          expect(find.text('Make key'), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+        }
       });
 
       testWidgets('a visitor can report the photo on screen', (tester) async {
@@ -433,15 +453,24 @@ void main() {
         expect(find.byKey(const Key('report-photo')), findsNothing);
       });
 
+      testWidgets('the Edit sheet shows the photos, the key one marked',
+          (tester) async {
+        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        await openEdit(tester);
+        expect(add, findsOneWidget);
+        for (final id in ['p0', 'p1', 'p2']) {
+          expect(find.byKey(Key('edit-photo-$id')), findsOneWidget);
+        }
+        expect(find.text('KEY'), findsOneWidget);
+      });
+
       testWidgets('remove asks first; Cancel keeps it, Remove deletes it',
           (tester) async {
         final repo = withPhotos(3);
         await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
-        await tester.tap(find.byKey(const Key('photo-dot-1')));
-        await tester.pumpAndSettle();
+        await openEdit(tester);
 
-        await tester.tap(remove);
-        await tester.pumpAndSettle();
+        await act(tester, 'p1', 'remove-photo');
         expect(find.text('Remove this photo?'), findsOneWidget);
         expect(find.textContaining('scans stop matching it'), findsOneWidget);
         expect(find.textContaining('becomes the key photo'), findsNothing);
@@ -449,22 +478,45 @@ void main() {
         await tester.pumpAndSettle();
         expect(repo.log, isEmpty);
 
-        await tester.tap(remove);
-        await tester.pumpAndSettle();
+        await act(tester, 'p1', 'remove-photo');
         await tester.tap(find.byKey(const Key('remove-photo-confirm')));
         await tester.pumpAndSettle();
         expect(repo.log, ['delete:p1']);
         expect(find.text('Photo removed.'), findsOneWidget);
       });
 
+      testWidgets('a photo with no inline copy (Supabase) can become the key',
+          (tester) async {
+        final repo = _FakeDogRepository([
+          _dog()
+        ], [
+          for (var i = 0; i < 3; i++)
+            DogPhotoDoc(
+                id: 'p$i',
+                type: 'body',
+                uploadedBy: 'alice'),
+        ]);
+        final asked = <String>[];
+        await pump(
+            tester,
+            _app(null, viewerUid: 'alice', repo: repo, photoBytes: (doc) async {
+              asked.add(doc.id);
+              return picture();
+            }));
+        await openEdit(tester);
+        await act(tester, 'p0', 'remove-photo');
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(asked, ['p1']);
+        expect(repo.log, ['key:p1', 'delete:p0']);
+      });
+
       testWidgets('a dog keeps $kMinDogPhotos photos: no dialog, nothing deleted',
           (tester) async {
         final repo = withPhotos(kMinDogPhotos);
         await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
-        await tester.tap(find.byKey(const Key('photo-dot-1')));
-        await tester.pumpAndSettle();
-        await tester.tap(remove);
-        await tester.pumpAndSettle();
+        await openEdit(tester);
+        await act(tester, 'p1', 'remove-photo');
         expect(find.text('Remove this photo?'), findsNothing);
         expect(find.textContaining('needs at least $kMinDogPhotos photos'),
             findsOneWidget);
@@ -475,8 +527,8 @@ void main() {
           (tester) async {
         final repo = withPhotos(3);
         await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
-        await tester.tap(remove);
-        await tester.pumpAndSettle();
+        await openEdit(tester);
+        await act(tester, 'p0', 'remove-photo');
         expect(find.textContaining('The next photo becomes the key photo'),
             findsOneWidget);
         await tester.tap(find.byKey(const Key('remove-photo-confirm')));
@@ -488,10 +540,8 @@ void main() {
         final repo = withPhotos(3)
           ..deleteFails = const PhotoKeptException(PhotoKeptReason.tooFewPhotos);
         await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
-        await tester.tap(find.byKey(const Key('photo-dot-2')));
-        await tester.pumpAndSettle();
-        await tester.tap(remove);
-        await tester.pumpAndSettle();
+        await openEdit(tester);
+        await act(tester, 'p2', 'remove-photo');
         await tester.tap(find.byKey(const Key('remove-photo-confirm')));
         await tester.pumpAndSettle();
         expect(find.textContaining('needs at least $kMinDogPhotos photos'),
@@ -519,6 +569,7 @@ void main() {
                   return shot;
                 }));
 
+        await openEdit(tester);
         await tester.tap(add);
         await tester.pumpAndSettle();
         expect(find.text('Take a photo'), findsOneWidget);
@@ -549,6 +600,7 @@ void main() {
                 vision: vision,
                 capture: (_) async => picture()));
 
+        await openEdit(tester);
         await tester.tap(add);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Take a photo'));
@@ -572,6 +624,7 @@ void main() {
           (tester) async {
         final repo = withPhotos(kMaxDogPhotos);
         await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
         await tester.tap(add);
         await tester.pumpAndSettle();
         expect(find.text('Take a photo'), findsNothing);
@@ -657,7 +710,6 @@ void main() {
         await tester.tap(find.byKey(const Key('photo-dot-1')));
         await tester.pumpAndSettle();
         expect(find.text('2/2'), findsOneWidget);
-        expect(find.text('Make key'), findsOneWidget);
         // So does a tap on the print peeking back from the left.
         final prev = tester.getRect(find.byType(TapedPhoto).first);
         expect(prev.right, greaterThan(20), reason: 'it peeks from the left');
