@@ -171,34 +171,38 @@ void main() {
     });
   });
 
-  group('dog photo writes go to the Pi only (ADR-0052)', () {
-    test('an upload is never sent to Modal, even when the Pi is known down',
-        () async {
+  group('photo routes fall back too (ADR-0053)', () {
+    test('an upload goes to Modal while the Pi is known down', () async {
       chooser.markDown();
       final r = await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'),
           body: Uint8List.fromList([1, 2, 3]));
-      expect(r.body, '{"ok":true}');
-      expect(piSeen.single.bodyBytes, [1, 2, 3]);
-      expect(modalSeen, isEmpty);
-    });
-
-    test("a Pi failure is the caller's error, not a resend", () async {
-      piAnswer = (_) async => throw http.ClientException('refused');
-      await expectLater(
-          client.post(Uri.parse('$_pi/v1/images/check'), body: '{"images":[]}'),
-          throwsA(isA<http.ClientException>()));
-      piAnswer = (_) async => http.Response('{}', 503);
-      expect(
-          (await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'), body: 'x'))
-              .statusCode,
-          503);
-      expect(modalSeen, isEmpty);
-    });
-
-    test('removing a photo still falls back as before', () async {
-      chooser.markDown();
-      final r = await client.delete(Uri.parse('$_pi/v1/dogs/d1/photos/p1'));
       expect(r.body, '{"from":"modal"}');
+      expect(piSeen, isEmpty);
+      expect(modalSeen.single.url.toString(), '$_modal/v1/dogs/d1/photos/p1');
+      expect(modalSeen.single.bodyBytes, [1, 2, 3]);
+    });
+
+    test('a Pi failure resends the same photo, check or avatar to Modal', () async {
+      piAnswer = (_) async => throw http.ClientException('refused');
+      expect(
+          (await client.post(Uri.parse('$_pi/v1/images/check'), body: '{"images":[]}'))
+              .body,
+          '{"from":"modal"}');
+      chooser.markUp();
+      piAnswer = (_) async => http.Response('{}', 502);
+      expect(
+          (await client.put(Uri.parse('$_pi/v1/me/avatar'), body: 'x')).body,
+          '{"from":"modal"}');
+      expect([for (final r in modalSeen) r.body], ['{"images":[]}', 'x']);
+    });
+
+    test('photo routes give the Pi 45 s, not the usual 10', () {
+      for (final path in ['/v1/dogs/d1/photos/p1', '/v1/images/check', '/v1/me/avatar']) {
+        expect(AiFailoverClient.timeoutFor(Uri.parse('$_pi$path')),
+            AiFailoverClient.photoTimeout);
+      }
+      expect(AiFailoverClient.timeoutFor(Uri.parse('$_pi/v1/dogs/d1/index')),
+          AiFailoverClient.otherTimeout);
     });
   });
 
@@ -366,18 +370,6 @@ void main() {
       final c = EnvConfig.resolve(AppEnv.dev);
       expect(c.aiBaseUrl, 'https://ai.snoutbook.in');
       expect(c.aiFallbackUrl, contains('modal.run'));
-    });
-
-    test('the Supabase build: the Pi only, never the Firebase-only Modal service', () {
-      final c = EnvConfig.resolve(AppEnv.dev, supabase: true);
-      expect(c.aiBaseUrl, 'https://ai.snoutbook.in');
-      expect(c.aiFallbackUrl, isEmpty);
-      final given = EnvConfig.resolve(
-        AppEnv.dev,
-        fallbackOverride: 'https://b.example',
-        supabase: true,
-      );
-      expect(given.aiFallbackUrl, 'https://b.example');
     });
 
     test('prod: one URL, no fallback (the Pi holds a dev key only)', () {
