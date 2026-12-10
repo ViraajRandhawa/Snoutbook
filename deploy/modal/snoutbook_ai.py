@@ -15,6 +15,11 @@ service can stop"):
   held deletes keep finishing after a stop (sb23 launch review, B2).
 The expiry of scan receipts and confirmations is not here: it must go on after the
 guard stops this app, so it is an app of its own (snoutbook_upkeep.py, ADR-0040).
+
+Since sb34 (ADR-0053) this is berry's fallback on the Supabase backend: the same
+database, storage and token check as berry, and the same explicit-photo filter,
+so a scan, a dog photo or a profile photo still goes through while berry is down.
+No background work runs here (no welcome emails, no upkeep, no index listener).
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ import modal
 APP_NAME = "snoutbook-ai"
 STOP_AT_USD = 27.0  # metered this month, whole workspace; the free credit is $30 (was 20 until subfix took $21 of it, 2026-12)
 FIREBASE_PROJECT_ID = "pawid-app-dev2"
+# The explicit-photo filter berry runs (ACTIVE_NSFW in deploy/berry/compose.yaml).
+ACTIVE_NSFW = "nsfw-marqo-vit-tiny-384-v1"
 
 # Modal re-imports this file inside the container, where it sits at
 # /root/snoutbook_ai.py; the local paths are only needed at deploy time.
@@ -83,7 +90,8 @@ image = (
         "cd /srv && python -c \"from app.pipeline.registry import build_detector, "
         "build_embedder, build_breed; build_detector('ssdlite-mnv3-v1'); "
         f"build_detector('fasterrcnn-mnv3-v1'); build_embedder('{MODELS['ACTIVE_EMBEDDER']}'); "
-        f"build_breed('{MODELS['ACTIVE_BREED']}')\""
+        f"build_breed('{MODELS['ACTIVE_BREED']}'); "
+        f"from app.pipeline.nsfw import build_nsfw; build_nsfw('{ACTIVE_NSFW}')\""
     )
     .env(
         {
@@ -92,6 +100,8 @@ image = (
             "FIREBASE_STORAGE_BUCKET": "pawid-app-dev2.firebasestorage.app",
             "STUB_PIPELINE": "false",
             "AUTH_ENABLED": "true",
+            "BACKEND": "supabase",
+            "ACTIVE_NSFW": ACTIVE_NSFW,
             # The breed gate (ADR-0035): `BREED_GATE=off modal deploy ...` turns it
             # off (an env layer only, the weights layer is reused).
             "BREED_GATE": os.environ.get("BREED_GATE", "on"),
@@ -138,9 +148,31 @@ def _use_firebase_secret() -> None:
         os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = path
 
 
+def _use_supabase_secret() -> None:
+    # The service reads its Supabase secrets from files (config.py), as on
+    # berry; they arrive here as the snoutbook-supabase Modal secret.
+    old = os.umask(0o077)
+    try:
+        for var, file_var, name in (
+            ("SUPABASE_DB_URL", "SUPABASE_DB_URL_FILE", "db-url"),
+            ("SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_KEY_FILE", "service-key"),
+            ("APNS_P8", "APNS_KEY_FILE", "apns.p8"),
+        ):
+            value = os.environ.pop(var, "")
+            if value:
+                path = pathlib.Path("/tmp/supabase") / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(value)
+                os.environ[file_var] = str(path)
+    finally:
+        os.umask(old)
+
+
 @app.function(
     image=image,
-    secrets=[modal.Secret.from_name("snoutbook-firebase")],
+    # snoutbook-supabase: SUPABASE_URL, SUPABASE_DB_URL, SUPABASE_SERVICE_KEY,
+    # APNS_P8, APNS_KEY_ID, APNS_TEAM_ID (DEPLOY.md).
+    secrets=[modal.Secret.from_name("snoutbook-firebase"), modal.Secret.from_name("snoutbook-supabase")],
     cpu=2.0,
     memory=3072,
     max_containers=1,
@@ -151,6 +183,7 @@ def _use_firebase_secret() -> None:
 @modal.asgi_app(label="snoutbook-ai")
 def serve():
     _use_firebase_secret()
+    _use_supabase_secret()
     from app.main import create_app
 
     return create_app()

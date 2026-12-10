@@ -20,9 +20,10 @@ import 'rows.dart';
 const _bucket = 'dog-photos';
 
 /// Dogs on Supabase (ADR-0049). Photos are objects in the `dog-photos`
-/// bucket (`<dog>/<photo>.jpg`), no longer inline base64, and only berry
-/// writes them, after its explicit-photo filter (ADR-0052); the hero
-/// thumbnail stays inline on the dog, vouched for by berry first. A registration uploads its photos first and then
+/// bucket (`<dog>/<photo>.jpg`), no longer inline base64, and only the AI
+/// service writes them, after its explicit-photo filter (ADR-0052; berry, or
+/// Modal when berry is down, ADR-0053); the hero thumbnail stays inline on
+/// the dog, vouched for by the service first. A registration uploads its photos first and then
 /// writes the dog, its photos and its pin in one call (`register_dog`), so a
 /// failure publishes nothing; stray uploads are swept after 24 h on berry.
 class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
@@ -81,9 +82,10 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     };
   }
 
-  /// Only berry writes dog photos (ADR-0052): it checks the photo with its
-  /// explicit-photo filter and stores it, or keeps it for a review (true), or
-  /// refuses it ([PhotoNotAllowedException]). The same id again replaces it.
+  /// Only the AI service writes dog photos (ADR-0052): it checks the photo
+  /// with its explicit-photo filter and stores it, or keeps it for a review
+  /// (true), or refuses it ([PhotoNotAllowedException]). The same id again
+  /// replaces it.
   Future<bool> _upload(String dogId, String photoId, Uint8List jpeg) =>
       _aiClient.uploadPhoto(dogId, photoId, jpeg);
 

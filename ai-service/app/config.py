@@ -89,8 +89,8 @@ class Settings(BaseSettings):
     active_detector: str = "none"
     active_embedder: str = "none"
     active_breed: str = "none"
-    # The explicit-photo filter (ADR-0052, app/pipeline/nsfw.py). Berry only: set
-    # in deploy/berry/compose.yaml, not models.env (Modal stores no photos).
+    # The explicit-photo filter (ADR-0052, app/pipeline/nsfw.py). Set in
+    # deploy/berry/compose.yaml and deploy/modal/snoutbook_ai.py (ADR-0053).
     # "none" = photo uploads answer 503.
     active_nsfw: str = "none"
     # P(NSFW) from which a photo is held for review / refused (see nsfw.py).

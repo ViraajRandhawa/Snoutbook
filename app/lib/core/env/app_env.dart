@@ -80,7 +80,7 @@ String defaultAiFallbackUrlFor(AppEnv env) {
   return switch (env) {
     AppEnv.prod => '',
     // Modal since 2026-11-16 (deploy/modal): the Google billing account closed
-    // and Cloud Run went with it. Same service, same Firebase-token auth.
+    // and Cloud Run went with it. Same service, same Supabase backend (sb34).
     AppEnv.dev => 'https://viraajrandhawa--snoutbook-ai.us-east.modal.run',
   };
 }
@@ -110,9 +110,9 @@ class EnvConfig {
   /// The pure part of [EnvConfig.fromEnvironment], for tests. An
   /// `AI_BASE_URL` override with no `AI_FALLBACK_URL` means one URL and no
   /// fallback, exactly as before ADR-0032: a laptop service on a LAN IP
-  /// should fail loudly, not quietly answer from Modal. The [supabase] build
-  /// has no default fallback either: the Modal service reads Firestore and
-  /// accepts only Firebase tokens (ADR-0049).
+  /// should fail loudly, not quietly answer from Modal. Only [supabase] builds
+  /// get the default fallback: since sb34 Modal runs `BACKEND=supabase` like
+  /// berry (ADR-0053), so a Firebase build's token would get a 401 there.
   static EnvConfig resolve(
     AppEnv env, {
     String baseOverride = '',
@@ -124,7 +124,7 @@ class EnvConfig {
       aiBaseUrl: baseOverride.isEmpty ? defaultAiBaseUrlFor(env) : baseOverride,
       aiFallbackUrl: fallbackOverride.isNotEmpty
           ? fallbackOverride
-          : (baseOverride.isEmpty && !supabase ? defaultAiFallbackUrlFor(env) : ''),
+          : (baseOverride.isEmpty && supabase ? defaultAiFallbackUrlFor(env) : ''),
     );
   }
 

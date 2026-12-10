@@ -171,34 +171,61 @@ void main() {
     });
   });
 
-  group('dog photo writes go to the Pi only (ADR-0052)', () {
-    test('an upload is never sent to Modal, even when the Pi is known down',
-        () async {
+  group('photo routes fall back too (ADR-0053)', () {
+    test('an upload goes to Modal while the Pi is known down', () async {
       chooser.markDown();
       final r = await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'),
           body: Uint8List.fromList([1, 2, 3]));
-      expect(r.body, '{"ok":true}');
-      expect(piSeen.single.bodyBytes, [1, 2, 3]);
-      expect(modalSeen, isEmpty);
-    });
-
-    test("a Pi failure is the caller's error, not a resend", () async {
-      piAnswer = (_) async => throw http.ClientException('refused');
-      await expectLater(
-          client.post(Uri.parse('$_pi/v1/images/check'), body: '{"images":[]}'),
-          throwsA(isA<http.ClientException>()));
-      piAnswer = (_) async => http.Response('{}', 503);
-      expect(
-          (await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'), body: 'x'))
-              .statusCode,
-          503);
-      expect(modalSeen, isEmpty);
-    });
-
-    test('removing a photo still falls back as before', () async {
-      chooser.markDown();
-      final r = await client.delete(Uri.parse('$_pi/v1/dogs/d1/photos/p1'));
       expect(r.body, '{"from":"modal"}');
+      expect(piSeen, isEmpty);
+      expect(modalSeen.single.url.toString(), '$_modal/v1/dogs/d1/photos/p1');
+      expect(modalSeen.single.bodyBytes, [1, 2, 3]);
+    });
+
+    test('a Pi failure resends the same photo, check or avatar to Modal', () async {
+      piAnswer = (_) async => throw http.ClientException('refused');
+      expect(
+          (await client.post(Uri.parse('$_pi/v1/images/check'), body: '{"images":[]}'))
+              .body,
+          '{"from":"modal"}');
+      chooser.markUp();
+      piAnswer = (_) async => http.Response('{}', 502);
+      expect(
+          (await client.put(Uri.parse('$_pi/v1/me/avatar'), body: 'x')).body,
+          '{"from":"modal"}');
+      expect([for (final r in modalSeen) r.body], ['{"images":[]}', 'x']);
+    });
+
+    test('a slow upload is not the Pi being down: the timeout reaches the caller', () async {
+      piAnswer = (_) => Completer<http.Response>().future;
+      await expectLater(client.put(Uri.parse('$_pi/v1/me/avatar'), body: 'x'),
+          throwsA(isA<TimeoutException>()));
+      expect(modalSeen, isEmpty);
+      expect(chooser.current, AiBackend.primary);
+    });
+
+    test('the storage cap is the answer, not a reason to try Modal', () async {
+      piAnswer = (_) async => http.Response(
+          '{"error":{"code":"UPLOADS_UNAVAILABLE","detail":{"reason":"storage_cap"}}}', 503);
+      final r = await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'), body: 'x');
+      expect(r.statusCode, 503);
+      expect(r.body, contains('storage_cap'));
+      expect(modalSeen, isEmpty);
+      expect(chooser.current, AiBackend.primary);
+      piAnswer = (_) async => http.Response('{"error":{"code":"SERVER_BUSY"}}', 503);
+      final busy = await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'), body: 'x');
+      expect(busy.body, '{"from":"modal"}');
+    });
+
+    test('uploads give the Pi 45 s; deletes and the rest the usual 10', () {
+      Duration t(String method, String path) =>
+          AiFailoverClient.timeoutFor(http.Request(method, Uri.parse('$_pi$path')));
+      expect(t('PUT', '/v1/dogs/d1/photos/p1'), AiFailoverClient.photoTimeout);
+      expect(t('POST', '/v1/images/check'), AiFailoverClient.photoTimeout);
+      expect(t('PUT', '/v1/me/avatar'), AiFailoverClient.photoTimeout);
+      expect(t('DELETE', '/v1/dogs/d1/photos/p1'), AiFailoverClient.otherTimeout);
+      expect(t('DELETE', '/v1/me/avatar'), AiFailoverClient.otherTimeout);
+      expect(t('POST', '/v1/dogs/d1/index'), AiFailoverClient.otherTimeout);
     });
   });
 
@@ -296,7 +323,8 @@ void main() {
   });
 
   test('the Pi timeouts are set per route and capped at 10 s', () {
-    Duration t(String path) => AiFailoverClient.timeoutFor(Uri.parse('$_pi$path'));
+    Duration t(String path) =>
+        AiFailoverClient.timeoutFor(http.Request('POST', Uri.parse('$_pi$path')));
     expect(t('/v1/healthz'), const Duration(milliseconds: 1500));
     expect(t('/v1/analyze'), const Duration(seconds: 8));
     expect(t('/v1/breed'), const Duration(seconds: 10));
@@ -363,21 +391,15 @@ void main() {
 
   group('EnvConfig.resolve', () {
     test('dev: the Pi first, Modal as the fallback', () {
-      final c = EnvConfig.resolve(AppEnv.dev);
+      final c = EnvConfig.resolve(AppEnv.dev, supabase: true);
       expect(c.aiBaseUrl, 'https://ai.snoutbook.in');
       expect(c.aiFallbackUrl, contains('modal.run'));
     });
 
-    test('the Supabase build: the Pi only, never the Firebase-only Modal service', () {
-      final c = EnvConfig.resolve(AppEnv.dev, supabase: true);
+    test('a Firebase build gets no fallback: Modal takes Supabase tokens only', () {
+      final c = EnvConfig.resolve(AppEnv.dev, supabase: false);
       expect(c.aiBaseUrl, 'https://ai.snoutbook.in');
       expect(c.aiFallbackUrl, isEmpty);
-      final given = EnvConfig.resolve(
-        AppEnv.dev,
-        fallbackOverride: 'https://b.example',
-        supabase: true,
-      );
-      expect(given.aiFallbackUrl, 'https://b.example');
     });
 
     test('prod: one URL, no fallback (the Pi holds a dev key only)', () {
