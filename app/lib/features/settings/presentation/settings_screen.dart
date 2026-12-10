@@ -69,7 +69,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onTap: () => requireAccount(context, 'use all of Snoutbook'),
                   )
                 else ...[
-                  if (avatars && !_editingName) AvatarRow(user: user!),
+                  if (avatars && !_editingName) AvatarRow(user: user),
                   if (_editingName && user != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),

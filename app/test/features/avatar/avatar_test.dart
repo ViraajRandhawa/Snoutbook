@@ -64,30 +64,31 @@ class FakeAvatars implements AvatarRepository {
       reports.add((dogId, reason));
 }
 
-List<Override> _overrides(FakeAvatars repo,
-        {String? google, List<String>? fetched, AppUser? user = _me}) =>
-    [
-      avatarRepositoryProvider.overrideWithValue(repo),
-      currentUserProvider.overrideWithValue(user),
-      googlePhotoUrlProvider.overrideWithValue(google),
-      googlePhotoFetchProvider.overrideWithValue((url) async {
-        fetched?.add(url);
-        return _jpeg;
-      }),
-      imageCaptureProvider.overrideWithValue((_) async => _jpeg),
-      avatarMakerProvider.overrideWithValue((b) async => b),
-    ];
+ProviderScope _scope(FakeAvatars repo, Widget child,
+        {String? google, List<String>? fetched, AppUser? user = _me, Key? key}) =>
+    ProviderScope(
+      key: key,
+      overrides: [
+        avatarRepositoryProvider.overrideWithValue(repo),
+        currentUserProvider.overrideWithValue(user),
+        googlePhotoUrlProvider.overrideWithValue(google),
+        googlePhotoFetchProvider.overrideWithValue((url) async {
+          fetched?.add(url);
+          return _jpeg;
+        }),
+        imageCaptureProvider.overrideWithValue((_) async => _jpeg),
+        avatarMakerProvider.overrideWithValue((b) async => b),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: child),
+    );
 
 Future<void> _pumpRow(WidgetTester tester, FakeAvatars repo,
     {String? google, List<String>? fetched}) async {
-  await tester.pumpWidget(ProviderScope(
-    overrides: _overrides(repo, google: google, fetched: fetched),
-    child: MaterialApp(
-      theme: buildLightTheme(),
-      home: const Scaffold(
-        body: InsetGroup(children: [AvatarRow(user: _me)]),
-      ),
-    ),
+  await tester.pumpWidget(_scope(
+    repo,
+    const Scaffold(body: InsetGroup(children: [AvatarRow(user: _me)])),
+    google: google,
+    fetched: fetched,
   ));
   await tester.pumpAndSettle();
 }
@@ -193,13 +194,12 @@ void main() {
   group('the one-time prompt', () {
     Future<void> pumpGate(WidgetTester tester, FakeAvatars repo,
         {String? google, AppUser user = _me, Key? key}) async {
-      await tester.pumpWidget(ProviderScope(
+      await tester.pumpWidget(_scope(
+        repo,
+        const AvatarGate(child: Scaffold(body: SizedBox())),
+        google: google,
+        user: user,
         key: key,
-        overrides: _overrides(repo, google: google, user: user),
-        child: MaterialApp(
-          theme: buildLightTheme(),
-          home: const AvatarGate(child: Scaffold(body: SizedBox())),
-        ),
       ));
       await tester.pumpAndSettle();
     }
@@ -245,16 +245,13 @@ void main() {
 
   testWidgets("someone else's photo can be reported from a dog's page", (tester) async {
     final repo = FakeAvatars();
-    await tester.pumpWidget(ProviderScope(
-      overrides: _overrides(repo),
-      child: MaterialApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showAvatarViewer(context, uid: 'bob', name: 'Bob', dogId: 'd1'),
-              child: const Text('open'),
-            ),
+    await tester.pumpWidget(_scope(
+      repo,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showAvatarViewer(context, uid: 'bob', name: 'Bob', dogId: 'd1'),
+            child: const Text('open'),
           ),
         ),
       ),

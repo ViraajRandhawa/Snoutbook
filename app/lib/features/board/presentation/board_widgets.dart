@@ -8,8 +8,8 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/tape.dart';
-import '../../dog_profile/presentation/dog_profile_screen.dart'
 import '../../avatar/presentation/user_avatar.dart';
+import '../../dog_profile/presentation/dog_profile_screen.dart'
     show dogByIdProvider;
 
 /// One of the top three on the board.
