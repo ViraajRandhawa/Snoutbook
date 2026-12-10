@@ -828,9 +828,10 @@ def auth_from_identitytoolkit(raw: dict[str, Any]) -> list[dict[str, Any]]:
     """A raw Identity Toolkit export (``accounts:batchGet``'s ``users``) in the
     shape ``export`` writes for ``auth``. Used when the export's service account
     could not list users and the Auth export was taken separately
-    (``--auth-export``). Password hashes are left behind: Firebase's scrypt is
-    not one Supabase can check, so an email user sets a new password through
-    "Forgot password".
+    (``--auth-export``). Password hashes are left behind (``accounts:lookup``
+    redacts them), so an email user sets a new password through "Forgot
+    password". GoTrue could check them: it reads a ``$fbscrypt$`` hash built
+    from ``accounts:batchGet`` and the project's hash config (proved 2026-12-10).
     """
     out = []
     for u in raw.get("users", []):

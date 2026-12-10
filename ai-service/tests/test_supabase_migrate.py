@@ -34,22 +34,26 @@ def export(run: str = "") -> dict[str, Any]:
         "auth": [
             {
                 "uid": alice,
-                "email": "a@example.com",
+                "email": f"a{run}@example.com",
                 "email_verified": True,
                 "created": 1761000000000,
                 "claims": {"admin": True, "other": 1},
                 "providers": [
-                    {"provider": "google.com", "sub": f"g-{run}", "email": "a@example.com"}
+                    {"provider": "google.com", "sub": f"g-{run}", "email": f"a{run}@example.com"}
                 ],
             },
             {
                 "uid": bob,
-                "email": "b@example.com",
+                "email": f"b{run}@example.com",
                 "email_verified": False,
                 "created": None,
                 "claims": {},
                 "providers": [
-                    {"provider": "password", "sub": "b@example.com", "email": "b@example.com"}
+                    {
+                        "provider": "password",
+                        "sub": f"b{run}@example.com",
+                        "email": f"b{run}@example.com",
+                    }
                 ],
             },
         ],

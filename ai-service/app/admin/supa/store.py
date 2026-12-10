@@ -171,7 +171,7 @@ class SupabaseAdminStore:
         self, embedding_model_id: str
     ) -> Iterable[tuple[str, str, list[float]]]:
         rows = self._db.all(
-            "select id, dog_id, embedding from dog_photos where embedding_model_id = %s"
+            "select id, dog_id, embedding::float8[] from dog_photos where embedding_model_id = %s"
             " and embedding is not null",
             (embedding_model_id,),
         )
@@ -364,8 +364,8 @@ class ChangeLogWatch:
             cur.execute(f"select {DOG_COLUMNS} from dogs")
             dogs = cur.fetchall()
             cur.execute(
-                "select id, dog_id, embedding from dog_photos where embedding_model_id = %s"
-                " and embedding is not null",
+                "select id, dog_id, embedding::float8[] from dog_photos"
+                " where embedding_model_id = %s and embedding is not null",
                 (self._model,),
             )
             photos = cur.fetchall()
@@ -448,7 +448,7 @@ class ChangeLogWatch:
             rows = {
                 r[0]: r
                 for r in self._db.all(
-                    "select id, dog_id, embedding from dog_photos where id = any(%s)"
+                    "select id, dog_id, embedding::float8[] from dog_photos where id = any(%s)"
                     " and embedding_model_id = %s and embedding is not null",
                     (list(photos), self._model),
                 )
