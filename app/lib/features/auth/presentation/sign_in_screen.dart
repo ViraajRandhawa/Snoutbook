@@ -12,6 +12,7 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/supabase/legacy_claim.dart';
 import '../application/auth_controller.dart';
 import '../../../core/widgets/busy.dart';
+import '../../auth/application/signed_out.dart';
 
 /// SIGN-IN / WELCOME (S-02, F-002). Google first (least friction), then email,
 /// with an account the only way in (ADR-0050). Every failure renders inline as
@@ -33,10 +34,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.initState();
     // The router builds this screen afresh after an attempt, so the address
     // that waits for its link is filled back in.
-    // The same after a wrong password: only the password is typed again.
-    final error = ref.read(authControllerProvider).error;
-    _email.text = (error is AuthFailure ? error.email : null) ??
-        ref.read(typedEmailProvider);
+    _fillEmail(ref.read(authControllerProvider).error);
+  }
+
+  /// The address that waits for its link is filled in.
+  void _fillEmail(Object? error) {
+    if (error is AuthFailure && error.email != null) _email.text = error.email!;
   }
 
   @override
@@ -48,7 +51,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   Future<void> _signInWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
-    ref.read(typedEmailProvider.notifier).set(_email.text);
     await ref
         .read(authControllerProvider.notifier)
         .signInWithEmail(_email.text, _password.text);
@@ -94,6 +96,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+        authControllerProvider, (_, next) => _fillEmail(next.error));
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
     final pending = ref.watch(signInPendingProvider);
@@ -142,7 +146,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ),
                   const SizedBox(height: AppSpace.l),
                   if (unconfirmed != null) ...[
-                    _ConfirmEmailNote(
+                    ConfirmEmailNote(
                       email: unconfirmed,
                       onResend: () => _resendConfirmation(unconfirmed),
                     ),
@@ -277,6 +281,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                     ],
                   ),
+                  if (ref.watch(signedOutBrowsingProvider))
+                    TextButton(
+                      key: const Key('look-around'),
+                      onPressed: busy ? null : () => context.go('/map'),
+                      child: Text('Look around first',
+                          style: TextStyle(color: context.snout.inkMuted)),
+                    ),
                 ],
               ),
             ),
@@ -390,8 +401,9 @@ class AuthErrorCard extends StatelessWidget {
 
 /// "Check your email" after creating an account, or signing in before the
 /// address is confirmed. Never says whether an account already existed.
-class _ConfirmEmailNote extends StatelessWidget {
-  const _ConfirmEmailNote({required this.email, required this.onResend});
+class ConfirmEmailNote extends StatelessWidget {
+  const ConfirmEmailNote(
+      {super.key, required this.email, required this.onResend});
 
   final String email;
   final Future<void> Function() onResend;

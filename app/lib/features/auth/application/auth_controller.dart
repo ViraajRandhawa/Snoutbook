@@ -63,6 +63,11 @@ class AuthController extends AsyncNotifier<AppUser?> {
   Future<void> resendConfirmation(String email) =>
       ref.read(authRepositoryProvider).resendConfirmation(email);
 
+  /// Forgets a failed attempt, once the place that showed it has gone.
+  void clearError() {
+    if (state.hasError) state = const AsyncData<AppUser?>(null);
+  }
+
   /// Stops waiting for a sign-in (a Google page left open never answers).
   void cancelSignIn() {
     _attempt++;
@@ -160,17 +165,6 @@ class SignInPending extends Notifier<SignInMethod?> {
 
 final signInPendingProvider =
     NotifierProvider<SignInPending, SignInMethod?>(SignInPending.new);
-
-/// The address last typed on sign-in, kept over the screen being rebuilt.
-class TypedEmail extends Notifier<String> {
-  @override
-  String build() => '';
-
-  void set(String email) => state = email.trim();
-}
-
-final typedEmailProvider =
-    NotifierProvider<TypedEmail, String>(TypedEmail.new);
 
 final authControllerProvider =
     AsyncNotifierProvider<AuthController, AppUser?>(AuthController.new);

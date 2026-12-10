@@ -7,6 +7,8 @@ import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/busy.dart';
+import '../../auth/presentation/account_sheet.dart';
+import '../../auth/application/signed_out.dart';
 
 /// Asks why, sends the report with [send], then says whether it was sent.
 /// Used for both comments and dog profiles.
@@ -77,14 +79,24 @@ class ReportDogMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final me = ref.watch(currentUserProvider);
-    if (me == null || me.uid == dog.registeredBy) return const SizedBox.shrink();
+    final hidden = me == null
+        ? !ref.watch(signedOutBrowsingProvider)
+        : me.uid == dog.registeredBy;
+    if (hidden) return const SizedBox.shrink();
     return PopupMenuButton<_DogMenuAction>(
       tooltip: 'More',
-      onSelected: (_) => reportWithReason(
-        context,
-        (reason) =>
-            ref.read(commentsControllerProvider(dog.id)).reportDog(dog, reason),
-      ),
+      onSelected: (_) async {
+        if (!await requireAccount(context, 'report a dog') ||
+            !context.mounted) {
+          return;
+        }
+        await reportWithReason(
+          context,
+          (reason) => ref
+              .read(commentsControllerProvider(dog.id))
+              .reportDog(dog, reason),
+        );
+      },
       itemBuilder: (_) => const [
         PopupMenuItem(
           value: _DogMenuAction.report,

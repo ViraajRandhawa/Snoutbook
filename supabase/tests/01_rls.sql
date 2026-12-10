@@ -18,7 +18,7 @@ insert into scan_receipts (scan_id, uid) values ('s1', '00000000-0000-0000-0000-
 set local role anon;
 set local request.jwt.claims = '{"role":"anon"}';
 select is((select count(*) from dogs), 1::bigint, 'anon sees the active dog only');
-select throws_ok($$select * from map_pins$$, '42501', null, 'anon cannot read the map');
+select is((select count(*) from map_pins), 1::bigint, 'anon reads the pins of active dogs (ADR-0051)');
 
 -- b, a neighbour
 set local role authenticated;

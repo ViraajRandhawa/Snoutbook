@@ -26,11 +26,14 @@ import 'package:pawid/features/shell/presentation/policy_notice_card.dart'
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/core/router/app_router.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/features/auth/application/signed_out.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_board_repository.dart';
+import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 
 // ADR-0016 confirmation evidence, extended through F-002: the whole app is
@@ -138,6 +141,7 @@ ProviderScope _app(
   LinkOpener? opener,
   String? policyDate,
   MapLocation? location,
+  bool browsing = false,
 }) {
   return ProviderScope(
     overrides: [
@@ -151,6 +155,10 @@ ProviderScope _app(
       ageConfirmationRepositoryProvider.overrideWithValue(
         age ?? _FakeAgeRepository(),
       ),
+      if (browsing) ...[
+        signedOutBrowsingProvider.overrideWithValue(true),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      ],
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
       if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
       if (location != null) ...[
@@ -193,6 +201,128 @@ void main() {
     await tester.pumpWidget(app);
     await settle(tester);
   }
+
+  group('signed out, looking around (ADR-0051)', () {
+    Future<void> browse(WidgetTester tester, FakeAuthRepository auth,
+        {AgeConfirmationRepository? age}) async {
+      await pumpApp(
+        tester,
+        _app(auth, age: age, browsing: true, location: _NoMapLocation()),
+      );
+    }
+
+    String where(WidgetTester tester) => ProviderScope.containerOf(
+          tester.element(find.byType(ShellMenu, skipOffstage: false).first),
+        ).read(routerProvider).routerDelegate.currentConfiguration.uri.path;
+
+    final title = find.byKey(const Key('account-sheet-title'));
+
+    testWidgets('opens on the map with the menu, no sign-in wall',
+        (tester) async {
+      await browse(tester, FakeAuthRepository());
+
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(find.byType(ShellMenu), findsOneWidget);
+      expect(find.text('Continue with Google'), findsNothing);
+      expect(title, findsNothing);
+    });
+
+    testWidgets('signing up from the sheet asks the age and stays put',
+        (tester) async {
+      final auth = FakeAuthRepository();
+      final age = _FakeAgeRepository(confirmedByDefault: false);
+      await browse(tester, auth, age: age);
+      ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+          .read(routerProvider)
+          .go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+      expect(find.text('Create an account to keep your dogs'), findsOneWidget);
+
+      await tester.tap(find.text('Continue with Google'));
+      await settle(tester);
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      expect(age.confirmed, {'google-uid'});
+      expect(where(tester), '/my-dogs');
+      expect(find.text('No dogs yet'), findsOneWidget);
+    });
+
+    testWidgets('a closed sheet leaves the person where they were',
+        (tester) async {
+      await browse(tester, FakeAuthRepository());
+      ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+          .read(routerProvider)
+          .go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+
+      // The strip of page above the sheet.
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      expect(where(tester), '/my-dogs');
+      expect(find.byKey(const Key('my-dogs-sign-up')), findsOneWidget);
+    });
+
+    testWidgets('Add dog offers an account, then carries on', (tester) async {
+      await browse(tester, FakeAuthRepository());
+
+      await tester.tap(find.text('ADD DOG'));
+      await settle(tester);
+      expect(find.text('Create an account to add a dog'), findsOneWidget);
+
+      await tester.tap(find.text('Continue with Google'));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      expect(where(tester), '/register');
+    });
+
+    testWidgets('pages that write send a visitor to sign in', (tester) async {
+      await browse(tester, FakeAuthRepository());
+      final router =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+              .read(routerProvider);
+
+      router.go('/register');
+      await settle(tester);
+
+      expect(find.text('Continue with Google'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('look-around')));
+      await settle(tester);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
+
+    testWidgets('signing out ends on the sign-in screen', (tester) async {
+      await browse(
+        tester,
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera'),
+        ),
+      );
+      final router =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+              .read(routerProvider);
+      router.go('/you');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
+
+      await tester.tap(find.text('Sign out'));
+      await settle(tester);
+
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.byKey(const Key('look-around')), findsOneWidget);
+    });
+  });
 
   testWidgets('signed-out user lands on the welcome screen', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository()));

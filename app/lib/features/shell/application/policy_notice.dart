@@ -13,7 +13,7 @@ const kPolicyDatePlaceholder = '2027-01-01';
 /// (`site/privacy.html`), as yyyy-mm-dd. Set on release day; move it only when
 /// the policy changes materially, because everyone is then told once more
 /// (clause 19.1).
-const kPolicyDate = '2026-12-02';
+const kPolicyDate = '2026-12-10';
 
 /// Why a build with [date] must not go to people, or null.
 String? policyDateProblem(String date, {required DateTime now}) {
