@@ -11,6 +11,7 @@ import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
     show dogByIdProvider;
+import '../../../core/widgets/busy.dart';
 
 /// Whether the signed-in person has the `admin == true` claim. Re-read when
 /// the account changes.
@@ -190,14 +191,14 @@ class _SightingCardState extends ConsumerState<SightingCard> {
           Row(
             children: [
               Expanded(
-                child: FilledButton(
+                child: AsyncButton.filled(
                   onPressed: _busy ? null : () => _review(true),
                   child: const Text('Approve'),
                 ),
               ),
               const SizedBox(width: AppSpace.s),
               Expanded(
-                child: OutlinedButton(
+                child: AsyncButton.outlined(
                   onPressed: _busy ? null : () => _review(false),
                   child: const Text('Reject'),
                 ),

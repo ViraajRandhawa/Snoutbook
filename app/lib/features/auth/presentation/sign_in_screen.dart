@@ -11,6 +11,7 @@ import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/supabase/legacy_claim.dart';
 import '../application/auth_controller.dart';
+import '../../../core/widgets/busy.dart';
 
 /// SIGN-IN / WELCOME (S-02, F-002). Google first (least friction), then email,
 /// with an account the only way in (ADR-0050). Every failure renders inline as
@@ -32,8 +33,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.initState();
     // The router builds this screen afresh after an attempt, so the address
     // that waits for its link is filled back in.
+    // The same after a wrong password: only the password is typed again.
     final error = ref.read(authControllerProvider).error;
-    if (error is AuthFailure && error.email != null) _email.text = error.email!;
+    _email.text = (error is AuthFailure ? error.email : null) ??
+        ref.read(typedEmailProvider);
   }
 
   @override
@@ -45,6 +48,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   Future<void> _signInWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
+    ref.read(typedEmailProvider.notifier).set(_email.text);
     await ref
         .read(authControllerProvider.notifier)
         .signInWithEmail(_email.text, _password.text);
@@ -92,8 +96,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
-    final busy = auth.isLoading;
-    final error = auth.error;
+    final pending = ref.watch(signInPendingProvider);
+    final busy = auth.isLoading || pending != null;
+    // The last failure is put away while the next attempt runs.
+    final error = busy ? null : auth.error;
     final unconfirmed =
         error is AuthFailure && error.kind == AuthFailureKind.confirmEmail
             ? error.email
@@ -141,8 +147,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       onResend: () => _resendConfirmation(unconfirmed),
                     ),
                     const SizedBox(height: AppSpace.m),
-                  ] else if (auth.hasError) ...[
-                    AuthErrorCard(error: auth.error),
+                  ] else if (error != null) ...[
+                    AuthErrorCard(error: error),
                     const SizedBox(height: AppSpace.m),
                   ] else
                     _EarlierSignInNote(claim: ref.watch(legacyClaimProvider)),
@@ -150,18 +156,22 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   // beside Google, at least as prominent). Black with the Apple
                   // logo, as Apple's button guidelines ask.
                   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ...[
-                    FilledButton.icon(
+                    AsyncButton.filled(
+                      busy: pending == SignInMethod.apple,
                       onPressed: busy
                           ? null
                           : () => ref
                               .read(authControllerProvider.notifier)
                               .signInWithApple(),
                       icon: Icon(PhosphorIcons.appleLogo(), size: 22),
-                      label: const Text('Sign in with Apple'),
+                      child: const Text('Sign in with Apple'),
                       // Apple's own look, not the pencil edge (R9-10).
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.black,
                         foregroundColor: Colors.white,
+                        // Still Apple's button while it waits.
+                        disabledBackgroundColor: Colors.black,
+                        disabledForegroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(52),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadius.button),
@@ -173,7 +183,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   ],
                   // Google leads: the account most people already have (F-002
                   // risk note — email forms are where sign-ups go to die).
-                  OutlinedButton.icon(
+                  AsyncButton.outlined(
+                    busy: pending == SignInMethod.google,
                     onPressed: busy
                         ? null
                         : () => ref
@@ -182,7 +193,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     icon: const Text('G',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w700)),
-                    label: const Text('Continue with Google'),
+                    child: const Text('Continue with Google'),
                     // Google's plain outline, not the pencil edge (R9-10).
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
@@ -192,6 +203,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       side: BorderSide(color: context.snout.rule, width: 1.5),
                     ),
                   ),
+                  if (pending == SignInMethod.google)
+                    TextButton(
+                      onPressed: () => ref
+                          .read(authControllerProvider.notifier)
+                          .cancelSignIn(),
+                      child: const Text('Cancel'),
+                    ),
                   const SizedBox(height: AppSpace.m),
                   Row(
                     children: [
@@ -237,18 +255,19 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     onFieldSubmitted: (_) => busy ? null : _signInWithEmail(),
                   ),
                   const SizedBox(height: AppSpace.m),
-                  FilledButton(
+                  AsyncButton.filled(
+                    busy: pending == SignInMethod.email,
                     onPressed: busy ? null : _signInWithEmail,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    child: Text(busy ? 'Signing in…' : 'Sign in'),
+                    child: const Text('Sign in'),
                   ),
                   const SizedBox(height: 4),
                   OverflowBar(
                     alignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      TextButton(
+                      AsyncButton.text(
                         onPressed: busy ? null : _resetPassword,
                         child: const Text('Forgot password?'),
                       ),
@@ -375,7 +394,7 @@ class _ConfirmEmailNote extends StatelessWidget {
   const _ConfirmEmailNote({required this.email, required this.onResend});
 
   final String email;
-  final VoidCallback onResend;
+  final Future<void> Function() onResend;
 
   @override
   Widget build(BuildContext context) {
@@ -405,7 +424,7 @@ class _ConfirmEmailNote extends StatelessWidget {
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: t.ink, height: 1.4),
                 ),
-                TextButton(
+                AsyncButton.text(
                   onPressed: onResend,
                   child: const Text('Send it again'),
                 ),

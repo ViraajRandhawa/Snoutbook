@@ -14,6 +14,7 @@ import '../application/comments_controller.dart';
 import 'comment_rules_sheet.dart';
 import 'report_sheet.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../../core/widgets/busy.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -143,15 +144,16 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               const SizedBox(width: AppSpace.s),
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: OutlinedButton(
-                  key: const Key('comment-post'),
+                child: AsyncButton.outlined(
+                  buttonKey: const Key('comment-post'),
+                  busy: _posting,
                   // Narrower than the theme's: it sits beside the field.
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 12),
                     minimumSize: const Size(44, 44),
                   ),
-                  onPressed: _posting ? null : _post,
+                  onPressed: _post,
                   child: const Text('Post'),
                 ),
               ),
@@ -263,12 +265,14 @@ class _CommentTile extends ConsumerWidget {
         await reportWithReason(
             context, (reason) => controller.report(comment, reason));
       case _CommentAction.delete:
-        final ok = await controller.deleteOwn(comment.id);
+        final ok = await whileBusy(
+            context, () => controller.deleteOwn(comment.id));
         if (!ok && context.mounted) {
           _say(context, 'Sorry, we couldn’t delete your comment. Try again.');
         }
       case _CommentAction.block:
-        final ok = await controller.block(comment.authorId!);
+        final ok = await whileBusy(
+            context, () => controller.block(comment.authorId!));
         if (context.mounted) {
           _say(
             context,

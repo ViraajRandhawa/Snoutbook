@@ -35,6 +35,7 @@ import '../application/area_round.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
+import '../../../core/widgets/busy.dart';
 
 part 'pick_view.dart';
 
@@ -1240,10 +1241,10 @@ class _ConfirmMeetState extends State<_ConfirmMeet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OutlinedButton.icon(
+        AsyncButton.outlined(
           onPressed: _busy ? null : _confirm,
           icon: Icon(PhosphorIcons.checkCircle(), size: 18),
-          label: Text('Yes, it’s ${widget.dog.name}'),
+          child: Text('Yes, it’s ${widget.dog.name}'),
         ),
         if (_failed)
           Padding(

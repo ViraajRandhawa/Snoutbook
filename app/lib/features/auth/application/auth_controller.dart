@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,39 +7,52 @@ import '../../../data/auth/app_user.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../notifications/application/push_service.dart';
+import '../../../data/dogs/dog_repository.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
 /// states cannot be forgotten (ADR-0016 / Screens). All of F-002's entry
 /// points (email, Google, Apple, create-account) funnel through here, and every
 /// signed-in outcome ensures the `users/{uid}` profile doc exists (F002-T2).
 class AuthController extends AsyncNotifier<AppUser?> {
+  /// Counts sign-in attempts, so a cancelled one that finishes late can be
+  /// told from the current one.
+  int _attempt = 0;
+
   @override
   Future<AppUser?> build() async {
     final user = await ref.read(authRepositoryProvider).currentUser();
-    await _ensureProfile(user);
+    // Not awaited: the first screen doesn't wait a round trip for it.
+    unawaited(_ensureProfile(user));
     return user;
   }
 
   Future<void> signInWithEmail(String email, String password) =>
-      _signIn(() =>
-          ref.read(authRepositoryProvider).signInWithEmail(email, password));
+      _signIn(
+          SignInMethod.email,
+          () => ref
+              .read(authRepositoryProvider)
+              .signInWithEmail(email, password));
 
   Future<void> createAccount({
     required String displayName,
     required String email,
     required String password,
   }) =>
-      _signIn(() => ref.read(authRepositoryProvider).createAccount(
-            displayName: displayName,
-            email: email,
-            password: password,
-          ));
+      _signIn(
+          SignInMethod.create,
+          () => ref.read(authRepositoryProvider).createAccount(
+                displayName: displayName,
+                email: email,
+                password: password,
+              ));
 
   Future<void> signInWithGoogle() =>
-      _signIn(() => ref.read(authRepositoryProvider).signInWithGoogle());
+      _signIn(SignInMethod.google,
+          () => ref.read(authRepositoryProvider).signInWithGoogle());
 
   Future<void> signInWithApple() =>
-      _signIn(() => ref.read(authRepositoryProvider).signInWithApple());
+      _signIn(SignInMethod.apple,
+          () => ref.read(authRepositoryProvider).signInWithApple());
 
   /// Fire-and-confirm; the screen shows its own "sent" affordance. Kept off
   /// [state] so a reset request doesn't knock a visible auth error off screen.
@@ -48,42 +63,77 @@ class AuthController extends AsyncNotifier<AppUser?> {
   Future<void> resendConfirmation(String email) =>
       ref.read(authRepositoryProvider).resendConfirmation(email);
 
+  /// Stops waiting for a sign-in (a Google page left open never answers).
+  void cancelSignIn() {
+    _attempt++;
+    ref.read(signInPendingProvider.notifier).set(null);
+  }
+
+  /// The sign-in screen comes up at once; what needs the network happens
+  /// behind it, with the old account's own credentials, so it cannot touch
+  /// whoever signs in next.
   Future<void> signOut() async {
-    // While still signed in: the token comes off `pushTokens/{uid}` and the
-    // topics go. A failure here never blocks signing out.
+    cancelSignIn();
+    Future<void> Function() serverPart = () async {};
     final uid = state.value?.uid;
     if (uid != null) {
       try {
-        await ref.read(pushServiceProvider).signOut(uid);
+        serverPart = await ref.read(pushServiceProvider).signOut(uid);
       } on Object {
         // Push is best effort.
       }
     }
-    state = const AsyncLoading<AppUser?>();
-    state = await AsyncValue.guard<AppUser?>(() async {
-      await ref.read(authRepositoryProvider).signOut();
-      return null;
-    });
+    // The session goes from the phone first; only the server's copy is waited
+    // for, and nobody waits to see that.
+    final repo = ref.read(authRepositoryProvider);
+    final leaving = repo.signOut();
+    state = const AsyncData<AppUser?>(null);
+    ref.invalidate(dogsProvider);
+    unawaited(serverPart());
+    try {
+      await leaving;
+    } on Object catch (e) {
+      debugPrint('sign out: $e');
+      // Still signed in on the phone: say so, rather than pretend.
+      final still = await repo.currentUser();
+      if (still != null) state = AsyncData<AppUser?>(still);
+    }
   }
 
-  Future<void> _signIn(Future<AppUser> Function() attempt) async {
-    final previous = state;
-    state = const AsyncLoading<AppUser?>();
+  Future<void> _signIn(
+      SignInMethod method, Future<AppUser> Function() attempt) async {
+    if (ref.read(signInPendingProvider) != null) return;
+    final pending = ref.read(signInPendingProvider.notifier)..set(method);
+    final ticket = ++_attempt;
+    // [state] is left alone until there is an answer: the screen stays, with
+    // the spinner on the button that was tapped.
     try {
       final user = await attempt();
-      await _ensureProfile(user);
+      if (ticket != _attempt) return await _reconcile();
+      unawaited(_ensureProfile(user));
       state = AsyncData<AppUser?>(user);
     } on AuthFailure catch (e, stack) {
-      // Backing out of a flow (closing the Google popup) is not an error to
-      // display — return to where we were.
-      if (e.kind == AuthFailureKind.cancelled) {
-        state = previous.hasValue ? previous : const AsyncData<AppUser?>(null);
-      } else {
+      if (ticket != _attempt) return await _reconcile();
+      // Backing out of a flow (closing the Apple sheet) is not an error to
+      // display — stay as we were.
+      if (e.kind != AuthFailureKind.cancelled) {
         state = AsyncError<AppUser?>(e, stack);
       }
     } catch (e, stack) {
+      if (ticket != _attempt) return await _reconcile();
       state = AsyncError<AppUser?>(e, stack);
+    } finally {
+      if (ticket == _attempt) pending.set(null);
     }
+  }
+
+  /// A cancelled sign-in finished after all: show whoever the phone is really
+  /// signed in as, so the screen and the session never disagree.
+  Future<void> _reconcile() async {
+    final user = await ref.read(authRepositoryProvider).currentUser();
+    if (user?.uid == state.value?.uid) return;
+    unawaited(_ensureProfile(user));
+    state = AsyncData<AppUser?>(user);
   }
 
   /// Best-effort: a missing/failed profile write must never block sign-in —
@@ -97,6 +147,30 @@ class AuthController extends AsyncNotifier<AppUser?> {
     }
   }
 }
+
+enum SignInMethod { email, create, google, apple }
+
+/// The sign-in under way, or null.
+class SignInPending extends Notifier<SignInMethod?> {
+  @override
+  SignInMethod? build() => null;
+
+  void set(SignInMethod? method) => state = method;
+}
+
+final signInPendingProvider =
+    NotifierProvider<SignInPending, SignInMethod?>(SignInPending.new);
+
+/// The address last typed on sign-in, kept over the screen being rebuilt.
+class TypedEmail extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String email) => state = email.trim();
+}
+
+final typedEmailProvider =
+    NotifierProvider<TypedEmail, String>(TypedEmail.new);
 
 final authControllerProvider =
     AsyncNotifierProvider<AuthController, AppUser?>(AuthController.new);

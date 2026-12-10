@@ -9,6 +9,7 @@ import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../../core/widgets/busy.dart';
 
 /// "Is this Fofo? Yes / No" under the top row of a scan (ADR-0036 §6). Asked
 /// once per scan. No answer here
@@ -145,18 +146,18 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: AsyncButton.outlined(
                 onPressed: _busy ? null : () => _answer(true),
                 icon: Icon(PhosphorIcons.checkCircle(), size: 18),
-                label: const Text('Yes'),
+                child: const Text('Yes'),
               ),
             ),
             const SizedBox(width: AppSpace.s),
             Expanded(
-              child: OutlinedButton.icon(
+              child: AsyncButton.outlined(
                 onPressed: _busy ? null : () => _answer(false),
                 icon: Icon(PhosphorIcons.x(), size: 18),
-                label: const Text('No'),
+                child: const Text('No'),
               ),
             ),
           ],

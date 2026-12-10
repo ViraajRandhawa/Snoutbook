@@ -9,6 +9,7 @@ import '../../../core/widgets/notebook/pencil_paw.dart';
 import '../../../core/widgets/toggle_row.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/push_service.dart';
+import '../../../core/widgets/busy.dart';
 
 /// What to say when the phone has notifications off for Snoutbook.
 const kPushRefused =
@@ -266,8 +267,8 @@ class _PushOptInCardState extends ConsumerState<PushOptInCard> {
                       onPressed: _busy ? null : () => _answer(uid, yes: false),
                       child: const Text('Not now'),
                     ),
-                    FilledButton(
-                      key: const Key('push-opt-in-yes'),
+                    AsyncButton.filled(
+                      buttonKey: const Key('push-opt-in-yes'),
                       onPressed: _busy ? null : () => _answer(uid, yes: true),
                       child: const Text('Turn on'),
                     ),

@@ -10,6 +10,7 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../map/data/pin_cache.dart';
 import 'dog_profile_screen.dart';
+import '../../../core/widgets/busy.dart';
 
 /// The owner's two ways to take a dog down (ADR-0030, round 3; Vortex: "delete
 /// = gone for good, archive = kept in the owner's Archive; in both cases never
@@ -114,7 +115,7 @@ Future<bool> confirmAndArchiveDog(
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    await repo.archiveDog(dog.id);
+    await whileBusy(context, () => repo.archiveDog(dog.id));
   } catch (_) {
     messenger?.showSnackBar(SnackBar(
       content: Text('Couldn’t archive ${dog.name}. Check your connection and try again.'),
@@ -147,7 +148,7 @@ Future<bool> restoreArchivedDog(
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    await repo.restoreDog(dog.id);
+    await whileBusy(context, () => repo.restoreDog(dog.id));
   } catch (_) {
     messenger?.showSnackBar(SnackBar(
       content: Text('Couldn’t restore ${dog.name}. Check your connection and try again.'),
@@ -175,7 +176,7 @@ Future<bool> confirmAndDeleteDog(
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    await repo.deleteDog(dog.id);
+    await whileBusy(context, () => repo.deleteDog(dog.id));
   } catch (_) {
     messenger?.showSnackBar(SnackBar(
       content: Text('Couldn’t delete ${dog.name}. Check your connection and try again.'),
