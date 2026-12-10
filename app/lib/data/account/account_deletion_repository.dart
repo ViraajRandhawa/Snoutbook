@@ -3,6 +3,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ai_client/ai_client.dart';
 import '../auth/auth_repository.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider, storageProvider;
 import '../../core/env/backend.dart';
@@ -296,7 +297,8 @@ Map<String, Object?> commentDeletionUpdate({
 final accountDeletionRepositoryProvider = Provider<AccountDeletionRepository>(
   (ref) => kSupabase
       ? SupabaseAccountDeletionRepository(
-          ref.watch(supabaseClientProvider), ref.watch(authRepositoryProvider))
+          ref.watch(supabaseClientProvider), ref.watch(authRepositoryProvider),
+          removeAvatar: ref.watch(aiClientProvider).deleteAvatar)
       : FirestoreAccountDeletionRepository(
     ref.watch(firestoreProvider),
     ref.watch(storageProvider),
