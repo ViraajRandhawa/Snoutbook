@@ -915,6 +915,18 @@ def digest(table: Table, rows: Iterable[dict[str, Any]]) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
+_AUTH_EMPTY_TEXT = (
+    "confirmation_token",
+    "recovery_token",
+    "email_change_token_new",
+    "email_change_token_current",
+    "email_change",
+    "phone_change",
+    "phone_change_token",
+    "reauthentication_token",
+)
+
+
 def _auth_users(cur: Any, plan: Plan) -> None:  # noqa: ANN401
     from psycopg.types.json import Jsonb
 
@@ -947,6 +959,9 @@ def _auth_users(cur: Any, plan: Plan) -> None:  # noqa: ANN401
             "created_at": s["created"],
             "updated_at": s["created"],
             "email_confirmed_at": s["created"] if s["email"] and s["verified"] else None,
+            # GoTrue scans these as plain strings: NULL breaks every sign-in for
+            # the user ("converting NULL to string is unsupported").
+            **{c: "" for c in _AUTH_EMPTY_TEXT},
         }
         cols = [c for c in row if c in have]
         cur.execute(
