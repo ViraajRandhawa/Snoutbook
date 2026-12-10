@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-10 | 003 | [Supabase migration audit](2026-12-10-003-migration-audit.md) | sb27: claim route 500 fixed, real-Postgres tests into CI, exact embedding reads, fbscrypt facts corrected; RLS, RPCs, storage, Realtime, parity and logs checked sound. |
 | 2026-12-10 | 002 | [No guests, one account per email](2026-12-10-002-no-guests.md) | sb28: guest sign-in removed, email confirmation handled, reset and confirm page, merge script (ADR-0050) |
 | 2026-12-10 | 001 | [Cutover to Supabase](2026-12-10-001-supabase-cutover.md) | sb24: Firestore read-only, the final export loaded and verified (40 users, 10 dogs, 27 photos), berry on Supabase through `compose.override.yaml`, upkeep moved to berry, privacy policy for Supabase. |
 | 2026-12-09 | 026 | [Add and remove photos of a registered dog](2026-12-09-026-dog-photos-edit.md) | sb26: the dog page's owner gets Add photo (camera or library, the wizard's check, up to 5) and Remove (asks first, keeps 2, moves the key photo first) through a new AI-service `DELETE /v1/dogs/{dogId}/photos/{photoId}`; no rules change. |

@@ -3,15 +3,35 @@
 # in supabase/tests. Like rules.yml it touches no hosted project: no keys, no
 # network beyond the CLI and its images. berry has no Supabase stack, so this
 # job is where the real run happens (berry checks against a stub Postgres).
+# The same stack then runs the ai-service's Python-against-real-Postgres tests
+# (test_supabase_pg / test_supabase_migrate), which skip without SB_TEST_DSN and
+# so ran nowhere before: the claim route's 500 of 2026-12-10 hid there.
 
 name: Supabase schema
 
 on:
   pull_request:
+<<<<<<< HEAD
+    paths:
+      - "supabase/**"
+      - "ai-service/app/admin/supa/**"
+      - "ai-service/app/api/migrate.py"
+      - "ai-service/tests/test_supabase_*.py"
+      - ".github/workflows/db.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/**"
+      - "ai-service/app/admin/supa/**"
+      - "ai-service/app/api/migrate.py"
+      - "ai-service/tests/test_supabase_*.py"
+      - ".github/workflows/db.yml"
+=======
     paths: ["supabase/**", "ai-service/app/admin/supa/merge.py", "ai-service/tests/test_supabase_merge.py", ".github/workflows/db.yml"]
   push:
     branches: [main]
     paths: ["supabase/**", "ai-service/app/admin/supa/merge.py", "ai-service/tests/test_supabase_merge.py", ".github/workflows/db.yml"]
+>>>>>>> origin/build/round7
 
 permissions:
   contents: read
@@ -33,6 +53,19 @@ jobs:
       - run: supabase db start
       - run: supabase test db
       - run: supabase db lint --level error
+<<<<<<< HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-service/requirements*.txt
+      - run: pip install -r ai-service/requirements-dev.txt
+      - name: ai-service against the real schema
+        working-directory: ai-service
+        env:
+          SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m pytest -q -rs tests/test_supabase_pg.py tests/test_supabase_migrate.py tests/test_supabase_claim.py
+=======
       # The account-merge script's SQL, against the same database (ADR-0050).
       - run: pip install "psycopg[binary]" pytest==9.1.1
       - run: python -m pytest -q -p no:cacheprovider --noconftest -c /dev/null --rootdir . tests/test_supabase_merge.py
@@ -40,3 +73,4 @@ jobs:
         env:
           PYTHONPATH: .
           SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+>>>>>>> origin/build/round7

@@ -63,6 +63,7 @@ class Claimer:
     def claim(self, legacy_uid: str, new_uid: str) -> int:
         """Rows moved; 0 when there was nothing (or it was claimed already); -1 when
         the old account has a sign-in of its own (sign in with it instead)."""
+        # Db.one gives the first column of the first row, already a scalar.
         return int(
-            self._db.one("select public.claim_legacy_account(%s, %s)", (legacy_uid, new_uid))[0]
+            self._db.one("select public.claim_legacy_account(%s, %s)", (legacy_uid, new_uid))
         )
