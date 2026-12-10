@@ -3,8 +3,9 @@
 
 snoutbook-ai is berry's fallback. Its `spend_guard` stops it once the workspace's
 month reaches $27 and emails; this puts the same news on Vortex's phone with
-vping, from berry, so the ntfy topic never leaves berry. One question a month at
-most (a marker file); the marker goes once the app is deployed again.
+vping, from berry, so the ntfy topic never leaves berry. One question per stop,
+and at most one a month while it stays stopped (a marker file, removed once the
+app is deployed again).
 Runs hourly as vortex (his Modal token in ~/.modal.toml): snoutbook-modal-watch.timer.
 """
 
@@ -22,10 +23,9 @@ VPING = pathlib.Path.home() / "agent-teams/bin/vping"
 STATE = pathlib.Path.home() / ".local/state/snoutbook-modal-watch"
 
 
-def is_down(apps: list[dict]) -> bool | None:
-    """True when no snoutbook-ai is deployed, None when the list says nothing."""
-    if not apps:
-        return None
+def is_down(apps: list[dict]) -> bool:
+    """True when no snoutbook-ai is deployed. An empty list counts: stopped apps
+    drop out of `modal app list` after a while (a failed login raises before this)."""
     return not any(a.get("description") == APP and a.get("state") == "deployed" for a in apps)
 
 
@@ -35,8 +35,6 @@ def main() -> int:
     ).stdout
     down = is_down(json.loads(out))
     marker = STATE / f"pinged-{time.strftime('%Y-%m')}"
-    if down is None:
-        return 1
     if not down:
         for old in STATE.glob("pinged-*"):
             old.unlink()

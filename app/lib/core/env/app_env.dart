@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../firebase_options.dart';
 import '../../firebase_options_prod.dart';
+import 'backend.dart';
 
 /// The app's marketing version, shown on the settings screen so a tester can
 /// say *which* build they are describing.
@@ -109,20 +110,21 @@ class EnvConfig {
   /// The pure part of [EnvConfig.fromEnvironment], for tests. An
   /// `AI_BASE_URL` override with no `AI_FALLBACK_URL` means one URL and no
   /// fallback, exactly as before ADR-0032: a laptop service on a LAN IP
-  /// should fail loudly, not quietly answer from Modal. Supabase builds fall
-  /// back to Modal too: since sb34 Modal runs `BACKEND=supabase` like berry
-  /// (ADR-0053).
+  /// should fail loudly, not quietly answer from Modal. Only [supabase] builds
+  /// get the default fallback: since sb34 Modal runs `BACKEND=supabase` like
+  /// berry (ADR-0053), so a Firebase build's token would get a 401 there.
   static EnvConfig resolve(
     AppEnv env, {
     String baseOverride = '',
     String fallbackOverride = '',
+    bool supabase = kSupabase,
   }) {
     return EnvConfig(
       env: env,
       aiBaseUrl: baseOverride.isEmpty ? defaultAiBaseUrlFor(env) : baseOverride,
       aiFallbackUrl: fallbackOverride.isNotEmpty
           ? fallbackOverride
-          : (baseOverride.isEmpty ? defaultAiFallbackUrlFor(env) : ''),
+          : (baseOverride.isEmpty && supabase ? defaultAiFallbackUrlFor(env) : ''),
     );
   }
 

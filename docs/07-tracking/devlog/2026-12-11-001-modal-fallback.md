@@ -8,9 +8,10 @@ lose people like this before they even get on the app." Audit, fix, redeploy, ve
   the Pi. With berry down, every AI request failed. The user saw Cloudflare's 502/503 as "Couldn’t add X. Check your
   connection and try again." or a scan error.
 - **Detection.** Cloudflare answers 502/530 at once when berry is gone, which counts as a 5xx and goes to Modal.
-  A berry that hangs costs the 2 s connect timeout or the 8/10/45 s request timeouts. A down Pi is skipped for 60 s.
+  A berry that hangs costs the 2 s connect timeout or the 8/10 s request timeouts (an upload fails after 45 s). A down Pi is skipped for 60 s.
 - **Fix.** Modal now runs `BACKEND=supabase` with a new `snoutbook-supabase` secret and the explicit-photo filter
-  baked in. Supabase builds fall back to Modal, and so do the photo routes (all are safe to repeat). The register
+  baked in. Supabase builds fall back to Modal (Firebase builds don't: Modal takes Supabase tokens only). Photo
+  uploads fall back on a connection error or a 5xx; a timeout or the storage cap goes to the user (code review). The register
   error now says to try again in a few minutes and that the photos are kept.
 - **Money.** The existing `spend_guard` (stops the app at $27 workspace-wide, hourly) stays. New: a berry user timer,
   `snoutbook-modal-watch`, vpings Vortex once a month when the app is stopped. Cost while berry is down: $0.12 per

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
@@ -83,7 +84,7 @@ class AiFailoverClient extends http.BaseClient {
   final AiBackendChooser _chooser;
   final http.Client _primary;
   final http.Client _fallback;
-  final Duration Function(Uri url) _timeoutFor;
+  final Duration Function(http.BaseRequest request) _timeoutFor;
 
   static const piConnectTimeout = Duration(seconds: 2);
 
@@ -99,11 +100,11 @@ class AiFailoverClient extends http.BaseClient {
   /// queues behind a scan; ADR-0032 caps every Pi timeout at 10 s.
   static const otherTimeout = Duration(seconds: 10);
 
-  static Duration timeoutFor(Uri url) {
-    final path = url.path;
+  static Duration timeoutFor(http.BaseRequest request) {
+    final path = request.url.path;
     if (path.endsWith('/v1/healthz')) return healthTimeout;
     if (path.endsWith('/v1/analyze')) return scanTimeout;
-    if (isPhoto(path)) return photoTimeout;
+    if (isPhotoUpload(request)) return photoTimeout;
     return otherTimeout;
   }
 
@@ -119,16 +120,21 @@ class AiFailoverClient extends http.BaseClient {
       (request.url.path.endsWith('/v1/meets') ||
           request.url.path.endsWith('/v1/meets/undo'));
 
-  /// Dog and profile photo routes (ADR-0052): an upload of up to 700 KB on a
-  /// phone network, then the explicit-photo filter, so the Pi gets longer than
-  /// its usual cap. They fall back like the rest (ADR-0053): Modal has the
-  /// same filter and storage since sb34, and a repeat after a lost reply ends
-  /// the same (a dog photo has a fixed path, a check is an upsert, a new
-  /// avatar replaces the old one).
-  static bool isPhoto(String path) =>
-      RegExp(r'/v1/dogs/[^/]+/photos/[^/]+$').hasMatch(path) ||
-      path.endsWith('/v1/images/check') ||
-      path.endsWith('/v1/me/avatar');
+  /// Dog and profile photo uploads (ADR-0052): up to 700 KB on a phone
+  /// network, then the explicit-photo filter, so the Pi gets longer than its
+  /// usual cap. They fall back to Modal, which has the same filter and storage
+  /// since sb34 (ADR-0053), on a connection error or a 5xx, but not on a
+  /// timeout: 45 s is more often the phone's slow upload than the Pi, and the
+  /// Pi may still be storing it (two avatar writes at once can delete each
+  /// other's file). Nor on `UPLOADS_UNAVAILABLE` (the storage cap), which
+  /// Modal would give too. Deleting a photo is not an upload.
+  static bool isPhotoUpload(http.BaseRequest request) {
+    final path = request.url.path;
+    return request.method != 'DELETE' &&
+        (RegExp(r'/v1/dogs/[^/]+/photos/[^/]+$').hasMatch(path) ||
+            path.endsWith('/v1/images/check') ||
+            path.endsWith('/v1/me/avatar'));
+  }
 
   static const photoTimeout = Duration(seconds: 45);
 
@@ -152,10 +158,23 @@ class AiFailoverClient extends http.BaseClient {
 
     if (_chooser.current == AiBackend.primary) {
       final once = isUnsafeToRepeat(request);
+      final upload = isPhotoUpload(request);
       try {
-        final response = await _primary
+        var response = await _primary
             .send(_copy(request, Uri.parse(url), body))
-            .timeout(_timeoutFor(request.url));
+            .timeout(_timeoutFor(request));
+        if (upload && response.statusCode == 503) {
+          final bytes = await response.stream.toBytes();
+          response = http.StreamedResponse(Stream.value(bytes), 503,
+              contentLength: bytes.length,
+              request: response.request,
+              headers: response.headers,
+              reasonPhrase: response.reasonPhrase);
+          if (utf8.decode(bytes, allowMalformed: true).contains('UPLOADS_UNAVAILABLE')) {
+            _lastChoice = AiBackend.primary;
+            return response;
+          }
+        }
         if (!AiBackendChooser.fallsBack(response.statusCode)) {
           _chooser.markUp();
           _lastChoice = AiBackend.primary;
@@ -171,6 +190,7 @@ class AiFailoverClient extends http.BaseClient {
       } on TimeoutException {
         // Only the total timeout above: a connect timeout arrives as a
         // ClientException. The Pi may still be working on it.
+        if (upload) rethrow;
         _chooser.markDown();
         if (once) rethrow;
       } on Exception {
