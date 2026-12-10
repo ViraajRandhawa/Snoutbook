@@ -171,6 +171,37 @@ void main() {
     });
   });
 
+  group('dog photo writes go to the Pi only (ADR-0052)', () {
+    test('an upload is never sent to Modal, even when the Pi is known down',
+        () async {
+      chooser.markDown();
+      final r = await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'),
+          body: Uint8List.fromList([1, 2, 3]));
+      expect(r.body, '{"ok":true}');
+      expect(piSeen.single.bodyBytes, [1, 2, 3]);
+      expect(modalSeen, isEmpty);
+    });
+
+    test("a Pi failure is the caller's error, not a resend", () async {
+      piAnswer = (_) async => throw http.ClientException('refused');
+      await expectLater(
+          client.post(Uri.parse('$_pi/v1/images/check'), body: '{"images":[]}'),
+          throwsA(isA<http.ClientException>()));
+      piAnswer = (_) async => http.Response('{}', 503);
+      expect(
+          (await client.put(Uri.parse('$_pi/v1/dogs/d1/photos/p1'), body: 'x'))
+              .statusCode,
+          503);
+      expect(modalSeen, isEmpty);
+    });
+
+    test('removing a photo still falls back as before', () async {
+      chooser.markDown();
+      final r = await client.delete(Uri.parse('$_pi/v1/dogs/d1/photos/p1'));
+      expect(r.body, '{"from":"modal"}');
+    });
+  });
+
   group('a down Pi is remembered, so scans do not pay its timeout', () {
     test('for 60 s without Retry-After, then the Pi is tried again', () async {
       piAnswer = (_) async => throw http.ClientException('refused');

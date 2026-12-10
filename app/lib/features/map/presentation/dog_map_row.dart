@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart' show HomePlace;
 import '../../../data/map/map_pin.dart';
@@ -41,6 +42,8 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
     setState(() => _busy = true);
     try {
       await action();
+    } on PhotoNotAllowedException catch (e) {
+      _say(e.message);
     } catch (_) {
       _say('Sorry, that didn’t go through. Check your connection and try '
           'again.');

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
 import '../../../data/dogs/draft_photos.dart';
 
 /// Where one of the wizard's photos is on its way to the server (ADR-0045).
@@ -129,9 +130,13 @@ class PhotoUploadQueue {
       if (u.gone) return;
       u.status = PhotoUploadStatus.done;
       u.settle();
-    } catch (_) {
+    } catch (e) {
       if (u.gone) return;
-      if (u.hurry || u.attempts >= maxAttempts || _disposed) {
+      // A photo the filter refused (ADR-0052) fails the same way every time.
+      if (e is PhotoNotAllowedException ||
+          u.hurry ||
+          u.attempts >= maxAttempts ||
+          _disposed) {
         u.status = PhotoUploadStatus.failed;
         u.settle();
       } else {

@@ -10,6 +10,10 @@ insert into auth.users (id) values
 insert into storage.objects (bucket_id, name, owner_id, metadata) values
   ('dog-photos', 'd1/p1.jpg', '00000000-0000-0000-0000-00000000000a', '{"size": 1000}'),
   ('dog-photos', 'd1/p2.jpg', '00000000-0000-0000-0000-00000000000b', '{"size": 1000}');
+-- the AI service stored them (photo safety, 20261210000300)
+insert into photo_checks (photo_id, dog_id, uid, verdict, score, model_id) values
+  ('p1', 'd1', '00000000-0000-0000-0000-00000000000a', 'ok', 0.01, 'm'),
+  ('p2', 'd1', '00000000-0000-0000-0000-00000000000b', 'ok', 0.01, 'm');
 
 -- a registers Moti
 set local role authenticated;

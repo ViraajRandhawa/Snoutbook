@@ -95,13 +95,14 @@ class CommentsController {
         ));
   }
 
-  Future<bool> reportDog(Dog dog, ReportReason reason) async {
+  Future<bool> reportDog(Dog dog, ReportReason reason, {String? photoId}) async {
     final user = _ref.read(currentUserProvider);
     if (user == null) return false;
     return _attempt(() => _repo.reportDog(
           dog: dog,
           reason: reason,
           reporterId: user.uid,
+          photoId: photoId,
         ));
   }
 

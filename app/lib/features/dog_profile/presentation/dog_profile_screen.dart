@@ -25,13 +25,14 @@ import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
-import '../../../data/ai_client/ai_client.dart' show PhotoKeptException, PhotoKeptReason;
+import '../../../data/ai_client/ai_client.dart' show PhotoKeptException, PhotoKeptReason, PhotoNotAllowedException;
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../confirmations/presentation/sightings_review.dart'
     show LearnedPhotosSection;
@@ -525,13 +526,23 @@ class _GalleryState extends ConsumerState<_Gallery>
     // A failed upload says so, with the warning haptic (spec §4).
     final repo = ref.read(dogRepositoryProvider);
     try {
-      await whileBusy(
+      final held = await whileBusy(
           context,
           () => repo.addBodyPhotos(widget.dog.id, picked.take(room).toList(),
               uploadedBy: me.uid));
+      if (held > 0) {
+        _say(held == 1
+            ? 'One photo is waiting for a quick review before it shows.'
+            : '$held photos are waiting for a quick review before they show.');
+      }
     } on PhotoTooLargeException {
       Haptics.warning();
       _say('That photo is too large. Try another one.');
+      return;
+    } on PhotoNotAllowedException catch (e) {
+      Haptics.warning();
+      _say(e.message);
+      ref.invalidate(dogPhotosProvider(widget.dog.id)); // any before it saved
       return;
     } catch (_) {
       Haptics.warning();
@@ -659,11 +670,13 @@ class _GalleryState extends ConsumerState<_Gallery>
       ref.invalidate(dogByIdProvider(widget.dog.id));
       ref.invalidate(dogPhotosProvider(widget.dog.id));
       return true;
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         Haptics.warning();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text("That didn't save. Try again.")));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e is PhotoNotAllowedException
+                ? e.message
+                : "That didn't save. Try again.")));
       }
       return false;
     }
@@ -790,6 +803,23 @@ class _GalleryState extends ConsumerState<_Gallery>
             ],
           ),
         ],
+        // Anyone else can report the photo on screen (ADR-0052): a few
+        // reports, or one from a trusted reviewer, hide it until reviewed.
+        if (me != null && !isRegistrant && current != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const Key('report-photo'),
+              onPressed: () => reportWithReason(
+                context,
+                (reason) => ref
+                    .read(commentsControllerProvider(dog.id))
+                    .reportDog(dog, reason, photoId: current.id),
+              ),
+              icon: Icon(PhosphorIcons.flag(), size: 18),
+              label: const Text('Report photo'),
+            ),
+          ),
       ],
     );
   }

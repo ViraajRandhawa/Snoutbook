@@ -75,6 +75,7 @@ class AiFailoverClient extends http.BaseClient {
     http.Client? primaryClient,
     http.Client? fallbackClient,
     this._timeoutFor = AiFailoverClient.timeoutFor,
+    this._photoTimeout = AiFailoverClient.photoTimeout,
   })  : _primary = primaryClient ?? newPiHttpClient(piConnectTimeout),
         _fallback = fallbackClient ?? http.Client();
 
@@ -84,6 +85,7 @@ class AiFailoverClient extends http.BaseClient {
   final http.Client _primary;
   final http.Client _fallback;
   final Duration Function(Uri url) _timeoutFor;
+  final Duration _photoTimeout;
 
   static const piConnectTimeout = Duration(seconds: 2);
 
@@ -118,6 +120,17 @@ class AiFailoverClient extends http.BaseClient {
       (request.url.path.endsWith('/v1/meets') ||
           request.url.path.endsWith('/v1/meets/undo'));
 
+  /// Dog photo writes (ADR-0052): only berry has the explicit-photo filter
+  /// and stores photos, so these never go to Modal, which has no such route.
+  /// They wait longer than the Pi's usual cap (an upload of up to 700 KB on a
+  /// phone network, then the filter): there is nowhere else to send them.
+  static bool isPrimaryOnly(http.BaseRequest request) =>
+      (request.method == 'PUT' &&
+          RegExp(r'/v1/dogs/[^/]+/photos/[^/]+$').hasMatch(request.url.path)) ||
+      (request.method == 'POST' && request.url.path.endsWith('/v1/images/check'));
+
+  static const photoTimeout = Duration(seconds: 45);
+
   AiBackend? _lastChoice;
 
   /// The backend that answered the most recent request (null when it went
@@ -135,6 +148,14 @@ class AiFailoverClient extends http.BaseClient {
     // can go to the fallback.
     final body = await request.finalize().toBytes();
     final rest = url.substring(primaryBase.length);
+
+    if (isPrimaryOnly(request)) {
+      final response = await _primary
+          .send(_copy(request, Uri.parse(url), body))
+          .timeout(_photoTimeout);
+      _lastChoice = AiBackend.primary;
+      return response;
+    }
 
     if (_chooser.current == AiBackend.primary) {
       final once = isUnsafeToRepeat(request);

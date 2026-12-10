@@ -13,6 +13,9 @@ insert into dog_photos (id, dog_id, type, storage_path) values
 insert into storage.objects (bucket_id, name, owner_id, metadata) values
   ('dog-photos', 'd1/p5.jpg', '00000000-0000-0000-0000-00000000000a', '{"mimetype":"image/jpeg","size":1000}'),
   ('dog-photos', 'd1/p6.jpg', '00000000-0000-0000-0000-00000000000a', '{"mimetype":"image/jpeg","size":1000}');
+insert into photo_checks (photo_id, dog_id, uid, verdict, score, model_id) values
+  ('p5', 'd1', '00000000-0000-0000-0000-00000000000a', 'ok', 0.01, 'm'),
+  ('p6', 'd1', '00000000-0000-0000-0000-00000000000a', 'ok', 0.01, 'm');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';

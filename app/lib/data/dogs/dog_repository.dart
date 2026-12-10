@@ -224,8 +224,11 @@ abstract class DogRepository {
 
   /// Adds body photos from the profile's edit mode (F-006 / F-004, sb26):
   /// the same inline photo docs and AI indexing as registration. Throws
-  /// [PhotoTooLargeException] before writing anything if one can't fit.
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
+  /// [PhotoTooLargeException] before writing anything if one can't fit, and
+  /// [PhotoNotAllowedException] when the photo filter refuses one (ADR-0052;
+  /// the ones before it are saved). Returns how many are kept for a review
+  /// before they show.
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy});
 
   /// Registrant edit (sb26): removes [photoId] through the AI service, which
@@ -732,12 +735,12 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
       .map((snap) => snap.docs.map(Dog.fromDoc).toList());
 
   @override
-  Future<void> addBodyPhotos(
+  Future<int> addBodyPhotos(
     String dogId,
     List<Uint8List> photos, {
     required String uploadedBy,
   }) async {
-    if (photos.isEmpty) return;
+    if (photos.isEmpty) return 0;
     final dogRef = _dogs.doc(dogId);
     final refs = [for (final _ in photos) dogRef.collection('photos').doc()];
     // The same re-encoding as at register, off the UI isolate.
@@ -757,6 +760,7 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     for (final ref in refs) {
       unawaited(_aiClient.indexPhoto(dogId, ref.id, _canonicalPath(dogId, ref.id)));
     }
+    return 0; // Firebase has no photo filter (frozen, ADR-0049)
   }
 
   @override

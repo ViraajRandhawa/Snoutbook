@@ -46,6 +46,18 @@ class PhotoKeptException extends AiClientException {
   String toString() => 'PhotoKeptException(${reason.name})';
 }
 
+/// The explicit-photo filter refused a photo (ADR-0052, `PHOTO_NOT_ALLOWED`),
+/// or a write named one the filter never passed (Postgres P0451 / P0452). The
+/// message is the app's own copy, shown as it is.
+class PhotoNotAllowedException extends AiClientException {
+  const PhotoNotAllowedException()
+      : super("This photo can't be used on Snoutbook. Please choose another "
+            'photo of the dog.');
+
+  @override
+  String toString() => message;
+}
+
 /// Real [ScanController] backing (F-011/T1 slice): calls the deployed AI
 /// service's `POST /v1/analyze` ([api-spec.md](../../../../docs/02-architecture/api-spec.md))
 /// with the captured photo and the caller's Firebase ID token, and maps the
@@ -521,6 +533,61 @@ class AiClient {
     }
     throw AiClientException('Delete failed (${response.statusCode})');
   }
+
+  /// Stores one dog photo (ADR-0052, api-spec.md
+  /// `PUT /v1/dogs/{dogId}/photos/{photoId}`): only berry writes dog photos,
+  /// after its explicit-photo filter. Returns true when the photo was kept
+  /// for a review before it shows. Throws [PhotoNotAllowedException] when the
+  /// filter refuses it and [AiClientException] on anything else.
+  Future<bool> uploadPhoto(String dogId, String photoId, Uint8List jpeg,
+      {int warmupAttempt = 0}) async {
+    if (_envConfig.aiBaseUrl.isEmpty) {
+      throw const AiClientException('AI service not configured');
+    }
+    final token = await _authRepository.idToken();
+    if (token == null) throw const AiClientException('Not signed in');
+    final request = http.Request(
+        'PUT', Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Content-Type'] = 'image/jpeg'
+      ..bodyBytes = jpeg;
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
+    final error = _errorOf(response);
+    if (response.statusCode == 503 &&
+        error?.code == 'WARMING_UP' &&
+        warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return uploadPhoto(dogId, photoId, jpeg, warmupAttempt: warmupAttempt + 1);
+    }
+    if (error?.code == 'PHOTO_NOT_ALLOWED') throw const PhotoNotAllowedException();
+    if (response.statusCode != 200) {
+      throw AiClientException('Upload failed (${response.statusCode} ${error?.code})');
+    }
+    return (jsonDecode(response.body) as Map<String, dynamic>)['held'] == true;
+  }
+
+  /// A hero or map thumbnail is written inline, so berry checks it first and
+  /// vouches for it (ADR-0052, `POST /v1/images/check`); the database refuses
+  /// an inline image nobody vouched for. Throws [PhotoNotAllowedException] or
+  /// [AiClientException].
+  Future<void> checkImages(List<String> base64Images) async {
+    if (base64Images.isEmpty) return;
+    final response =
+        await _sendJson('POST', '/v1/images/check', {'images': base64Images});
+    final error = _errorOf(response);
+    if (error?.code == 'PHOTO_NOT_ALLOWED') throw const PhotoNotAllowedException();
+    if (response.statusCode != 200) {
+      throw AiClientException('Check failed (${response.statusCode} ${error?.code})');
+    }
+  }
+
+  _AiError? _errorOf(http.Response response) =>
+      response.statusCode == 200 ? null : _tryParseError(response.body);
 
   /// "Yes, it's them" on a "Could this be…?" result (ADR-0031, api-spec.md
   /// `POST /v1/meets`). Returns the meet it earned, or null when it earned

@@ -64,6 +64,8 @@ class FakeDb:
         self.calls: list[tuple[str, Any]] = []
 
     def one(self, sql: str, params: Any = ()) -> Any:
+        if "to_regclass" in sql:  # a schema from before photo safety (ADR-0052)
+            return False
         self.calls.append((sql, params))
         return self.answers.pop(0)
 

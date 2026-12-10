@@ -1,0 +1,177 @@
+"""Photo uploads through the explicit-photo filter (ADR-0052).
+
+PUT  /v1/dogs/{dogId}/photos/{photoId}  body: the JPEG (image/jpeg, <= 700 KB)
+POST /v1/images/check                   body: {"images": [base64, ...]} (<= 2)
+
+Contract: docs/02-architecture/api-spec.md. The app no longer writes to Storage:
+every dog photo comes here, is scored, and is stored by the service (clean ->
+public, borderline -> held for review) or refused with 422 PHOTO_NOT_ALLOWED. The
+hero and map thumbnail the app derives from the key photo are checked by the
+second route, which records their sha256 so the database lets the app write them.
+
+The dog id may be one not registered yet (the early upload, ADR-0045); a dog that
+exists must be the caller's. Both checks, the daily cap and the storage cap are
+the database's (``photo_upload_check``), so the answer is the same on every box.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+from io import BytesIO
+from typing import TYPE_CHECKING, Annotated, Any
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+
+from app.admin.photo_store import PhotoStore
+from app.deps import AuthedUid, GuardDep, SettingsDep
+from app.errors import (
+    InvalidImage,
+    NotFound,
+    PhotoNotAllowed,
+    RateLimited,
+    UploadsUnavailable,
+)
+from app.pipeline.nsfw import NsfwClassifier, verdict
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
+router = APIRouter(tags=["photos"])
+
+MAX_PHOTO_BYTES = 716_800  # the dog-photos bucket's limit
+MAX_INLINE_CHARS = 200_000  # dogs.photo_base64's limit
+MAX_PIXELS = 40_000_000
+NOT_ALLOWED = "This photo can't be used on Snoutbook."
+
+
+def get_photo_store(request: Request) -> PhotoStore | None:
+    return getattr(request.app.state, "photo_store", None)
+
+
+def get_nsfw(request: Request) -> NsfwClassifier | None:
+    return getattr(request.app.state, "nsfw", None)
+
+
+PhotoStoreDep = Annotated[PhotoStore | None, Depends(get_photo_store)]
+NsfwDep = Annotated[NsfwClassifier | None, Depends(get_nsfw)]
+
+
+class PhotoUploadResponse(BaseModel):
+    photoId: str  # noqa: N815 — wire names are camelCase (api-spec)
+    held: bool
+
+
+class ImagesCheckRequest(BaseModel):
+    images: list[str] = Field(min_length=1, max_length=2)
+
+
+class ImagesCheckResponse(BaseModel):
+    ok: bool
+
+
+def _open(data: bytes, formats: tuple[str, ...]) -> Image:
+    from PIL import Image as PILImage
+
+    try:
+        image = PILImage.open(BytesIO(data))
+        if image.format not in formats or image.width * image.height > MAX_PIXELS:
+            raise InvalidImage("Not a photo we can use.")
+        image.load()
+    except InvalidImage:
+        raise
+    except Exception as exc:  # any decoder failure is the client's bad bytes
+        raise InvalidImage("Not a photo we can use.") from exc
+    return image
+
+
+def _ready(
+    store: PhotoStore | None, nsfw: NsfwClassifier | None
+) -> tuple[PhotoStore, NsfwClassifier]:
+    if store is None or nsfw is None:
+        raise UploadsUnavailable(
+            "Photo uploads aren't available right now.", detail={"reason": "no_filter"}
+        )
+    return store, nsfw
+
+
+@router.put("/dogs/{dog_id}/photos/{photo_id}", response_model=PhotoUploadResponse)
+async def upload_photo(
+    dog_id: str,
+    photo_id: str,
+    request: Request,
+    store: PhotoStoreDep,
+    nsfw: NsfwDep,
+    guard: GuardDep,
+    settings: SettingsDep,
+    uid: AuthedUid,
+) -> PhotoUploadResponse:
+    store, nsfw = _ready(store, nsfw)
+    if int(request.headers.get("content-length") or 0) > MAX_PHOTO_BYTES:
+        raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
+    data = await request.body()
+    if not data or len(data) > MAX_PHOTO_BYTES:
+        raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
+    image = _open(data, ("JPEG",))
+    reason = store.upload_check(uid, dog_id, photo_id)
+    if reason in ("bad-name", "not-your-dog", "exists"):
+        raise NotFound("No such dog, or it isn't yours.")
+    if reason == "daily-cap":
+        raise RateLimited(
+            "That's a lot of photos for one day. Try again tomorrow.",
+            detail={"reason": "daily_cap"},
+        )
+    if reason is not None:
+        raise UploadsUnavailable(
+            "Photo uploads are paused for now.", detail={"reason": "storage_cap"}
+        )
+
+    def score() -> float:
+        return nsfw.scores([image])[0]
+
+    p = await guard.run(score)
+    v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
+    store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
+    if v == "rejected":
+        raise PhotoNotAllowed(NOT_ALLOWED)
+    return PhotoUploadResponse(photoId=photo_id, held=v == "held")
+
+
+@router.post("/images/check", response_model=ImagesCheckResponse)
+async def check_images(
+    body: ImagesCheckRequest,
+    store: PhotoStoreDep,
+    nsfw: NsfwDep,
+    guard: GuardDep,
+    settings: SettingsDep,
+    uid: AuthedUid,
+) -> ImagesCheckResponse:
+    """A hero or map thumbnail is public the moment it is written, so here a
+    borderline score is a refusal too: nothing is held for review."""
+    store, nsfw = _ready(store, nsfw)
+    images: list[Any] = []
+    for text in body.images:
+        if not text or len(text) > MAX_INLINE_CHARS:
+            raise InvalidImage("Not a photo we can use.")
+        try:
+            raw = base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise InvalidImage("Not a photo we can use.") from exc
+        images.append(_open(raw, ("JPEG", "PNG")))
+
+    def score() -> list[float]:
+        return nsfw.scores(images)
+
+    scores = await guard.run(score)
+    if any(s >= settings.nsfw_hold_at for s in scores):
+        raise PhotoNotAllowed(NOT_ALLOWED)
+    store.vouch_images(
+        uid,
+        [
+            (hashlib.sha256(t.encode()).hexdigest(), s)
+            for t, s in zip(body.images, scores, strict=True)
+        ],
+    )
+    return ImagesCheckResponse(ok=True)

@@ -134,12 +134,13 @@ A write-only drop box for reports. Document ID: auto.
 
 | Field | Type | Notes |
 |---|---|---|
-| `targetType` | string | `comment` \| `dog` |
+| `targetType` | string | `comment` \| `dog`; Supabase also `photo` |
 | `dogId` | string | The dog, or the dog the comment is on; must exist |
 | `commentId` | string? | Present only when `targetType == 'comment'` |
+| `photoId` | string? | Supabase only ([ADR-0052](decisions/ADR-0052-photo-safety.md)): the photo for target `photo`; a `sexual` report on a dog names its key photo. 3 distinct open reporters, or one trusted reviewer, hold the photo |
 | `authorId` | string? | The comment's author or the dog's registrant at report time; absent if that person has deleted their account |
 | `bodySnapshot` | string | ≤ 1000 chars. The comment text, or the dog's name, area and notes, copied at report time: the evidence, kept if the comment is deleted |
-| `reason` | string | `spam` \| `harassment` \| `hate` \| `unsafe-advice` \| `personal-info` \| `other` |
+| `reason` | string | `spam` \| `harassment` \| `hate` \| `unsafe-advice` \| `personal-info` \| `other`; Supabase also `sexual` ([ADR-0052](decisions/ADR-0052-photo-safety.md)) |
 | `reporterId` | string | userId; must equal the caller's uid |
 | `createdAt` | timestamp | server-set |
 | `expireAt` | timestamp | Set by the app to `createdAt` + 358 days; the rules accept 351–365 days from now (a week of phone-clock error). A Firestore **TTL policy** on `reports.expireAt` deletes the report after it passes: the privacy policy promises reports are kept up to a year. TTL is refused while billing is off, so `account_leftovers` deletes reports 358 days after `createdAt` |
@@ -241,6 +242,8 @@ scans/{scanId}.jpg                   scan captures
 ```
 
 Storage rules mirror Firestore access (public read for dog images, owner-write; scans owner-only) — see [Security](security.md).
+
+**Supabase ([ADR-0052](decisions/ADR-0052-photo-safety.md)):** only the AI service writes the `dog-photos` bucket. A held photo's bytes move to the private `dog-photos-held` bucket, and a `photo_holds` row hides it from `dog_photos` reads, the search index, the map and the board until a reviewer approves or removes it. `photo_checks` (one row per stored or refused upload: the daily cap), `image_checks` (sha256 of the inline images the filter passed, 2 days), `held_heroes` (a held key photo's hero and thumbnail) and `trusted_reviewers` are service-only tables.
 
 ## Indexes
 

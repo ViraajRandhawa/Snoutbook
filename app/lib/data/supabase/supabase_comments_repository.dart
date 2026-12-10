@@ -72,8 +72,11 @@ class SupabaseCommentsRepository implements CommentsRepository {
     required Dog dog,
     required ReportReason reason,
     required String reporterId,
+    String? photoId,
   }) =>
-      _report(ReportTarget.dog, dog.id, dogReportSnapshot(dog), reason, authorId: dog.registeredBy);
+      _report(photoId == null ? ReportTarget.dog : ReportTarget.photo, dog.id,
+          dogReportSnapshot(dog), reason,
+          authorId: dog.registeredBy, photoId: photoId);
 
   Future<void> _report(
     ReportTarget target,
@@ -82,11 +85,13 @@ class SupabaseCommentsRepository implements CommentsRepository {
     ReportReason reason, {
     String? commentId,
     String? authorId,
+    String? photoId,
   }) async {
     await _db.from('reports').insert({
       'target_type': target.wireValue,
       'dog_id': dogId,
       'comment_id': ?commentId,
+      'photo_id': ?photoId,
       if (authorId != null && authorId.isNotEmpty) 'author_id': authorId,
       'body_snapshot': snapshot,
       'reason': reason.wireValue,

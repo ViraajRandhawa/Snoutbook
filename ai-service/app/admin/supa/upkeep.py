@@ -9,9 +9,12 @@ expired receipts and answers, the daily sweep). What is left needs the outside:
 - ``purge``: erase dogs that an open report held back once nothing holds them
   (ADR-0030), photos included.
 - ``drafts``: photos uploaded but never attached to a registered dog, after
-  24 h (ADR-0045).
+  24 h (ADR-0045), held ones too; filter vouchers for heroes older than 2 days.
+- ``holds``: bytes of photos held after upload (reports, a reviewer) leave the
+  public bucket (ADR-0052, ``photo_review sweep``). Always live: it hides, never
+  deletes.
 
-``python -m app.admin.supa.upkeep alerts|purge|drafts|all``. Deletes only with
+``python -m app.admin.supa.upkeep alerts|purge|drafts|holds|all``. Deletes only with
 ``UPKEEP_LIVE=true``; otherwise it says what it would do.
 """
 
@@ -26,7 +29,7 @@ from typing import Any
 
 from app.admin.supa.db import Db, read_secret
 from app.admin.supa.eraser import erase_dog
-from app.admin.supa.storage import Storage
+from app.admin.supa.storage import BUCKET, HELD_BUCKET, Storage
 
 logger = logging.getLogger(__name__)
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -147,24 +150,26 @@ def purge(db: Db, storage: Storage, *, live: bool) -> int:
     for dog_id in ids:
         outcome = erase_dog(db, dog_id, dry_run=not live)
         if live and not outcome.held_by_dog_report:
-            storage.remove(storage.list_names(dog_id))
+            storage.remove_dog(dog_id)
         logger.info(outcome.line(dry_run=not live))
     return len(ids)
 
 
 def drafts(db: Db, storage: Storage, *, live: bool) -> int:
-    names = [
-        r[0]
-        for r in db.all(
-            "select o.name from storage.objects o where o.bucket_id = 'dog-photos'"
-            " and o.created_at < now() - make_interval(hours => %s)"
-            " and not exists (select 1 from dog_photos p where p.storage_path = o.name)"
-            " order by o.created_at limit %s",
-            (DRAFT_HOURS, MAX_DRAFTS),
-        )
-    ]
+    rows = db.all(
+        "select o.bucket_id, o.name from storage.objects o"
+        " where o.bucket_id in (%s, %s)"
+        " and o.created_at < now() - make_interval(hours => %s)"
+        " and not exists (select 1 from dog_photos p where p.storage_path = o.name)"
+        " order by o.created_at limit %s",
+        (BUCKET, HELD_BUCKET, DRAFT_HOURS, MAX_DRAFTS),
+    )
+    names = [r[1] for r in rows]
     if live:
-        storage.remove(names)
+        for bucket in (BUCKET, HELD_BUCKET):
+            storage.remove([n for b, n in rows if b == bucket], bucket=bucket)
+        if db.one("select to_regclass('public.image_checks') is not null"):
+            db.one("delete from image_checks where created_at < now() - interval '2 days'")
     logger.info(
         "drafts: %s %d unattached photo(s)", "removed" if live else "would remove", len(names)
     )
@@ -197,7 +202,7 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     s = get_settings()
     job = argv[0] if argv else "all"
-    if job not in ("alerts", "purge", "drafts", "all"):
+    if job not in ("alerts", "purge", "drafts", "holds", "all"):
         print(__doc__)
         return 2
     db, storage = shared(s)
@@ -224,6 +229,10 @@ def main(argv: list[str]) -> int:
         logger.info("purge: %d dog(s)", purge(db, storage, live=s.upkeep_live))
     if job in ("drafts", "all"):
         drafts(db, storage, live=s.upkeep_live)
+    if job in ("holds", "all") and db.one("select to_regclass('public.photo_holds') is not null"):
+        from app.admin.supa.photo_review import sweep
+
+        logger.info("holds: %d moved to the private bucket", sweep(db, storage))
     return 1 if failed else 0
 
 

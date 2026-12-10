@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../ai_client/ai_client.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart';
 import '../map/map_pin.dart';
@@ -10,8 +11,11 @@ import 'supabase_dog_repository.dart';
 /// `map_pins` (ADR-0049). A pin's kind and name are copied from the dog by
 /// a trigger, which also moves seen_at to the server's time on a new place.
 class SupabaseMapPinRepository implements MapPinRepository {
-  SupabaseMapPinRepository(this._db);
+  SupabaseMapPinRepository(this._db, this._aiClient);
   final sb.SupabaseClient _db;
+
+  /// Vouches for a thumbnail before it is written (ADR-0052).
+  final AiClient _aiClient;
 
   static MapPin? pin(Map<String, dynamic> r) => MapPin.fromMap(r['dog_id'] as String, camelKeys(r));
 
@@ -71,15 +75,21 @@ class SupabaseMapPinRepository implements MapPinRepository {
       if (city != null) 'city': city.isEmpty ? null : city,
     }).eq('id', dog.id);
     final thumb = mapThumbFromHero(dog.photoBase64);
+    if (thumb != null) await _aiClient.checkImages([thumb]);
     final had = await _db.from('map_pins').select('dog_id').eq('dog_id', dog.id).maybeSingle();
-    if (had == null) {
-      await _db.from('map_pins').insert({'dog_id': dog.id, 'cell': place.cell, 'thumb': thumb});
-    } else {
-      await _db.from('map_pins').update({
-        'cell': place.cell,
-        'thumb': ?thumb,
-        'seen_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('dog_id', dog.id);
+    try {
+      if (had == null) {
+        await _db.from('map_pins').insert({'dog_id': dog.id, 'cell': place.cell, 'thumb': thumb});
+      } else {
+        await _db.from('map_pins').update({
+          'cell': place.cell,
+          'thumb': ?thumb,
+          'seen_at': DateTime.now().toUtc().toIso8601String(),
+        }).eq('dog_id', dog.id);
+      }
+    } on sb.PostgrestException catch (e) {
+      if (e.code == 'P0452') throw const PhotoNotAllowedException();
+      rethrow;
     }
   }
 

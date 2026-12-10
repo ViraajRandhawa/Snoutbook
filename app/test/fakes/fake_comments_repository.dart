@@ -70,15 +70,20 @@ class FakeCommentsRepository implements CommentsRepository {
     ));
   }
 
+  /// The photo each [reportDog] named (null: the dog itself), in order.
+  final reportedPhotos = <String?>[];
+
   @override
   Future<void> reportDog({
     required Dog dog,
     required ReportReason reason,
     required String reporterId,
+    String? photoId,
   }) async {
     _maybeFail();
     reports.add(
         (commentId: null, dogId: dog.id, reason: reason, reporterId: reporterId));
+    reportedPhotos.add(photoId);
   }
 
   @override

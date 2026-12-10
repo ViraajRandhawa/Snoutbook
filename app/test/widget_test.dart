@@ -82,8 +82,8 @@ class _FakeDogRepository implements DogRepository {
       {String? areaLabel, String? city}) async {}
 
   @override
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy}) async => 0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}
 

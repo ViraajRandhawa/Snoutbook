@@ -38,6 +38,8 @@ COPY scripts ./scripts
 COPY models.env ./
 ENV TORCH_HOME=/opt/models/torch \
     HF_HOME=/opt/models/hf
+# The explicit-photo filter (ADR-0052) is berry's alone (ACTIVE_NSFW in
+# deploy/berry/compose.yaml); its loader checks the pinned sha256.
 # The active detector IS both models (cascade), so both sets of weights are
 # required rather than merely prudent — and having both baked also makes a
 # single-detector rollback a config change instead of a rebuild.
@@ -45,6 +47,7 @@ RUN set -a && . ./models.env && set +a \
     && python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
 build_detector('ssdlite-mnv3-v1'); build_detector('fasterrcnn-mnv3-v1'); \
 build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')" \
+    && python -c "from app.pipeline.nsfw import MarqoNsfw384; MarqoNsfw384()" \
     && chmod -R a+rX /opt/models
 
 # 5) Runtime configuration. STUB_PIPELINE=false loads real models; AUTH_ENABLED
