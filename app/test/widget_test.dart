@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/features/auth/presentation/create_account_screen.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/board/board_repository.dart';
@@ -678,6 +679,7 @@ void main() {
     await settle(tester);
 
     // Back on sign-in, not signed in, the address filled in.
+    expect(find.byType(CreateAccountScreen), findsNothing);
     expect(find.byKey(const Key('confirm-email-note')), findsOneWidget);
     expect(find.textContaining('asha@example.com'), findsWidgets);
     expect(find.text('ADD DOG'), findsNothing);

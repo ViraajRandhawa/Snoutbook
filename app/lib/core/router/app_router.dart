@@ -52,9 +52,12 @@ final routerProvider = Provider<GoRouter>((ref) {
   final browsing = ref.watch(signedOutBrowsingProvider);
   late final GoRouter router;
   var signedIn = ref.read(authControllerProvider).value != null;
-  ref.listen(authControllerProvider, (_, next) {
+  ref.listen(authControllerProvider, (previous, next) {
     if (next.isLoading) return;
     final now = next.value != null;
+    // A failed attempt changes nobody: the screens tell it themselves, and
+    // re-running the router then puts back a page that is closing.
+    if (!now && !signedIn && !(previous?.isLoading ?? true)) return;
     // Signing out always ends on the sign-in screen (the account sheet's own
     // "Sign out" stays in the sheet).
     if (signedIn && !now && !ref.read(signingInPlaceProvider)) {
