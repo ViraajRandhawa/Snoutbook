@@ -147,6 +147,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                 child: AsyncButton.outlined(
                   buttonKey: const Key('comment-post'),
                   busy: _posting,
+                  ownSpinner: false, // the rules sheet may come first
                   // Narrower than the theme's: it sits beside the field.
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(

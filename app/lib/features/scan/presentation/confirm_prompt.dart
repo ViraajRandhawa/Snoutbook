@@ -53,6 +53,9 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
   bool _busy = false;
   bool _failed = false;
 
+  /// The answer being sent was "yes".
+  bool _sendingYes = false;
+
   Future<void> _answer(bool yes) async {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
@@ -61,6 +64,7 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
     if (!mounted) return;
     setState(() {
       _busy = true;
+      _sendingYes = yes;
       _failed = false;
     });
     try {
@@ -147,6 +151,8 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
           children: [
             Expanded(
               child: AsyncButton.outlined(
+                busy: _busy && _sendingYes,
+                ownSpinner: false, // the first "yes" explains itself
                 onPressed: _busy ? null : () => _answer(true),
                 icon: Icon(PhosphorIcons.checkCircle(), size: 18),
                 child: const Text('Yes'),

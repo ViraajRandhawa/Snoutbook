@@ -234,6 +234,26 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
+    testWidgets('spins behind no question until the work starts',
+        (tester) async {
+      final answer = Completer<void>();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AsyncButton.text(
+            ownSpinner: false,
+            onPressed: () => answer.future,
+            child: const Text('Post'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Post'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(tester.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
+      answer.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('says so when the action throws', (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(

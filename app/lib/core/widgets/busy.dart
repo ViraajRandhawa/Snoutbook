@@ -20,6 +20,7 @@ class AsyncButton extends StatefulWidget {
     this.icon,
     this.style,
     this.busy = false,
+    this.ownSpinner = true,
     this.buttonKey,
   }) : _kind = _Kind.filled;
 
@@ -30,6 +31,7 @@ class AsyncButton extends StatefulWidget {
     this.icon,
     this.style,
     this.busy = false,
+    this.ownSpinner = true,
     this.buttonKey,
   }) : _kind = _Kind.outlined;
 
@@ -40,6 +42,7 @@ class AsyncButton extends StatefulWidget {
     this.icon,
     this.style,
     this.busy = false,
+    this.ownSpinner = true,
     this.buttonKey,
   }) : _kind = _Kind.text;
 
@@ -51,6 +54,10 @@ class AsyncButton extends StatefulWidget {
 
   /// Shows the spinner for work the screen tracks itself.
   final bool busy;
+
+  /// False when [onPressed] asks something first: nothing spins behind a
+  /// question, only once the screen sets [busy].
+  final bool ownSpinner;
 
   /// The key of the Material button inside.
   final Key? buttonKey;
@@ -80,8 +87,8 @@ class _AsyncButtonState extends State<AsyncButton> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = _running || widget.busy;
-    final onPressed = busy || widget.onPressed == null ? null : _run;
+    final busy = widget.busy || (_running && widget.ownSpinner);
+    final onPressed = busy || _running || widget.onPressed == null ? null : _run;
     final icon = widget.icon;
     final label = icon == null
         ? widget.child
