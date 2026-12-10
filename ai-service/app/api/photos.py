@@ -1,7 +1,9 @@
 """Photo uploads through the explicit-photo filter (ADR-0052).
 
-PUT  /v1/dogs/{dogId}/photos/{photoId}  body: the JPEG (image/jpeg, <= 700 KB)
-POST /v1/images/check                   body: {"images": [base64, ...]} (<= 2)
+PUT    /v1/dogs/{dogId}/photos/{photoId}  body: the JPEG (image/jpeg, <= 700 KB)
+POST   /v1/images/check                   body: {"images": [base64, ...]} (<= 2)
+PUT    /v1/me/avatar                      body: the square JPEG (image/jpeg, <= 200 KB)
+DELETE /v1/me/avatar
 
 Contract: docs/02-architecture/api-spec.md. The app no longer writes to Storage:
 every dog photo comes here, is scored, and is stored by the service (clean ->
@@ -43,6 +45,7 @@ router = APIRouter(tags=["photos"])
 
 MAX_PHOTO_BYTES = 716_800  # the dog-photos bucket's limit
 MAX_INLINE_CHARS = 200_000  # dogs.photo_base64's limit
+MAX_AVATAR_BYTES = 204_800  # the avatars bucket's limit
 MAX_PIXELS = 40_000_000
 NOT_ALLOWED = "This photo can't be used on Snoutbook."
 
@@ -62,6 +65,10 @@ NsfwDep = Annotated[NsfwClassifier | None, Depends(get_nsfw)]
 class PhotoUploadResponse(BaseModel):
     photoId: str  # noqa: N815 — wire names are camelCase (api-spec)
     held: bool
+
+
+class AvatarResponse(BaseModel):
+    avatarPath: str  # noqa: N815
 
 
 class ImagesCheckRequest(BaseModel):
@@ -175,3 +182,54 @@ async def check_images(
         ],
     )
     return ImagesCheckResponse(ok=True)
+
+
+@router.put("/me/avatar", response_model=AvatarResponse)
+async def upload_avatar(
+    request: Request,
+    store: PhotoStoreDep,
+    nsfw: NsfwDep,
+    guard: GuardDep,
+    settings: SettingsDep,
+    uid: AuthedUid,
+) -> AvatarResponse:
+    """The caller's profile photo. It is public the moment it is stored and nobody
+    reviews it, so a borderline score is a refusal too, as for heroes."""
+    store, nsfw = _ready(store, nsfw)
+    if int(request.headers.get("content-length") or 0) > MAX_AVATAR_BYTES:
+        raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
+    data = await request.body()
+    if not data or len(data) > MAX_AVATAR_BYTES:
+        raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
+    image = _open(data, ("JPEG",))
+    reason = store.avatar_check(uid)
+    if reason == "no-profile":
+        raise NotFound("Set your name first.")
+    if reason == "daily-cap":
+        raise RateLimited(
+            "That's a lot of photos for one day. Try again tomorrow.",
+            detail={"reason": "daily_cap"},
+        )
+    if reason is not None:
+        raise UploadsUnavailable(
+            "Photo uploads are paused for now.", detail={"reason": "storage_cap"}
+        )
+
+    def score() -> float:
+        return nsfw.scores([image])[0]
+
+    p = await guard.run(score)
+    v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
+    path = store.put_avatar(uid, data, verdict=v, score=p, model_id=nsfw.model_id)
+    if path is None:
+        raise PhotoNotAllowed(NOT_ALLOWED)
+    return AvatarResponse(avatarPath=path)
+
+
+@router.delete("/me/avatar", status_code=204)
+async def remove_avatar(store: PhotoStoreDep, uid: AuthedUid) -> None:
+    if store is None:
+        raise UploadsUnavailable(
+            "Photo uploads aren't available right now.", detail={"reason": "no_filter"}
+        )
+    store.remove_avatar(uid)

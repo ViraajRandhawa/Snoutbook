@@ -17,6 +17,8 @@ import '../../shell/application/policy_notice.dart';
 import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
 import 'about_page.dart';
+import '../../../data/users/avatar_repository.dart';
+import '../../avatar/presentation/avatar_sheet.dart';
 import '../../auth/presentation/account_sheet.dart';
 import '../../auth/application/signed_out.dart';
 
@@ -46,6 +48,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final user = ref.watch(currentUserProvider);
     final policy = user != null && ref.watch(policyNoticeProvider);
     final visitor = user == null && ref.watch(signedOutBrowsingProvider);
+    final avatars = user != null && ref.watch(avatarRepositoryProvider).supported;
     void about(AboutTopic topic) =>
         unawaited(context.push('/settings/about/${topic.slug}'));
 
@@ -65,7 +68,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     label: 'Create an account or sign in',
                     onTap: () => requireAccount(context, 'use all of Snoutbook'),
                   )
-                else if (_editingName && user != null)
+                else ...[
+                  if (avatars && !_editingName) AvatarRow(user: user!),
+                  if (_editingName && user != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
                     child: NameEditField(
@@ -82,6 +87,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ? null
                         : () => setState(() => _editingName = true),
                   ),
+                ],
               ],
             ),
             if (user != null) ...[

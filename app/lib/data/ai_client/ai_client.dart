@@ -571,6 +571,55 @@ class AiClient {
     return (jsonDecode(response.body) as Map<String, dynamic>)['held'] == true;
   }
 
+  /// Sets the caller's profile photo (api-spec.md `PUT /v1/me/avatar`): a
+  /// square JPEG, through the same filter as dog photos, but nothing is held.
+  /// Returns the new `profiles.avatar_path`. Throws [PhotoNotAllowedException]
+  /// when the filter refuses it and [AiClientException] on anything else.
+  Future<String> putAvatar(Uint8List jpeg, {int warmupAttempt = 0}) async {
+    final response = await _sendBytes('PUT', '/v1/me/avatar', jpeg);
+    final error = _errorOf(response);
+    if (response.statusCode == 503 &&
+        error?.code == 'WARMING_UP' &&
+        warmupAttempt < _warmupBackoffs.length) {
+      await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
+      return putAvatar(jpeg, warmupAttempt: warmupAttempt + 1);
+    }
+    if (error?.code == 'PHOTO_NOT_ALLOWED') throw const PhotoNotAllowedException();
+    if (response.statusCode != 200) {
+      throw AiClientException('Upload failed (${response.statusCode} ${error?.code})');
+    }
+    return (jsonDecode(response.body) as Map<String, dynamic>)['avatarPath'] as String;
+  }
+
+  /// Takes the caller's profile photo away (`DELETE /v1/me/avatar`).
+  Future<void> deleteAvatar() async {
+    final response = await _sendBytes('DELETE', '/v1/me/avatar', null);
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw AiClientException(
+          'Remove failed (${response.statusCode} ${_tryParseError(response.body)?.code})');
+    }
+  }
+
+  Future<http.Response> _sendBytes(String method, String path, Uint8List? jpeg) async {
+    if (_envConfig.aiBaseUrl.isEmpty) {
+      throw const AiClientException('AI service not configured');
+    }
+    final token = await _authRepository.idToken();
+    if (token == null) throw const AiClientException('Not signed in');
+    final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
+      ..headers['Authorization'] = 'Bearer $token';
+    if (jpeg != null) {
+      request
+        ..headers['Content-Type'] = 'image/jpeg'
+        ..bodyBytes = jpeg;
+    }
+    try {
+      return await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
+  }
+
   /// A hero or map thumbnail is written inline, so berry checks it first and
   /// vouches for it (ADR-0052, `POST /v1/images/check`); the database refuses
   /// an inline image nobody vouched for. Throws [PhotoNotAllowedException] or

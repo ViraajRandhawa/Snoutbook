@@ -16,6 +16,7 @@ Document ID = Firebase Auth UID. Created on first sign-in.
 |---|---|---|
 | `displayName` | string | 1–40 chars; shown as "Registered by …" attribution |
 | `createdAt` | timestamp | server-set |
+| `avatar_path` | text? | Supabase only (`profiles.avatar_path`, migration `20261210000700_avatars.sql`): the profile photo, `<uid>/<32 hex>.jpg` in the public `avatars` bucket. Written only by the AI service (`PUT /v1/me/avatar`), after the explicit-photo filter; readable by anyone who can read the name. Each upload gets a new name, so a cached old photo never stands in for a new one. Taken off the profile by 3 distinct open `avatar` reports or one trusted reviewer |
 
 Email, password, and provider identities live in Firebase Auth only — never mirrored into Firestore. **Writes:** owner. **Reads:** any signed-in user (needed to render attribution).
 
@@ -134,7 +135,7 @@ A write-only drop box for reports. Document ID: auto.
 
 | Field | Type | Notes |
 |---|---|---|
-| `targetType` | string | `comment` \| `dog`; Supabase also `photo` |
+| `targetType` | string | `comment` \| `dog`; Supabase also `photo` and `avatar` (a profile photo, seen on a dog's page: the database sets `authorId` to that dog's registrant and `bodySnapshot` to the photo's path) |
 | `dogId` | string | The dog, or the dog the comment is on; must exist |
 | `commentId` | string? | Present only when `targetType == 'comment'` |
 | `photoId` | string? | Supabase only ([ADR-0052](decisions/ADR-0052-photo-safety.md)): the photo for target `photo`; a `sexual` report on a dog names its key photo. 3 distinct open reporters, or one trusted reviewer, hold the photo |

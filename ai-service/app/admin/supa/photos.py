@@ -8,8 +8,10 @@ verdict: the object then leaves the bucket it was in."""
 
 from __future__ import annotations
 
+import secrets
+
 from app.admin.supa.db import Db
-from app.admin.supa.storage import BUCKET, HELD_BUCKET, Storage
+from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET, Storage
 from app.pipeline.nsfw import Verdict
 
 
@@ -57,3 +59,37 @@ class SupabasePhotoStore:
                 " on conflict (sha256) do update set created_at = now() returning 1",
                 (sha, uid, score),
             )
+
+    # Profile photos (migration ..._avatars.sql): only a clean one is stored, under a
+    # new random name each time so a cached old one never stands in for the new.
+    def avatar_check(self, uid: str) -> str | None:
+        reason = self._db.one("select public.avatar_upload_check(%s::uuid)", (uid,))
+        return reason if isinstance(reason, str) else None
+
+    def put_avatar(
+        self, uid: str, data: bytes | None, *, verdict: Verdict, score: float, model_id: str
+    ) -> str | None:
+        self._db.one(
+            "insert into avatar_checks (uid, verdict, score, model_id)"
+            " values (%s::uuid, %s, %s, %s) returning 1",
+            (uid, verdict, score, model_id),
+        )
+        if data is None or verdict != "ok":
+            return None
+        path = f"{uid}/{secrets.token_hex(16)}.jpg"
+        self._storage.upload(path, data, bucket=AVATAR_BUCKET)
+        self._db.one(
+            "update profiles set avatar_path = %s where id = %s::uuid returning 1", (path, uid)
+        )
+        self._drop(uid, keep=path)
+        return path
+
+    def remove_avatar(self, uid: str) -> None:
+        self._db.one(
+            "update profiles set avatar_path = null where id = %s::uuid returning 1", (uid,)
+        )
+        self._drop(uid, keep=None)
+
+    def _drop(self, uid: str, *, keep: str | None) -> None:
+        stale = [n for n in self._storage.list_names(uid, bucket=AVATAR_BUCKET) if n != keep]
+        self._storage.remove(stale, bucket=AVATAR_BUCKET)

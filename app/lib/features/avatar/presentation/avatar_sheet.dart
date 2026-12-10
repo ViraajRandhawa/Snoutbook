@@ -1,0 +1,245 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/images/image_pipeline.dart';
+import '../../../core/widgets/inset_group.dart';
+import '../../../core/widgets/spring_sheet.dart';
+import '../../../data/auth/app_user.dart';
+import '../../../data/users/avatar_repository.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../board/presentation/board_widgets.dart' show InitialDisc;
+import '../../comments/presentation/report_sheet.dart';
+import '../application/avatar_controller.dart';
+import 'user_avatar.dart';
+
+/// Settings' "Profile photo" row: the photo (or initial), tap to change it.
+class AvatarRow extends ConsumerWidget {
+  const AvatarRow({super.key, required this.user});
+
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = ref.watch(avatarEditProvider.select((e) => e.busy));
+    final has = ref.watch(hasAvatarProvider(user.uid));
+    return InsetRow(
+      key: const Key('settings-photo'),
+      label: 'Profile photo',
+      detail: busy ? 'Saving…' : (has ? 'Change' : 'Add'),
+      leading: UserAvatar(
+        uid: user.uid,
+        size: 32,
+        showBusy: true,
+        fallback: InitialDisc(name: user.name ?? '', size: 32),
+      ),
+      onTap: busy ? null : () => unawaited(showAvatarActions(context)),
+    );
+  }
+}
+
+/// Use Google photo · Choose photo · Take photo · Remove photo.
+Future<void> showAvatarActions(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final uid = container.read(currentUserProvider)?.uid;
+  if (uid == null) return;
+  final google = container.read(googlePhotoUrlProvider) != null;
+  final has = container.read(hasAvatarProvider(uid));
+  final action = await showCupertinoModalPopup<String>(
+    context: context,
+    builder: (context) {
+      CupertinoActionSheetAction item(String key, String label, {bool destructive = false}) =>
+          CupertinoActionSheetAction(
+            key: Key('avatar-$key'),
+            isDestructiveAction: destructive,
+            onPressed: () => Navigator.of(context).pop(key),
+            child: Text(label),
+          );
+      return CupertinoActionSheet(
+        actions: [
+          if (google) item('google', 'Use Google photo'),
+          item('library', 'Choose photo'),
+          item('camera', 'Take photo'),
+          if (has) item('remove', 'Remove photo', destructive: true),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      );
+    },
+  );
+  if (action == null || !context.mounted) return;
+  await runAvatarAction(context, action);
+}
+
+/// Does [action] (`google`, `library`, `camera` or `remove`), and says so
+/// when it fails, with Retry for an upload that may work a second time.
+Future<void> runAvatarAction(BuildContext context, String action) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final edit = container.read(avatarEditProvider.notifier);
+  final String? error;
+  switch (action) {
+    case 'remove':
+      error = await edit.remove();
+    case 'google':
+      final url = container.read(googlePhotoUrlProvider);
+      if (url == null) return;
+      final fetch = container.read(googlePhotoFetchProvider);
+      error = await edit.set(() => fetch(url));
+    case 'library' || 'camera':
+      final bytes = await container.read(imageCaptureProvider)(
+          action == 'camera' ? ImageSource.camera : ImageSource.gallery);
+      if (bytes == null) return;
+      error = await edit.set(() async => bytes);
+    default:
+      return;
+  }
+  if (error != null) _tell(messenger, container, error);
+}
+
+void _tell(ScaffoldMessengerState? messenger, ProviderContainer container, String error) {
+  if (messenger == null) return;
+  final canRetry = container.read(avatarEditProvider).retry != null;
+  messenger.showSnackBar(SnackBar(
+    content: Text(error),
+    action: canRetry
+        ? SnackBarAction(
+            key: const Key('avatar-retry'),
+            label: 'Retry',
+            onPressed: () => unawaited(() async {
+              final again = await container.read(avatarEditProvider.notifier).retry();
+              if (again != null) _tell(messenger, container, again);
+            }()),
+          )
+        : null,
+  ));
+}
+
+/// The SharedPreferences key that says [uid] was asked to add a photo.
+String avatarPromptKey(String uid) => 'avatar_prompt_$uid';
+
+/// Asks people without a profile photo, once ever, after they sign in or open
+/// the app: "Add a profile photo?" [Use Google photo] [Choose photo]
+/// [Not now]. Never asked again, whatever they chose; Settings has the rest.
+class AvatarGate extends ConsumerStatefulWidget {
+  const AvatarGate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<AvatarGate> createState() => _AvatarGateState();
+}
+
+class _AvatarGateState extends ConsumerState<AvatarGate> {
+  String? _checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    if (user != null && user.uid != _checked) {
+      _checked = user.uid;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_check(user)));
+    }
+    return widget.child;
+  }
+
+  Future<void> _check(AppUser user) async {
+    final repo = ref.read(avatarRepositoryProvider);
+    // Someone still without a name is being asked for one: next time.
+    if (!repo.supported || user.name == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(avatarPromptKey(user.uid)) == true) return;
+      final path = await repo.pathOf(user.uid);
+      if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+      await prefs.setBool(avatarPromptKey(user.uid), true);
+      if (path != null || ref.read(hasAvatarProvider(user.uid))) return;
+    } on Object {
+      return; // never asked beats asked every launch
+    }
+    if (!mounted) return;
+    final choice = await showAvatarPrompt(context,
+        google: ref.read(googlePhotoUrlProvider) != null);
+    if (choice == null || !mounted) return;
+    await runAvatarAction(context, choice);
+  }
+}
+
+/// The one-time prompt; returns `google`, `library` or null (Not now).
+Future<String?> showAvatarPrompt(BuildContext context, {required bool google}) =>
+    showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('avatar-prompt'),
+        title: const Text('Add a profile photo?'),
+        content: const Text(
+            'It shows next to your name: on the dogs you register and on the board.'),
+        actions: [
+          TextButton(
+            key: const Key('avatar-prompt-later'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            key: const Key('avatar-prompt-choose'),
+            onPressed: () => Navigator.of(context).pop('library'),
+            child: const Text('Choose photo'),
+          ),
+          if (google)
+            TextButton(
+              key: const Key('avatar-prompt-google'),
+              onPressed: () => Navigator.of(context).pop('google'),
+              child: const Text('Use Google photo'),
+            ),
+        ],
+      ),
+    );
+
+/// Someone's profile photo, large, seen from a dog's page; signed-in people
+/// other than its owner may report it.
+Future<void> showAvatarViewer(BuildContext context,
+    {required String uid, required String name, required String dogId}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final me = container.read(currentUserProvider)?.uid;
+  return showSpringSheet<void>(
+    context: context,
+    builder: (sheetContext, _) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            UserAvatar(
+                uid: uid, size: 160, fallback: InitialDisc(name: name, size: 160)),
+            const SizedBox(height: 12),
+            Text(name, style: Theme.of(sheetContext).textTheme.titleMedium),
+            if (me != null && me != uid)
+              TextButton(
+                key: const Key('avatar-report'),
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(reportWithReason(context, (reason) async {
+                    try {
+                      await container
+                          .read(avatarRepositoryProvider)
+                          .report(dogId: dogId, reason: reason);
+                      return true;
+                    } on Object {
+                      return false;
+                    }
+                  }));
+                },
+                child: const Text('Report photo'),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

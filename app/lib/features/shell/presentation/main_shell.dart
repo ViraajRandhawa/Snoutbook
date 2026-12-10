@@ -12,6 +12,7 @@ import '../application/tab_reset.dart';
 
 import '../application/policy_notice.dart';
 import 'name_sheet.dart';
+import '../../avatar/presentation/avatar_sheet.dart';
 import 'shell_menu.dart';
 import '../../auth/presentation/account_sheet.dart';
 
@@ -100,7 +101,7 @@ class MainShell extends ConsumerWidget {
       index: index,
       // This build sits under the root shell route, not a tab's own route.
       cover: ModalRoute.of(context)?.secondaryAnimation,
-      child: NameGate(
+      child: AvatarGate(child: NameGate(
         child: Scaffold(
           body: navigationShell,
           bottomNavigationBar: ShellMenu(
@@ -121,7 +122,7 @@ class MainShell extends ConsumerWidget {
             },
           ),
         ),
-      ),
+      )),
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/tape.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
+import '../../avatar/presentation/user_avatar.dart';
     show dogByIdProvider;
 
 /// One of the top three on the board.
@@ -20,12 +21,16 @@ class DialEntry {
     required this.unit,
     this.you = false,
     this.dogId,
+    this.uid,
     this.onTap,
   });
 
   final int rank;
   final String name;
   final int value;
+
+  /// Set on the people board: the dial shows their profile photo, if any.
+  final String? uid;
 
   /// `PTS` or `SCANS`.
   final String unit;
@@ -153,6 +158,7 @@ class _Dial extends StatelessWidget {
                         name: entry.name,
                         size: size - 2 * inset,
                         dogId: entry.dogId,
+                        uid: entry.uid,
                       ),
                     ),
                   ),
@@ -242,11 +248,12 @@ class _Badge extends StatelessWidget {
 
 /// A person's initial on a disc, or a dog's photo when the dial is a dog's.
 class _Face extends ConsumerWidget {
-  const _Face({required this.name, required this.size, this.dogId});
+  const _Face({required this.name, required this.size, this.dogId, this.uid});
 
   final String name;
   final double size;
   final String? dogId;
+  final String? uid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -257,7 +264,8 @@ class _Face extends ConsumerWidget {
         return DogPhoto(dog: dog, size: size, borderRadius: size / 2);
       }
     }
-    return InitialDisc(name: name, size: size);
+    return UserAvatar(
+        uid: uid, size: size, fallback: InitialDisc(name: name, size: size));
   }
 }
 
@@ -323,6 +331,7 @@ class LedgerRow extends StatelessWidget {
     this.sub,
     this.you = false,
     this.delay = Duration.zero,
+    this.uid,
     this.onTap,
   });
 
@@ -335,6 +344,9 @@ class LedgerRow extends StatelessWidget {
   final String? sub;
   final bool you;
   final Duration delay;
+
+  /// A person's row: their profile photo, if any, in place of the initial.
+  final String? uid;
   final VoidCallback? onTap;
 
   @override
@@ -369,7 +381,10 @@ class LedgerRow extends StatelessWidget {
                       Positioned.fill(
                         child: Padding(
                           padding: const EdgeInsets.all(4),
-                          child: InitialDisc(name: name, size: 32, border: false),
+                          child: UserAvatar(
+                              uid: uid,
+                              size: 32,
+                              fallback: InitialDisc(name: name, size: 32, border: false)),
                         ),
                       ),
                       Positioned.fill(
