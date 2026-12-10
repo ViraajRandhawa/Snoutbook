@@ -30,3 +30,13 @@ String? dogPhotoUrl(String storagePath, {String base = kSupabaseUrl}) {
   if (name.split('/').any((p) => p.isEmpty || p == '..')) return null;
   return '$base/storage/v1/object/public/dog-photos/$name';
 }
+
+/// Google sign-in on the phone (sb31): the native Google sheet, then
+/// Supabase's `signInWithIdToken`. Both clients are in the Google Cloud
+/// project `pawid-app-dev2`, where Supabase's own (web) Google client lives:
+/// the ID token's audience is the web client, which Supabase already trusts.
+/// Client IDs are public (the iOS one is in Info.plist as a URL scheme).
+const String kGoogleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '176910634345-0pkb8ipqmhujeesgfmngv0smfjks5pln.apps.googleusercontent.com');
+const String kGoogleIosClientId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID',
+    defaultValue: '176910634345-pedp1lrrkdrlknmd6sle4fnnh7oqe0og.apps.googleusercontent.com');

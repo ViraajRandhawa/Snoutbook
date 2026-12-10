@@ -44,6 +44,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Links that open the app belong to the Supabase client
+                 (app_links), never to the router (sb31). -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <!-- The Supabase build's Google sign-in returns here (ADR-0049 § 7,
                  SupabaseAuthRepository.redirect). Inert in the Firebase build. -->
             <intent-filter>

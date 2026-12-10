@@ -49,6 +49,10 @@ class PushService {
   /// How long a screen waits for FCM and Firestore.
   static const _patience = Duration(seconds: 5);
 
+  /// Moves on at every sign-out: a [sync] begun before it stops at its next
+  /// step instead of writing for an account that is gone (sb31).
+  int _epoch = 0;
+
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
 
@@ -120,11 +124,27 @@ class PushService {
   }
 
   /// Makes FCM and `pushTokens/{uid}` match [uid]'s choices and where the
-  /// phone is now. Safe to run often: it writes only what changed.
+  /// phone is now. Safe to run often: it writes only what changed. Stops,
+  /// without retrying, once the person signs out or the server says nobody
+  /// is signed in ([PushSignedOut]); the next sign-in syncs again.
   Future<void> sync(String uid) async {
+    final epoch = _epoch;
+    try {
+      await _sync(uid, () => epoch == _epoch);
+    } on PushSignedOut {
+      // Nothing to do until someone signs in.
+    }
+  }
+
+  Future<void> _sync(String uid, bool Function() ok) async {
+    void live() {
+      if (!ok()) throw const PushSignedOut();
+    }
+
     final repo = _repo;
     if (repo == null) return;
     final k = await kinds(uid);
+    live();
     if (!k.any) {
       await _clear(uid: uid);
       return;
@@ -133,9 +153,12 @@ class PushService {
     final p = await SharedPreferences.getInstance();
 
     final token = await repo.token();
+    live();
     if (token != null) {
       final old = p.getString(_tokenKey);
-      if (old != null && old != token) await _try(() => repo.removeToken(uid, old));
+      if (old != null && old != token) {
+        await _step(live, () => repo.removeToken(uid, old));
+      }
       final sig = '$token|${k.dogScanned}';
       final saved = p.getString(_savedKey(uid))?.split('@');
       final fresh = saved != null &&
@@ -147,6 +170,7 @@ class PushService {
                   .compareTo(_rewriteAfter) <
               0;
       if (!fresh) {
+        live();
         await repo.saveToken(uid, token, dogScanned: k.dogScanned);
         await p.setString(_tokenKey, token);
         await p.setString(
@@ -156,6 +180,7 @@ class PushService {
 
     final had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
     final cell = await _cell();
+    live();
     final Set<String> want;
     if (cell == null) {
       // Not knowing where the phone is now isn't a move: keep the cells it
@@ -175,14 +200,32 @@ class PushService {
       };
     }
     final now = {...had};
-    for (final t in had.difference(want)) {
-      if (await _try(() => repo.unsubscribe(t))) now.remove(t);
+    try {
+      for (final t in had.difference(want)) {
+        if (await _step(live, () => repo.unsubscribe(t))) now.remove(t);
+      }
+      for (final t in want.difference(had)) {
+        if (await _step(live, () => repo.subscribe(t))) now.add(t);
+      }
+    } finally {
+      if (ok() && (now.length != had.length || !now.containsAll(had))) {
+        await p.setStringList(_topicsKey, now.toList()..sort());
+      }
     }
-    for (final t in want.difference(had)) {
-      if (await _try(() => repo.subscribe(t))) now.add(t);
-    }
-    if (now.length != had.length || !now.containsAll(had)) {
-      await p.setStringList(_topicsKey, now.toList()..sort());
+  }
+
+  /// One write of [sync]: false when it failed and may be tried next time;
+  /// a [PushSignedOut] (or a sign-out since [sync] began) ends the sync.
+  static Future<bool> _step(
+      void Function() live, Future<void> Function() step) async {
+    live();
+    try {
+      await step();
+      return true;
+    } on PushSignedOut {
+      rethrow;
+    } on Object {
+      return false;
     }
   }
 
@@ -190,6 +233,7 @@ class PushService {
   /// network); returns the server's part, to run once signed out. The choices
   /// stay, for the next sign-in on this phone.
   Future<Future<void> Function()> signOut(String uid) async {
+    _epoch++;
     Future<void> nothing() async {}
     final repo = _repo;
     if (repo == null) return nothing;
@@ -206,7 +250,10 @@ class PushService {
   }
 
   /// After the account's data is gone (its token doc with it).
-  Future<void> forget() => _clear();
+  Future<void> forget() {
+    _epoch++;
+    return _clear();
+  }
 
   /// Unsubscribes every topic, takes the token off [uid]'s doc when given,
   /// and deletes it. The choices stay, for the next sign-in on this phone.

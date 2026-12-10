@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/data/supabase/supabase_push_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -34,6 +35,27 @@ void main() {
     expect(SupabasePushRepository.cellOf('dogScanned_d1'), isNull);
     expect(SupabasePushRepository.cellOf('nearNew_tdr1'), isNull);
     expect(SupabasePushRepository.cellOf('nearNew_TDR1V'), isNull);
+  });
+
+  test('signed out, no push row is sent: it would only come back 401 (sb31)',
+      () async {
+    native({'status': 'authorized', 'token': 'ab12cd34ef'});
+    final repo = SupabasePushRepository(db);
+    await expectLater(repo.subscribe('nearNew_tdr1v'), throwsA(isA<PushSignedOut>()));
+    await expectLater(repo.saveToken('u1', 'ab12cd34ef', dogScanned: true),
+        throwsA(isA<PushSignedOut>()));
+    expect(calls, isNot(contains('token')), reason: 'not even the token is asked for');
+  });
+
+  test('401, permission denied and a bad JWT count as signed out', () {
+    bool out(String? code) => SupabasePushRepository.signedOutError(
+        sb.PostgrestException(message: 'x', code: code));
+    expect(out('42501'), isTrue);
+    expect(out('401'), isTrue);
+    expect(out('PGRST301'), isTrue);
+    expect(out('PGRST303'), isTrue);
+    expect(out('23505'), isFalse);
+    expect(out(null), isFalse);
   });
 
   test('permission and token come from the APNs channel', () async {
