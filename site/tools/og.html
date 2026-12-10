@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Source of img/og.png (1200x630). Render it from a local static server
+     with the site as its root, light scheme, reduced motion, at exactly
+     1200x630 (e.g. headless Chromium's screenshot), then save as PNG.
+     Not linked from any page; robots and the nav never point here. -->
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>og card</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  .og { position: relative; width: 1200px; height: 630px; padding: 70px 0 0 84px; }
+  .og .logo { position: absolute; left: 84px; top: 74px; width: 132px; transform: rotate(-3deg); }
+  .og .logo .print { padding: 8px; background: var(--mount); }
+  .og .logo img { width: 100%; border-radius: 4px; }
+  .og .logo::before { content: ""; position: absolute; top: -12px; left: 50%; width: 84px; height: 24px; translate: -50% 0; rotate: 4deg;
+    background: url(/img/pencil/band-tape-a.svg) 0 0 / 100% 100%; }
+  .og .text { position: absolute; left: 84px; top: 262px; width: 640px; }
+  .og h1 { font-size: 78px; line-height: .98; }
+  .og p { margin-top: 26px; font: 500 18px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+  .og .shot { position: absolute; right: 78px; top: 66px; width: 330px; margin: 0; }
+</style>
+</head>
+<body class="home">
+<div class="og">
+  <div class="logo"><div class="print card"><img src="/img/icon-512.png" alt=""></div></div>
+  <div class="text">
+    <h1>A notebook for the dogs <span class="hl">on your street</span>.</h1>
+    <p>snoutbook.in · free on iPhone</p>
+  </div>
+  <figure class="shot" data-tape="My dogs"><div class="print"><img src="/img/shots/mydogs.webp" alt=""></div></figure>
+</div>
+</body>
+</html>
