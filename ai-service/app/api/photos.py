@@ -122,41 +122,49 @@ async def upload_photo(
     # Where an upload's time goes (sb33): "guard" is the wait for the one model
     # slot plus "model"; "receive" is the body arriving through the tunnel.
     timer = StageTimer()
-    with timer("receive"):
-        data = await request.body()
-    if not data or len(data) > MAX_PHOTO_BYTES:
-        raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-    image = _open(data, ("JPEG",))
-    with timer("check"):
-        reason = store.upload_check(uid, dog_id, photo_id)
-    if reason in ("bad-name", "not-your-dog", "exists"):
-        raise NotFound("No such dog, or it isn't yours.")
-    if reason == "daily-cap":
-        raise RateLimited(
-            "That's a lot of photos for one day. Try again tomorrow.",
-            detail={"reason": "daily_cap"},
-        )
-    if reason is not None:
-        raise UploadsUnavailable(
-            "Photo uploads are paused for now.", detail={"reason": "storage_cap"}
-        )
+    size, outcome = 0, "error"
+    try:
+        with timer("receive"):
+            data = await request.body()
+        size = len(data)
+        if not data or len(data) > MAX_PHOTO_BYTES:
+            raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
+        image = _open(data, ("JPEG",))
+        with timer("check"):
+            reason = store.upload_check(uid, dog_id, photo_id)
+        if reason in ("bad-name", "not-your-dog", "exists"):
+            raise NotFound("No such dog, or it isn't yours.")
+        if reason == "daily-cap":
+            raise RateLimited(
+                "That's a lot of photos for one day. Try again tomorrow.",
+                detail={"reason": "daily_cap"},
+            )
+        if reason is not None:
+            raise UploadsUnavailable(
+                "Photo uploads are paused for now.", detail={"reason": "storage_cap"}
+            )
 
-    def score() -> float:
-        with timer("model"):
-            return nsfw.scores([image])[0]
+        def score() -> float:
+            with timer("model"):
+                return nsfw.scores([image])[0]
 
-    with timer("guard"):
-        p = await guard.run(score)
-    v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
-    with timer("store"):
-        store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
-    log_request_summary(
-        route="/v1/dogs/photos",
-        elapsedMs=timer.elapsed_ms,
-        stages=timer.stages,
-        bytes=len(data),
-        verdict=v,
-    )
+        with timer("guard"):
+            p = await guard.run(score)
+        v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
+        with timer("store"):
+            store.put(uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id)
+        outcome = v
+    except Exception as exc:
+        outcome = type(exc).__name__
+        raise
+    finally:
+        log_request_summary(
+            route="/v1/dogs/photos",
+            elapsedMs=timer.elapsed_ms,
+            stages=timer.stages,
+            bytes=size,
+            outcome=outcome,
+        )
     if v == "rejected":
         raise PhotoNotAllowed(NOT_ALLOWED)
     return PhotoUploadResponse(photoId=photo_id, held=v == "held")
@@ -174,25 +182,37 @@ async def check_images(
     """A hero or map thumbnail is public the moment it is written, so here a
     borderline score is a refusal too: nothing is held for review."""
     store, nsfw = _ready(store, nsfw)
-    images: list[Any] = []
-    for text in body.images:
-        if not text or len(text) > MAX_INLINE_CHARS:
-            raise InvalidImage("Not a photo we can use.")
-        try:
-            raw = base64.b64decode(text, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise InvalidImage("Not a photo we can use.") from exc
-        images.append(_open(raw, ("JPEG", "PNG")))
-
     timer = StageTimer()
+    outcome = "error"
+    try:
+        images: list[Any] = []
+        with timer("decode"):
+            for text in body.images:
+                if not text or len(text) > MAX_INLINE_CHARS:
+                    raise InvalidImage("Not a photo we can use.")
+                try:
+                    raw = base64.b64decode(text, validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    raise InvalidImage("Not a photo we can use.") from exc
+                images.append(_open(raw, ("JPEG", "PNG")))
 
-    def score() -> list[float]:
-        with timer("model"):
-            return nsfw.scores(images)
+        def score() -> list[float]:
+            with timer("model"):
+                return nsfw.scores(images)
 
-    with timer("guard"):
-        scores = await guard.run(score)
-    log_request_summary(route="/v1/images/check", elapsedMs=timer.elapsed_ms, stages=timer.stages)
+        with timer("guard"):
+            scores = await guard.run(score)
+        outcome = "ok"
+    except Exception as exc:
+        outcome = type(exc).__name__
+        raise
+    finally:
+        log_request_summary(
+            route="/v1/images/check",
+            elapsedMs=timer.elapsed_ms,
+            stages=timer.stages,
+            outcome=outcome,
+        )
     if any(s >= settings.nsfw_hold_at for s in scores):
         raise PhotoNotAllowed(NOT_ALLOWED)
     store.vouch_images(

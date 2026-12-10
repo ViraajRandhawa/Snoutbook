@@ -105,6 +105,22 @@ void main() {
     expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
   });
 
+  test('an upload that never answers lets the next photo go after turnLimit',
+      () async {
+    final q = PhotoUploadQueue(store,
+        backoff: (_) => Duration.zero,
+        turnLimit: const Duration(milliseconds: 1));
+    addTearDown(q.dispose);
+    q
+      ..start('dog', _photo(1), uploadedBy: 'me')
+      ..start('dog', _photo(2), uploadedBy: 'me');
+    await _settle();
+    expect(store.calls, hasLength(1));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await _settle();
+    expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+  });
+
   test('photos go one at a time: the next is sent when the last is answered',
       () async {
     final a = _photo(1), b = _photo(2), c = _photo(3);
