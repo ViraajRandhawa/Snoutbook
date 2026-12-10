@@ -18,6 +18,7 @@ import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
+import 'package:pawid/features/register/presentation/register_screen.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
@@ -283,7 +284,8 @@ void main() {
       await settle(tester);
 
       expect(title, findsNothing);
-      expect(where(tester), '/register');
+      // Pushed over the map, so the router's own path stays /map.
+      expect(find.byType(RegisterScreen), findsOneWidget);
     });
 
     testWidgets('pages that write send a visitor to sign in', (tester) async {

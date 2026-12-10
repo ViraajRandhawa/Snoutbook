@@ -28,6 +28,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -46,6 +47,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -96,8 +98,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(
-        authControllerProvider, (_, next) => _fillEmail(next.error));
+    // A failure is told at the top of the page, so go there.
+    ref.listen(authControllerProvider, (_, next) {
+      _fillEmail(next.error);
+      if (next.hasError && _scroll.hasClients) _scroll.jumpTo(0);
+    });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
     final pending = ref.watch(signInPendingProvider);
@@ -117,6 +122,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
+                controller: _scroll,
                 padding: const EdgeInsets.symmetric(
                     horizontal: 32, vertical: AppSpace.l),
                 children: [
