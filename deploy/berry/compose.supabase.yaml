@@ -23,5 +23,6 @@ services:
       REPORTS_TO: ${SNOUTBOOK_REPORTS_TO:-}
       SIGNUPS_TO: ${SNOUTBOOK_SIGNUPS_TO:-}
       UPKEEP_LIVE: ${SNOUTBOOK_UPKEEP_LIVE:-false}
+      WELCOME_EMAILS: ${SNOUTBOOK_WELCOME_EMAILS:-false}
     volumes:
       - /srv/appdata/snoutbook-ai/supabase:/run/secrets/supabase:ro

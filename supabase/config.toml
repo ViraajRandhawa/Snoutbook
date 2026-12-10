@@ -39,12 +39,28 @@ enable_confirmations = true
 
 # The emails' links open site/account-link (ADR-0050). Hosted gets them by PATCH.
 [auth.email.template.confirmation]
-subject = "Confirm your email address"
+subject = "Confirm your email for Snoutbook"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Reset your password"
+subject = "Reset your Snoutbook password"
 content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Your Snoutbook sign-in link"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your new email for Snoutbook"
+content_path = "./supabase/templates/email_change.html"
+
+[auth.email.template.invite]
+subject = "You're invited to Snoutbook"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.reauthentication]
+subject = "{{ .Token }} is your Snoutbook code"
+content_path = "./supabase/templates/reauthentication.html"
 
 [auth.external.apple]
 enabled = true

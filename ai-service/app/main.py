@@ -67,7 +67,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     start = getattr(app.state.pipeline, "start_listening", None)
     if start is not None:
         start()
+    welcome = None
+    if settings.backend == "supabase" and settings.welcome_emails:
+        welcome = _welcome_worker(settings)
     yield
+    if welcome is not None:
+        welcome.stop()
     stop = getattr(app.state.pipeline, "stop_listening", None)
     if stop is not None:
         stop()
@@ -101,6 +106,19 @@ def _supabase_services(app: FastAPI, settings: Settings) -> None:
             app.state.notifier = NoNotifier()
         else:
             app.state.notifier = SupabaseNotifier(db, sender)
+
+
+def _welcome_worker(settings: Settings):  # noqa: ANN202 — welcome.Worker | None
+    """Start sending queued welcome emails; without a key, scans still work."""
+    from app.admin.supa import shared, welcome
+
+    try:
+        worker = welcome.from_settings(settings, shared(settings)[0])
+    except (OSError, RuntimeError):
+        logger.exception("welcome: not started")
+        return None
+    worker.start()
+    return worker
 
 
 def _install_request_id(app: FastAPI) -> None:

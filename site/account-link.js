@@ -1,4 +1,4 @@
-// The links in Snoutbook's sign-up and password-reset emails (supabase/templates,
+// The links in Snoutbook's account emails (supabase/templates,
 // ADR-0050). The token comes in the URL fragment, so no server log sees it, and
 // nothing is used up until the button is pressed (mail scanners open links).
 (function () {
@@ -10,12 +10,15 @@
   var params = new URLSearchParams(location.hash.slice(1));
   var tokenHash = params.get("token_hash");
   var type = params.get("type");
-  if (!tokenHash || (type !== "signup" && type !== "recovery")) return;
+  var TYPES = ["signup", "recovery", "magiclink", "invite", "email_change"];
+  if (!tokenHash || TYPES.indexOf(type) < 0) return;
   history.replaceState(null, "", location.pathname);
 
   var el = function (id) { return document.getElementById(id); };
   var form = el("form"), button = el("go"), status = el("status"), password = el("password");
-  var reset = type === "recovery";
+  var change = type === "email_change";
+  // A recovery, sign-in or invitation link ends with a new password.
+  var reset = type !== "signup" && !change;
   var session = null;
 
   el("title").textContent = reset ? "Choose a new password" : "Confirm your email";
@@ -26,6 +29,15 @@
   // owner of the mailbox types here is the password from now on.
   el("password-label").textContent = reset ? "New password (at least 8 characters)" : "Your password";
   password.autocomplete = reset ? "new-password" : "current-password";
+  if (change) {
+    el("title").textContent = "Confirm your new email";
+    status.textContent = "";
+    button.textContent = "Confirm the change";
+    el("password-label").hidden = true;
+    password.hidden = true;
+    password.required = false;
+    password.disabled = true;
+  }
   form.hidden = false;
 
   function call(method, path, body, token) {
@@ -48,6 +60,14 @@
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     button.disabled = true;
+    if (change) {
+      call("POST", "/verify", { type: type, token_hash: tokenHash })
+        .then(function () {
+          done("Confirmed. If your other address got a link too, open that one as well.");
+        })
+        .catch(failed);
+      return;
+    }
     var verified = session
       ? Promise.resolve(session)
       : call("POST", "/verify", { type: type, token_hash: tokenHash })
@@ -60,18 +80,20 @@
         });
       })
       .then(function () {
-        done((reset ? "Password changed." : "Email confirmed.") + " Go back to Snoutbook and sign in.");
+        done((type === "signup" ? "Email confirmed." : type === "recovery" ? "Password changed." : "Password set.") + " Go back to Snoutbook and sign in.");
       })
-      .catch(function (error) {
-        button.disabled = false;
-        var code = error && error.error_code;
-        if (code === "otp_expired") {
-          done("This link has expired or was already used. Ask for a new one in the app.");
-        } else if (code === "weak_password" || code === "same_password") {
-          status.textContent = error.msg || "Choose a different password.";
-        } else {
-          status.textContent = "Sorry, that didn't work. Check your connection and try again.";
-        }
-      });
+      .catch(failed);
   });
+
+  function failed(error) {
+    button.disabled = false;
+    var code = error && error.error_code;
+    if (code === "otp_expired") {
+      done("This link has expired or was already used. Ask for a new one in the app.");
+    } else if (code === "weak_password" || code === "same_password") {
+      status.textContent = error.msg || "Choose a different password.";
+    } else {
+      status.textContent = "Sorry, that didn't work. Check your connection and try again.";
+    }
+  }
 })();

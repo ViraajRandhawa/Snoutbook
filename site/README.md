@@ -2,7 +2,7 @@
 
 The public website: home, `/privacy`, `/terms`, `/support`, `/delete-account`. Plain static HTML and CSS,
 no build step, no third-party requests (fonts are self-hosted). One page has JavaScript: `/account-link`,
-where the sign-up and password-reset emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md));
+where the links in the account emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md));
 it talks only to Supabase Auth. Hosted on Vercel, project
 `snoutbook-site` (team `vortex-s-projects3`), with **Root Directory = `site`** and no framework.
 
