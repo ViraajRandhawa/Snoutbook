@@ -8,6 +8,7 @@ import '../../../core/widgets/skeleton.dart';
 // sequence, so the step names and their user-facing wording stay together.
 import '../../../data/account/account_deletion_repository.dart';
 import '../application/account_deletion_controller.dart';
+import '../../../core/widgets/busy.dart';
 
 /// DELETE ACCOUNT (F014-T2). The explanation comes *before* the confirmation,
 /// and it says plainly what survives: dogs keep their identities. That is
@@ -107,7 +108,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 Text(message, style: text.bodyMedium?.copyWith(color: scheme.error)),
               ],
               const SizedBox(height: AppSpace.l),
-              FilledButton(
+              AsyncButton.filled(
                 onPressed: _confirm.text.trim().toUpperCase() == _phrase
                     ? () => ref
                         .read(accountDeletionControllerProvider.notifier)
@@ -197,7 +198,7 @@ class _Reauth extends StatelessWidget {
   const _Reauth({required this.password, required this.onConfirm});
 
   final TextEditingController password;
-  final VoidCallback onConfirm;
+  final Future<void> Function() onConfirm;
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +222,8 @@ class _Reauth extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpace.m),
-        FilledButton(onPressed: onConfirm, child: const Text('Confirm and finish')),
+        AsyncButton.filled(
+            onPressed: onConfirm, child: const Text('Confirm and finish')),
       ],
     );
   }

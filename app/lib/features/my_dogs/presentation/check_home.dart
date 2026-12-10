@@ -9,6 +9,7 @@ import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
 import '../application/home_fixup.dart';
 import '../../../core/widgets/spring_sheet.dart';
+import '../../../core/widgets/busy.dart';
 
 /// "Check where X lives" (round 3): the owner's older dogs whose place the
 /// fix-up couldn't find from their area text. Each row opens the location
@@ -126,10 +127,10 @@ class _CheckHomeSheetState extends ConsumerState<CheckHomeSheet> {
                 child: Text('Where ${dog.name} lives',
                     style: Theme.of(context).textTheme.titleLarge),
               ),
-              FilledButton(
-                onPressed:
-                    _saving || !(_picked?.ready ?? false) ? null : _save,
-                child: Text(_saving ? 'Saving…' : 'Save'),
+              AsyncButton.filled(
+                busy: _saving,
+                onPressed: !(_picked?.ready ?? false) ? null : _save,
+                child: const Text('Save'),
               ),
             ],
           ),

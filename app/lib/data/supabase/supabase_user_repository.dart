@@ -13,8 +13,16 @@ class SupabaseUserRepository implements UserRepository {
   SupabaseUserRepository(this._db);
   final sb.SupabaseClient _db;
 
+  /// [ensureProfile] under way: sign-in no longer waits for it, so reading or
+  /// writing the name does.
+  Future<void> _ensuring = Future<void>.value();
+
+  Future<void> _ensured() => _ensuring.then((_) {}, onError: (_) {});
+
   @override
-  Future<void> ensureProfile(AppUser user) async {
+  Future<void> ensureProfile(AppUser user) => _ensuring = _ensure(user);
+
+  Future<void> _ensure(AppUser user) async {
     final row = await _db.from('profiles').select('id').eq('id', user.uid).maybeSingle();
     if (row != null) return;
     await _db.from('profiles').upsert(
@@ -26,12 +34,14 @@ class SupabaseUserRepository implements UserRepository {
 
   @override
   Future<void> updateDisplayName(String uid, String displayName) async {
+    await _ensured();
     await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
   }
 
   @override
   Future<String?> displayNameOf(String uid) async {
     try {
+      await _ensured();
       final row =
           await _db.from('profiles').select('display_name').eq('id', uid).maybeSingle();
       return row?['display_name'] as String?;

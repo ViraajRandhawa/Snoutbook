@@ -5,6 +5,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
 import 'sign_in_screen.dart' show AuthErrorCard;
+import '../../../core/widgets/busy.dart';
 
 /// CREATE ACCOUNT (S-03, F-002). Name + email + password (≥ 8 chars,
 /// security.md § authentication). On success the router's auth redirect lands
@@ -44,7 +45,8 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
-    final busy = auth.isLoading;
+    final pending = ref.watch(signInPendingProvider);
+    final busy = auth.isLoading || pending != null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Create account')),
@@ -116,12 +118,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     onFieldSubmitted: (_) => busy ? null : _submit(),
                   ),
                   const SizedBox(height: AppSpace.l),
-                  FilledButton(
+                  AsyncButton.filled(
+                    busy: pending == SignInMethod.create,
                     onPressed: busy ? null : _submit,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    child: Text(busy ? 'Creating account…' : 'Create account'),
+                    child: const Text('Create account'),
                   ),
                 ],
               ),

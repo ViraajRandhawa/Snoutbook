@@ -134,8 +134,23 @@ class LegacyClaim {
   /// The last outcome, for the sign-in screen's note.
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
 
-  /// Claims the old account if there is one. Never throws.
+  Future<ClaimResult>? _running;
+
+  /// Claims the old account if there is one. Never throws. A call while one
+  /// is under way waits for it and then looks again (somebody may have signed
+  /// in meanwhile).
   Future<ClaimResult> run() async {
+    final before = _running;
+    final next = before == null ? _claim() : before.then((_) => _claim());
+    _running = next;
+    try {
+      return await next;
+    } finally {
+      if (identical(_running, next)) _running = null;
+    }
+  }
+
+  Future<ClaimResult> _claim() async {
     ClaimResult r;
     try {
       r = await _run();

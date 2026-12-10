@@ -56,6 +56,20 @@ class _Push implements PushRepository {
   Future<void> removeToken(String uid, String token) async =>
       removed.add((uid, token));
 
+  /// Server-side work [detach] leaves for after the session is gone.
+  int serverParts = 0;
+
+  @override
+  Future<Future<void> Function()> detach(
+      String uid, String? token, List<String> topics) async {
+    deletes++;
+    return () async {
+      serverParts++;
+      this.topics.removeAll(topics);
+      if (token != null) removed.add((uid, token));
+    };
+  }
+
   @override
   Stream<Map<String, Object?>> taps() => const Stream.empty();
 }
@@ -184,7 +198,10 @@ void main() {
     expect(fake.deletes, 1);
 
     await push.choose('u1', kPushAll, optIn: true);
-    await push.signOut('u1');
+    final serverPart = await push.signOut('u1');
+    // The phone is off at once; the server hears when it is asked to.
+    expect(fake.removed, hasLength(1));
+    await serverPart();
     expect(fake.topics, isEmpty);
     expect(fake.removed, hasLength(2));
     expect(fake.deletes, 2);

@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../push/push_repository.dart';
+import '../../core/env/backend.dart';
 
 /// Push on Supabase (ADR-0049 § 6), iOS only: the APNs device token from
 /// `ios/Runner/ApnsPlugin.swift`, stored in `push_devices` through
@@ -12,8 +14,15 @@ import '../push/push_repository.dart';
 /// `push_cells` row. Berry sends straight to APNs (app/admin/supa/push.py).
 /// Android has no push in this build yet (ADR-0049).
 class SupabasePushRepository implements PushRepository {
-  SupabasePushRepository(this._db, {MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName) {
+  SupabasePushRepository(
+    this._db, {
+    MethodChannel? channel,
+    http.Client? client,
+    this.url = kSupabaseUrl,
+    this.anonKey = kSupabaseAnonKey,
+    this.retryAfter = const Duration(seconds: 3),
+  })  : _channel = channel ?? const MethodChannel(channelName),
+        _http = client ?? http.Client() {
     _channel.setMethodCallHandler(_onCall);
     unawaited(_invoke<void>('start'));
   }
@@ -25,6 +34,10 @@ class SupabasePushRepository implements PushRepository {
 
   final sb.SupabaseClient _db;
   final MethodChannel _channel;
+  final http.Client _http;
+  final String url;
+  final String anonKey;
+  final Duration retryAfter;
   final _taps = StreamController<Map<String, Object?>>.broadcast();
 
   /// The token [token] last returned: [subscribe] needs it for the row.
@@ -123,6 +136,39 @@ class SupabasePushRepository implements PushRepository {
   @override
   Future<void> removeToken(String uid, String token) async {
     await _db.from('push_devices').delete().eq('token', token);
+  }
+
+  /// The phone stops taking notifications now. The server's row (its cells go
+  /// with it) is deleted afterwards with this account's token, kept for it:
+  /// row level security stops that token touching a row the next account has
+  /// taken over.
+  @override
+  Future<Future<void> Function()> detach(
+      String uid, String? token, List<String> topics) async {
+    final access = _db.auth.currentSession?.accessToken;
+    await deleteToken();
+    if (token == null || access == null) return () async {};
+    return () => removeWith(access, token);
+  }
+
+  /// Three tries. A row left behind is harmless: the phone is unregistered,
+  /// and the next sign-in on it takes the row over.
+  @visibleForTesting
+  Future<void> removeWith(String access, String token) async {
+    final at = Uri.parse('$url/rest/v1/push_devices')
+        .replace(queryParameters: {'token': 'eq.$token'});
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final r = await _http.delete(at, headers: {
+          'apikey': anonKey,
+          'Authorization': 'Bearer $access',
+        });
+        if (r.statusCode < 500) return;
+      } on Object catch (e) {
+        debugPrint('push: row not removed: $e');
+      }
+      if (attempt < 3) await Future<void>.delayed(retryAfter * attempt);
+    }
   }
 
   @override
