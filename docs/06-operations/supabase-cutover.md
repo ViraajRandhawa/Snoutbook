@@ -198,3 +198,33 @@ curl -sf -o /dev/null -X PATCH https://api.supabase.com/v1/projects/lyjpasohztmh
 ```
 
 Duplicate addresses (none on 2026-12-10), from `ai-service/`: `python -m app.admin.supa.merge --dsn-file <db url file>`.
+
+## Branded emails and the welcome email
+
+All emails come from one layout, `ai-service/app/mail/`. `supabase/templates/*.html` are generated: edit `layout.py` or `messages.py`, then `cd ai-service && python3 -m app.mail.build` (a test fails if they drift). `--preview DIR` writes every email as HTML and text. Supabase Auth sends HTML only (it has no setting for a text part); the welcome has both.
+
+The welcome is queued by a trigger on `auth.users` (`welcome_emails`, one row per account) and sent by the AI service (`app/admin/supa/welcome.py`), at most 30 an hour and 80 a day. Sender `Snoutbook <no-reply@snoutbook.in>`, replies to support@.
+
+Mail DNS, read on 2026-12-10: DKIM at `resend._domainkey`, SPF on `send.snoutbook.in` (Resend's return path), DMARC `p=none`. **Apple private-relay addresses** only receive from senders registered in the Apple developer account (Certificates, Identifiers & Profiles > Services > Sign in with Apple for Email Communication): `snoutbook.in` and `no-reply@snoutbook.in`.
+
+**Order.** Run from the repo root, after the PR is merged.
+
+1. Deploy `site/` (the account page learns the new link types; privacy names account emails).
+2. **PATCH C**, subjects, templates and sender name (replaces PATCH A's templates):
+
+```bash
+(cd ai-service && python3 -m app.mail.build --patch) |
+  curl -sf -o /dev/null -X PATCH https://api.supabase.com/v1/projects/lyjpasohztmhrnvsmomr/config/auth \
+    -H "Authorization: Bearer $(cat /srv/appdata/snoutbook-ai/supabase-pat)" -H "Content-Type: application/json" -d @- && echo ok
+```
+
+3. Apply `supabase/migrations/20261210000300_welcome_emails.sql`.
+4. Put `SNOUTBOOK_WELCOME_EMAILS=true` in `/srv/docker/.env` and rebuild and restart `snoutbook-ai` with both compose files.
+5. A preview to one address, then everyone who already had an account:
+
+```bash
+docker exec snoutbook-ai python -m app.admin.supa.welcome preview <address>
+docker exec snoutbook-ai python -m app.admin.supa.welcome backfill          # counts only
+docker exec snoutbook-ai python -m app.admin.supa.welcome backfill --send   # the service sends them
+docker exec snoutbook-ai python -m app.admin.supa.welcome status
+```
