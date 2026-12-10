@@ -31,8 +31,7 @@ AUTH: dict[str, Email] = {
             Para(_ONCE),
         ),
         footnote=(
-            "Didn't create a Snoutbook account? Ignore this email. The address stays "
-            "unconfirmed."
+            "Didn't create a Snoutbook account? Ignore this email. The address stays unconfirmed."
         ),
         why="Sent to {{ .Email }} because this address was used to sign up for Snoutbook.",
     ),

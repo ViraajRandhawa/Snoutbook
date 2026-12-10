@@ -29,7 +29,9 @@ TAGLINE = "A notebook for the dogs on your street."
 PAPER, CARD, RULE = "#EDF0E4", "#F7F8F1", "#B9BFAA"
 INK, MUTED, YELLOW = "#1E2944", "#586078", "#F5C542"
 SERIF = "'Instrument Serif', Georgia, 'Times New Roman', serif"
-SANS = "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+SANS = (
+    "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
+)
 MONO = "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace"
 
 
@@ -43,7 +45,7 @@ def _p(text: str, *, size: int = 16, cls: str = "ink", colour: str = INK, gap: i
 def _table(rows: str, *, extra: str = "", cls: str = "", style: str = "") -> str:
     return (
         '<table role="presentation" border="0" cellpadding="0" cellspacing="0"'
-        f'{extra}{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}'
+        f"{extra}{f' class={chr(34)}{cls}{chr(34)}' if cls else ''}"
         f' style="border-collapse:separate;{style}">{rows}</table>'
     )
 
@@ -99,7 +101,7 @@ class Code:
         return _table(
             '<tr><td class="box" align="center" style="padding:20px 12px;background-color:'
             f'{PAPER};border:1px dashed {RULE};border-radius:4px;"><span class="ink" '
-            f"style=\"font-family:{MONO};font-size:34px;line-height:40px;font-weight:500;"
+            f'style="font-family:{MONO};font-size:34px;line-height:40px;font-weight:500;'
             f'letter-spacing:6px;color:{INK};">{escape(self.value)}</span></td></tr>',
             extra=' width="100%"',
             style="width:100%;margin:6px 0 26px;",
@@ -141,7 +143,9 @@ class Steps:
     def text(self) -> str:
         out = [self.heading.upper()]
         for n, (title, body) in enumerate(self.items, 1):
-            out.append(f"{n}. {title}\n" + fill(body, 72, initial_indent="   ", subsequent_indent="   "))
+            out.append(
+                f"{n}. {title}\n" + fill(body, 72, initial_indent="   ", subsequent_indent="   ")
+            )
         return "\n\n".join(out)
 
 
@@ -230,7 +234,9 @@ _CSS = (
     + "".join(f"{s}{{{d.replace(';', '!important;')}!important;}}" for s, d in _DARK_FILL)
     + ".rule{border-color:#2B3346!important;}}"
     + "".join(f"[data-ogsc] {s}{{color:{c}!important;}}" for s, c in _DARK_TEXT)
-    + "".join(f"[data-ogsb] {s}{{{d.replace(';', '!important;')}!important;}}" for s, d in _DARK_FILL)
+    + "".join(
+        f"[data-ogsb] {s}{{{d.replace(';', '!important;')}!important;}}" for s, d in _DARK_FILL
+    )
 )
 
 
@@ -269,7 +275,11 @@ def html(mail: Email) -> str:
         + "".join(b.fallback_html() for b in mail.blocks if isinstance(b, Button) and b.fallback)
         + "</td></tr>"
         + footnote
-        + ('<tr><td height="14" style="height:14px;font-size:0;">&nbsp;</td></tr>' if not footnote else ""),
+        + (
+            '<tr><td height="14" style="height:14px;font-size:0;">&nbsp;</td></tr>'
+            if not footnote
+            else ""
+        ),
         extra=f' width="100%" bgcolor="{CARD}"',
         cls="card",
         style=f"width:100%;background-color:{CARD};border:1px solid {RULE};border-radius:8px;",
