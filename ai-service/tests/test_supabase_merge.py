@@ -54,7 +54,7 @@ def _user(cur: Any, email: str, provider: str, legacy: str | None = None) -> str
 
 
 def _setup(cur: Any) -> tuple[str, str, str]:  # noqa: ANN401
-    tag = uuid.uuid4().hex[:8]
+    tag = "dup" + uuid.uuid4().hex[:8]  # letters, so tag.upper() really differs
     keep = _user(cur, f"{tag}@example.com", "google")
     gone = _user(cur, f"{tag.upper()}@example.com", "email", legacy=f"fb{tag}")
     cur.execute(
