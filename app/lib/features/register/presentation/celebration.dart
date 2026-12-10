@@ -19,6 +19,7 @@ import '../../../data/board/board_repository.dart';
 import '../../../data/board/pack_board.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/board_widgets.dart' show InitialDisc;
+import '../../avatar/presentation/user_avatar.dart';
 
 /// `ENTRY 7KQ2XD`: the first six characters of the dog's id, as the stamp
 /// shows it.
@@ -513,6 +514,7 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
                     child: _stripRow(t, text,
                         rank: firstRank + slot(i),
                         name: rows[i].name,
+                        uid: rows[i].uid,
                         points: rows[i].points,
                         you: rows[i].uid == uid),
                   ),
@@ -558,6 +560,7 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
   Widget _stripRow(SnoutTokens t, TextTheme text,
       {required int rank,
       required String name,
+      required String uid,
       required int points,
       required bool you}) {
     final ink = you ? t.onHighlighter : t.ink;
@@ -580,7 +583,10 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             width: 1.3,
             passes: 1,
             padding: const EdgeInsets.all(3),
-            child: InitialDisc(name: name, size: 28, border: false),
+            child: UserAvatar(
+                uid: uid,
+                size: 28,
+                fallback: InitialDisc(name: name, size: 28, border: false)),
           ),
           const SizedBox(width: AppSpace.s),
           Expanded(

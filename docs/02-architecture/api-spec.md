@@ -136,6 +136,14 @@ Supabase backend only, berry only ([ADR-0052](decisions/ADR-0052-photo-safety.md
 
 Supabase backend only, berry only ([ADR-0052](decisions/ADR-0052-photo-safety.md)). It vouches for the inline images the app writes itself (the hero on `dogs`, the thumbnail on `map_pins`): the database refuses an inline image with no check recorded (P0452). **Request:** `{ "images": ["<base64 JPEG>", …] }`, one or two. Each must score below 0.25, because an inline image cannot be held. **200:** `{ "ok": true }`, and the sha256 of each image is recorded for 2 days. **Errors:** `PHOTO_NOT_ALLOWED` (422), `INVALID_IMAGE`, `UPLOADS_UNAVAILABLE` (503 `no_filter`), `UNAUTHENTICATED`.
 
+## PUT /v1/me/avatar
+
+Supabase backend only, berry only. The caller's profile photo. **Request:** a square JPEG as the body (`Content-Type: image/jpeg`, ≤ 204 800 bytes; the app sends 512 px). It must score below 0.25: a profile photo is public at once and nobody reviews it, so nothing is held. A clean one is stored in the public `avatars` bucket under a new random name, set as `profiles.avatar_path`, and the previous one is deleted. **200:** `{ "avatarPath": "<uid>/<32 hex>.jpg" }`. **Errors:** `PHOTO_NOT_ALLOWED` (422; the old photo stays), `INVALID_IMAGE`, `NOT_FOUND` (no profile yet), `RATE_LIMITED` (`daily_cap`, 10 a day), `UPLOADS_UNAVAILABLE` (503 `no_filter` or `storage_cap`), `UNAUTHENTICATED`, `WARMING_UP` (retried by the app).
+
+## DELETE /v1/me/avatar
+
+Supabase backend only, berry only. Takes the caller's profile photo off the profile and out of storage. **204**, also when there was none.
+
 ## DELETE /v1/dogs/{dogId}
 
 "Delete for good" ([ADR-0030](decisions/ADR-0030-delete-for-good-and-archive.md)). The app asks the owner to type the dog's name first. **Same registrant-only authorization as the index routes**: not the caller's dog, no such dog, or a dog already deleted all answer **`404 NOT_FOUND`**, which the app reads as "already gone". In this order, the route checks the caller, removes every vector of the dog from the live index (so a warm container can never match it again), then erases through the Admin SDK everything under `dogs/{dogId}` at any depth, the `mapPins/{dogId}` doc and the dog document. An open report holds back its comment, or the whole dog when the dog itself is reported; the dog is then marked `deleted` and finished by the daily `purge_deleted` job.

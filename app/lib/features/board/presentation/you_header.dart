@@ -8,6 +8,7 @@ import '../../../data/auth/app_user.dart';
 import '../../../data/board/pack_board.dart';
 import '../../shell/presentation/name_edit.dart';
 import 'board_widgets.dart';
+import '../../avatar/presentation/user_avatar.dart';
 
 /// The top of You (R9-2, notes/r9-mockups/you.html): a taped card with your
 /// initial in a pencil ring, your whole name (tap to change it, `Done`
@@ -63,7 +64,7 @@ class _YouHeaderState extends State<YouHeader> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Avatar(name: name ?? '', seed: '${user?.uid ?? name}me'),
+              _Avatar(name: name ?? '', seed: '${user?.uid ?? name}me', uid: user?.uid),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -157,10 +158,11 @@ class _YouHeaderState extends State<YouHeader> {
 
 /// Your initial on a highlighter disc inside a pencil ring.
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, required this.seed});
+  const _Avatar({required this.name, required this.seed, this.uid});
 
   final String name;
   final String seed;
+  final String? uid;
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +174,11 @@ class _Avatar extends StatelessWidget {
           Positioned.fill(
             child: Padding(
               padding: const EdgeInsets.all(6),
-              child: InitialDisc(name: name, size: 60, fill: t.highlighter),
+              child: UserAvatar(
+                  uid: uid,
+                  size: 60,
+                  showBusy: true,
+                  fallback: InitialDisc(name: name, size: 60, fill: t.highlighter)),
             ),
           ),
           Positioned.fill(

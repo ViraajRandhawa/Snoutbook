@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -44,6 +45,9 @@ import 'photo_pages.dart';
 import 'remove_dog.dart';
 import '../../../core/env/backend.dart';
 import '../../../core/widgets/busy.dart';
+import '../../avatar/application/avatar_controller.dart';
+import '../../avatar/presentation/avatar_sheet.dart';
+import '../../avatar/presentation/user_avatar.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
 /// re-renders what was actually persisted (F-006 AC4).
@@ -724,10 +728,26 @@ class _Attribution extends ConsumerWidget {
         ? ''
         : ' · ${dog.createdAt!.day}/${dog.createdAt!.month}/${dog.createdAt!.year}';
 
-    return Text(
+    final line = Text(
       'Registered by ${name ?? 'a neighbor'}$when',
       style: theme.textTheme.bodyMedium
           ?.copyWith(color: context.snout.inkMuted),
+    );
+    // Their profile photo, when they have one (sb31 item 5); tap to see it
+    // larger, and to report it.
+    final uid = dog.registeredBy;
+    if (uid.isEmpty || !ref.watch(hasAvatarProvider(uid))) return line;
+    return Row(
+      children: [
+        GestureDetector(
+          key: const Key('attribution-avatar'),
+          onTap: () => unawaited(showAvatarViewer(context,
+              uid: uid, name: name ?? 'A neighbor', dogId: dog.id)),
+          child: UserAvatar(uid: uid, size: 28, fallback: const SizedBox.square(dimension: 28)),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: line),
+      ],
     );
   }
 }

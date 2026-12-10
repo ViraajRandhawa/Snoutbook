@@ -51,6 +51,46 @@ const List<int> kThumbnailQualityLadder = [75, 60, 45];
 /// how textured the photograph happened to be (BUG-015).
 const int kMaxHeroBytes = 150000;
 
+/// A profile photo: square, [kAvatarEdge] px, under the `avatars` bucket's
+/// 200 KB limit (sb31 item 5).
+const int kAvatarEdge = 512;
+const int kMaxAvatarBytes = 190000;
+
+/// [bytes] (already [normalizeImage]d, or any decodable image) cut to its
+/// centre square, scaled to [kAvatarEdge] and re-encoded without EXIF.
+/// Throws [FormatException] if it can't be decoded.
+Uint8List makeAvatar(Uint8List bytes) {
+  img.Image? decoded;
+  try {
+    decoded = img.decodeImage(bytes);
+  } catch (_) {
+    decoded = null;
+  }
+  if (decoded == null) throw const FormatException('Not a decodable image');
+  final side = decoded.width < decoded.height ? decoded.width : decoded.height;
+  var square = img.copyCrop(decoded,
+      x: (decoded.width - side) ~/ 2,
+      y: (decoded.height - side) ~/ 2,
+      width: side,
+      height: side);
+  if (side > kAvatarEdge) {
+    square = img.copyResize(square,
+        width: kAvatarEdge, height: kAvatarEdge, interpolation: img.Interpolation.average);
+  }
+  square.exif = img.ExifData();
+  Uint8List out = Uint8List(0);
+  for (final quality in const [80, 65, 50, 35]) {
+    out = img.encodeJpg(square, quality: quality);
+    if (out.length <= kMaxAvatarBytes) break;
+  }
+  return out;
+}
+
+/// [makeAvatar] off the UI isolate, injectable for widget tests.
+final avatarMakerProvider = Provider<Future<Uint8List> Function(Uint8List)>(
+  (ref) => (bytes) => compute(makeAvatar, bytes),
+);
+
 /// Picks up to [limit] photos from the library in one go and yields each one
 /// upload-ready as soon as it is prepared, one at a time so only one
 /// full-size photo is decoded at once. Yields nothing if the person cancels.

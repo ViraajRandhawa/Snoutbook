@@ -15,6 +15,7 @@ from app.errors import NotFound
 BUCKET = "dog-photos"
 # Held photos (ADR-0052): private, read only by the service and its review CLI.
 HELD_BUCKET = "dog-photos-held"
+AVATAR_BUCKET = "avatars"  # profile photos (migration ..._avatars.sql)
 
 
 def object_name(storage_path: str) -> str | None:
