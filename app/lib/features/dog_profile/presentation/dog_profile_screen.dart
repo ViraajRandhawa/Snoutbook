@@ -477,6 +477,9 @@ class _GalleryState extends ConsumerState<_Gallery>
   @override
   Widget build(BuildContext context) {
     final dog = widget.dog;
+    final me = ref.watch(currentUserProvider);
+    final isRegistrant =
+        me != null && dog.registeredBy.isNotEmpty && me.uid == dog.registeredBy;
     final photos = ref.watch(dogPhotosProvider(dog.id));
 
     final bodyPhotos = photos.maybeWhen(
@@ -545,6 +548,7 @@ class _GalleryState extends ConsumerState<_Gallery>
       });
     }
 
+    final current = bodyPhotos.isEmpty ? null : bodyPhotos[page];
     return Column(
       children: [
         gallery,
@@ -554,6 +558,23 @@ class _GalleryState extends ConsumerState<_Gallery>
             page: page,
             onSelect: _goTo,
             seed: widget.dog.id,
+          ),
+        // Anyone else can report the photo on screen (ADR-0052): a few
+        // reports, or one from a trusted reviewer, hide it until reviewed.
+        if (me != null && !isRegistrant && current != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const Key('report-photo'),
+              onPressed: () => reportWithReason(
+                context,
+                (reason) => ref
+                    .read(commentsControllerProvider(dog.id))
+                    .reportDog(dog, reason, photoId: current.id),
+              ),
+              icon: Icon(PhosphorIcons.flag(), size: 18),
+              label: const Text('Report photo'),
+            ),
           ),
       ],
     );
