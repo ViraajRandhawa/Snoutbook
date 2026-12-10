@@ -28,15 +28,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _scroll = ScrollController();
 
-  @override
-  void initState() {
-    super.initState();
-    // The router builds this screen afresh after an attempt, so the address
-    // that waits for its link is filled back in.
-    _fillEmail(ref.read(authControllerProvider).error);
-  }
+  /// The failure last drawn, so its address is filled in once.
+  Object? _shown;
 
   /// The address that waits for its link is filled in.
   void _fillEmail(Object? error) {
@@ -47,7 +41,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -98,17 +91,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // A failure is told at the top of the page, so go there.
-    ref.listen(authControllerProvider, (_, next) {
-      _fillEmail(next.error);
-      if (next.hasError && _scroll.hasClients) _scroll.jumpTo(0);
-    });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
     final pending = ref.watch(signInPendingProvider);
     final busy = auth.isLoading || pending != null;
     // The last failure is put away while the next attempt runs.
     final error = busy ? null : auth.error;
+    if (error != _shown) {
+      _shown = error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fillEmail(error);
+      });
+    }
     final unconfirmed =
         error is AuthFailure && error.kind == AuthFailureKind.confirmEmail
             ? error.email
@@ -122,7 +116,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
-                controller: _scroll,
+                // A failure is told at the top of the page: a new list
+                // starts there.
+                key: ValueKey(error != null),
                 padding: const EdgeInsets.symmetric(
                     horizontal: 32, vertical: AppSpace.l),
                 children: [
