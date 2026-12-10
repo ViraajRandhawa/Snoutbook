@@ -1,0 +1,8 @@
+# A user unit (vortex): vping when Modal's spend guard has stopped snoutbook-ai
+# (sb34, ADR-0053). Install: deploy/modal/DEPLOY.md "When the guard trips".
+[Unit]
+Description=Snoutbook: tell Vortex when the Modal fallback is stopped
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/PawID/deploy/berry/modal-watch/modal_watch.py

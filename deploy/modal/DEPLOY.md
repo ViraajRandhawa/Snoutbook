@@ -5,6 +5,13 @@ Since 2026-11-16 the dev AI service runs on [Modal](https://modal.com), workspac
 Cloud Run stopped when the Google billing account closed, and Hugging Face Docker Spaces
 need a paid PRO plan (a 402 on create), so the owner picked Modal.
 
+Since sb34 (2026-12-11, [ADR-0053](../../docs/02-architecture/decisions/ADR-0053-modal-fallback-on-supabase.md))
+it is **berry's fallback on Supabase**: `BACKEND=supabase`, the same database, storage, token
+check and explicit-photo filter as berry. The app sends a request here when berry refuses,
+times out or answers 5xx, photo uploads included. Cold start 17.8 s, warm requests 0.6-5.5 s
+(measured 2026-12-11). While berry is down it costs $0.12 per warm hour: about half a cent
+per burst of use (cold start plus 2 idle minutes), $2.85 a day at the very worst.
+
 ## The owner's rule: the card is never charged
 
 The workspace has a card on file only to get the $30/month credit. The service may stop;
@@ -28,6 +35,11 @@ the card must not be charged. Three locks:
    ignores `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` and acts as the container, which can't
    read billing ([BUG-043](../../docs/07-tracking/bugs.md#bug-043)). The decision is in
    `spend_guard.py` and tested in `test_spend_guard.py`.
+   **When the guard trips**, berry's `snoutbook-modal-watch.timer` (hourly, a user unit of
+   vortex; `deploy/berry/modal-watch/`) vpings Vortex once that month. It reads only
+   `modal app list`, so the ntfy topic never leaves berry. Install once:
+   `cp deploy/berry/modal-watch/snoutbook-modal-watch.{service,timer} ~/.config/systemd/user/ &&
+   systemctl --user daemon-reload && systemctl --user enable --now snoutbook-modal-watch.timer`.
 3. **Workspace spend limit** in the dashboard (Settings → Usage & Billing). Only the owner
    can set it; the CLI can't.
 
@@ -73,6 +85,12 @@ The image is built from `ai-service/` (CPU torch, the same pinned requirements, 
 baked in).
 
 Secrets (already created; `--force` to replace):
+- `snoutbook-supabase` (sb34): `SUPABASE_URL`, `SUPABASE_DB_URL` (the session pooler URL berry
+  uses), `SUPABASE_SERVICE_KEY`, `APNS_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, made from berry's
+  files in `/srv/appdata/snoutbook-ai/supabase/` and `/srv/docker/.env` with
+  `modal secret create snoutbook-supabase --from-json <0600 file> --force` (shred the file
+  after). `serve()` writes the three secret values to files, as berry mounts them. Rotate
+  it whenever berry's copies change.
 - `snoutbook-firebase`: `FIREBASE_SA_JSON` = a JSON key for
   `snoutbook-ai-hf@pawid-app-dev2.iam.gserviceaccount.com`, which has only
   `roles/datastore.user`. Photos are inline in Firestore while Storage is unavailable

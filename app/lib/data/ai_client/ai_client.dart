@@ -535,8 +535,8 @@ class AiClient {
   }
 
   /// Stores one dog photo (ADR-0052, api-spec.md
-  /// `PUT /v1/dogs/{dogId}/photos/{photoId}`): only berry writes dog photos,
-  /// after its explicit-photo filter. Returns true when the photo was kept
+  /// `PUT /v1/dogs/{dogId}/photos/{photoId}`): only the AI service writes dog
+  /// photos, after its explicit-photo filter. Returns true when the photo was kept
   /// for a review before it shows. Throws [PhotoNotAllowedException] when the
   /// filter refuses it and [AiClientException] on anything else.
   Future<bool> uploadPhoto(String dogId, String photoId, Uint8List jpeg,

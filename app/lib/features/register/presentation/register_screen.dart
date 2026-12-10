@@ -280,7 +280,8 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             context,
             e is PhotoNotAllowedException
                 ? e.message
-                : 'Couldn’t add $name. Check your connection and try again.'));
+                : 'Couldn’t add $name. Check your connection, or try again in a '
+                    'few minutes. Your photos are still here.'));
       }
       if (mounted) setState(() => _frozen = null);
     }

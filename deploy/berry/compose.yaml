@@ -49,8 +49,9 @@ services:
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
       HF_HUB_OFFLINE: "1"
-      # The explicit-photo filter (ADR-0052): berry stores every dog photo after
-      # it. Here, not models.env: Modal stores none. +86 MB measured.
+      # The explicit-photo filter (ADR-0052): every dog photo is stored after
+      # it. Modal sets the same id (ACTIVE_NSFW in deploy/modal/snoutbook_ai.py,
+      # ADR-0053); keep the two equal. +86 MB measured.
       ACTIVE_NSFW: nsfw-marqo-vit-tiny-384-v1
       # Touched (at most every 30 s) by each scan or photo; the host's subfix
       # local ASR waits while it is under 2 min old (sb33).
