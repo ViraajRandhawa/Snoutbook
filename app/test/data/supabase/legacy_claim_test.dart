@@ -14,15 +14,8 @@ class FakeSession implements ClaimSession {
 
   @override
   bool signedIn;
-  int anonymousSignIns = 0;
   int refreshes = 0;
   int signOuts = 0;
-
-  @override
-  Future<void> signInAnonymously() async {
-    anonymousSignIns++;
-    signedIn = true;
-  }
 
   @override
   Future<String?> accessToken() async => signedIn ? 'supabase-token' : null;
@@ -74,12 +67,12 @@ void main() {
     calls = [];
   });
 
-  test('an old guest is signed in anonymously and claims, once', () async {
-    final c = claim(guest);
-    final r = await c.run(startGuest: true);
+  test('an account is claimed once', () async {
+    session.signedIn = true;
+    final c = claim(apple);
+    final r = await c.run();
     expect(r.outcome, ClaimOutcome.claimed);
     expect(r.moved, 7);
-    expect(session.anonymousSignIns, 1);
     expect(session.refreshes, 1);
     expect(store.done, isTrue);
     expect(calls.single.url.toString(), 'https://ai.test/v1/migrate/claim');
@@ -87,24 +80,30 @@ void main() {
     expect(jsonDecode(calls.single.body), {'firebaseIdToken': 'firebase-token'});
     expect(c.last.value, r);
 
-    expect((await c.run(startGuest: true)).outcome, ClaimOutcome.nothing);
+    expect((await c.run()).outcome, ClaimOutcome.nothing);
     expect(calls, hasLength(1));
   });
 
   test('no Firebase account: nothing to do, and never asked again', () async {
-    final r = await claim(null).run(startGuest: true);
+    final r = await claim(null).run();
     expect(r.outcome, ClaimOutcome.nothing);
     expect(store.done, isTrue);
-    expect(session.anonymousSignIns, 0);
+    expect(calls, isEmpty);
+  });
+
+  test('an old guest is left signed out, with nothing to claim', () async {
+    final r = await claim(guest).run();
+    expect(r.outcome, ClaimOutcome.nothing);
+    expect(session.signedIn, isFalse);
+    expect(store.done, isTrue);
     expect(calls, isEmpty);
   });
 
   test('an Apple account waits for the person to sign in', () async {
     final c = claim(apple);
-    final r = await c.run(startGuest: true);
+    final r = await c.run();
     expect(r.outcome, ClaimOutcome.needsSignIn);
     expect(r.providers, ['apple.com']);
-    expect(session.anonymousSignIns, 0);
     expect(calls, isEmpty);
     expect(store.done, isFalse);
 
@@ -112,12 +111,6 @@ void main() {
     await c.afterSignIn();
     expect(store.done, isTrue);
     expect(calls, hasLength(1));
-  });
-
-  test('without startGuest a guest is not signed in for them', () async {
-    final r = await claim(guest).run();
-    expect(r.outcome, ClaimOutcome.needsSignIn);
-    expect(session.anonymousSignIns, 0);
   });
 
   test('409: the sign-in is refused and signed out, and it stays pending', () async {
@@ -135,9 +128,9 @@ void main() {
 
   test('a server error or no network is tried again next launch', () async {
     session.signedIn = true;
-    expect((await claim(guest, status: 503).run()).outcome, ClaimOutcome.later);
+    expect((await claim(apple, status: 503).run()).outcome, ClaimOutcome.later);
     final offline = LegacyClaim(
-      readLegacy: () async => guest,
+      readLegacy: () async => apple,
       session: session,
       aiBaseUrl: 'https://ai.test',
       store: store,

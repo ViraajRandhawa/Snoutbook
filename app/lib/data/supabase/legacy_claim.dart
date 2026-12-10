@@ -33,7 +33,6 @@ class LegacyAccount {
 /// What the claim needs from the Supabase session.
 abstract class ClaimSession {
   bool get signedIn;
-  Future<void> signInAnonymously();
   Future<String?> accessToken();
 
   /// A fresh token, so `app_metadata` copied by the claim (admin) shows.
@@ -48,9 +47,6 @@ class SupabaseClaimSession implements ClaimSession {
 
   @override
   bool get signedIn => _auth.currentSession != null;
-
-  @override
-  Future<void> signInAnonymously() => _auth.signInAnonymously();
 
   @override
   Future<String?> accessToken() async {
@@ -86,7 +82,7 @@ class PrefsClaimStore implements ClaimStore {
 }
 
 enum ClaimOutcome {
-  /// No Firebase account here, or it was claimed already.
+  /// No Firebase account here, only an old guest, or it was claimed already.
   nothing,
 
   /// The old account's rows are now this user's.
@@ -138,13 +134,11 @@ class LegacyClaim {
   /// The last outcome, for the sign-in screen's note.
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
 
-  /// Claims the old account if there is one. With [startGuest], an old guest
-  /// with no Supabase session is signed in anonymously first, so they land
-  /// straight back on their dogs. Never throws.
-  Future<ClaimResult> run({bool startGuest = false}) async {
+  /// Claims the old account if there is one. Never throws.
+  Future<ClaimResult> run() async {
     ClaimResult r;
     try {
-      r = await _run(startGuest);
+      r = await _run();
     } on Object {
       r = const ClaimResult(ClaimOutcome.later);
     }
@@ -167,18 +161,16 @@ class LegacyClaim {
     }
   }
 
-  Future<ClaimResult> _run(bool startGuest) async {
+  Future<ClaimResult> _run() async {
     if (await _store.isDone()) return const ClaimResult(ClaimOutcome.nothing);
     final old = await readLegacy();
-    if (old == null) {
+    // Old guests had nothing brought over (ADR-0050): they just sign in.
+    if (old == null || old.anonymous) {
       await _store.markDone();
       return const ClaimResult(ClaimOutcome.nothing);
     }
     if (!session.signedIn) {
-      if (!(startGuest && old.anonymous)) {
-        return ClaimResult(ClaimOutcome.needsSignIn, providers: old.providers);
-      }
-      await session.signInAnonymously();
+      return ClaimResult(ClaimOutcome.needsSignIn, providers: old.providers);
     }
     final firebaseToken = await old.idToken().timeout(timeout);
     final access = await session.accessToken();

@@ -96,7 +96,7 @@ void main() {
     );
     await container.read(authControllerProvider.future);
 
-    await container.read(authControllerProvider.notifier).signInAsGuest();
+    await container.read(authControllerProvider.notifier).signInWithGoogle();
 
     final state = container.read(authControllerProvider);
     expect(state.hasError, isFalse);

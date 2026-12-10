@@ -13,8 +13,8 @@ import '../../../data/supabase/legacy_claim.dart';
 import '../application/auth_controller.dart';
 
 /// SIGN-IN / WELCOME (S-02, F-002). Google first (least friction), then email,
-/// then the beta's guest path. Every failure renders inline as a human sentence
-/// — no dialog walls, no error codes (errors-and-logging.md).
+/// with an account the only way in (ADR-0050). Every failure renders inline as
+/// a human sentence — no dialog walls, no error codes (errors-and-logging.md).
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -26,6 +26,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The router builds this screen afresh after an attempt, so the address
+    // that waits for its link is filled back in.
+    final error = ref.read(authControllerProvider).error;
+    if (error is AuthFailure && error.email != null) _email.text = error.email!;
+  }
 
   @override
   void dispose() {
@@ -67,11 +76,28 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     );
   }
 
+  Future<void> _resendConfirmation(String email) async {
+    var message = 'Sent. Check your email.';
+    try {
+      await ref.read(authControllerProvider.notifier).resendConfirmation(email);
+    } catch (_) {
+      message = 'Sorry, we couldn’t send it. Try again in a few minutes.';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
     final busy = auth.isLoading;
+    final error = auth.error;
+    final unconfirmed =
+        error is AuthFailure && error.kind == AuthFailureKind.confirmEmail
+            ? error.email
+            : null;
 
     return Scaffold(
       body: SafeArea(
@@ -109,7 +135,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpace.l),
-                  if (auth.hasError) ...[
+                  if (unconfirmed != null) ...[
+                    _ConfirmEmailNote(
+                      email: unconfirmed,
+                      onResend: () => _resendConfirmation(unconfirmed),
+                    ),
+                    const SizedBox(height: AppSpace.m),
+                  ] else if (auth.hasError) ...[
                     AuthErrorCard(error: auth.error),
                     const SizedBox(height: AppSpace.m),
                   ] else
@@ -226,22 +258,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppSpace.m),
-                  // The beta's zero-friction path survives F-002: trying Snoutbook
-                  // must never require a form first.
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => ref
-                            .read(authControllerProvider.notifier)
-                            .signInAsGuest(),
-                    child: Text(
-                      auth.hasError
-                          ? 'Try again as a guest'
-                          : 'Continue without an account',
-                      style: TextStyle(color: context.snout.inkMuted),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -314,6 +330,11 @@ class AuthErrorCard extends StatelessWidget {
               '${earlierSignInLabel((error! as AuthFailure).providers) ?? 'another sign-in'}. '
               'Sign in with that to keep your dogs.',
         ),
+      // The sign-in screen shows its own card for this, with a resend.
+      AuthFailureKind.confirmEmail => (
+          PhosphorIcons.envelope(),
+          'Open the link we emailed you, then sign in.',
+        ),
       AuthFailureKind.unknown => (
           PhosphorIcons.warning(),
           'Sorry, something went wrong signing in. Try again.',
@@ -340,6 +361,55 @@ class AuthErrorCard extends StatelessWidget {
                 color: t.ink,
                 height: 1.4,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Check your email" after creating an account, or signing in before the
+/// address is confirmed. Never says whether an account already existed.
+class _ConfirmEmailNote extends StatelessWidget {
+  const _ConfirmEmailNote({required this.email, required this.onResend});
+
+  final String email;
+  final VoidCallback onResend;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('confirm-email-note'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        border: Border.all(color: t.inkMuted),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(PhosphorIcons.envelope(), color: t.ink, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Check your email. Open the link we sent to $email, then '
+                  'sign in here. Nothing there? If you’ve used Google or Apple '
+                  'with this address, sign in that way.',
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: t.ink, height: 1.4),
+                ),
+                TextButton(
+                  onPressed: onResend,
+                  child: const Text('Send it again'),
+                ),
+              ],
             ),
           ),
         ],

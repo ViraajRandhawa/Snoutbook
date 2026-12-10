@@ -8,10 +8,10 @@ name: Supabase schema
 
 on:
   pull_request:
-    paths: ["supabase/**", ".github/workflows/db.yml"]
+    paths: ["supabase/**", "ai-service/app/admin/supa/merge.py", "ai-service/tests/test_supabase_merge.py", ".github/workflows/db.yml"]
   push:
     branches: [main]
-    paths: ["supabase/**", ".github/workflows/db.yml"]
+    paths: ["supabase/**", "ai-service/app/admin/supa/merge.py", "ai-service/tests/test_supabase_merge.py", ".github/workflows/db.yml"]
 
 permissions:
   contents: read
@@ -33,3 +33,10 @@ jobs:
       - run: supabase db start
       - run: supabase test db
       - run: supabase db lint --level error
+      # The account-merge script's SQL, against the same database (ADR-0050).
+      - run: pip install "psycopg[binary]" pytest==9.1.1
+      - run: python -m pytest -q -p no:cacheprovider --noconftest -c /dev/null --rootdir . tests/test_supabase_merge.py
+        working-directory: ai-service
+        env:
+          PYTHONPATH: .
+          SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres

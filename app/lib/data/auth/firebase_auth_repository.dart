@@ -5,7 +5,7 @@ import 'app_user.dart';
 import 'auth_repository.dart';
 
 /// Real [AuthRepository] backed by `firebase_auth` (F-002): email/password,
-/// Google, Apple, and the beta's anonymous guest path. Maps the Firebase `User` to the
+/// Google and Apple. Maps the Firebase `User` to the
 /// app's domain [AppUser] so no `firebase_*` type leaks past the data layer.
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository(this._auth);
@@ -20,12 +20,15 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser?> currentUser() async {
-    final user = _auth.currentUser;
-    if (user != null) return _map(user);
     // On a cold start Firebase may not have restored a persisted session yet;
     // the first auth-state event tells us the settled truth (user or null).
-    final restored = await _auth.authStateChanges().first;
-    return _map(restored);
+    final user = _auth.currentUser ?? await _auth.authStateChanges().first;
+    // No guests (ADR-0050): an old guest session is dropped.
+    if (user != null && user.isAnonymous) {
+      await _auth.signOut();
+      return null;
+    }
+    return _map(user);
   }
 
   @override
@@ -106,11 +109,9 @@ class FirebaseAuthRepository implements AuthRepository {
         return _map(user)!;
       });
 
+  /// Firebase accounts here need no confirmation, so there is no link to send.
   @override
-  Future<AppUser> signInAsGuest() => _run(() async {
-        final credential = await _auth.signInAnonymously();
-        return _map(credential.user)!;
-      });
+  Future<void> resendConfirmation(String email) async {}
 
   @override
   Future<void> sendPasswordReset(String email) =>

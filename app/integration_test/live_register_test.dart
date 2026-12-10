@@ -33,7 +33,11 @@ void main() {
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     if (FirebaseAuth.instance.currentUser == null) {
-      await FirebaseAuth.instance.signInAnonymously();
+      // No guests (ADR-0050): a confirmed test account, given at run time.
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: const String.fromEnvironment('TEST_EMAIL'),
+        password: const String.fromEnvironment('TEST_PASSWORD'),
+      );
     }
     debugPrint('REG: signed in as ${FirebaseAuth.instance.currentUser?.uid}');
   });

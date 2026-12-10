@@ -34,9 +34,9 @@ Future<void> main() async {
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,
       );
-      // Before the first screen, so an old guest lands back on their dogs and
-      // nothing is read for the empty account first.
-      await claim.run(startGuest: true);
+      // Before the first screen, so nothing is read for the empty account
+      // first.
+      await claim.run();
     }
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
@@ -49,17 +49,6 @@ Future<void> main() async {
         // stable uid, and `firestore.rules` enforces `authorId == request.auth.uid`. A demo
         // identity cannot satisfy that, so `FakeAuthRepository` is gone from the
         // app and survives only in tests.
-        //
-        // !! THIS REQUIRES A HUMAN CONSOLE ACTION (TD-BETA-AUTH) !!
-        // Until Anonymous sign-in is enabled on the Firebase project, sign-in
-        // fails and the app holds at the sign-in screen — by design: failing
-        // visibly beats a fake identity writing comments.
-        //
-        //   Firebase console → pawid-app-dev2 → Build → Authentication
-        //   → Get started → Sign-in method → Anonymous → Enable → Save
-        //
-        // See docs/07-tracking/tech-debt.md (TD-BETA-AUTH) and
-        // docs/05-planning/features/F-015-paw-pack-chats.md (F015-T8).
         authRepositoryProvider.overrideWithValue(
           kSupabase
               ? SupabaseAuthRepository(

@@ -21,7 +21,7 @@ Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on 
 | Sign in with Apple (4.8) | ✅ | Beside Google, iOS only; entitlement checked in the signed IPA by the workflow. `tools/asc_signing.py setup` now also turns the capability on, so a rebuilt App ID can't lose it |
 | Account deletion (5.1.1(v)) | ✅ in app · ⚠️ revocation | In-app, no email needed. Apple token revocation only works once the Sign in with Apple key is set in Firebase (owner step 3) |
 | User-generated content (1.2) | ✅ | Comments: blocklist before posting, report, block, 24-hour moderation inbox, contact details on the support page |
-| Guest access | ✅ | "Continue without an account" reaches every feature, so App Review needs no demo account |
+| Sign-in required (5.1.1(v)) | ⚠️ Risk | No guest access since [ADR-0050](../../02-architecture/decisions/ADR-0050-no-guests-one-account.md): the map and scan need an account, and App Review needs a demo account |
 | Debug or placeholder content | ✅ None found | The admin review screen shows only for an admin claim |
 | Scan shows the wrong dog past 200 dogs | ✅ Fixed in this PR | [BUG-040](../../07-tracking/bugs.md), flagged "before the first public release" |
 | Listing copy, App Privacy, age rating | ✅ Written | [listing-copy.md](listing-copy.md) (Apple section), [data-declarations.md](data-declarations.md) (Apple labels, age rating) |
@@ -46,7 +46,7 @@ Apple wants 3 to 10 at 6.9" (1320 × 2868). The quickest honest set is from the 
 Everything not listed here is done or will be done by a session.
 
 1. **Choose the backend** (A or B above).
-2. **App Store Connect → Snoutbook**: paste the Apple section of [listing-copy.md](listing-copy.md) (version page and App Information), answer **App Privacy** from [data-declarations.md](data-declarations.md) (seven data types, no tracking), answer **Age Ratings** and set the 18+ override, set **Pricing** to free and **Availability** to India. Fill **App Review Information**: your name, phone and email, "Sign-in required" off, and the notes from listing-copy.md.
+2. **App Store Connect → Snoutbook**: paste the Apple section of [listing-copy.md](listing-copy.md) (version page and App Information), answer **App Privacy** from [data-declarations.md](data-declarations.md) (seven data types, no tracking), answer **Age Ratings** and set the 18+ override, set **Pricing** to free and **Availability** to India. Fill **App Review Information**: your name, phone and email, "Sign-in required" on with the demo account, and the notes from listing-copy.md.
 3. **Firebase console, the chosen project → Authentication → Sign-in method → Apple**: make sure it is enabled and holds a Sign in with Apple **key** (Apple Developer → Keys → + → Sign in with Apple; enter the Key ID, Team ID and the `.p8`). Without it, deleting an Apple-login account leaves its Apple tokens live, which 5.1.1(v) asks us to revoke.
 4. **Screenshots**: on the TestFlight build, take the eight shots listed in listing-copy.md and send them in the chat. A session sizes them and gives back the upload set.
 5. **Say yes to the App Store build.** A session then runs **iOS TestFlight** with the chosen `env` and `upload: on`.
