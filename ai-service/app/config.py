@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     mail_from: str = ""
     reports_to: str = ""
     signups_to: str = ""
+    # The welcome email (app.admin.supa.welcome). Off until the deploy says so;
+    # the caps leave room for Auth's own mail (Resend free: 100 a day).
+    welcome_emails: bool = False
+    welcome_per_hour: int = 30
+    welcome_per_day: int = 80
     # Live deletes in the purge and draft jobs; off = log what they would do.
     upkeep_live: bool = False
 
