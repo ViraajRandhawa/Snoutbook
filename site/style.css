@@ -114,7 +114,7 @@ h2 .hl { background-image: url(/img/pencil/band-hl-b.svg); }
 .nav { display: flex; gap: 0 var(--s-m); flex-wrap: wrap; }
 .nav a { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; text-decoration: none; padding: 16px 2px; color: var(--ink-muted); }
 .nav a:hover { color: var(--ink); text-decoration: underline; }
-.nav a[aria-current] { color: var(--ink); background: url(/img/pencil/band-hl-b.svg) 0 58% / 100% 13px no-repeat; }
+.nav a[aria-current] { color: var(--on-highlighter); background: url(/img/pencil/band-fill-a.svg) 0 50% / 100% 19px no-repeat; padding-left: 5px; padding-right: 5px; }
 
 .foot { margin-top: 64px; padding: var(--s-xl) 0 40px; background: var(--paper) url(/img/pencil/rule-b.svg) 0 0 / 100% 8px no-repeat; }
 .foot .cols { display: grid; gap: var(--s-l); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
@@ -122,7 +122,7 @@ h2 .hl { background-image: url(/img/pencil/band-hl-b.svg); }
 .foot li { margin: 0; }
 .foot li a { display: inline-block; padding: 11px 0; }
 .foot p { font-size: 14px; }
-.foot p a, .small a { display: inline-block; padding: 6px 0; }
+.foot p a, .small a { padding: 8px 0; }
 
 /* --- buttons: a pencil box, the primary one filled with a highlighter swash */
 .btns { display: flex; gap: var(--s-m); flex-wrap: wrap; margin: var(--s-l) 0; }
@@ -222,7 +222,7 @@ details > :not(summary) { margin: var(--s-xs) 0 var(--s-s); }
 
 /* points stickers around the board shot */
 .board { position: relative; display: flex; justify-content: center; }
-.pop { position: absolute; z-index: 3; font: 500 17px/1 var(--mono); color: var(--on-highlighter); padding: 10px 13px; border-radius: 22px; }
+.pop { position: absolute; z-index: 3; font: 500 17px/1 var(--mono); color: var(--on-highlighter); padding: 10px 13px; border-radius: 6px; }
 .pop::after { content: ""; position: absolute; inset: -5px; background: url(/img/pencil/btn-a.svg) 0 0 / 100% 100%; }
 .pop.p1 { background: var(--mint); top: 16%; left: max(0px, calc(50% - 200px)); transform: rotate(-8deg); }
 .pop.p2 { background: var(--highlighter); top: 46%; right: max(0px, calc(50% - 200px)); transform: rotate(6deg); }
