@@ -1,0 +1,266 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/busy.dart';
+import '../../../data/auth/auth_repository.dart';
+import '../../../data/users/age_confirmation_repository.dart';
+import '../application/auth_controller.dart';
+import '../application/signed_out.dart';
+import 'age_gate_screen.dart';
+import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote;
+
+/// Before anything that needs an account: true when the person may go on.
+/// Signed out, a sheet over the page offers Apple, Google or email (and the
+/// 18+ question), and the caller carries on where it was. [toDo] finishes
+/// "Create an account to …".
+Future<bool> requireAccount(BuildContext context, String toDo) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  // Without signed-out browsing the router lets nobody get this far.
+  if (!container.read(signedOutBrowsingProvider)) return true;
+  if (container.read(currentUserProvider) != null) return true;
+  final inPlace = container.read(signingInPlaceProvider.notifier)..set(true);
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.92,
+        child: AccountSheet(toDo: toDo),
+      ),
+    );
+  } finally {
+    container.read(authControllerProvider.notifier)
+      ..cancelSignIn()
+      ..clearError();
+    // Signed in but closed before the 18+ answer: the router asks next.
+    inPlace.set(false);
+  }
+  final user = container.read(currentUserProvider);
+  if (user == null) return false;
+  return container.read(ageConfirmedProvider(user.uid)).value == true;
+}
+
+class AccountSheet extends ConsumerStatefulWidget {
+  const AccountSheet({super.key, required this.toDo});
+
+  final String toDo;
+
+  @override
+  ConsumerState<AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends ConsumerState<AccountSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _create = true;
+  bool _closing = false;
+
+  /// What "Forgot password?" answered.
+  String? _note;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  /// All done: the sheet goes, whatever may have opened on top of it.
+  void _close() {
+    if (_closing) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null) return;
+      final navigator = Navigator.of(context);
+      route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
+    });
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _note = null);
+    final auth = ref.read(authControllerProvider.notifier);
+    await (_create
+        ? auth.createAccount(
+            displayName: _name.text.trim(),
+            email: _email.text,
+            password: _password.text)
+        : auth.signInWithEmail(_email.text, _password.text));
+  }
+
+  Future<void> _reset() async {
+    final email = _email.text.trim();
+    if (!email.contains('@')) {
+      setState(() => _note = 'Enter your email first.');
+      return;
+    }
+    try {
+      await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
+    } catch (_) {
+      // The same answer either way: it must not say who has an account.
+    }
+    if (!mounted) return;
+    setState(() =>
+        _note = 'If that address has an account, a reset email is on its way.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const waiting = Center(child: CircularProgressIndicator());
+    final user = ref.watch(currentUserProvider);
+    if (user != null) {
+      final age = ref.watch(ageConfirmedProvider(user.uid));
+      if (age.value == true) {
+        _close();
+        return waiting;
+      }
+      return age.hasValue ? const AgeGateScreen() : waiting;
+    }
+
+    // An address waiting for its link: the next step is signing in.
+    ref.listen(authControllerProvider, (_, next) {
+      final e = next.error;
+      if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
+        setState(() => _create = false);
+      }
+    });
+    final theme = Theme.of(context);
+    final auth = ref.watch(authControllerProvider);
+    final pending = ref.watch(signInPendingProvider);
+    final busy = pending != null;
+    final error = busy ? null : auth.error;
+    final unconfirmed =
+        error is AuthFailure && error.kind == AuthFailureKind.confirmEmail
+            ? error.email
+            : null;
+    final controller = ref.read(authControllerProvider.notifier);
+    String? emailRule(String? v) =>
+        (v ?? '').contains('@') ? null : 'Enter your email';
+
+    return Scaffold(
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+              24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
+          children: [
+            Text('Create an account to ${widget.toDo}',
+                key: const Key('account-sheet-title'),
+                style: theme.textTheme.titleLarge),
+            const SizedBox(height: AppSpace.m),
+            if (unconfirmed != null) ...[
+              ConfirmEmailNote(
+                email: unconfirmed,
+                onResend: () => controller.resendConfirmation(unconfirmed),
+              ),
+              const SizedBox(height: AppSpace.m),
+            ] else if (error != null) ...[
+              AuthErrorCard(error: error),
+              const SizedBox(height: AppSpace.m),
+            ],
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ...[
+              AsyncButton.filled(
+                busy: pending == SignInMethod.apple,
+                onPressed: busy ? null : controller.signInWithApple,
+                icon: Icon(PhosphorIcons.appleLogo(), size: 22),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.black,
+                  disabledForegroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                  side: BorderSide.none,
+                ),
+                child: const Text('Sign in with Apple'),
+              ),
+              const SizedBox(height: AppSpace.s),
+            ],
+            AsyncButton.outlined(
+              busy: pending == SignInMethod.google,
+              onPressed: busy ? null : controller.signInWithGoogle,
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52)),
+              child: const Text('Continue with Google'),
+            ),
+            if (pending == SignInMethod.google)
+              TextButton(
+                  onPressed: controller.cancelSignIn,
+                  child: const Text('Cancel')),
+            const SizedBox(height: AppSpace.m),
+            if (_create) ...[
+              TextFormField(
+                controller: _name,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                    labelText: 'Your name', counterText: ''),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'A name is required' : null,
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextFormField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              decoration: const InputDecoration(labelText: 'Email'),
+              validator: emailRule,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _password,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                helperText: _create ? 'At least 8 characters' : null,
+              ),
+              validator: (v) => (v ?? '').length < (_create ? 8 : 1)
+                  ? (_create
+                      ? 'Passwords need at least 8 characters'
+                      : 'Enter your password')
+                  : null,
+            ),
+            const SizedBox(height: AppSpace.m),
+            AsyncButton.filled(
+              buttonKey: const Key('account-sheet-submit'),
+              busy: pending == SignInMethod.create ||
+                  pending == SignInMethod.email,
+              onPressed: busy ? null : _submit,
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52)),
+              child: Text(_create ? 'Create account' : 'Sign in'),
+            ),
+            if (_note != null) ...[
+              const SizedBox(height: AppSpace.s),
+              Text(_note!,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: context.snout.inkMuted)),
+            ],
+            if (!_create)
+              AsyncButton.text(
+                  onPressed: busy ? null : _reset,
+                  child: const Text('Forgot password?')),
+            TextButton(
+              key: const Key('account-sheet-mode'),
+              onPressed: busy ? null : () => setState(() => _create = !_create),
+              child: Text(_create
+                  ? 'I already have an account'
+                  : 'Create a new account'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

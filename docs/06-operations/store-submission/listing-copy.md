@@ -109,7 +109,7 @@ street dog,stray,community dog,rescue,animal,dog scan,neighbourhood,indie,pariah
 | Availability | India only for 1.0 (see [submission sheet § decisions](app-store-1.0.md#decisions)) |
 | Licence agreement | Apple's standard EULA. The site's own Terms still apply; a custom EULA would make Apple's minimum terms, including a postal address, apply to it |
 | Content rights | "No, it does not contain, show, or access third-party content" is **wrong**: map tiles come from OpenFreeMap/OpenStreetMap. Answer **Yes**, and that the app has the rights (ODbL attribution is shown on the map) |
-| Sign-in required | **Yes.** Give the demo account: a confirmed email and password account, kept out of this repo ([ADR-0050](../../02-architecture/decisions/ADR-0050-no-guests-one-account.md)) |
+| Sign-in required | **No** for browsing; give the demo account anyway (a confirmed email and password account, kept out of this repo) so scanning and adding can be tried ([ADR-0051](../../02-architecture/decisions/ADR-0051-signed-out-read-only.md)) |
 
 `www.snoutbook.in` is the host Vercel serves (the bare domain redirects to it with a 308), so the URLs above are written with `www`. The site is deployed from `build/round5` and was READY on 2026-12-01 at 14:36, with the privacy policy of 25 November 2026.
 
@@ -121,8 +121,9 @@ dogs. People add a dog once with a few photos; anyone who meets the dog later
 can scan it to see its page.
 
 SIGN-IN
-An account is needed: use the demo account given in Sign-In Information (type
-the email and password on the first screen), or Sign in with Apple. Then
+The app opens without an account: the map, dog pages, comments and the pack
+board can be browsed. Scanning, adding a dog and commenting need an account:
+use the demo account in Sign-In Information, or Sign in with Apple. Then
 confirm you are 18 or over.
 
 TRYING THE MAIN FEATURE

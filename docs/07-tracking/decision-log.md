@@ -8,6 +8,7 @@ Add a row the moment a decision is made (session-end step 4 verifies). Newest ro
 
 | Date | Decision | Depth |
 |---|---|---|
+| 2026-12-10 | **Signed-out people can look, not touch** (sb28, Vortex via General): read-only browsing, a sign-up sheet on writes, scanning needs an account | [ADR-0051](../02-architecture/decisions/ADR-0051-signed-out-read-only.md) |
 | 2026-12-10 | **Nothing waits on screen for work it needn't** (sb28, Vortex via General): sign-out finishes behind the sign-in screen, the profile row is not awaited, every waiting action uses `core/widgets/busy.dart` | [devlog](devlog/2026-12-10-004-feels-fast.md) |
 | 2026-12-10 | **One branded email layout; a welcome email once per account** (sb30, Vortex via General): all Auth templates are generated from `ai-service/app/mail`; the database queues the welcome on the first confirmed address and the AI service on berry sends it through Resend | [supabase-cutover](../06-operations/supabase-cutover.md) § Branded emails |
 | 2026-12-10 | **No guests; one account per email** (sb28, Vortex via General): sign-in takes email, Apple or Google; email confirmation goes on with the next build; confirm and reset links open snoutbook.in/account-link | [ADR-0050](../02-architecture/decisions/ADR-0050-no-guests-one-account.md) |

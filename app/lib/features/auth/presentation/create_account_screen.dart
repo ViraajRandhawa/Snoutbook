@@ -43,6 +43,11 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A failure, "check your email" included, is told on the sign-in screen.
+    ref.listen(authControllerProvider, (_, next) {
+      final navigator = Navigator.of(context);
+      if (next.hasError && navigator.canPop()) navigator.pop();
+    });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
     final pending = ref.watch(signInPendingProvider);

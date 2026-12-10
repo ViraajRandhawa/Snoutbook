@@ -18,6 +18,7 @@ import '../application/scan_controller.dart';
 import 'ask_place.dart';
 import 'scan_result_view.dart';
 import 'scan_wait.dart';
+import '../../auth/presentation/account_sheet.dart';
 
 /// How a scan's photo is located and where it came from (ADR-0029, ADR-0031).
 typedef _Where = ({ScanPlace? place, bool askLocation, ScanSource source});
@@ -92,7 +93,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  void _onCaptured(CameraShot shot) => unawaited(_scan(shot.bytes, _camera));
+  /// Scanning needs an account (ADR-0051): signed out, the shutter offers one
+  /// and then scans the picture just taken.
+  void _onCaptured(CameraShot shot) => unawaited(_scanCaptured(shot.bytes));
+
+  Future<void> _scanCaptured(Uint8List bytes) async {
+    if (!await requireAccount(context, 'scan a dog') || !mounted) return;
+    await _scan(bytes, _camera);
+  }
 
   Future<void> _scan(
     Uint8List bytes,
@@ -208,6 +216,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
     // to how the dog was registered. The gallery pick also reads the photo's own
     // EXIF place first and never asks where the phone is now (ADR-0029).
+    if (!await requireAccount(context, 'scan a dog') || !mounted) return;
     final picked = await ref.read(scanGalleryPickProvider)();
     if (picked == null) return;
     await _scan(

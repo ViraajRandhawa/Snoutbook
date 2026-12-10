@@ -25,6 +25,8 @@ import '../application/area_dogs.dart';
 import 'board_widgets.dart';
 import 'rank_ladder.dart';
 import 'you_header.dart';
+import '../../auth/presentation/account_sheet.dart';
+import '../../auth/application/signed_out.dart';
 
 enum BoardTab { people, dogs }
 
@@ -191,6 +193,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
         : ref.watch(myScoreProvider(uid)).value ?? const Score();
     final week = weekKeyOf(_now);
     final policy = ref.watch(policyNoticeProvider);
+    final visitor = user == null && ref.watch(signedOutBrowsingProvider);
 
     final people = _people[_keyFor(BoardTab.people)];
     final ranked = people == null ? null : _ranked(people, _period, week);
@@ -224,6 +227,19 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       ),
       bottom: bar,
       slivers: [
+        if (visitor)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding:
+                  const EdgeInsets.fromLTRB(AppSpace.m, 14, AppSpace.m, 22),
+              child: FilledButton(
+                key: const Key('you-sign-up'),
+                onPressed: () => requireAccount(context, 'join the pack board'),
+                child: const Text('Join the pack board'),
+              ),
+            ),
+          )
+        else ...[
         // R9-2: you on a taped card, then the ranks across the page, then
         // the board.
         SliverToBoxAdapter(
@@ -245,6 +261,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
             child: RankLadder(points: mine.points),
           ),
         ),
+        ],
         SliverToBoxAdapter(child: _controls(context)),
         SliverToBoxAdapter(
           child: AnimatedSwitcher(

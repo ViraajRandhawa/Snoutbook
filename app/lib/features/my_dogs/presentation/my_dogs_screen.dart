@@ -21,6 +21,9 @@ import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../application/my_dogs_providers.dart';
 import 'check_home.dart';
+import '../../auth/presentation/account_sheet.dart';
+import '../../auth/application/signed_out.dart';
+import '../../auth/application/auth_controller.dart';
 
 /// MY DOGS (S-09). Dogs **this user registered** — nobody else's.
 ///
@@ -56,6 +59,28 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       }
     });
+    if (ref.watch(signedOutBrowsingProvider) &&
+        ref.watch(currentUserProvider) == null) {
+      return LargeTitleScaffold(
+        title: 'My dogs',
+        controller: _scroll,
+        slivers: [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: NotebookMessage(
+              paw: true,
+              title: 'Your dogs live here',
+              subtitle: 'Register the dogs you look after.',
+              action: FilledButton(
+                key: const Key('my-dogs-sign-up'),
+                onPressed: () => requireAccount(context, 'keep your dogs'),
+                child: const Text('Create an account'),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final dogs = ref.watch(myDogsProvider);
     // Archived dogs sit at the bottom until restored or deleted (ADR-0030). A
     // failed or slow load just leaves the section out; the list still shows.
