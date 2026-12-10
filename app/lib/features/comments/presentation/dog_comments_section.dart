@@ -15,6 +15,8 @@ import 'comment_rules_sheet.dart';
 import 'report_sheet.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/busy.dart';
+import '../../auth/presentation/account_sheet.dart';
+import '../../auth/application/signed_out.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -76,6 +78,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final me = ref.watch(currentUserProvider);
+    final browsing = ref.watch(signedOutBrowsingProvider);
     final comments = ref.watch(visibleCommentsProvider(widget.dogId));
     final quiet =
         theme.textTheme.bodyMedium?.copyWith(color: context.snout.inkMuted);
@@ -111,11 +114,20 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                         comment: c,
                         dogId: widget.dogId,
                         isMine: me != null && c.authorId == me.uid,
-                        canAct: me != null,
+                        canAct: me != null || browsing,
                       ),
                   ],
                 ),
         ),
+        if (me == null && browsing && !widget.readOnly)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const Key('comment-sign-in'),
+              onPressed: () => requireAccount(context, 'comment'),
+              child: const Text('Add a comment'),
+            ),
+          ),
         if (me != null && !widget.readOnly) ...[
           const SizedBox(height: AppSpace.s),
           // A pencil line to write on and Post in a pencil edge (R9-10):
@@ -221,6 +233,9 @@ class _CommentTile extends ConsumerWidget {
   }
 
   Future<void> _showActions(BuildContext context, WidgetRef ref) async {
+    if (!await requireAccount(context, 'report or block') || !context.mounted) {
+      return;
+    }
     final action = await showSpringSheet<_CommentAction>(
       context: context,
       builder: (sheetContext, _) => SafeArea(

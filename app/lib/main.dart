@@ -14,6 +14,7 @@ import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
 import 'data/supabase/legacy_claim.dart';
 import 'data/supabase/supabase_auth_repository.dart';
+import 'features/auth/application/signed_out.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +61,7 @@ Future<void> main() async {
               : FirebaseAuthRepository(FirebaseAuth.instance),
         ),
         legacyClaimProvider.overrideWithValue(claim),
+        signedOutBrowsingProvider.overrideWithValue(kSupabase),
       ],
       child: const PawIdApp(),
     ),

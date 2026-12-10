@@ -13,6 +13,7 @@ import '../application/tab_reset.dart';
 import '../application/policy_notice.dart';
 import 'name_sheet.dart';
 import 'shell_menu.dart';
+import '../../auth/presentation/account_sheet.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
 /// order; the bottom menu shows them in its own order ([ShellMenu]).
@@ -60,6 +61,7 @@ class ShellTabScope extends InheritedWidget {
 /// Opens Add dog, the full-screen modal over the tabs (round 8, G3): first
 /// makes sure the person has a name to add it under (R12).
 Future<void> openAddDog(BuildContext context) async {
+  if (!await requireAccount(context, 'add a dog') || !context.mounted) return;
   final container = ProviderScope.containerOf(context, listen: false);
   if (!await ensureDisplayNameIn(context, container)) return;
   if (context.mounted) unawaited(GoRouter.of(context).push('/register'));

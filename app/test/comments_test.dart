@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/features/auth/application/signed_out.dart';
 import 'package:pawid/data/account/account_deletion_repository.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -85,6 +86,7 @@ Widget _app(
   AppUser? user = _me,
   CommentRulesStore? rules,
   DateTime Function()? clock,
+  bool browsing = false,
 }) =>
     ProviderScope(
       overrides: [
@@ -95,6 +97,7 @@ Widget _app(
         commentRulesStoreProvider
             .overrideWithValue(rules ?? FakeCommentRulesStore()),
         if (clock != null) clockProvider.overrideWithValue(clock),
+        if (browsing) signedOutBrowsingProvider.overrideWithValue(true),
       ],
       child: MaterialApp(
         home: Consumer(
@@ -315,6 +318,20 @@ void main() {
   });
 
   group('DogCommentsSection', () {
+    testWidgets('a visitor reads comments and is offered an account to write',
+        (tester) async {
+      final repo = FakeCommentsRepository();
+      await tester.pumpWidget(
+          _app(repo, _section(), user: null, browsing: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('comment-post')), findsNothing);
+      await tester.tap(find.byKey(const Key('comment-sign-in')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create an account to comment'), findsOneWidget);
+    });
+
     testWidgets('empty state is one short line', (tester) async {
       await tester.pumpWidget(_app(FakeCommentsRepository(), _section()));
       await tester.pumpAndSettle();

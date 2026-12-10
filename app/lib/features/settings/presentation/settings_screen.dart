@@ -17,6 +17,8 @@ import '../../shell/application/policy_notice.dart';
 import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
 import 'about_page.dart';
+import '../../auth/presentation/account_sheet.dart';
+import '../../auth/application/signed_out.dart';
 
 /// SETTINGS (round 8, spec 3.8), pushed from the gear on You: an iOS inset
 /// grouped list. Name · Notifications · Scans · About (every explanation the
@@ -43,6 +45,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final t = context.snout;
     final user = ref.watch(currentUserProvider);
     final policy = user != null && ref.watch(policyNoticeProvider);
+    final visitor = user == null && ref.watch(signedOutBrowsingProvider);
     void about(AboutTopic topic) =>
         unawaited(context.push('/settings/about/${topic.slug}'));
 
@@ -56,7 +59,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             InsetGroup(
               seed: 'account',
               children: [
-                if (_editingName && user != null)
+                if (visitor)
+                  InsetRow(
+                    key: const Key('settings-sign-up'),
+                    label: 'Create an account or sign in',
+                    onTap: () => requireAccount(context, 'use all of Snoutbook'),
+                  )
+                else if (_editingName && user != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
                     child: NameEditField(
@@ -138,6 +147,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ],
               ),
+            if (!visitor)
             InsetGroup(
               seed: 'sign-out',
               children: [

@@ -10,18 +10,15 @@ import '../application/policy_notice.dart';
 
 /// What changed. DRAFT for Vortex, not approved.
 const kPolicyNoticeLines = [
-  'When you pick a dog after a scan, the part of the photo with the dog is '
-      'kept until the pick is checked, for up to 30 days. A record of the scan '
-      'is kept for 24 hours and deleted within about a day after that.',
-  'A checked photo is kept to teach Snoutbook to recognise dogs, unless you '
-      'turn that off in Settings.',
+  'People without an account can now see dog pages, map pins, comments and '
+      'the pack board, with the names shown on them.',
 ];
 
 /// The row's title (G4).
 const kPolicyNoticeTitle = 'Privacy Policy updated';
 
 /// The one line the small card shows. DRAFT for Vortex, not approved.
-const kPolicyNoticeShort = 'What we keep when you pick a dog, and for how long.';
+const kPolicyNoticeShort = 'What people without an account can see.';
 
 /// Tells a signed-in person, once, that the Privacy Policy changed (clause
 /// 19.1). Round 8 (G4): the top row of Settings, with a dot on You and the

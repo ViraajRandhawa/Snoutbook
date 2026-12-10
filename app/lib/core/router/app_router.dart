@@ -21,54 +21,88 @@ import '../../features/settings/presentation/delete_account_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
 import '../widgets/notebook/notebook_paper.dart';
+import '../../features/auth/application/signed_out.dart';
+
+/// Whether the signed-in person has confirmed their age; null signed out.
+final _routerAgeProvider = Provider<AsyncValue<bool>?>((ref) {
+  // Keyed by uid, so one account's answer is never shown to the next.
+  final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
+  return uid == null ? null : ref.watch(ageConfirmedProvider(uid));
+});
+
+/// Pages that are about the person's own account or write something.
+bool _needsAccount(String location) =>
+    location == '/register' ||
+    location == '/settings/delete-account' ||
+    location == '/settings/review';
 
 /// The app router. Auth-gating lives here as a single redirect on auth state —
-/// no per-screen checks (frontend.md navigation). The router is rebuilt when the
-/// coarse auth state changes; fine at this screen count.
+/// no per-screen checks (frontend.md navigation). One router for the app's
+/// life, re-run when sign-in state changes, so signing in from the account
+/// sheet leaves the person where they were (ADR-0051).
 ///
 /// Shape (camera-first shell, 2026-11-14): a signed-in person lands on the
-/// scanner. The four main tabs share one bottom menu ([MainShell]); each tab
-/// keeps its place. Sign-in and full-screen pages sit on the root navigator
-/// and cover the menu.
+/// scanner, somebody without an account on the map. The four main tabs share
+/// one bottom menu ([MainShell]); each tab keeps its place. Sign-in and
+/// full-screen pages sit on the root navigator and cover the menu.
 final routerProvider = Provider<GoRouter>((ref) {
-  final auth = ref.watch(authControllerProvider);
-  // Keyed by uid, so one account's answer is never shown to the next.
-  final uid = auth.value?.uid;
-  final age = uid == null ? null : ref.watch(ageConfirmedProvider(uid));
+  final refresh = ValueNotifier<int>(0);
   // Full-screen routes are parented here so they cover the shell and its menu.
   final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
-  return GoRouter(
+  final browsing = ref.watch(signedOutBrowsingProvider);
+  late final GoRouter router;
+  var signedIn = ref.read(authControllerProvider).value != null;
+  ref.listen(authControllerProvider, (previous, next) {
+    if (next.isLoading) return;
+    final now = next.value != null;
+    // A failed attempt changes nobody: the screens tell it themselves, and
+    // re-running the router then puts back a page that is closing.
+    if (!now && !signedIn && !(previous?.isLoading ?? true)) return;
+    // Signing out always ends on the sign-in screen (the account sheet's own
+    // "Sign out" stays in the sheet).
+    if (signedIn && !now && !ref.read(signingInPlaceProvider)) {
+      router.go('/signin');
+    }
+    signedIn = now;
+    refresh.value++;
+  });
+  ref.listen(_routerAgeProvider, (_, _) => refresh.value++);
+  ref.listen(signingInPlaceProvider, (_, _) => refresh.value++);
+
+  router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
+    refreshListenable: refresh,
     redirect: (context, state) {
+      final auth = ref.read(authControllerProvider);
       // While auth is resolving, hold wherever we are (the splash gate).
       if (auth.isLoading) return null;
-      // An auth *error* must land on the sign-in screen, which is the only
-      // place that can explain it and offer a retry. Returning null here used
-      // to strand the user on the splash spinner forever — invisible failure,
-      // which is the worst kind. `FakeAuthRepository` never errored, so this
-      // only surfaced once real auth was wired (TD-BETA-AUTH).
-      if (auth.hasError) {
-        return state.matchedLocation == '/signin' ? null : '/signin';
+      // The account sheet looks after itself.
+      if (ref.read(signingInPlaceProvider)) return null;
+      final at = state.matchedLocation;
+      // The two screens about getting an account (S-02, S-03).
+      final atAuthScreen = at == '/signin' || at == '/signup';
+      if (auth.value == null) {
+        // An auth *error* must be seen where it can be explained and retried,
+        // never behind the splash spinner (TD-BETA-AUTH).
+        if (auth.hasError && (at == '/' || !browsing)) {
+          return at == '/signin' ? null : '/signin';
+        }
+        if (!browsing) return atAuthScreen ? null : '/signin';
+        if (at == '/' || at == '/confirm-age' || at == '/home') return '/map';
+        return _needsAccount(at) ? '/signin' : null;
       }
-      final signedIn = auth.value != null;
-      // The two screens a signed-out person may see (S-02 sign-in, S-03
-      // create account).
-      final atAuthScreen = state.matchedLocation == '/signin' ||
-          state.matchedLocation == '/signup';
-      if (!signedIn) return atAuthScreen ? null : '/signin';
       // Snoutbook is 18+ (launch-compliance row 21): every account confirms
       // once before anything else. Until we know, hold on the splash.
-      if (age == null || !age.hasValue) {
-        return state.matchedLocation == '/' ? null : '/';
-      }
+      final age = ref.read(_routerAgeProvider);
+      if (age == null || !age.hasValue) return at == '/' ? null : '/';
       if (age.value != true) {
-        return state.matchedLocation == '/confirm-age' ? null : '/confirm-age';
+        return at == '/confirm-age' ? null : '/confirm-age';
       }
       if (atAuthScreen ||
-          state.matchedLocation == '/' ||
-          state.matchedLocation == '/confirm-age' ||
-          state.matchedLocation == '/home') {
+          at == '/' ||
+          at == '/confirm-age' ||
+          at == '/home') {
         // The scanner is the first screen, at launch and after sign-in.
         return '/scan';
       }
@@ -192,4 +226,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(() {
+    router.dispose();
+    refresh.dispose();
+  });
+  return router;
 });

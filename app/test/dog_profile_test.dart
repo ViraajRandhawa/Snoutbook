@@ -423,13 +423,14 @@ void main() {
         expect(remove, findsOneWidget);
       });
 
-      testWidgets('a visitor can report the photo on screen; the owner cannot',
-          (tester) async {
-        final report = find.byKey(const Key('report-photo'));
+      testWidgets('a visitor can report the photo on screen', (tester) async {
         await pump(tester, _app(null, viewerUid: 'bob', repo: withPhotos(3)));
-        expect(report, findsOneWidget);
+        expect(find.byKey(const Key('report-photo')), findsOneWidget);
+      });
+
+      testWidgets('the owner cannot report their own photo', (tester) async {
         await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
-        expect(report, findsNothing);
+        expect(find.byKey(const Key('report-photo')), findsNothing);
       });
 
       testWidgets('remove asks first; Cancel keeps it, Remove deletes it',
