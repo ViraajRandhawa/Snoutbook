@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-10 | 007 | [Photos in the Edit sheet](2026-12-10-007-photos-in-edit.md) | sb28: add, remove, frame and key photo moved from the dog page into Edit; key photo now changeable on Supabase |
 | 2026-12-10 | 006 | [Photo safety](2026-12-10-006-photo-safety.md) | sb29: server-only photo writes, explicit-photo filter on berry, photo reports and holds, review CLI (ADR-0052) |
 | 2026-12-10 | 005 | [Signed out, read only](2026-12-10-005-signed-out-read.md) | sb28: browse without an account, sign-up sheet on writes, anon read rules (ADR-0051) |
 | 2026-12-10 | 004 | [Feels fast](2026-12-10-004-feels-fast.md) | sb28: instant sign-out, no dead buttons, request timings |

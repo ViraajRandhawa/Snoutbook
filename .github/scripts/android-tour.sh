@@ -8,6 +8,8 @@ PKG=com.pawid.pawid
 
 adb shell settings put system screen_off_timeout 1800000 || true
 adb shell cmd uimode night no || true
+# No "isn't responding" / crash dialogs from other apps on the slow emulator.
+adb shell settings put global hide_error_dialogs 1 || true
 adb emu geo fix 77.6412 12.9716 || true   # longitude first
 
 # Grant camera + location as soon as flutter drive has installed the app, so
@@ -40,14 +42,21 @@ system_dialog() {
 # The slow emulator often shows another app's "isn't responding" or crash
 # dialog over ours. It covers the pictures and takes a Back meant for the app:
 # #63's tour failed "Back did not close the dog page" because its Back closed
-# "Messages isn't responding". Back on such a dialog means Wait.
+# "Messages isn't responding". Back on such a dialog means Wait. #99's tour
+# had one that stayed through ten Backs, so a dialog that is still there after
+# three has its app stopped.
 clear_dialogs() {
-  local d
-  for _ in $(seq 10); do
+  local d i pkg
+  for i in $(seq 10); do
     d=$(system_dialog) || return 0
     [ -n "$d" ] || return 0
     echo "tour: closing a system dialog: $d"
-    adb shell input keyevent 4 </dev/null
+    pkg=${d##*: }; pkg=${pkg%\}}
+    if [ "$i" -gt 3 ] && [ "$pkg" != "$PKG" ]; then
+      adb shell am force-stop "$pkg" </dev/null
+    else
+      adb shell input keyevent 4 </dev/null
+    fi
     sleep 1
   done
 }
