@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,21 @@ class _RecordingDeletionRepository implements AccountDeletionRepository {
   }
 }
 
+/// Signs out at the end like the Supabase repository, whose sign-out fires
+/// Supabase's `signedOut` event while the deletion is still running.
+class _SigningOutDeletionRepository implements AccountDeletionRepository {
+  _SigningOutDeletionRepository(this.atEnd);
+
+  final Future<void> Function() atEnd;
+
+  @override
+  Future<void> deleteAccount({
+    required String uid,
+    void Function(DeletionStep step)? onProgress,
+  }) =>
+      atEnd();
+}
+
 /// Shows one step for as long as the test looks at it.
 class _StuckDeletion extends AccountDeletionController {
   _StuckDeletion(this._step);
@@ -68,11 +85,14 @@ class _NoopUserRepository implements UserRepository {
 
 ProviderContainer _container(
   FakeAuthRepository auth,
-  AccountDeletionRepository deletion,
-) {
+  AccountDeletionRepository deletion, {
+  Stream<void>? sessionEnded,
+}) {
   final container = ProviderContainer(
     overrides: [
       authRepositoryProvider.overrideWithValue(auth),
+      if (sessionEnded != null)
+        sessionEndedProvider.overrideWithValue(sessionEnded),
       userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
       accountDeletionRepositoryProvider.overrideWithValue(deletion),
     ],
@@ -103,6 +123,34 @@ void main() {
         container.read(accountDeletionControllerProvider),
         isA<DeletionDone>(),
       );
+    });
+
+    test('its own sign-out is not taken for a session the server ended (H8)',
+        () async {
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      final ended = StreamController<void>.broadcast();
+      addTearDown(ended.close);
+      late ProviderContainer container;
+      AppUser? during;
+      final repo = _SigningOutDeletionRepository(() async {
+        await auth.signOut();
+        ended.add(null);
+        await pumpEventQueue();
+        during = container.read(authControllerProvider).value;
+      });
+      container = _container(auth, repo, sessionEnded: ended.stream);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(accountDeletionControllerProvider.notifier)
+          .deleteAccount();
+
+      expect(during?.uid, 'u1', reason: 'the deletion flow ends it itself');
+      expect(container.read(accountDeletionControllerProvider),
+          isA<DeletionDone>());
+      expect(container.read(authControllerProvider).value, isNull);
     });
 
     test('a failure mid-sequence is reported without deleting the account',
