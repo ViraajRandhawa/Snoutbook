@@ -255,7 +255,12 @@ def main(argv: list[str]) -> int:
         print(f"{len(rows)} held")
     elif cmd == "show":
         dog_id, name = _photo(db, args[0])
-        held = db.one("select 1 from photo_holds where photo_id = %s", (args[0],))
+        # Held for review, or its dog deleted (sweep_gone moved the bytes there).
+        held = db.one(
+            "select 1 where exists (select 1 from photo_holds where photo_id = %s)"
+            " or exists (select 1 from dogs where id = %s and status = 'deleted')",
+            (args[0], dog_id),
+        )
         print(signed_url(storage, name, HELD_BUCKET if held else BUCKET))
     elif cmd == "approve":
         print("released" if approve(db, storage, args[0]) else "was not held")

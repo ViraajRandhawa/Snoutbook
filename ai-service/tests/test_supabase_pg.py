@@ -378,12 +378,14 @@ def test_hidden_bytes_leave_the_public_buckets(db: Db, ids: dict[str, str]) -> N
     from app.admin.supa.upkeep import avatars
 
     dog, photo, owner, other = ids["dog"], ids["photo"], ids["owner"], ids["other"]
-    shown, held, stale = f"{owner}/shown.jpg", f"{owner}/held.jpg", f"{other}/stale.jpg"
+    # profiles.avatar_path must look like <uid>/<32 hex>.jpg
+    shown, held, stale = (f"{owner}/{'a' * 32}.jpg", f"{owner}/{'b' * 32}.jpg",
+                          f"{other}/{'c' * 32}.jpg")
     db.one("update dogs set status = 'deleted', deleted_at = now() where id = %s", (dog,))
     db.one(
         "insert into storage.objects (bucket_id, name, created_at) values"
-        " ('dog-photos', %s, now()), ('avatars', %s, now() - interval '2 days'), ('avatars', %s, now() - interval '2 days'),"
-        " ('avatars', %s, now() - interval '2 days')",
+        " ('dog-photos', %s, now()), ('avatars', %s, now() - interval '2 days'),"
+        " ('avatars', %s, now() - interval '2 days'), ('avatars', %s, now() - interval '2 days')",
         (f"{dog}/{photo}.jpg", shown, held, stale),
     )
     db.one("update profiles set avatar_path = %s where id = %s", (shown, owner))
