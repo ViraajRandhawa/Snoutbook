@@ -47,6 +47,9 @@ class FakeConfirmationRepository implements ConfirmationRepository {
   final history = <PickRecord>[];
   Object? pickError;
 
+  /// When set, a pick waits for it first (a save that hangs).
+  Future<void>? pickHold;
+
   @override
   Future<void> pick({
     required String uid,
@@ -55,6 +58,7 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     required ConfirmationTicket ticket,
     bool trainingOk = false,
   }) async {
+    if (pickHold case final hold?) await hold;
     if (pickError case final e?) throw e;
     picks.add((dogId: dog?.id, scanId: ticket.scanId));
     trainingOks.add(trainingOk);

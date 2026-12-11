@@ -44,6 +44,9 @@ const _noneTimeout = Duration(seconds: 8);
 /// How long a saved pick waits for its meet before the reveal.
 const kMeetTimeout = Duration(seconds: 10);
 
+/// How long saving a pick may take before the person is told (H7).
+const kPickTimeout = Duration(seconds: 10);
+
 /// "Not {name}?" takes a pick back on the server (`POST /v1/meets/undo`):
 /// true when it was taken back. Tests swap it.
 final undoPickProvider = Provider<Future<bool> Function(String scanId)>(
@@ -119,12 +122,14 @@ class _PickViewState extends ConsumerState<_PickView> {
           ref.read(trainingChoiceProvider.notifier).allows(me.uid);
       final repo = ref.read(confirmationRepositoryProvider);
       try {
-        await repo.pick(
-            uid: me.uid,
-            dog: dog,
-            round: _round,
-            ticket: ticket,
-            trainingOk: trainingOk);
+        await repo
+            .pick(
+                uid: me.uid,
+                dog: dog,
+                round: _round,
+                ticket: ticket,
+                trainingOk: trainingOk)
+            .timeout(kPickTimeout);
         _recorded = true;
         _scanId = ticket.scanId;
       } on FirebaseException catch (e) {
@@ -135,6 +140,25 @@ class _PickViewState extends ConsumerState<_PickView> {
         await _checkStillThere(dog);
         if (!_options.any((d) => d.id == dog.id)) return;
         _notSaved = true;
+      } on sb.PostgrestException catch (e) {
+        // submit_pick's own refusals (H6).
+        switch (e.code) {
+          case '42501' when e.message.contains('not offered'):
+            // As above: the service's view of the area is behind the phone's.
+            await _checkStillThere(dog);
+            if (!_options.any((d) => d.id == dog.id)) return;
+            _notSaved = true;
+          case '42501':
+            _problem = 'This scan can’t be saved any more. Scan again.';
+            Haptics.error();
+            return;
+          case '23503':
+            await _checkStillThere(dog);
+            if (!_options.any((d) => d.id == dog.id)) return;
+            rethrow;
+          default:
+            rethrow;
+        }
       } on QuotaUsedUp {
         _quotaUsed = true;
       } on AlreadyPicked catch (e) {
@@ -150,6 +174,11 @@ class _PickViewState extends ConsumerState<_PickView> {
       if (_recorded && mounted) await _confirmMeet(dog.id);
       _answer = _options.indexWhere((d) => d.id == dog.id);
       Haptics.success();
+    } on TimeoutException {
+      // It may still land; picking again is safe (the same answer twice is
+      // one answer).
+      _problem = 'Couldn’t save that. Check your connection and try again.';
+      Haptics.error();
     } on Object {
       _problem = 'Couldn’t save that. Try again.';
       Haptics.error();
@@ -395,7 +424,8 @@ class _PickViewState extends ConsumerState<_PickView> {
                 ),
               const SizedBox(height: AppSpace.xs),
               TextButton(
-                onPressed: _busy ? null : widget.onReset,
+                // Never held by a pick that hangs (H7).
+                onPressed: widget.onReset,
                 child: const Text('Scan again'),
               ),
             ],

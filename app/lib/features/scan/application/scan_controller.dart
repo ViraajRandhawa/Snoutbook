@@ -7,6 +7,7 @@ import '../../../core/images/dog_vision.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/location/scan_place.dart';
 import '../../../data/ai_client/ai_client.dart';
+import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
 import 'area_round.dart';
@@ -80,7 +81,14 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       }
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
-      final dogs = await repo.watchDogs().first;
+      // Only a head start for the round, which reads what it lacks itself:
+      // a list that doesn't come is no reason to fail the scan (H7).
+      List<Dog> dogs;
+      try {
+        dogs = await repo.watchDogs().first.timeout(_dogsWait);
+      } on Object {
+        dogs = const [];
+      }
       if (!kAiMatching) {
         // Round 7: the person picks from the dogs around; the service only
         // keeps the crop under a receipt, so the pick can teach it later.
@@ -123,6 +131,8 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       return null;
     }
   }
+
+  static const _dogsWait = Duration(seconds: 5);
 
   /// Counts scans and resets, so a late answer can't land on a fresh scan.
   int _run = 0;

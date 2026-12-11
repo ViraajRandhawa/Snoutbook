@@ -21,6 +21,7 @@ import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
 import 'package:pawid/features/scan/presentation/training_choice_switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/fake_confirmation_repository.dart';
@@ -450,6 +451,39 @@ void main() {
     repo.pickError = null;
     await pick(tester, 'Bruno');
     expect(met, ['b']);
+  });
+
+  testWidgets('a scan too old to save says so, not "try again" (H6)',
+      (tester) async {
+    repo.pickError =
+        sb.PostgrestException(message: 'no open scan', code: '42501');
+    await show(tester, _round());
+    await pick(tester, 'Bruno');
+    expect(find.text('This scan can’t be saved any more. Scan again.'),
+        findsOneWidget);
+    expect(met, isEmpty);
+  });
+
+  testWidgets('a save that hangs is told after 10 s; Scan again works (H7)',
+      (tester) async {
+    final hold = Completer<void>();
+    repo.pickHold = hold.future;
+    await show(tester, _round());
+    await tester.ensureVisible(option('Bruno'));
+    await tester.tap(option('Bruno'));
+    await tester.pump();
+    expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Scan again'))
+            .onPressed,
+        isNotNull);
+    await tester.pump(kPickTimeout + const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn’t save that. Check your connection and try again.'),
+        findsOneWidget);
+    expect(met, isEmpty);
+    hold.complete();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('without a receipt the pick is shown and nothing saved',
