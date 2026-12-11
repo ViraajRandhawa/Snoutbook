@@ -8,6 +8,7 @@ import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/board_repository.dart';
+import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../username/application/usernames.dart';
@@ -164,12 +165,14 @@ class _NameSheetState extends ConsumerState<NameSheet> {
       Haptics.success();
       ref.invalidate(authControllerProvider);
       if (mounted) Navigator.of(context).pop(true);
-    } on Object {
+    } on Object catch (e) {
       Haptics.warning();
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = "Couldn't save. Check your connection and try again.";
+          _error = e is ReservedNameException
+              ? ReservedNameException.message
+              : "Couldn't save. Check your connection and try again.";
         });
       }
     }

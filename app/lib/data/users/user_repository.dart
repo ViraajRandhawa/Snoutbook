@@ -23,8 +23,18 @@ abstract class UserRepository {
   Future<String?> displayNameOf(String uid);
 
   /// Renames the profile (S-11). Attribution reads this doc, so the new name
-  /// shows up on every dog they registered (F014-AC4).
+  /// shows up on every dog they registered (F014-AC4). Throws
+  /// [ReservedNameException] for a name that poses as the app or its team.
   Future<void> updateDisplayName(String uid, String displayName);
+}
+
+/// The server refused a name like "Snoutbook Team" or "Admin"
+/// (`display_name_reserved()`, sb39): the person picks another.
+class ReservedNameException implements Exception {
+  const ReservedNameException();
+
+  /// What to tell them.
+  static const message = 'That name can’t be used. Pick another.';
 }
 
 class FirestoreUserRepository implements UserRepository {

@@ -42,14 +42,15 @@ class DisplayNames {
   final Future<void> Function() _refreshBoard;
   final Future<SharedPreferences> Function() _prefs;
 
-  /// Saves [name] as [uid]'s name: the Auth profile, `users/{uid}`, then the
+  /// Saves [name] as [uid]'s name: `users/{uid}`, the Auth profile, then the
   /// board. Throws when either profile write fails; a board copy that fails
-  /// is retried at the next launch ([check]).
+  /// is retried at the next launch ([check]). The profile goes first: a name
+  /// the server refuses ([ReservedNameException]) never reaches Auth.
   Future<void> save(String uid, String name) async {
     final clean = realName(name);
     if (clean == null) throw ArgumentError.value(name, 'name', 'not a name');
-    await _auth.updateDisplayName(clean);
     await _users.updateDisplayName(uid, clean);
+    await _auth.updateDisplayName(clean);
     await syncBoard(uid, force: true);
   }
 
@@ -70,6 +71,9 @@ class DisplayNames {
         try {
           await _users.updateDisplayName(uid, auth);
           await syncBoard(uid, force: true);
+        } on ReservedNameException {
+          // An Apple or Google name like "Snoutbook Team": ask for another.
+          return NameStatus.missing;
         } on Object catch (e) {
           debugPrint('name check: users/$uid not updated: $e');
         }

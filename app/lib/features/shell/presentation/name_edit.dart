@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/auth/app_user.dart';
+import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/display_name.dart';
 
@@ -62,12 +63,14 @@ class _NameEditFieldState extends ConsumerState<NameEditField> {
       Haptics.success();
       ref.invalidate(authControllerProvider);
       widget.onClose();
-    } on Object {
+    } on Object catch (e) {
       if (!mounted) return;
       Haptics.warning();
       setState(() {
         _saving = false;
-        _error = "Couldn't save. Check your connection and try again.";
+        _error = e is ReservedNameException
+            ? ReservedNameException.message
+            : "Couldn't save. Check your connection and try again.";
       });
     }
   }

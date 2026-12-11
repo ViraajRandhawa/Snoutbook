@@ -226,8 +226,8 @@ class _CommentTile extends ConsumerWidget {
           ),
           Expanded(
             child: JournalLine(
-              stamp: '${commentDateLabel(comment.createdAt)} · $_name'
-                  '${handle == null ? '' : ' · @$handle'}',
+              stamp: '${commentDateLabel(comment.createdAt)} · $_name',
+              handle: handle,
               child: comment.isDeleted
                   ? Text('Comment deleted.',
                       style: quiet?.copyWith(fontStyle: FontStyle.italic))

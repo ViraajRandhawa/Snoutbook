@@ -442,7 +442,7 @@ void main() {
       await tester.tap(find.byKey(const Key('you-pick-username')));
       await tester.pumpAndSettle();
       await _settleCheck(tester);
-      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(find.byType(UsernameSheet), findsOneWidget);
       expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
     });
 

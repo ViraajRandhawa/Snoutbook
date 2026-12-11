@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(85);
+select plan(89);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000001a1'), ('00000000-0000-0000-0000-0000000001b2'),
@@ -168,6 +168,20 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000001d4","role":"authenticated"}';
 select is(username_status('bina'), 'available', 'deleting the account frees the name');
 reset role; set local request.jwt.claims = '';
+
+-- a username picked before the Firebase claim survives it (the legacy profile wins the row)
+insert into auth.users (id, raw_app_meta_data, is_anonymous) values
+  ('00000000-0000-0000-0000-0000000001e5', '{"legacy_uid": "fbOld"}', true),
+  ('00000000-0000-0000-0000-0000000001f6', '{}', false);
+insert into profiles (id, display_name, legacy_uid) values ('00000000-0000-0000-0000-0000000001e5', 'Old Asha', 'fbOld');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000001f6","role":"authenticated"}';
+select is(set_username('early_bird'), 'ok', 'a new user picks a name before the claim');
+reset role; set local request.jwt.claims = '';
+select ok(claim_legacy_account('fbOld', '00000000-0000-0000-0000-0000000001f6') >= 1, 'the claim runs');
+select is((select username || '|' || display_name from profiles where id = '00000000-0000-0000-0000-0000000001f6'),
+  'early_bird|Old Asha', 'the claimed profile keeps the legacy name and the new username');
+select is((select count(*) from profiles where username = 'early_bird'), 1::bigint, 'one row holds it');
 
 select * from finish();
 rollback;

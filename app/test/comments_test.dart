@@ -375,8 +375,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('· ਗੁਰਪ੍ਰੀਤ ਕੌਰ · @gurpreet'), findsOneWidget);
       // Two Ashas: one with a username, one without.
-      expect(find.textContaining('· Asha · @asha_k'), findsOneWidget);
-      expect(find.textContaining(RegExp(r'· Asha$')), findsNWidgets(2));
+      // The stamp is upper-case; the username never is.
+      expect(find.textContaining('· ASHA · @asha_k'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'· ASHA$')), findsNWidgets(2));
     });
 
     testWidgets('signed out: comments show, no box to write in',

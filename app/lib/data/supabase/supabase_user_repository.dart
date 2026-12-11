@@ -35,7 +35,15 @@ class SupabaseUserRepository implements UserRepository {
   @override
   Future<void> updateDisplayName(String uid, String displayName) async {
     await _ensured();
-    await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
+    try {
+      await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
+    } on sb.PostgrestException catch (e) {
+      // tg_profile_name: "name is reserved" (23514).
+      if (e.code == '23514' && e.message.contains('reserved')) {
+        throw const ReservedNameException();
+      }
+      rethrow;
+    }
   }
 
   @override
