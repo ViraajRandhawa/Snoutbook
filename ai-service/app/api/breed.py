@@ -19,14 +19,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, UploadFile
 
+from app.api.analyze import MAX_SCAN_IMAGE_BYTES
 from app.api.schemas import BreedResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep, SettingsDep
 from app.errors import InvalidImage
 
 router = APIRouter(tags=["breed"])
-
-# Same per-image ceiling as /v1/analyze (ADR-0014 client-side compression).
-_MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 
 @router.post("/breed", response_model=BreedResponse, response_model_exclude_none=True)
@@ -50,7 +48,7 @@ async def breed(
         data = await image.read()
         if not data:
             raise InvalidImage("One of the photos was empty. Please retake and try again.")
-        if len(data) > _MAX_IMAGE_BYTES:
+        if len(data) > MAX_SCAN_IMAGE_BYTES:
             raise InvalidImage("One of the photos is too large. Please retake and try again.")
         payloads.append(data)
 

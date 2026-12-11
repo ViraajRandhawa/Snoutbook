@@ -154,6 +154,9 @@ class Settings(BaseSettings):
     # own cap (WizardState.maxBodyPhotos) — the endpoint exists to serve it, and
     # each extra photo is another full classifier pass on CPU.
     breed_max_photos: int = 5
+    # Seconds a request body may take to arrive (app/body_limit.py, security
+    # review C1). A 700 KB photo at 2G's ~30 KB/s takes about 25 s.
+    body_deadline_seconds: float = 60.0
 
     # --- Search + matching (F-010) --------------------------------------------
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation

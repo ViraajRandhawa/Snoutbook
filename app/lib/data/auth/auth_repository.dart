@@ -75,6 +75,8 @@ abstract class AuthRepository {
   /// The only place a raw auth token crosses this abstraction — needed by the
   /// AI client (F-011) to authenticate `/v1/analyze` calls. [forceRefresh]
   /// bypasses the cached token — used to recover from a stale-token 401.
+  /// Throws `AuthFailure(network)` when an expired token could not be renewed
+  /// for lack of network: offline is not signed out (H9).
   Future<String?> idToken({bool forceRefresh = false});
 
   /// Email + password sign-in (S-02).
