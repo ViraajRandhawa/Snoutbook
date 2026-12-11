@@ -249,6 +249,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         ],
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+        deleteKey: 'id',
+        shownKeys: (photos) => photos.map((p) => p.id),
       );
 
   Future<Map<String, dynamic>?> _pin(String dogId) =>
@@ -332,6 +334,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
             .toList(),
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+        deleteKey: 'id',
+        shownKeys: (dogs) => dogs.map((d) => d.id),
       );
 
   @override
@@ -348,6 +352,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
             .toList(),
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+        deleteKey: 'id',
+        shownKeys: (dogs) => dogs.map((d) => d.id),
       );
 
   @override

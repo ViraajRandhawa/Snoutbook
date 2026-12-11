@@ -26,14 +26,21 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// changes made between the first read and the join; after a drop (the app
 /// was in the background, the network changed), for changes made meanwhile,
 /// which were never sent (M21). The first read doesn't wait for the join, so
-/// a page shows at once even when Realtime can't connect. Realtime
-/// sends no DELETE through a filtered channel, so a screen that deletes
-/// re-reads itself.
+/// a page shows at once even when Realtime can't connect.
+///
+/// Realtime sends no DELETE through a filtered channel, and on an RLS table
+/// a DELETE carries only the primary key. So a filtered watch also listens
+/// to every DELETE on [table] and re-reads when the deleted row's
+/// [deleteKey] (its primary key) is one [shownKeys] says is on screen, or on
+/// any DELETE when it can't tell (A2). Deletes arriving together (an
+/// account's rows) re-read once.
 Stream<T> watchRead<T>(
   sb.SupabaseClient db,
   String table,
   Future<T> Function() read, {
   sb.PostgresChangeFilter? filter,
+  String? deleteKey,
+  Iterable<Object?> Function(T value)? shownKeys,
 }) {
   late final sb.RealtimeChannel channel;
   final name = 'w:$table:${filter?.column ?? ''}:${filter?.value ?? ''}:${DateTime.now().microsecondsSinceEpoch}';
@@ -42,32 +49,55 @@ Stream<T> watchRead<T>(
     // Reads can overlap (a join and a change event at once) and answer out
     // of order: only the newest one started may land.
     var started = 0;
+    Set<Object?>? shown;
+    Timer? later;
     Future<void> emit() async {
       final mine = ++started;
       try {
         final v = await read();
-        if (!closed && mine == started) out.add(v);
+        if (!closed && mine == started) {
+          if (shownKeys != null) shown = shownKeys(v).toSet();
+          out.add(v);
+        }
       } catch (e, s) {
         if (!closed && mine == started) out.addError(e, s);
       }
     }
 
-    channel = db
-        .channel(name)
-        .onPostgresChanges(
+    var bound = db.channel(name).onPostgresChanges(
           event: sb.PostgresChangeEvent.all,
           schema: 'public',
           table: table,
           filter: filter,
           callback: (_) => emit(),
-        )
-        .subscribe((status, _) {
+        );
+    if (filter != null) {
+      bound = bound.onPostgresChanges(
+        event: sb.PostgresChangeEvent.delete,
+        schema: 'public',
+        table: table,
+        callback: (p) {
+          if (closed || !deleteHits(p.oldRecord, deleteKey, shown)) return;
+          later?.cancel();
+          later = Timer(const Duration(milliseconds: 300), () => unawaited(emit()));
+        },
+      );
+    }
+    channel = bound.subscribe((status, _) {
       if (status == sb.RealtimeSubscribeStatus.subscribed) unawaited(emit());
     });
     unawaited(emit());
     out.onCancel = () async {
       closed = true;
+      later?.cancel();
       await db.removeChannel(channel);
     };
   });
+}
+
+/// Whether a DELETE whose old record is [old] touches what a watch shows:
+/// its [key] column is among [shown]; yes when either is unknown.
+bool deleteHits(Map<String, dynamic> old, String? key, Set<Object?>? shown) {
+  if (key == null || shown == null) return true;
+  return shown.contains(old[key]);
 }
