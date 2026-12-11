@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
 import '../auth/auth_repository.dart';
 
@@ -12,7 +13,8 @@ import '../auth/auth_repository.dart';
 /// came back through a redirect. Here nothing leaves the app and Google shows
 /// the consent screen's own name ("Snoutbook").
 abstract class GoogleIdTokens {
-  /// The nonce whose SHA-256 the ID token carries; passed to Supabase as is.
+  /// The nonce whose SHA-256 the last [idToken] carries; passed to Supabase
+  /// as is. New for every sign-in (security L8).
   String get rawNonce;
 
   /// An ID token for the account the person picks. Throws an [AuthFailure]
@@ -23,11 +25,13 @@ abstract class GoogleIdTokens {
   Future<void> signOut();
 }
 
-/// [GoogleIdTokens] on `google_sign_in` 7. Its `initialize` may run only once,
-/// so one nonce serves every sign-in until the app restarts.
+/// [GoogleIdTokens] on `google_sign_in` 7. Its `initialize` may run only once
+/// and takes the nonce, so each sign-in gives the platform plugin a new nonce
+/// through its own `init`, which only stores it (Android) or also sets the
+/// client ids again (iOS) (security L8: one nonce per app run let a caught
+/// token be replayed).
 class NativeGoogle implements GoogleIdTokens {
-  NativeGoogle({required this.serverClientId, this.clientId, String? rawNonce})
-      : rawNonce = rawNonce ?? randomNonce();
+  NativeGoogle({required this.serverClientId, this.clientId});
 
   /// The web client: the ID token's audience (Supabase's Google client).
   final String serverClientId;
@@ -36,7 +40,7 @@ class NativeGoogle implements GoogleIdTokens {
   final String? clientId;
 
   @override
-  final String rawNonce;
+  String rawNonce = randomNonce();
 
   Future<void>? _ready;
 
@@ -47,7 +51,7 @@ class NativeGoogle implements GoogleIdTokens {
       await GoogleSignIn.instance.initialize(
         clientId: clientId,
         serverClientId: serverClientId,
-        nonce: sha256.convert(utf8.encode(rawNonce)).toString(),
+        nonce: _hash(rawNonce),
       );
     } on Object {
       _ready = null; // tried again on the next tap
@@ -59,6 +63,13 @@ class NativeGoogle implements GoogleIdTokens {
   Future<String> idToken() async {
     try {
       await _init();
+      final nonce = randomNonce();
+      await GoogleSignInPlatform.instance.init(InitParameters(
+        clientId: clientId,
+        serverClientId: serverClientId,
+        nonce: _hash(nonce),
+      ));
+      rawNonce = nonce;
       final account = await GoogleSignIn.instance
           .authenticate(scopeHint: const ['email', 'profile']);
       final token = account.authentication.idToken;
@@ -70,6 +81,8 @@ class NativeGoogle implements GoogleIdTokens {
       throw AuthFailure(googleFailure(e.code));
     }
   }
+
+  static String _hash(String raw) => sha256.convert(utf8.encode(raw)).toString();
 
   @override
   Future<void> signOut() async {

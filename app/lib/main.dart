@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
@@ -14,12 +15,17 @@ import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
 import 'data/supabase/legacy_claim.dart';
 import 'data/supabase/native_google.dart';
+import 'data/supabase/secure_session_storage.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/application/signed_out.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A store build's log is readable by any app with log access on older
+  // Androids and by anyone with the phone on a Mac, and some lines name
+  // user ids (security L3). The debug and test builds keep them.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   configureNotebookFonts();
   // Which Firebase project this build talks to is decided here and nowhere
   // else, off the same `--dart-define=ENV` that picks the AI service URL
@@ -30,7 +36,17 @@ Future<void> main() async {
   LegacyClaim? claim;
   if (kSupabase) {
     // BACKEND=supabase (ADR-0049): Firebase only to claim the old account.
-    await sb.Supabase.initialize(url: kSupabaseUrl, publishableKey: kSupabaseAnonKey);
+    await sb.Supabase.initialize(
+      url: kSupabaseUrl,
+      publishableKey: kSupabaseAnonKey,
+      // The session in the Keychain / Keystore (security L2); the web keeps
+      // the browser's storage.
+      authOptions: sb.FlutterAuthClientOptions(
+        localStorage: kIsWeb
+            ? null
+            : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
+      ),
+    );
     if (kClaimFirebase) {
       claim = LegacyClaim(
         readLegacy: _firebaseAccount,
