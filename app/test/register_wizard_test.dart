@@ -1276,6 +1276,7 @@ void main() {
     testWidgets('Cancel after coming back from Details asks first (M1)',
         (tester) async {
       await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
       await tap(tester, find.byKey(const Key('open-add-dog')));
       await tap(tester, find.byKey(const Key('fake-shutter')));
       await tap(tester, find.byKey(const Key('fake-next')));
