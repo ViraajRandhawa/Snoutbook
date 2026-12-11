@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -41,10 +43,13 @@ class _BrokenProfileRepository implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
-ProviderContainer _container(AuthRepository auth, {UserRepository? users}) {
+ProviderContainer _container(AuthRepository auth,
+    {UserRepository? users, Stream<void>? sessionEnded}) {
   final container = ProviderContainer(
     overrides: [
       authRepositoryProvider.overrideWithValue(auth),
+      if (sessionEnded != null)
+        sessionEndedProvider.overrideWithValue(sessionEnded),
       userRepositoryProvider.overrideWithValue(users ?? _NoopUserRepository()),
     ],
   );
@@ -53,6 +58,25 @@ ProviderContainer _container(AuthRepository auth, {UserRepository? users}) {
 }
 
 void main() {
+  test('a session ended by the server signs the person out (H8)', () async {
+    final repo = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Asha'));
+    final ended = StreamController<void>.broadcast();
+    addTearDown(ended.close);
+    final container = _container(repo, sessionEnded: ended.stream);
+    expect((await container.read(authControllerProvider.future))?.uid, 'u1');
+
+    // A stale event while the phone still has its session changes nothing.
+    ended.add(null);
+    await pumpEventQueue();
+    expect(container.read(authControllerProvider).value?.uid, 'u1');
+
+    await repo.signOut(); // the refresh was refused: the session is gone
+    ended.add(null);
+    await pumpEventQueue();
+    expect(container.read(authControllerProvider).value, isNull);
+  });
+
   test('closing the Google popup returns to idle — not an error state',
       () async {
     final container = _container(_CancellingAuthRepository());

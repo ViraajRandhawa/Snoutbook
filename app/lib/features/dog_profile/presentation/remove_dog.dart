@@ -9,6 +9,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../map/data/pin_cache.dart';
+import '../../my_dogs/application/my_dogs_providers.dart';
 import 'dog_profile_screen.dart';
 import '../../../core/widgets/busy.dart';
 
@@ -186,6 +187,7 @@ Future<bool> confirmAndDeleteDog(
   // The service deletes the pin too; this takes it off this phone's map now.
   ref.read(pinCacheProvider).forget(dog.id);
   ref.invalidate(dogByIdProvider(dog.id));
+  refreshMyDogs(ref);
   messenger?.showSnackBar(SnackBar(content: Text('${dog.name} was deleted.')));
   return true;
 }

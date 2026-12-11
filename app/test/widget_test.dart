@@ -52,6 +52,10 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.registeredBy == uid).toList());
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
@@ -165,6 +169,8 @@ ProviderScope _app(
       if (location != null) ...[
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
+        // MapLibre's platform view isn't there in a widget test.
+        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
       ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider

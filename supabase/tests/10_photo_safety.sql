@@ -9,6 +9,8 @@ insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'),
   ('00000000-0000-0000-0000-00000000000c'), ('00000000-0000-0000-0000-00000000000d'),
   ('00000000-0000-0000-0000-00000000000e');
+-- reporters' accounts are old enough to count (20261211100700, M33)
+update auth.users set created_at = now() - interval '30 days';
 -- what the AI service leaves behind for a's photos: k1 clean, h1 borderline, x1 refused
 insert into storage.objects (bucket_id, name, owner_id, metadata) values
   ('dog-photos', 'd1/k1.jpg', null, '{"size": 1000}'),

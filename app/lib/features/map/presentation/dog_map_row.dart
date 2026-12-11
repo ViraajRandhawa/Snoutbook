@@ -71,7 +71,12 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
 
   Future<void> _toggle(bool on) async {
     if (!on) {
-      await _run(() => ref.read(mapPinRepositoryProvider).remove(_dog.id));
+      await _run(() async {
+        await ref.read(mapPinRepositoryProvider).remove(_dog.id);
+        // No DELETE reaches the dog-filtered watch: read it again, or the
+        // switch stays on.
+        if (mounted) ref.invalidate(dogPinProvider(_dog.id));
+      });
       return;
     }
     if (_dog.kind == DogKind.pet && !await confirmPetOnMap(context)) return;
