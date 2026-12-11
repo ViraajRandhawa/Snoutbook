@@ -19,9 +19,13 @@ typedef DogLookup = Future<Dog?> Function(String dogId);
 /// auth, unconfigured endpoint) — distinct from a well-formed low-confidence
 /// result, which is a normal [ScanResult], never an exception.
 class AiClientException implements Exception {
-  const AiClientException(this.message);
+  const AiClientException(this.message, {this.network = false});
 
   final String message;
+
+  /// The request never got an answer: offline, a dropped connection, or a
+  /// token that couldn't be renewed for want of one.
+  final bool network;
 
   @override
   String toString() => 'AiClientException($message)';
@@ -103,6 +107,7 @@ class AiClient {
       if (e.kind != AuthFailureKind.network) rethrow;
       throw const AiClientException(
         'Sorry, we couldn’t connect. Check your connection and try again.',
+        network: true,
       );
     }
   }
@@ -131,11 +136,9 @@ class AiClient {
     try {
       return await http.Response.fromStream(await _httpClient.send(request));
     } on Exception catch (e) {
-      throw AiClientException('$_networkError: $e');
+      throw AiClientException('Network error: $e', network: true);
     }
   }
-
-  static const _networkError = 'Network error';
 
   /// A DELETE of [uri] through [_authed].
   Future<http.Response> _authedDelete(Uri uri) => _authed((token) =>
@@ -175,14 +178,14 @@ class AiClient {
   /// Cold-start backoff for `503 WARMING_UP` (min-instances=0 means the very
   /// first scan after any idle period hits this) — bounded so a genuinely
   /// broken service still fails within api-spec.md's "≤ 30 s" guidance.
-  /// Before a meet that never arrived is sent again.
-  static const _meetRetryDelay = Duration(seconds: 1);
-
   static const _warmupBackoffs = [
     Duration(seconds: 3),
     Duration(seconds: 5),
     Duration(seconds: 8),
   ];
+
+  /// Before a meet that got no answer is sent again.
+  static const _meetRetryDelay = Duration(seconds: 1);
 
   /// [candidates] is the device's list of dogs, used first to show a ranked
   /// dog. [lookup] fetches a ranked dog that list doesn't hold: the list is
@@ -260,6 +263,7 @@ class AiClient {
       throw AiClientException(
         'Sorry, we couldn’t connect. Check your connection and try again. '
         '(${e.runtimeType})',
+        network: true,
       );
     }
     final response = await http.Response.fromStream(streamed);
@@ -706,8 +710,9 @@ class AiClient {
   /// nothing (met before, your own dog, or the scan is over ten minutes old).
   /// Throws [AiClientException] when the service can't be reached.
   ///
-  /// [scanId] is the scan's `confirmation.scanId`: the meet answers that
-  /// scan's offer, so a second scan can't take the first one's points (M12).
+  /// [scanId] is the scan's `confirmation.scanId`. Once the service reads it
+  /// (sb38's #157), the meet answers that scan's offer, so a second scan
+  /// can't take the first one's points (M12); until then it is ignored.
   Future<MeetSlip?> confirmMeet(String dogId, [String? scanId]) =>
       _confirmMeet(dogId, scanId, 0);
 
@@ -749,16 +754,18 @@ class AiClient {
     );
   }
 
-  /// `POST /v1/meets`, sent again once if it never reached the service: the
-  /// pick is already saved, and one dropped request must not cost its points
-  /// (M12). Sending it twice can't count twice: one meet per scan, and the
-  /// offer closes with the first.
+  /// `POST /v1/meets`, sent again once when it got no answer: the pick is
+  /// already saved, and one dropped request must not cost its points (M12).
+  /// It can't count twice: a meet is recorded once per person and dog, and
+  /// the offer closes with the first. If only the answer was lost, the second
+  /// send says "nothing earned", which is what the person would have seen
+  /// without it; the points are kept on the server either way.
   Future<http.Response> _sendMeet(String dogId, String? scanId) async {
     final body = {'dogId': dogId, 'scanId': ?scanId};
     try {
       return await _sendJson('POST', '/v1/meets', body);
     } on AiClientException catch (e) {
-      if (!e.message.startsWith(_networkError)) rethrow;
+      if (!e.network) rethrow;
       await Future<void>.delayed(_meetRetryDelay);
       return _sendJson('POST', '/v1/meets', body);
     }

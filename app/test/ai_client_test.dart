@@ -554,6 +554,16 @@ void _packBoardTests() {
       ]);
       expect(answer.meet?.points, 5);
 
+      // Sent twice at most: a second drop is thrown.
+      var dropped = 0;
+      final gone = MockClient((_) async {
+        dropped++;
+        throw const SocketException('offline');
+      });
+      await expectLater(ai(gone).confirmPick('a', 'scan-1'),
+          throwsA(isA<AiClientException>().having((e) => e.network, 'network', isTrue)));
+      expect(dropped, 2);
+
       // A refusal is not sent again.
       var refused = 0;
       final no = MockClient((_) async {

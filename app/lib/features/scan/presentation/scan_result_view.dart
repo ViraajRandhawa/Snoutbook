@@ -362,8 +362,7 @@ class _DogRevealView extends StatelessWidget {
                 ),
               ] else if (!confident && onConfirmMeet != null) ...[
                 const SizedBox(height: AppSpace.m),
-                _ConfirmMeet(
-                    dog: dog, scanId: ticket?.scanId, onConfirm: onConfirmMeet!),
+                _ConfirmMeet(dog: dog, onConfirm: onConfirmMeet!),
               ],
               const SizedBox(height: AppSpace.l),
               IntrinsicHeight(
@@ -1195,11 +1194,9 @@ class MeetSlipCard extends StatelessWidget {
 /// "Yes, it's Moti" on an unsure result: the person vouches for the match the
 /// service only suggested, and it becomes a meet (ADR-0031).
 class _ConfirmMeet extends StatefulWidget {
-  const _ConfirmMeet(
-      {required this.dog, required this.scanId, required this.onConfirm});
+  const _ConfirmMeet({required this.dog, required this.onConfirm});
 
   final Dog dog;
-  final String? scanId;
   final Future<MeetSlip?> Function(String dogId, String? scanId) onConfirm;
 
   @override
@@ -1218,7 +1215,8 @@ class _ConfirmMeetState extends State<_ConfirmMeet> {
       _failed = false;
     });
     try {
-      final meet = await widget.onConfirm(widget.dog.id, widget.scanId);
+      // No receipt, so no scan id to name.
+      final meet = await widget.onConfirm(widget.dog.id, null);
       if (!mounted) return;
       setState(() {
         _meet = meet;
