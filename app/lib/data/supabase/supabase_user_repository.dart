@@ -28,11 +28,12 @@ class SupabaseUserRepository implements UserRepository {
     if (row != null) return;
     // The row goes in even without a usable name (H10): a person with no
     // profile row can't set an avatar or be named. No name is null, "not
-    // chosen yet" (20261211100200_profile_name.sql), and the database takes
-    // at most 40 code points.
-    final name = clampRunes(user.displayName.trim(), kMaxNameLength);
+    // chosen yet" (20261211100200_profile_name.sql, sb37's #113: merge that
+    // first), and the database takes at most 40 code points. A generated or
+    // stand-in name counts as none, as in DisplayNames.save.
+    final real = realName(user.displayName);
     await _db.from('profiles').upsert(
-      {'id': user.uid, 'display_name': name.isEmpty ? null : name},
+      {'id': user.uid, 'display_name': real == null ? null : clampRunes(real, kMaxNameLength)},
       onConflict: 'id',
       ignoreDuplicates: true,
     );

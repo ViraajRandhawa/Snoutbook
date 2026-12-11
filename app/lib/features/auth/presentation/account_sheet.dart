@@ -204,8 +204,10 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
                 controller: _name,
                 inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                    labelText: 'Your name', counterText: ''),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                    labelText: 'Your name',
+                    counterText: runeCounterText(_name.text, kMaxNameLength)),
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'A name is required' : null,
               ),

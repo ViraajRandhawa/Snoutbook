@@ -81,10 +81,11 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                     autofillHints: const [AutofillHints.name],
-                    decoration: const InputDecoration(
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
                       labelText: 'Your name',
-                      border: OutlineInputBorder(),
-                      counterText: '',
+                      border: const OutlineInputBorder(),
+                      counterText: runeCounterText(_name.text, kMaxNameLength),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'A name is required'
