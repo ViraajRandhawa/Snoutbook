@@ -31,6 +31,12 @@ import '../../shell/presentation/main_shell.dart';
 /// The dog walk ([ADR-0028]): add street dogs from their sheets, and the map
 /// orders them into a short walk from where you are, draws it as a trail of
 /// paw stamps and hands turn-by-turn directions to Apple Maps.
+/// Draws the map. The app's is MapLibre's platform view; widget tests that
+/// open the Map tab put a stand-in here (the map shows without location since
+/// M17, so a test can't avoid it by denying location).
+final dogMapBuilderProvider =
+    Provider<Widget Function(DogMapProps props)>((ref) => DogMapView.new);
+
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     this.mapBuilder,
@@ -453,7 +459,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     return Stack(
       children: [
         Positioned.fill(
-          child: widget.mapBuilder?.call(props) ?? DogMapView(props),
+          child: widget.mapBuilder?.call(props) ??
+              ref.read(dogMapBuilderProvider)(props),
         ),
         Positioned(
           top: 0,
