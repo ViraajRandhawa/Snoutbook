@@ -61,6 +61,7 @@ class PhotoUploadQueue {
     this.maxAttempts = 5,
     Duration Function(int failures)? backoff,
     this.turnLimit = const Duration(seconds: 20),
+    this.settleLimit = const Duration(minutes: 2),
   }) : _backoff = backoff ?? _defaultBackoff;
 
   final DraftPhotoStore? _store;
@@ -69,6 +70,11 @@ class PhotoUploadQueue {
   /// How long one upload may hold the line before the next photo goes anyway
   /// (a photo is ~1-2 s on berry; a stuck request must not stop the rest).
   final Duration turnLimit;
+
+  /// The longest [settle] waits for the photos still on their way before it
+  /// throws a [TimeoutException]: a slow photo upload is 45 s on the Pi, then
+  /// 45 s on Modal.
+  final Duration settleLimit;
   final Duration Function(int failures) _backoff;
 
   static const _pauses = [2, 4, 8, 16, 32];
@@ -277,7 +283,9 @@ class PhotoUploadQueue {
         }));
       }
     }
-    await Future.wait(waits);
+    // Each attempt ends with its HTTP timeouts; this is the backstop, so Add
+    // can never wait forever (H2). Add's error is the retry.
+    await Future.wait(waits).timeout(settleLimit);
     return [
       for (final bytes in photos)
         draft[bytes]?.status == PhotoUploadStatus.done

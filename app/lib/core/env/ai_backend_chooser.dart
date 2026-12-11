@@ -67,7 +67,9 @@ class AiBackendChooser {
 /// The Pi gets a 2 s connect timeout ([newPiHttpClient]) and a total timeout
 /// from [timeoutFor], set from the measured Pi latency (p95 3.4 s per scan, one
 /// more scan queued ahead at most). The fallback keeps the plain client and the
-/// warming backoffs `AiClient` already applies to Modal's cold starts.
+/// warming backoffs `AiClient` already applies to Modal's cold starts, with a
+/// total timeout of its own from [fallbackTimeoutFor], so a Modal request that
+/// never answers can't hold Add or a scan forever (H2).
 class AiFailoverClient extends http.BaseClient {
   AiFailoverClient({
     required this.primaryBase,
@@ -76,6 +78,7 @@ class AiFailoverClient extends http.BaseClient {
     http.Client? primaryClient,
     http.Client? fallbackClient,
     this._timeoutFor = AiFailoverClient.timeoutFor,
+    this._fallbackTimeoutFor = AiFailoverClient.fallbackTimeoutFor,
   })  : _primary = primaryClient ?? newPiHttpClient(piConnectTimeout),
         _fallback = fallbackClient ?? http.Client();
 
@@ -85,12 +88,14 @@ class AiFailoverClient extends http.BaseClient {
   final http.Client _primary;
   final http.Client _fallback;
   final Duration Function(http.BaseRequest request) _timeoutFor;
+  final Duration Function(http.BaseRequest request) _fallbackTimeoutFor;
 
   static const piConnectTimeout = Duration(seconds: 2);
 
   /// `warmUp()`'s health ping: short, since it only decides where to send the
-  /// scan that follows.
-  static const healthTimeout = Duration(milliseconds: 1500);
+  /// scan that follows. 3 s, not 1.5: a first request pays DNS and TLS over a
+  /// phone network, and a missed ping sends the scans to the slower Modal (M19).
+  static const healthTimeout = Duration(seconds: 3);
 
   /// One scan on the Pi: p95 3.4 s measured, and the service lets at most one
   /// more wait ahead, so 2 × p95 plus a margin.
@@ -138,6 +143,13 @@ class AiFailoverClient extends http.BaseClient {
 
   static const photoTimeout = Duration(seconds: 45);
 
+  /// Modal's limits (H2): a photo gets what it gets on the Pi; anything else 30
+  /// s, room for a cold start (~15 s; `AiClient` retries `WARMING_UP` itself).
+  static const fallbackTimeout = Duration(seconds: 30);
+
+  static Duration fallbackTimeoutFor(http.BaseRequest request) =>
+      isPhotoUpload(request) ? photoTimeout : fallbackTimeout;
+
   AiBackend? _lastChoice;
 
   /// The backend that answered the most recent request (null when it went
@@ -149,7 +161,7 @@ class AiFailoverClient extends http.BaseClient {
     final url = request.url.toString();
     if (fallbackBase.isEmpty || primaryBase.isEmpty || !url.startsWith(primaryBase)) {
       _lastChoice = null;
-      return _fallback.send(request);
+      return _fallback.send(request).timeout(_fallbackTimeoutFor(request));
     }
     // A request body is a one-shot stream; keep the bytes so the same request
     // can go to the fallback.
@@ -200,7 +212,9 @@ class AiFailoverClient extends http.BaseClient {
       }
     }
     _lastChoice = AiBackend.fallback;
-    return _fallback.send(_copy(request, Uri.parse('$fallbackBase$rest'), body));
+    return _fallback
+        .send(_copy(request, Uri.parse('$fallbackBase$rest'), body))
+        .timeout(_fallbackTimeoutFor(request));
   }
 
   static http.Request _copy(http.BaseRequest from, Uri url, List<int> body) {

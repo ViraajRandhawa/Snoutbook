@@ -277,7 +277,13 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
         keyFrame: wizard.effectiveKeyFrame,
       ));
     } on RegisterInProgress {
-      // The first tap is still adding; it ends this.
+      // An Add started from an earlier Add dog screen is still running; this
+      // screen's tap never started, so nothing would end its spinner (H2).
+      if (mounted) {
+        setState(() => _frozen = null);
+        messenger.showSnackBar(_aboveAddBar(context,
+            'Your last dog is still being added. Wait a moment, then tap Add.'));
+      }
     } on KeyPhotoInReviewException {
       Haptics.error();
       // The key photo is held for review (P0451): it is marked, and another
