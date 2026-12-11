@@ -429,13 +429,13 @@ void main() {
     expect(find.byKey(const Key('pick-points')), findsNothing);
   });
 
-  testWidgets('no picks left today: the reveal, no meet, already counted',
+  testWidgets('no picks left today: the reveal, no meet, no more points',
       (tester) async {
     repo.pickError = const QuotaUsedUp();
     await show(tester, _round());
     await pick(tester, 'Bruno');
     expect(met, isEmpty);
-    expect(find.text('ALREADY COUNTED'), findsOneWidget);
+    expect(find.text('NO MORE POINTS TODAY'), findsOneWidget);
     expect(find.text('Not Bruno?'), findsNothing, reason: 'nothing to undo');
   });
 

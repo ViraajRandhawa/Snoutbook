@@ -119,10 +119,17 @@ AuthFailureKind googleFailure(GoogleSignInExceptionCode code,
       GoogleSignInExceptionCode.canceled ||
       GoogleSignInExceptionCode.interrupted =>
         AuthFailureKind.cancelled,
-      _ when (description ?? '').toLowerCase().contains('network') =>
-        AuthFailureKind.network,
+      _ when _offline(description) => AuthFailureKind.network,
       _ => AuthFailureKind.unknown,
     };
+
+/// Android says "network error"; iOS says "The Internet connection appears
+/// to be offline." (NSURLErrorDomain -1009).
+bool _offline(String? description) {
+  final d = (description ?? '').toLowerCase();
+  return const ['network', 'offline', 'internet connection', '-1009']
+      .any(d.contains);
+}
 
 /// 32 random characters from a URL-safe alphabet.
 String randomNonce([int length = 32]) {

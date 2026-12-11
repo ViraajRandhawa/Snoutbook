@@ -77,6 +77,10 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The name sheet is up for a pick.
   bool _naming = false;
 
+  /// Counts picks and undos, so a late meet answer is only taken by the
+  /// pick that asked for it.
+  int _pickCount = 0;
+
   /// The pick was made but could not be kept: no receipt to keep it under,
   /// or the server's view of the area didn't have the dog yet.
   bool _notSaved = false;
@@ -102,8 +106,12 @@ class _PickViewState extends ConsumerState<_PickView> {
     if (_naming) return;
     if (ref.read(currentUserProvider) != null) {
       _naming = true;
-      final named = await ensureDisplayName(context, ref);
-      _naming = false;
+      final bool named;
+      try {
+        named = await ensureDisplayName(context, ref);
+      } finally {
+        _naming = false;
+      }
       if (!named) return;
     }
     if (!mounted || _busy) return;
@@ -229,14 +237,18 @@ class _PickViewState extends ConsumerState<_PickView> {
       _met = true;
     }
 
+    final pick = ++_pickCount;
     try {
       final answer = confirm(dogId);
       try {
         take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {
         answer.then((a) {
-          // Only while this pick is still the one shown.
-          if (mounted && _scanId != null) setState(() => take(a));
+          // Only while this pick is still the one shown: after "Not {name}?"
+          // and a new pick, a late answer belongs to the old one (L6).
+          if (mounted && _scanId != null && pick == _pickCount) {
+            setState(() => take(a));
+          }
         }).ignore();
       }
     } on Object {
@@ -261,6 +273,7 @@ class _PickViewState extends ConsumerState<_PickView> {
         return;
       }
       Haptics.light();
+      _pickCount++;
       _answer = null;
       _recorded = false;
       _scanId = null;

@@ -131,6 +131,10 @@ void main() {
         googleFailure(GoogleSignInExceptionCode.unknownError,
             'A network error occurred'),
         AuthFailureKind.network);
+    expect(
+        googleFailure(GoogleSignInExceptionCode.unknownError,
+            'The Internet connection appears to be offline.'),
+        AuthFailureKind.network);
   });
 
   test('a nonce is 32 URL-safe characters, new each time', () {

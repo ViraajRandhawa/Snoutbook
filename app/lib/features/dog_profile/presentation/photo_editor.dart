@@ -113,6 +113,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     _container = ProviderScope.containerOf(context, listen: false);
   }
 
+  /// The app's messenger, for a note that lands after the sheet has closed.
+  ScaffoldMessengerState? _messenger;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.maybeOf(context);
+  }
+
   String? _notice;
 
   /// Photos being added, in the order picked (sb31).
@@ -290,9 +299,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
       _sending = false;
     }
     if (held > 0) {
-      _say(held == 1
+      final note = held == 1
           ? 'One photo is waiting for a quick review before it shows.'
-          : '$held photos are waiting for a quick review before they show.');
+          : '$held photos are waiting for a quick review before they show.';
+      if (mounted) {
+        _say(note);
+      } else {
+        // The sheet was closed while the photos went up (L12).
+        _messenger?.showSnackBar(SnackBar(content: Text(note)));
+      }
     }
   }
 

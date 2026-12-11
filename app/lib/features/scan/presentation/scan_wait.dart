@@ -25,8 +25,10 @@ import '../application/area_round.dart' show kAiMatching;
 ///    means "said", the checklist never counts or fills toward an end.
 ///  * **A slow wait says why it may be slow.** The service sleeps when idle
 ///    and a cold start takes about 15 s (ADR-0024). A warm scan is back well
-///    inside [coldAfter], so a wait that reaches it reads "Waking up the
-///    matcher…", and one past [slowAfter] admits it is taking longer.
+///    inside [coldAfter], so with AI matching on ([kAiMatching]) a wait that
+///    reaches it reads "Waking up the matcher…". In round 7 (no matching)
+///    there is no cold line. Past [slowAfter] either one admits it is taking
+///    longer.
 ///
 /// With Reduce Motion on, the ring holds still and the lines swap without a
 /// fade; the words still change, so the wait never looks stuck.

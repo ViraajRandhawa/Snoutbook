@@ -432,7 +432,11 @@ void main() {
       expect(find.text('Looking for the dog…'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
-      expect(find.text('Reading their face and coat…'), findsOneWidget);
+      expect(
+          find.text(kAiMatching
+              ? 'Reading their face and coat…'
+              : 'Finding the dogs around here…'),
+          findsOneWidget);
       expect(find.text('Looking for the dog…'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
