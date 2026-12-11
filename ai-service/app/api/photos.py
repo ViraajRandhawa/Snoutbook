@@ -130,7 +130,7 @@ async def upload_photo(
         size = len(data)
         if not data or len(data) > MAX_PHOTO_BYTES:
             raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-        image = _open(data, ("JPEG",))
+        image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
         with timer("check"):
             reason = await run_in_threadpool(store.upload_check, uid, dog_id, photo_id)
         if reason in ("bad-name", "not-your-dog", "exists"):
@@ -189,7 +189,8 @@ async def check_images(
     outcome = "error"
     try:
         images: list[Any] = []
-        with timer("decode"):
+
+        def decode() -> None:
             for text in body.images:
                 if not text or len(text) > MAX_INLINE_CHARS:
                     raise InvalidImage("Not a photo we can use.")
@@ -198,6 +199,9 @@ async def check_images(
                 except (binascii.Error, ValueError) as exc:
                     raise InvalidImage("Not a photo we can use.") from exc
                 images.append(_open(raw, ("JPEG", "PNG")))
+
+        with timer("decode"):
+            await run_in_threadpool(decode)  # off the event loop (H17)
 
         def score() -> list[float]:
             with timer("model"):
@@ -246,7 +250,7 @@ async def upload_avatar(
     data = await request.body()
     if not data or len(data) > MAX_AVATAR_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-    image = _open(data, ("JPEG",))
+    image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
     reason = await run_in_threadpool(store.avatar_check, uid)
     if reason == "no-profile":
         raise NotFound("Set your name first.")
