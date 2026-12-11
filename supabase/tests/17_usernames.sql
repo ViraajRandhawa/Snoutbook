@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(104);
+select plan(120);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000001a1'), ('00000000-0000-0000-0000-0000000001b2'),
@@ -51,6 +51,10 @@ select is(username_problem('admin'), 'reserved', 'admin is reserved');
 select is(username_problem('ADMIN'), 'reserved', 'whatever the case');
 select is(username_problem('support'), 'reserved', 'support is reserved');
 select is(username_problem('snoutbook_team'), 'reserved', 'anything with snoutbook in it');
+select is(username_problem(n), 'reserved', 'reserved with digits or breaks: ' || n)
+  from unnest(array['snoutb00k', 'snout.book', 'snout_book', 'adm1n', 'admin_', 'paw_id', 'supp0rt', 'm0d']) n;
+select is(username_problem(n), null, 'not reserved: ' || n)
+  from unnest(array['admiral', 'modern_dogs', 'teamu', 'snout_lover', 'deepa_widanage']) n;
 select is(username_problem('b1tch'), 'reserved', 'a filtered word with a digit for a letter');
 select is(username_problem('dog.bitch'), 'reserved', 'a filtered word between dots');
 select is(username_problem('xfuckx'), 'reserved', 'a fragment inside a word');
@@ -186,9 +190,9 @@ select is((select count(*) from profiles where username = 'early_bird'), 1::bigi
 -- display names that pose as the app or its team (sb37's ask)
 select ok(display_name_reserved(n), 'reserved display name: ' || n) from unnest(array[
   'Snoutbook Team', 'Sn0utb00k T3am', 'S.n.o.u.t.b.o.o.k', 'snoutbook', 'Admin', 'The Team',
-  'Official Support', 'M0derator', 'PawID']) n;
+  'Official Support', 'M0derator', 'PawID', 'Team Paw.ID']) n;
 select ok(not display_name_reserved(n), 'fine display name: ' || n) from unnest(array[
-  'ਗੁਰਪ੍ਰੀਤ ਕੌਰ', 'Asha Kaur', 'Teamu', 'Admiral Snout']) n;
+  'ਗੁਰਪ੍ਰੀਤ ਕੌਰ', 'Asha Kaur', 'Teamu', 'Admiral Snout', 'Deepa Widanage', 'Shilpa Widya']) n;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000001f6","role":"authenticated"}';
 select throws_ok($$update profiles set display_name = 'Snoutbook  Team' where id = auth.uid()$$,

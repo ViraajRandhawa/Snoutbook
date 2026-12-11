@@ -3,6 +3,8 @@
 // sign-in, the username step in the name sheet, and the "not picked yet"
 // state on You. Display names in Gurmukhi and Devanagari sit next to ASCII
 // usernames throughout.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,8 +47,18 @@ Finder get _field => find.byKey(const Key('username-field'));
 
 class _Names extends Fake implements DisplayNames {
   final saved = <String>[];
+
+  /// Saves that fail (offline) before one goes through.
+  int fails = 0;
+
   @override
-  Future<void> save(String uid, String name) async => saved.add(name);
+  Future<void> save(String uid, String name) async {
+    if (fails > 0) {
+      fails--;
+      throw TimeoutException('offline');
+    }
+    saved.add(name);
+  }
 }
 
 void main() {
@@ -173,6 +185,12 @@ void main() {
       await _settleCheck(tester);
       expect(find.text('Couldn’t check. Check your connection.'), findsOneWidget);
       expect(ready, isNull);
+      // Back online: the same text is checked again on the next touch.
+      repo.offline = false;
+      tester.widget<TextField>(_field).controller!.selection =
+          const TextSelection.collapsed(offset: 2);
+      await _settleCheck(tester);
+      expect(ready, 'asha');
     });
 
     testWidgets('slow: shows Checking…, and a late answer for an old name is '
@@ -340,6 +358,10 @@ void main() {
       await gate(tester, FakeUsernameRepository(),
           user: const AppUser(uid: 'me', displayName: ''));
       expect(find.text(kUsernameSheetTitle), findsNothing);
+      // An Apple or Google name the server refused: the profile has none, and
+      // the name sheet (open at the same time) asks for both. One sheet only.
+      await gate(tester, FakeUsernameRepository()..named = false);
+      expect(find.text(kUsernameSheetTitle), findsNothing);
     });
 
     testWidgets('offline: asks on a later launch instead', (tester) async {
@@ -395,13 +417,58 @@ void main() {
       expect(names.saved, ['Asha K']);
     });
 
+    testWidgets('a name save that fails after the username is claimed: the '
+        'retry saves the name and never claims again', (tester) async {
+      final repo = FakeUsernameRepository();
+      final names = await open(tester, repo)
+        ..fails = 1;
+      await tester.enterText(nameField, 'Asha Kaur');
+      await _settleCheck(tester);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(names.saved, isEmpty);
+      expect(_field, findsNothing); // the username is set; no field to follow the name
+      await tester.enterText(nameField, 'Asha K');
+      await tester.pump();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(repo.names['me'], 'asha_kaur');
+      expect(names.saved, ['Asha K']);
+    });
+
+    testWidgets('no username, or no connection for it: the name saves alone',
+        (tester) async {
+      var repo = FakeUsernameRepository();
+      var names = await open(tester, repo);
+      await tester.enterText(nameField, 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ'); // no suggestion
+      await tester.pump();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.claimed, isEmpty);
+      expect(names.saved, ['ਗੁਰਪ੍ਰੀਤ ਕੌਰ']);
+
+      await tester.pumpWidget(const SizedBox());
+      repo = FakeUsernameRepository();
+      names = await open(tester, repo);
+      repo.offline = true;
+      await tester.enterText(nameField, 'Asha Kaur');
+      await _settleCheck(tester);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.claimed, isEmpty);
+      expect(names.saved, ['Asha Kaur']);
+    });
+
     testWidgets('a Gurmukhi name with an ASCII username', (tester) async {
       final repo = FakeUsernameRepository();
       final names = await open(tester, repo);
       await tester.enterText(nameField, 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
       await tester.pump();
       expect(tester.widget<TextField>(_field).controller!.text, '');
-      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      // Save never waits on the username.
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
       await tester.enterText(_field, 'gurpreet');
       await _settleCheck(tester);
       await tester.tap(save);

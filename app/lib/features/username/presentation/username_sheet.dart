@@ -225,6 +225,8 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(usernameAskedKey(user.uid)) == true) return;
       final mine = await repo.mine(user.uid);
+      // No name on the profile: the name sheet is open and asks for both.
+      if (!mine.named) return;
       await prefs.setBool(usernameAskedKey(user.uid), true);
       if (mine.username != null || !mounted) return;
     } on Object catch (e) {

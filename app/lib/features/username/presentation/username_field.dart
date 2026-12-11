@@ -75,7 +75,9 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
 
   void _changed() {
     final v = widget.controller.text.trim();
-    if (v == _checked && (_checking || _status != null || _offline)) return;
+    // The same text again (a tap moves the cursor): no new check, unless the
+    // last one couldn't reach the server.
+    if (v == _checked && (_checking || _status != null)) return;
     _wait?.cancel();
     _checked = v;
     final ask = ++_asked;

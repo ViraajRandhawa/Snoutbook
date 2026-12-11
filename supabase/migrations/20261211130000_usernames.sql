@@ -57,7 +57,15 @@ begin
   if v = '' or octet_length(v) <> char_length(v) then return 'invalid'; end if;  -- ASCII only
   v := lower(v);
   if v !~ '^[a-z][a-z0-9_.]{2,19}$' or v ~ '\.\.' or v ~ '\.$' then return 'invalid'; end if;
-  if v = any(reserved) or v ~ '(snoutbook|pawid)' then return 'reserved'; end if;
+  -- Also with digits read as letters and every break and other digit dropped, so
+  -- snoutb00k, snout.book, adm1n and admin_ are caught too (sb15's review).
+  t := regexp_replace(translate(v, '013457', 'oieast'), '[^a-z]', '', 'g');
+  -- snoutbook anywhere; pawid only at the start or as a part of its own, since it
+  -- runs across real names (deepa_widanage).
+  if v = any(reserved) or t = any(reserved) or v ~ 'snoutbook' or t ~ 'snoutbook' or t ~ '^pawid'
+     or exists (select 1 from regexp_split_to_table(v, '[._]+') w
+                 where regexp_replace(translate(w, '013457', 'oieast'), '[^a-z]', '', 'g') = 'pawid')
+  then return 'reserved'; end if;
   -- Two readings, as the comment filter: digits as letters ("b1tch"), and digits as breaks.
   leet := translate(v, '013457', 'oieast');
   plain := regexp_replace(v, '[^a-z]+', '.', 'g');
@@ -242,11 +250,16 @@ end $$;
 -- speak for Snoutbook. The name is normalised before matching: lower case, common digit
 -- and symbol swaps, everything but a-z dropped. So 'S.n.o.u.t.b.o.o.k' and 'Sn0utbook T3am'
 -- match, and Hindi or Punjabi names (no a-z) never do. Asked by sb37 (security review).
+-- pawid only as a word or at the start: run together it hides in real names
+-- ("Deepa Widanage").
 create or replace function public.display_name_reserved(p text) returns boolean
 language sql immutable set search_path = public as $$
-  with n as (select regexp_replace(translate(lower(coalesce(p, '')), '013457@$', 'oieastas'),
-                                   '[^a-z]', '', 'g') as v)
-  select v ~ '(snoutbook|snoutbk|pawid)'
+  with n as (
+    select regexp_replace(translate(lower(coalesce(p, '')), '013457@$', 'oieastas'),
+                          '[^a-z]', '', 'g') as v,
+           array(select regexp_replace(translate(w, '013457@$', 'oieastas'), '[^a-z]', '', 'g')
+                   from regexp_split_to_table(lower(coalesce(p, '')), '\s+') w) as words)
+  select v ~ 'snoutbook' or v ~ '^(the)?pawid' or 'pawid' = any(words)
       or v ~ ('^(the)?(official)?(admin|admins|administrator|administrators|support|helpdesk|'
               'moderator|moderators|mod|mods|staff|team|official|system|sysadmin|root|'
               'founder|ceo)(team|staff|support|official)?$')

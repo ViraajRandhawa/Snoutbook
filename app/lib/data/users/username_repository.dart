@@ -34,10 +34,14 @@ enum UsernameStatus {
 
 /// The signed-in person's own username, null until they pick one.
 class MyUsername {
-  const MyUsername(this.username, this.setAt);
+  const MyUsername(this.username, this.setAt, {this.named = true});
 
   final String? username;
   final DateTime? setAt;
+
+  /// The profile has a display name. False when the server stored none (say,
+  /// an Apple or Google name it refused): the name sheet asks for both first.
+  final bool named;
 
   /// One change a week (the first pick is free); null when they may change now.
   DateTime? get nextChange {

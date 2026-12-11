@@ -24,10 +24,11 @@ class SupabaseUsernameRepository implements UsernameRepository {
   Future<MyUsername> mine(String uid) async {
     final row = await _db
         .from('profiles')
-        .select('username, username_set_at')
+        .select('username, username_set_at, display_name')
         .eq('id', uid)
         .maybeSingle();
-    return MyUsername(row?['username'] as String?, time(row?['username_set_at']));
+    return MyUsername(row?['username'] as String?, time(row?['username_set_at']),
+        named: row?['display_name'] != null);
   }
 
   @override

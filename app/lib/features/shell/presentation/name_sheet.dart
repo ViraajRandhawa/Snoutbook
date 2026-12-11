@@ -107,7 +107,6 @@ class _NameSheetState extends ConsumerState<NameSheet> {
   late final _username = TextEditingController(text: suggestUsername(widget.prefill));
   final _usernameKey = GlobalKey<UsernameFieldState>();
   bool _usernameEdited = false;
-  String? _usernameReady;
 
   @override
   void initState() {
@@ -133,7 +132,9 @@ class _NameSheetState extends ConsumerState<NameSheet> {
     super.dispose();
   }
 
-  bool get _canSave => _name != null && !_saving && (!_withUsername || _usernameReady != null);
+  // The username never holds up the name: left empty, or unchecked offline,
+  // the name saves alone and the gate or You asks for a username later.
+  bool get _canSave => _name != null && !_saving;
 
   String? get _name => realName(_field.text);
 
@@ -145,21 +146,29 @@ class _NameSheetState extends ConsumerState<NameSheet> {
       _error = null;
     });
     try {
-      if (_withUsername) {
-        final s = await claimUsername(ref, widget.uid, _usernameReady!);
-        if (s != UsernameStatus.ok) {
+      final wanted = _username.text.trim().toLowerCase();
+      if (_withUsername && wanted.isNotEmpty) {
+        UsernameStatus s;
+        try {
+          s = await claimUsername(ref, widget.uid, wanted);
+        } on Object catch (e) {
+          debugPrint('name sheet: username not claimed: $e');
+          s = UsernameStatus.unknown;
+        }
+        if (s == UsernameStatus.taken ||
+            s == UsernameStatus.reserved ||
+            s == UsernameStatus.invalid) {
           Haptics.warning();
           if (!mounted) return;
-          final onField = s == UsernameStatus.taken ||
-              s == UsernameStatus.reserved ||
-              s == UsernameStatus.invalid;
-          setState(() {
-            _saving = false;
-            if (!onField) _error = usernameStatusText(s);
-          });
-          if (onField) _usernameKey.currentState?.showStatus(s); // e.g. taken meanwhile
+          setState(() => _saving = false);
+          _usernameKey.currentState?.showStatus(s); // e.g. taken meanwhile
           return;
         }
+        // Theirs now. If the name save below fails, the next Save mustn't claim
+        // again: an edited name would move the username and get "too soon".
+        // Anything else (offline, too many tries): the name saves now, and the
+        // gate or You asks for the username later.
+        if (s == UsernameStatus.ok && mounted) setState(() => _withUsername = false);
       }
       await ref.read(displayNamesProvider).save(widget.uid, name);
       Haptics.success();
@@ -230,7 +239,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 controller: _username,
                 enabled: !_saving,
                 onEdited: () => _usernameEdited = true,
-                onReady: (v) => setState(() => _usernameReady = v),
+                onReady: (_) {},
                 onSubmitted: _save,
               ),
             ],

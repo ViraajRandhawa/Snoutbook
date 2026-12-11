@@ -22,6 +22,9 @@ class FakeUsernameRepository implements UsernameRepository {
   final bool supported;
 
   bool offline = false;
+
+  /// The profile has a display name (false: the server stored none).
+  bool named = true;
   Duration delay = Duration.zero;
 
   /// What [claim] answers instead of saving, when set.
@@ -42,7 +45,7 @@ class FakeUsernameRepository implements UsernameRepository {
   @override
   Future<MyUsername> mine(String uid) async {
     await _wait();
-    return MyUsername(names[uid], names[uid] == null ? null : setAt);
+    return MyUsername(names[uid], names[uid] == null ? null : setAt, named: named);
   }
 
   @override
