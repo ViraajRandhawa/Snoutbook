@@ -327,18 +327,21 @@ class LearnedPhotosSection extends ConsumerWidget {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
+    // Taken now: the page may close while the delete runs.
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       await ref.read(confirmationRepositoryProvider).remove(item.id);
-      // Realtime sends no DELETE through the dog-filtered channel: read the
-      // list again, or the removed photo stays on the page.
-      ref.invalidate(learnedPhotosProvider(item.dogId));
     } on Object {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Couldn’t remove that.')),
         );
       }
+      return;
     }
+    // Realtime sends no DELETE through the dog-filtered channel: read the
+    // list again, or the removed photo stays on the page.
+    container.invalidate(learnedPhotosProvider(dog.id));
   }
 }

@@ -12,6 +12,7 @@ import '../../core/images/image_pipeline.dart';
 import '../../core/location/geohash.dart' show kGeohashPrecision;
 import '../../core/location/place_trust.dart';
 import '../../core/images/key_frame.dart';
+import '../../core/state/keep_for.dart';
 import '../ai_client/ai_client.dart';
 import '../map/map_pin.dart';
 import '../map/map_pin_repository.dart' show mapThumbFromHero;
@@ -844,9 +845,12 @@ final dogsProvider = StreamProvider<List<Dog>>(
 );
 
 /// One dog's photo docs (S-08 gallery).
-/// autoDispose: the channel closes when the dog's page does (M20).
+/// autoDispose: the channel closes a minute after the dog's page does (M20).
 final dogPhotosProvider = StreamProvider.autoDispose.family<List<DogPhotoDoc>, String>(
-  (ref, dogId) => ref.watch(dogRepositoryProvider).watchPhotos(dogId),
+  (ref, dogId) {
+    keepFor(ref, kPageKeep);
+    return ref.watch(dogRepositoryProvider).watchPhotos(dogId);
+  },
 );
 
 /// A photo that stays over the inline cap even at the smallest size we try.

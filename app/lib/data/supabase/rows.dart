@@ -22,9 +22,11 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// change to [table] matching [filter]. Realtime only says "something
 /// changed"; the re-read goes through RLS like any other select.
 ///
-/// It also re-reads when the channel joins again after a drop (the app was in
-/// the background, the network changed): changes made meanwhile were never
-/// sent, and the list would stay stale until the next one (M21). Realtime
+/// It also re-reads each time the channel joins: on the first join, for
+/// changes made between the first read and the join; after a drop (the app
+/// was in the background, the network changed), for changes made meanwhile,
+/// which were never sent (M21). The first read doesn't wait for the join, so
+/// a page shows at once even when Realtime can't connect. Realtime
 /// sends no DELETE through a filtered channel, so a screen that deletes
 /// re-reads itself.
 Stream<T> watchRead<T>(
@@ -37,16 +39,19 @@ Stream<T> watchRead<T>(
   final name = 'w:$table:${filter?.column ?? ''}:${filter?.value ?? ''}:${DateTime.now().microsecondsSinceEpoch}';
   return Stream<T>.multi((out) {
     var closed = false;
+    // Reads can overlap (a join and a change event at once) and answer out
+    // of order: only the newest one started may land.
+    var started = 0;
     Future<void> emit() async {
+      final mine = ++started;
       try {
         final v = await read();
-        if (!closed) out.add(v);
+        if (!closed && mine == started) out.add(v);
       } catch (e, s) {
-        if (!closed) out.addError(e, s);
+        if (!closed && mine == started) out.addError(e, s);
       }
     }
 
-    var joined = false;
     channel = db
         .channel(name)
         .onPostgresChanges(
@@ -57,9 +62,7 @@ Stream<T> watchRead<T>(
           callback: (_) => emit(),
         )
         .subscribe((status, _) {
-      if (status != sb.RealtimeSubscribeStatus.subscribed) return;
-      if (joined) unawaited(emit());
-      joined = true;
+      if (status == sb.RealtimeSubscribeStatus.subscribed) unawaited(emit());
     });
     unawaited(emit());
     out.onCancel = () async {
