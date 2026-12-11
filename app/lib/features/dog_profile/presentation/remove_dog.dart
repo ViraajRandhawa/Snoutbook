@@ -62,11 +62,11 @@ class OwnerDogMenu extends ConsumerWidget {
           case _OwnerAction.edit:
             await showEditDogSheet(context, ref, dog);
           case _OwnerAction.restore:
-            await restoreArchivedDog(context, ref, dog);
+            await restoreArchivedDog(context, dog);
           case _OwnerAction.archive:
-            gone = await confirmAndArchiveDog(context, ref, dog);
+            gone = await confirmAndArchiveDog(context, dog);
           case _OwnerAction.delete:
-            gone = await confirmAndDeleteDog(context, ref, dog);
+            gone = await confirmAndDeleteDog(context, dog);
         }
         if (gone && leaveOnRemove && context.mounted) {
           final nav = Navigator.of(context);
@@ -105,7 +105,7 @@ class OwnerDogMenu extends ConsumerWidget {
 /// Asks first, then archives. Returns true when the dog was archived. The
 /// snackbar offers Undo, which restores at once.
 Future<bool> confirmAndArchiveDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
+    BuildContext context, Dog dog) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => ArchiveDogDialog(dog: dog),
@@ -134,7 +134,10 @@ Future<bool> confirmAndArchiveDog(
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () =>
-          repo.restoreDog(dog.id).then((_) => pins.remember(dog.id), onError: (_) {
+          repo.restoreDog(dog.id).then((_) {
+        pins.remember(dog.id);
+        app.invalidate(dogByIdProvider(dog.id));
+      }, onError: (_) {
         messenger.showSnackBar(SnackBar(
           content: Text('Couldn’t undo. Restore ${dog.name} from My Dogs.'),
         ));
@@ -147,7 +150,7 @@ Future<bool> confirmAndArchiveDog(
 /// Brings an archived dog back. Its map pin isn't recreated (where it was seen
 /// lived only in the pin), and the snackbar says so.
 Future<bool> restoreArchivedDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
+    BuildContext context, Dog dog) async {
   final app = ProviderScope.containerOf(context, listen: false);
   final repo = app.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -170,7 +173,7 @@ Future<bool> restoreArchivedDog(
 /// Asks the owner to type the dog's name, then deletes it for good. Returns
 /// true when the dog was deleted. There is no Undo.
 Future<bool> confirmAndDeleteDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
+    BuildContext context, Dog dog) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => DeleteDogDialog(dog: dog),
