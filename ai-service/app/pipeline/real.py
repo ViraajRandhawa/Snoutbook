@@ -1079,6 +1079,12 @@ class RealPipeline:
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
         # Missing vectors still return removed=True — the index converges on rebuild.
         with self._lock:
+            held = self._vectors.get(photo_id)
+            filed = self._index.dog_of(photo_id)
+            if filed not in (None, dog_id) or (held is not None and held[0] != dog_id):
+                # The route checked the caller owns dog_id, not this photo: a
+                # photo of another dog stays in search (H15).
+                return DeleteResponse(removed=False)
             self._vectors.pop(photo_id, None)
             self._index.remove(photo_id)
         return DeleteResponse(removed=True)
