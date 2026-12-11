@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(89);
+select plan(104);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000001a1'), ('00000000-0000-0000-0000-0000000001b2'),
@@ -182,6 +182,22 @@ select ok(claim_legacy_account('fbOld', '00000000-0000-0000-0000-0000000001f6') 
 select is((select username || '|' || display_name from profiles where id = '00000000-0000-0000-0000-0000000001f6'),
   'early_bird|Old Asha', 'the claimed profile keeps the legacy name and the new username');
 select is((select count(*) from profiles where username = 'early_bird'), 1::bigint, 'one row holds it');
+
+-- display names that pose as the app or its team (sb37's ask)
+select ok(display_name_reserved(n), 'reserved display name: ' || n) from unnest(array[
+  'Snoutbook Team', 'Sn0utb00k T3am', 'S.n.o.u.t.b.o.o.k', 'snoutbook', 'Admin', 'The Team',
+  'Official Support', 'M0derator', 'PawID']) n;
+select ok(not display_name_reserved(n), 'fine display name: ' || n) from unnest(array[
+  'ਗੁਰਪ੍ਰੀਤ ਕੌਰ', 'Asha Kaur', 'Teamu', 'Admiral Snout']) n;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000001f6","role":"authenticated"}';
+select throws_ok($$update profiles set display_name = 'Snoutbook  Team' where id = auth.uid()$$,
+  '23514', 'name is reserved', 'a rename to a reserved name is refused');
+reset role; set local request.jwt.claims = '';
+insert into auth.users (id, is_anonymous) values ('00000000-0000-0000-0000-0000000001f7', false);
+insert into profiles (id, display_name) values ('00000000-0000-0000-0000-0000000001f7', 'Snoutbook Support');
+select is((select display_name from profiles where id = '00000000-0000-0000-0000-0000000001f7'), null,
+  'a reserved name at sign-in is stored as null, never an error');
 
 select * from finish();
 rollback;

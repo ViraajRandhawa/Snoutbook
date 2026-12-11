@@ -237,3 +237,42 @@ begin
   return v_n;
 end $$;
 
+-- Display names that pose as the app or its team ("Snoutbook Team", "Admin", "Sn0utb00k
+-- Supp0rt"): comments are signed with the display name (comment_author), so these could
+-- speak for Snoutbook. The name is normalised before matching: lower case, common digit
+-- and symbol swaps, everything but a-z dropped. So 'S.n.o.u.t.b.o.o.k' and 'Sn0utbook T3am'
+-- match, and Hindi or Punjabi names (no a-z) never do. Asked by sb37 (security review).
+create or replace function public.display_name_reserved(p text) returns boolean
+language sql immutable set search_path = public as $$
+  with n as (select regexp_replace(translate(lower(coalesce(p, '')), '013457@$', 'oieastas'),
+                                   '[^a-z]', '', 'g') as v)
+  select v ~ '(snoutbook|snoutbk|pawid)'
+      or v ~ ('^(the)?(official)?(admin|admins|administrator|administrators|support|helpdesk|'
+              'moderator|moderators|mod|mods|staff|team|official|system|sysadmin|root|'
+              'founder|ceo)(team|staff|support|official)?$')
+  from n
+$$;
+
+-- sb37's trigger (20261211100200_profile_name.sql) plus the check. A new name that is
+-- reserved: refused on UPDATE (the app says to pick another), stored as null on INSERT
+-- (sign-in must never fail; the app then asks for a name). A name already stored is left
+-- alone when it doesn't change.
+create or replace function public.tg_profile_name() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.display_name := clean_name(new.display_name);
+  if tg_op = 'UPDATE' and new.display_name is null and old.display_name is not null then
+    raise exception 'name is empty' using errcode = '23514';
+  end if;
+  if new.display_name is not null and display_name_reserved(new.display_name)
+     and (tg_op = 'INSERT' or new.display_name is distinct from old.display_name) then
+    if tg_op = 'INSERT' then
+      new.display_name := null;
+    else
+      raise exception 'name is reserved' using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.tg_profile_name() from public, anon, authenticated;
+
