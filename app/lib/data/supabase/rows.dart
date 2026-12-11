@@ -34,8 +34,10 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// re-reads when the deleted key is one [shownKeys] says is on screen, or
 /// while a read is still on its way (A2). Realtime applies no RLS to those
 /// DELETEs: every subscriber hears every deleted key, so only tables whose
-/// keys are not private pass one (not `blocks`, whose key says who blocked
-/// whom). Deletes arriving together (an account's rows) re-read once.
+/// keys are not private pass one: not `blocks` (its key says who blocked
+/// whom) and not `scores` (its key is the account's id, so every deleted
+/// account would be announced). Deletes arriving together (an account's
+/// rows) re-read once.
 Stream<T> watchRead<T>(
   sb.SupabaseClient db,
   String table,
@@ -52,6 +54,9 @@ Stream<T> watchRead<T>(
     // of order: only the newest one started may land.
     var started = 0;
     var landed = 0;
+    // The read the last delete started: one on its way for that reason
+    // doesn't make the next, unrelated DELETE a hit.
+    var deleteRead = 0;
     Set<Object?>? shown;
     Timer? later;
     Future<void> emit() async {
@@ -84,11 +89,14 @@ Stream<T> watchRead<T>(
         callback: (p) {
           if (closed) return;
           // A read on its way may hold the row: the DELETE can't be ruled out.
-          final reading = landed < started;
+          final reading = landed < started && started != deleteRead;
           if (!reading && !deleteHits(p.oldRecord, deleteKey, shown)) return;
           // One re-read per burst; it comes after every delete in the burst.
           if (later?.isActive ?? false) return;
-          later = Timer(const Duration(milliseconds: 300), () => unawaited(emit()));
+          later = Timer(const Duration(milliseconds: 300), () {
+            deleteRead = started + 1;
+            unawaited(emit());
+          });
         },
       );
     }

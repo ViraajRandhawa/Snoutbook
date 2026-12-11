@@ -31,8 +31,6 @@ class SupabaseBoardRepository implements BoardRepository {
         },
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'uid', value: uid),
-        deleteKey: 'uid',
-        shownKeys: (_) => [uid],
       );
 
   @override
