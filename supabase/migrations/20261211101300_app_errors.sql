@@ -19,7 +19,7 @@ create table public.app_errors (
   origin      text not null,
   app_version text not null,
   platform    text not null,
-  count       int not null default 1,
+  hits        int not null default 1,
   first_at    timestamptz not null default now(),
   last_at     timestamptz not null default now()
 );
@@ -37,7 +37,9 @@ language sql immutable set search_path = public as $$
         regexp_replace(coalesce(t, ''),
           '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>', 'g'),
         'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*', '<jwt>', 'g'),
-      '[A-Za-z0-9+/_=-]{32,}', '<redacted>', 'g'),
+      -- 32+ token characters with a digit among the first letters: keys and hashes, not
+      -- long Dart names such as supabase_account_deletion_repository.
+      '(?=[A-Za-z_-]*[0-9])[A-Za-z0-9+/_=-]{32,}', '<redacted>', 'g'),
     n)
 $$;
 revoke all on function public._scrub(text, int) from public, anon, authenticated;
@@ -57,9 +59,9 @@ begin
   if me is null then raise exception 'sign in first' using errcode = '42501'; end if;
   -- The kind and the top frames, so the same crash on another line count or path groups.
   v_fp := md5(v_kind || '|' || array_to_string((string_to_array(v_stack, e'\n'))[1:4], '|'));
-  update app_errors set count = count + 1, last_at = now()
+  update app_errors set hits = hits + 1, last_at = now()
    where uid = me and fingerprint = v_fp and last_at > now() - interval '1 hour'
-     and count < 1000000;
+     and hits < 1000000;
   if found then return true; end if;
   if (select count(*) from app_errors where uid = me and first_at > now() - interval '1 hour') >= 30
      or (select count(*) from app_errors where uid = me and first_at > now() - interval '1 day') >= 100
