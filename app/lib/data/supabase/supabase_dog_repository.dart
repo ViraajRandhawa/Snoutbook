@@ -122,16 +122,40 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         return rows.map(dog).toList();
       });
 
+  /// How long the app waits for `register_dog` before Add says so and is
+  /// free again (H2). A retry first asks whether the dog is there.
+  static const registerTimeout = Duration(seconds: 30);
+
+  /// The id a photo Register sends itself was given, and whether it reached
+  /// the server, per photo (the wizard keeps the same bytes): a retried Add
+  /// sends a photo under the id it had, and not again once it is there (M2).
+  final _inline = Expando<({String dogId, String id, bool sent})>();
+
   @override
   Future<String> registerDog(DogDraft draft,
-      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+          {required String registeredBy, PhotoSaved? onPhotoSaved}) =>
+      _register(draft, registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+
+  /// [resent]: this is the one retry after "photo … was not uploaded".
+  Future<String> _register(DogDraft draft,
+      {required String registeredBy,
+      PhotoSaved? onPhotoSaved,
+      bool resent = false}) async {
     // A draft with no id yet is a new dog: a Firestore-style auto id.
     final dogId = draft.dogId ?? newDraftPhotoId('');
     final total = draft.bodyPhotos.length;
-    final ids = [for (var i = 0; i < total; i++) draft.uploadedIdOf(i) ?? newDraftPhotoId(dogId)];
+    ({String dogId, String id, bool sent})? inline(int i) {
+      final had = _inline[draft.bodyPhotos[i]];
+      return had?.dogId == dogId ? had : null;
+    }
+
+    final ids = [
+      for (var i = 0; i < total; i++)
+        draft.uploadedIdOf(i) ?? inline(i)?.id ?? newDraftPhotoId(dogId),
+    ];
     final fresh = [
       for (var i = 0; i < total; i++)
-        if (draft.uploadedIdOf(i) == null) i,
+        if (draft.uploadedIdOf(i) == null && inline(i)?.sent != true) i,
     ];
     final prepared = await compute(_prepare, (
       photos: [for (final i in fresh) draft.bodyPhotos[i]],
@@ -141,7 +165,11 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     var saved = total - fresh.length;
     if (total > 0) onPhotoSaved?.call(saved, total);
     for (var j = 0; j < fresh.length; j++) {
-      await _upload(dogId, ids[fresh[j]], prepared.jpegs[j]);
+      final photo = draft.bodyPhotos[fresh[j]];
+      final id = ids[fresh[j]];
+      _inline[photo] = (dogId: dogId, id: id, sent: false);
+      await _upload(dogId, id, prepared.jpegs[j]);
+      _inline[photo] = (dogId: dogId, id: id, sent: true);
       onPhotoSaved?.call(++saved, total);
     }
     final hero = prepared.hero;
@@ -171,17 +199,32 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         'p_pin': (draft.pinCell != null && kind != null)
             ? {'cell': draft.pinCell, 'thumb': pinThumb}
             : null,
-      }));
+      }).timeout(registerTimeout));
     } on sb.PostgrestException catch (e) {
-      // An early upload swept away under us (ADR-0045): send them all again.
-      if (e.code != '23503' || draft.uploadedPhotoIds.isEmpty) rethrow;
-      return registerDog(
+      // Only a photo the server doesn't have, and only once; anything else
+      // (no such dog, a second miss) is Add's error and Add is the retry.
+      if (e.code != '23503' || !e.message.contains('was not uploaded') || resent) {
+        rethrow;
+      }
+      // Any photo may be the one it lacks (an early upload swept away under
+      // us, ADR-0045, or one sent now or before): every photo goes again,
+      // each under the id it had, which replaces it.
+      for (var i = 0; i < total; i++) {
+        if (draft.uploadedIdOf(i) == null) {
+          _inline[draft.bodyPhotos[i]] = (dogId: dogId, id: ids[i], sent: false);
+        }
+      }
+      // The bar doesn't go back to the start while they go again (L1).
+      return _register(
           draft.withUploaded(const [], strays: [
             ...draft.strayDraftIds,
             ...draft.uploadedPhotoIds.whereType<String>(),
           ]),
           registeredBy: registeredBy,
-          onPhotoSaved: onPhotoSaved);
+          resent: true,
+          onPhotoSaved: onPhotoSaved == null
+              ? null
+              : (n, of) => onPhotoSaved(max(n, saved), of));
     }
     if (draft.strayDraftIds.isNotEmpty) {
       unawaited(_photos
