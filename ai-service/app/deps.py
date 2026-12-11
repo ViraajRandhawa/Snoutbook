@@ -9,8 +9,10 @@ already initialized at startup.
 
 from __future__ import annotations
 
+import re
+import threading
 import time
-from collections import defaultdict
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -31,40 +33,78 @@ def get_pipeline(request: Request) -> Pipeline:
 
 
 class RateLimiter:
-    """In-process fixed-window per-uid counter (a stub — Cloud Run/Memorystore is
-    the real story, out of F-007 scope). Per-app instance, so tests reset it."""
+    """Per-uid token buckets, in process (one per berry or Modal container).
 
-    def __init__(self, limit: int, window_seconds: int = 60) -> None:
-        self._limit = limit
-        self._window = window_seconds
-        self._hits: dict[str, list[float]] = defaultdict(list)
+    Every authenticated call takes a token from the uid's light bucket
+    (``limit`` per ``window_seconds``, and as many at once); a call that does
+    photo or scan work (``is_heavy``) also takes one from its heavy bucket:
+    ``heavy_burst`` at once, then ``heavy_per_minute``. One account can then
+    neither keep berry's models busy (security review H7) nor run out of
+    requests halfway through adding a dog with all its photos (Duet M10).
+    A lock guards the buckets: sync routes run in a thread pool (Duet L33).
+    """
 
-    def check(self, uid: str) -> None:
-        if self._limit <= 0:
+    def __init__(
+        self,
+        limit: int,
+        window_seconds: int = 60,
+        *,
+        heavy_burst: int = 30,
+        heavy_per_minute: int = 15,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._light = (float(limit), limit / window_seconds)
+        self._heavy = (float(heavy_burst), heavy_per_minute / 60)
+        self._clock = clock
+        self._lock = threading.Lock()
+        # uid -> [light tokens, heavy tokens, when last topped up]
+        self._buckets: dict[str, list[float]] = {}
+
+    def check(self, uid: str, *, heavy: bool = False) -> None:
+        if self._light[0] <= 0:
             return
-        now = time.monotonic()
-        recent = [t for t in self._hits[uid] if now - t < self._window]
-        if len(recent) >= self._limit:
-            raise RateLimited("You're scanning very fast — give it a moment.")
-        recent.append(now)
-        self._hits[uid] = recent
-        self._evict_idle(now)
+        with self._lock:
+            now = self._clock()
+            bucket = self._buckets.get(uid)
+            if bucket is None:
+                bucket = self._buckets[uid] = [self._light[0], self._heavy[0], now]
+            elapsed = now - bucket[2]
+            bucket[0] = min(self._light[0], bucket[0] + elapsed * self._light[1])
+            bucket[1] = min(self._heavy[0], bucket[1] + elapsed * self._heavy[1])
+            bucket[2] = now
+            if bucket[0] < 1 or (heavy and self._heavy[0] > 0 and bucket[1] < 1):
+                raise RateLimited("You're scanning very fast — give it a moment.")
+            bucket[0] -= 1
+            if heavy:
+                bucket[1] -= 1
+            self._evict_idle(now)
 
     def _evict_idle(self, now: float) -> None:
-        """Drop uids with no hits inside the window (BUG-019).
+        """Drop uids whose buckets have filled up again (BUG-019).
 
-        ``_hits`` is a ``defaultdict``, so every uid that ever made a request
-        kept an entry forever — an unbounded dict on a long-lived container,
-        and one an attacker can grow at will by minting anonymous accounts.
-        Sweeping on write keeps it proportional to *active* callers rather than
-        to every caller there has ever been.
+        A full bucket is the same as no bucket, and without this every uid
+        that ever called kept an entry: an unbounded dict an attacker grows
+        by minting anonymous accounts. Called with the lock held.
         """
-        if len(self._hits) < _EVICT_ABOVE:
+        if len(self._buckets) < _EVICT_ABOVE:
             return
-        for uid in [
-            u for u, hits in self._hits.items() if not hits or now - hits[-1] >= self._window
-        ]:
-            del self._hits[uid]
+        full = max(
+            self._light[0] / self._light[1] if self._light[1] else 0.0,
+            self._heavy[0] / self._heavy[1] if self._heavy[1] else 0.0,
+        )
+        for uid in [u for u, b in self._buckets.items() if now - b[2] >= full]:
+            del self._buckets[uid]
+
+
+# Calls that run a model or move a photo (the load guard's routes).
+_HEAVY = re.compile(
+    r"POST /v1/(analyze|breed|images/check|dogs/[^/]+/photos/[^/]+/index)"
+    r"|PUT /v1/(me/avatar|dogs/[^/]+/photos/[^/]+)"
+)
+
+
+def is_heavy(request: Request) -> bool:
+    return _HEAVY.fullmatch(f"{request.method} {request.url.path}") is not None
 
 
 def _verify_token(request: Request, settings: Settings) -> str:
@@ -95,7 +135,7 @@ def authorized_uid(request: Request, settings: Annotated[Settings, Depends(get_s
     uid = _verify_token(request, settings)
     limiter: RateLimiter | None = getattr(request.app.state, "rate_limiter", None)
     if limiter is not None:
-        limiter.check(uid)
+        limiter.check(uid, heavy=is_heavy(request))
     return uid
 
 

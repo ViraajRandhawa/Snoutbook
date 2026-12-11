@@ -52,4 +52,4 @@ async def breed(
             raise InvalidImage("One of the photos is too large. Please retake and try again.")
         payloads.append(data)
 
-    return await guard.run(pipeline.breed_from_photos, payloads)
+    return await guard.run(pipeline.breed_from_photos, payloads, uid=_uid)

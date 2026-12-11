@@ -150,7 +150,7 @@ async def upload_photo(
                 return nsfw.scores([image])[0]
 
         with timer("guard"):
-            p = await guard.run(score)
+            p = await guard.run(score, uid=uid)
         v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
         with timer("store"):
             await run_in_threadpool(
@@ -208,7 +208,7 @@ async def check_images(
                 return nsfw.scores(images)
 
         with timer("guard"):
-            scores = await guard.run(score)
+            scores = await guard.run(score, uid=uid)
         outcome = "ok"
     except Exception as exc:
         outcome = type(exc).__name__
@@ -267,7 +267,7 @@ async def upload_avatar(
     def score() -> float:
         return nsfw.scores([image])[0]
 
-    p = await guard.run(score)
+    p = await guard.run(score, uid=uid)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
     path = await run_in_threadpool(
         store.put_avatar, uid, data, verdict=v, score=p, model_id=nsfw.model_id

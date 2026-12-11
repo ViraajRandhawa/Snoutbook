@@ -294,7 +294,11 @@ class Settings(BaseSettings):
     prior_top_k: int = 20
 
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
-    rate_limit_per_uid: int = 30  # requests per window; 0 disables
+    # Per uid and minute (app/deps.py RateLimiter): every call, then photo and
+    # scan work, which may come 30 at once (a dog's photos) and 15 a minute after.
+    rate_limit_per_uid: int = 60  # 0 disables
+    rate_limit_heavy_burst: int = 30
+    rate_limit_heavy_per_minute: int = 15
 
     # --- Photos of a registered dog (sb26) -------------------------------------
     # An owner can't remove a photo below this many gallery photos: the number

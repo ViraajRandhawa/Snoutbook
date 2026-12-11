@@ -68,4 +68,4 @@ async def analyze(
         return result
 
     # Off the event loop, one at a time, or 503 SERVER_BUSY (ADR-0032).
-    return await guard.run(scan)
+    return await guard.run(scan, uid=uid)

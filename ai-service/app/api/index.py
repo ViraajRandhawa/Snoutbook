@@ -67,7 +67,7 @@ async def index_photo(
             background.add_task(notifier.dog_added, dog_id)
         return result
 
-    return await guard.run(index)
+    return await guard.run(index, uid=uid)
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)

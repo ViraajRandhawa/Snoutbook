@@ -41,7 +41,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
 from app.cpu_policy import _read_viewers
-from app.errors import PipelineError
+from app.errors import PipelineError, RateLimited
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,17 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
+# One account's heavy calls beyond the one running: the app sends its photos
+# one at a time, so one waiting call is already more than it needs.
+PER_UID_WAITING = 1
+
+
+class _Turn:
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.users = 0
+
+
 class LoadGuard:
     def __init__(
         self,
@@ -96,6 +107,7 @@ class LoadGuard:
         self.queued = 0
         self.shed: dict[str, int] = {}
         self._marked = -BUSY_MARK_EVERY
+        self._turns: dict[str, _Turn] = {}  # event-loop only: no lock needed
 
     def busy_reason(self) -> str | None:
         """Why a new heavy request should be refused right now, or None."""
@@ -125,7 +137,32 @@ class LoadGuard:
         except OSError as exc:
             logger.warning("busy marker not written", extra={"error": str(exc)})
 
-    async def run(self, fn: Callable[..., T], *args: object) -> T:
+    async def run(self, fn: Callable[..., T], *args: object, uid: str | None = None) -> T:
+        """``fn(*args)`` in the thread pool, or ServerBusy.
+
+        With ``uid``, one account's calls take their turn one at a time, so a
+        single account holds at most one place in the queue and everyone else
+        still gets the other (security review H7). More than
+        ``PER_UID_WAITING`` of its calls waiting is a 429, not a 503: the app
+        must not send that to Modal.
+        """
+        if uid is None:
+            return await self._run(fn, *args)
+        turn = self._turns.get(uid)
+        if turn is None:
+            turn = self._turns[uid] = _Turn()
+        if turn.users > PER_UID_WAITING:
+            raise RateLimited("You're scanning very fast — give it a moment.")
+        turn.users += 1
+        try:
+            async with turn.lock:
+                return await self._run(fn, *args)
+        finally:
+            turn.users -= 1
+            if turn.users == 0:
+                del self._turns[uid]
+
+    async def _run(self, fn: Callable[..., T], *args: object) -> T:
         self._mark_busy()
         reason = self.busy_reason()
         if reason is not None:
