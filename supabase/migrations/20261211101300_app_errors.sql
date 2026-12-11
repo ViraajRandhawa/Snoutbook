@@ -34,7 +34,9 @@ language sql immutable set search_path = public as $$
   select left(
     regexp_replace(
       regexp_replace(
-        regexp_replace(coalesce(t, ''),
+        -- Cut first (a little over, so a token at the edge is still recognised), so a
+        -- huge message costs no more than a short one.
+        regexp_replace(left(coalesce(t, ''), n + 256),
           '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>', 'g'),
         'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*', '<jwt>', 'g'),
       -- 32+ token characters with a digit among the first letters: keys and hashes, not
