@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
-          version: latest
+          version: 3.6.0  # pinned: "latest" asks the GitHub API and hits its rate limit (#130, #143)
       - run: supabase db start
       - run: supabase test db
       - run: supabase db lint --level error
