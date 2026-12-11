@@ -38,6 +38,7 @@ class DogMapProps {
     this.selected,
     this.walk,
     this.recentre = 0,
+    this.showMe = true,
   });
 
   final ({double lat, double lon}) start;
@@ -60,6 +61,10 @@ class DogMapProps {
   /// Each time this goes up, the map flies back to where you are (or where
   /// it opened) at the start zoom: the Map tab tapped again (round 5).
   final int recentre;
+
+  /// Whether MapLibre draws the person's dot. Off without location
+  /// permission: MapLibre asks for it itself, or fails, when it isn't given.
+  final bool showMe;
 }
 
 /// The MapLibre map: notebook style, your dot, the dogs.
@@ -608,7 +613,7 @@ class _DogMapViewState extends State<DogMapView> {
           annotationOrder: const [],
           trackCameraPosition: true,
           // Drawn by MapLibre from the device; never stored, sent or logged.
-          myLocationEnabled: true,
+          myLocationEnabled: widget.props.showMe,
           myLocationTrackingMode: MyLocationTrackingMode.none,
           onUserLocationUpdated: (location) => _me = location.position,
           compassEnabled: false,

@@ -17,13 +17,16 @@ class SupabaseMapPinRepository implements MapPinRepository {
   /// Vouches for a thumbnail before it is written (ADR-0052).
   final AiClient _aiClient;
 
+  /// The columns [pin] reads.
+  static const _pinColumns = 'dog_id, cell, kind, name, thumb, seen_at';
+
   static MapPin? pin(Map<String, dynamic> r) => MapPin.fromMap(r['dog_id'] as String, camelKeys(r));
 
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     final rows = await _db
         .from('map_pins')
-        .select()
+        .select(_pinColumns)
         .gte('cell', prefix)
         .lt('cell', '$prefix{')
         .limit(MapPinRepository.queryLimit);
@@ -37,7 +40,7 @@ class SupabaseMapPinRepository implements MapPinRepository {
     for (var page = 0; page < 5; page++) {
       final rows = await _db
           .from('map_pins')
-          .select()
+          .select(_pinColumns)
           .gte('cell', prefix)
           .lt('cell', '$prefix{')
           .order('cell')
@@ -54,7 +57,7 @@ class SupabaseMapPinRepository implements MapPinRepository {
         _db,
         'map_pins',
         () async {
-          final r = await _db.from('map_pins').select().eq('dog_id', dogId).maybeSingle();
+          final r = await _db.from('map_pins').select(_pinColumns).eq('dog_id', dogId).maybeSingle();
           return r == null ? null : pin(r);
         },
         filter: sb.PostgresChangeFilter(

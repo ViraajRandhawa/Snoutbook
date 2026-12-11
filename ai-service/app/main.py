@@ -22,6 +22,7 @@ from app.admin.dog_eraser import RecordingDogEraser
 from app.admin.notifier import RecordingNotifier
 from app.admin.photo_eraser import InMemoryPhotoEraser
 from app.admin.photo_store import InMemoryPhotoStore
+from app.api.account import router as account_router
 from app.api.analyze import MAX_SCAN_IMAGE_BYTES
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
@@ -226,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meets_router, prefix="/v1")
     app.include_router(migrate_router, prefix="/v1")
     app.include_router(photos_router, prefix="/v1")
+    app.include_router(account_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.

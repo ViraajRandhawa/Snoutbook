@@ -58,3 +58,11 @@ ai-service/.smoke/
 
 # Node deps for tools/ scripts (Admin-SDK seeding) — never committed
 node_modules/
+
+# Signing material and service-account keys never go in the repo (security L3)
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+firebase-sa.json

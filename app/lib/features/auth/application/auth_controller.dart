@@ -169,7 +169,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
     try {
       await ref.read(userRepositoryProvider).ensureProfile(user);
     } catch (e) {
-      debugPrint('users/${user.uid} profile ensure failed: $e');
+      debugPrint('profile ensure failed: $e'); // no user id in logs (L3)
     }
   }
 }

@@ -15,12 +15,9 @@ class _Google implements GoogleIdTokens {
   int signOuts = 0;
 
   @override
-  String get rawNonce => 'raw-nonce';
-
-  @override
-  Future<String> idToken() async {
+  Future<({String token, String nonce})> idToken() async {
     if (fail case final e?) throw e;
-    return 'google-id-token';
+    return (token: 'google-id-token', nonce: 'raw-nonce');
   }
 
   @override
