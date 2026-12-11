@@ -387,7 +387,7 @@ void main() {
     expect(store.deleted, ['dog/p1']);
   });
 
-  test('leaving while Register runs deletes nothing it may still send (sb35)',
+  test('leaving while Register runs changes nothing until it ends (sb35, H5)',
       () async {
     // Build 3331: Add waited on a photo that never landed, the person left,
     // and the leave deleted the photos the running Register then sent
@@ -401,11 +401,29 @@ void main() {
     expect(store.calls, hasLength(2)); // b is on its way, and stays there
     final ids = queue.settle('dog', [a, b]);
     await queue.discardDraft('dog');
-    expect(await ids, ['p1', null]);
+    // Register still waits for b, and gets it: not sent twice (H5).
+    store.ok(1);
+    expect(await ids, ['p1', 'p2']);
     await _settle();
-    expect(store.deleted, isEmpty); // the dog's if it saves, else upkeep's
+    expect(store.deleted, isEmpty);
+    // The Register failed and nobody is there: now it is discarded.
     queue.registerEnded('dog');
+    await _settle();
+    expect(store.deleted, unorderedEquals(['dog/p1', 'dog/p2']));
+  });
+
+  test('left while Register runs, and it saves: nothing is deleted (H5)',
+      () async {
+    final a = _photo(1);
+    queue.start('dog', a, uploadedBy: 'me');
+    await _settle();
+    final ids = queue.settle('dog', [a]);
     await queue.discardDraft('dog');
+    store.ok();
+    expect(await ids, ['p1']);
+    queue
+      ..registered('dog')
+      ..registerEnded('dog');
     await _settle();
     expect(store.deleted, isEmpty);
   });
