@@ -62,6 +62,29 @@ void main() {
   _confirmationTests();
   _pickTests();
 
+  group('a round-7 scan the service turns down (M14)', () {
+    AiClient answering(int status, String body) => AiClient(
+          MockClient((_) async => http.Response(body, status)),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+          _StubAuthRepository(),
+        );
+
+    test('no dog is a PhotoRejected, not a missing ticket', () async {
+      final ai = answering(422, '{"error":{"code":"NO_DOG_DETECTED","message":"x"}}');
+      await expectLater(
+        ai.labelTicket(photo: Uint8List(1)),
+        throwsA(isA<PhotoRejected>()
+            .having((e) => e.reason, 'reason', RejectionReason.noDog)),
+      );
+    });
+
+    test('any other refusal is still just no ticket', () async {
+      final ai = answering(422, '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"x"}}');
+      expect(await ai.labelTicket(photo: Uint8List(1)), isNull);
+      expect(await answering(500, 'oops').labelTicket(photo: Uint8List(1)), isNull);
+    });
+  });
+
   test('index calls go one at a time, and a 429 waits and tries again (M10)',
       () async {
     final seen = <String>[];

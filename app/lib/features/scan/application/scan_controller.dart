@@ -102,8 +102,23 @@ class ScanController extends AsyncNotifier<ScanResult?> {
               clientDetection: clientDetection,
               source: source,
             );
+        // The service's gate still decides whether there is a dog: Android
+        // has no check of its own, and the grid for a photo of a wall was
+        // the answer (M14). A refusal turns the page into "no dog", now or
+        // as soon as it comes.
+        RejectionReason? refused;
+        ScanResult rejected(RejectionReason r) =>
+            ScanResult(outcome: ScanOutcome.rejected, rejectionReason: r);
+        ticket.then<void>((_) {}, onError: (Object e) {
+          if (e is! PhotoRejected) return;
+          refused = e.reason;
+          if (run == _run && state.value?.round != null) {
+            state = AsyncData(rejected(e.reason));
+          }
+        }).ignore();
         final round = await ref.read(areaRoundProvider)(where, dogs, ticket);
         if (run != _run) return null;
+        if (refused case final r?) return rejected(r);
         return ScanResult(outcome: ScanOutcome.noMatch, round: round);
       }
       final result = await ref.read(aiClientProvider).identify(
