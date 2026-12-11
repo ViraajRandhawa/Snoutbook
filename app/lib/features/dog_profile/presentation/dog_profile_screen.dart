@@ -27,6 +27,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/users/user_repository.dart';
+import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
@@ -723,13 +724,18 @@ class _Attribution extends ConsumerWidget {
     final name = dog.registeredBy.isEmpty
         ? null
         : ref.watch(registrantNameProvider(dog.registeredBy)).value;
+    // Their username beside it, once they have picked one (sb39).
+    final handle = name == null
+        ? null
+        : ref.watch(usernameOfProvider(dog.registeredBy)).value;
 
     final when = dog.createdAt == null
         ? ''
         : ' · ${dog.createdAt!.day}/${dog.createdAt!.month}/${dog.createdAt!.year}';
 
     final line = Text(
-      'Registered by ${name ?? 'a neighbor'}$when',
+      'Registered by ${name ?? 'a neighbor'}'
+      '${handle == null ? '' : ' (@$handle)'}$when',
       style: theme.textTheme.bodyMedium
           ?.copyWith(color: context.snout.inkMuted),
     );

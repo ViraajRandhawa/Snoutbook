@@ -8,6 +8,7 @@ import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/comments/dog_comment.dart';
+import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comment_filter.dart';
 import '../application/comments_controller.dart';
@@ -201,6 +202,12 @@ class _CommentTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final quiet = text.bodyMedium?.copyWith(color: context.snout.inkMuted);
+    final id = comment.authorId;
+    // Display names may repeat; the username tells two Ashas apart (sb39).
+    // Nothing until it loads, and nothing for someone who hasn't picked one.
+    final handle = id == null || comment.isDeleted
+        ? null
+        : ref.watch(usernameOfProvider(id)).value;
     // A journal line: a mono stamp (date · author), then the body, hairline
     // below; the author's initial in a pencil ring beside it (R9-10).
     return InkWell(
@@ -219,7 +226,8 @@ class _CommentTile extends ConsumerWidget {
           ),
           Expanded(
             child: JournalLine(
-              stamp: '${commentDateLabel(comment.createdAt)} · $_name',
+              stamp: '${commentDateLabel(comment.createdAt)} · $_name'
+                  '${handle == null ? '' : ' · @$handle'}',
               child: comment.isDeleted
                   ? Text('Comment deleted.',
                       style: quiet?.copyWith(fontStyle: FontStyle.italic))

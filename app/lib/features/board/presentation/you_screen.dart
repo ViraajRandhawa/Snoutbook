@@ -25,6 +25,7 @@ import '../application/area_dogs.dart';
 import 'board_widgets.dart';
 import 'rank_ladder.dart';
 import 'you_header.dart';
+import '../../../data/users/username_repository.dart';
 import '../../auth/presentation/account_sheet.dart';
 import '../../auth/application/signed_out.dart';
 
@@ -397,10 +398,13 @@ class _YouScreenState extends ConsumerState<YouScreen> {
           context, 'Scan a dog someone else added and you’re on the board.');
     }
     int pts(Score s) => s.value(_period, BoardMetric.points, week);
-    String sub(Score s) {
+    // Two people may share a name; the username tells them apart (sb39).
+    String? handle(String uid) => ref.watch(usernameOfProvider(uid)).value;
+    String sub(String uid, Score s) {
       final met = s.value(_period, BoardMetric.met, week);
       final added = s.value(_period, BoardMetric.added, week);
-      return '$met MET · $added ADDED';
+      final h = handle(uid);
+      return '${h == null ? '' : '@$h · '}$met MET · $added ADDED';
     }
 
     final shown = ranked.take(shownPlaces).toList();
@@ -418,6 +422,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
                 unit: 'PTS',
                 you: shown[i].uid == uid,
                 uid: shown[i].uid,
+                handle: handle(shown[i].uid),
               ),
           ]),
         ),
@@ -430,7 +435,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
             key: ValueKey('board-row-${shown[i].uid}'),
             rank: i + 1,
             name: shown[i].score.name!,
-            sub: sub(shown[i].score),
+            sub: sub(shown[i].uid, shown[i].score),
             value: pts(shown[i].score),
             unit: 'PTS',
             you: shown[i].uid == uid,
