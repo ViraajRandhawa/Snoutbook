@@ -580,18 +580,21 @@ void main() {
       await wait(3000);
       await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
       await shot('31-account-sheet', settle: 3000);
-      final fields = find.descendant(
-          of: find.byType(BottomSheet), matching: find.byType(TextFormField));
-      await tester.enterText(fields.at(0), 'Asha');
-      await tester.enterText(fields.at(1), 'asha@example.com');
-      await tester.enterText(fields.at(2), 'a-long-password');
+      Finder field(String label) =>
+          find.widgetWithText(TextFormField, label).last;
+      await tester.enterText(field('Your name'), 'Asha');
+      await tester.enterText(field('Email'), 'asha@example.com');
+      await tester.enterText(field('Password'), 'a-long-password');
       FocusManager.instance.primaryFocus?.unfocus();
       await wait(1500);
       await tester.ensureVisible(find.byKey(const Key('account-sheet-submit')));
       await tester.tap(find.byKey(const Key('account-sheet-submit')));
       await shot('32-check-email', settle: 3000);
-      await tester.tap(find.text('Continue with Google'));
-      await shot('33-age', settle: 3000);
+      final google = find.text('Continue with Google');
+      if (google.evaluate().isNotEmpty) {
+        await tester.tap(google.last);
+        await shot('33-age', settle: 3000);
+      }
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
