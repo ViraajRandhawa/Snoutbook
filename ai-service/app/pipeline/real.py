@@ -1045,7 +1045,7 @@ class RealPipeline:
         if self._store.get_dog_registrant(dog_id) is None:
             raise NotFound("No such dog.")
 
-        image = decode_image(data)
+        image = decode_image(data, formats=None)  # stored by the service, any era
         detections = self._detector.detect(image)
         crop, quality, _primary = gate(image, detections, self._settings)  # may raise typed 422
 

@@ -111,10 +111,19 @@ def test_no_filter_no_uploads() -> None:
 def test_images_check_vouches_for_clean_inline_images(app_store) -> None:  # type: ignore[no-untyped-def]
     client, store = app_store
     hero = base64.b64encode(make_jpeg()).decode()
-    thumb = base64.b64encode(solid((10, 120, 40), "PNG")).decode()
+    thumb = base64.b64encode(solid((10, 120, 40))).decode()
     r = client.post("/v1/images/check", json={"images": [hero, thumb]})
     assert r.status_code == 200 and r.json() == {"ok": True}
     assert set(store.images) == {hashlib.sha256(t.encode()).hexdigest() for t in (hero, thumb)}
+
+
+def test_images_check_refuses_a_png(app_store) -> None:  # type: ignore[no-untyped-def]
+    # M39: a PNG's alpha can hide pixels from the filter; the app sends JPEG only.
+    client, store = app_store
+    png = base64.b64encode(solid((10, 120, 40), "PNG")).decode()
+    r = client.post("/v1/images/check", json={"images": [png]})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "INVALID_IMAGE"
+    assert store.images == {}
 
 
 @pytest.mark.parametrize("bad", [RED, YELLOW])
@@ -129,3 +138,14 @@ def test_images_check_rejects_garbage(app_store) -> None:  # type: ignore[no-unt
     client, _ = app_store
     for body in ({"images": ["not base64!"]}, {"images": []}, {"images": ["a", "b", "c"]}):
         assert client.post("/v1/images/check", json=body).status_code in (400, 422)
+
+
+def test_a_stored_photo_has_no_gps(app_store) -> None:  # type: ignore[no-untyped-def]
+    # L24: the app strips EXIF, the service strips it again for any other client.
+    from tests.test_jpeg_only import with_gps
+
+    client, store = app_store
+    r = put(client, with_gps())
+    assert r.status_code == 200, r.text
+    (data,) = store.objects.values()
+    assert b"PhoneMaker" not in data and data.startswith(b"\xff\xd8")

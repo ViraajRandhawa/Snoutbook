@@ -37,6 +37,7 @@ from app.errors import (
     RateLimited,
     UploadsUnavailable,
 )
+from app.jpeg_meta import strip_jpeg_metadata
 from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import MAX_PIXELS
 from app.pipeline.nsfw import NsfwClassifier, verdict
@@ -154,7 +155,14 @@ async def upload_photo(
         v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
         with timer("store"):
             await run_in_threadpool(
-                store.put, uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id
+                store.put,
+                uid,
+                dog_id,
+                photo_id,
+                strip_jpeg_metadata(data),
+                verdict=v,
+                score=p,
+                model_id=nsfw.model_id,
             )
         outcome = v
     except Exception as exc:
@@ -197,7 +205,7 @@ async def check_images(
                     raw = base64.b64decode(text, validate=True)
                 except (binascii.Error, ValueError) as exc:
                     raise InvalidImage("Not a photo we can use.") from exc
-                images.append(_open(raw, ("JPEG", "PNG")))
+                images.append(_open(raw, ("JPEG",)))  # no PNG: alpha hid pixels (M39)
 
         def score() -> list[float]:
             with timer("model"):
@@ -266,7 +274,7 @@ async def upload_avatar(
     p = await guard.run(score)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
     path = await run_in_threadpool(
-        store.put_avatar, uid, data, verdict=v, score=p, model_id=nsfw.model_id
+        store.put_avatar, uid, strip_jpeg_metadata(data), verdict=v, score=p, model_id=nsfw.model_id
     )
     if path is None:
         raise PhotoNotAllowed(NOT_ALLOWED)
