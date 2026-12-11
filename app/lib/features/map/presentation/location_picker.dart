@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
 import '../../../core/location/place_trust.dart';
@@ -698,8 +699,8 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     Haptics.light();
     final source = _source;
     Navigator.of(context).pop(PickedLocation(
-      areaLabel: _area,
-      city: _city,
+      areaLabel: clampRunes(_area, kMaxPlaceLength),
+      city: clampRunes(_city, kMaxPlaceLength),
       status: source == PlaceSource.typed ? PickStatus.found : PickStatus.placed,
       cell: cell,
       source: source?.legacyHomeSource,
@@ -988,8 +989,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
         onTap: _open,
         dogName: widget.dogName,
         verb: widget.verb,
-        areaLabel: _area,
-        city: _city,
+        areaLabel: clampRunes(_area, kMaxPlaceLength),
+        city: clampRunes(_city, kMaxPlaceLength),
         cell: _cell,
         source: _cell == null ? null : _source,
       );

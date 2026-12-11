@@ -6,6 +6,9 @@
 #                 (session pooler: IPv4; berry has no IPv6 route)
 #   service-key   the service_role / secret key
 #   apns.p8       APNs auth key (team-wide, token auth)
+#   apple-signin.p8  Sign in with Apple key for the app id (token revoke on
+#                 account deletion, H11); may be the APNs key if that key has
+#                 "Sign in with Apple" enabled too. Absent = revoke says "not configured".
 #   resend-key    the send-only Resend key Modal has today
 services:
   snoutbook-ai:
@@ -18,6 +21,9 @@ services:
       APNS_KEY_ID: ${SNOUTBOOK_APNS_KEY_ID:-}
       APNS_TEAM_ID: ${SNOUTBOOK_APNS_TEAM_ID:-}
       APNS_TOPIC: com.snoutbook.app
+      APPLE_SIGNIN_KEY_FILE: /run/secrets/supabase/apple-signin.p8
+      APPLE_SIGNIN_KEY_ID: ${SNOUTBOOK_APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_TEAM_ID: ${SNOUTBOOK_APNS_TEAM_ID:-}
       RESEND_KEY_FILE: /run/secrets/supabase/resend-key
       MAIL_FROM: ${SNOUTBOOK_MAIL_FROM:-}
       REPORTS_TO: ${SNOUTBOOK_REPORTS_TO:-}
