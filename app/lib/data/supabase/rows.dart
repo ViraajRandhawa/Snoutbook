@@ -29,11 +29,13 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// a page shows at once even when Realtime can't connect.
 ///
 /// Realtime sends no DELETE through a filtered channel, and on an RLS table
-/// a DELETE carries only the primary key. So a filtered watch also listens
-/// to every DELETE on [table] and re-reads when the deleted row's
-/// [deleteKey] (its primary key) is one [shownKeys] says is on screen, or on
-/// any DELETE when it can't tell (A2). Deletes arriving together (an
-/// account's rows) re-read once.
+/// a DELETE carries only the primary key. So a filtered watch given a
+/// [deleteKey] (the primary key) also listens to every DELETE on [table] and
+/// re-reads when the deleted key is one [shownKeys] says is on screen, or
+/// while a read is still on its way (A2). Realtime applies no RLS to those
+/// DELETEs: every subscriber hears every deleted key, so only tables whose
+/// keys are not private pass one (not `blocks`, whose key says who blocked
+/// whom). Deletes arriving together (an account's rows) re-read once.
 Stream<T> watchRead<T>(
   sb.SupabaseClient db,
   String table,
@@ -49,6 +51,7 @@ Stream<T> watchRead<T>(
     // Reads can overlap (a join and a change event at once) and answer out
     // of order: only the newest one started may land.
     var started = 0;
+    var landed = 0;
     Set<Object?>? shown;
     Timer? later;
     Future<void> emit() async {
@@ -61,6 +64,8 @@ Stream<T> watchRead<T>(
         }
       } catch (e, s) {
         if (!closed && mine == started) out.addError(e, s);
+      } finally {
+        if (mine > landed) landed = mine;
       }
     }
 
@@ -71,14 +76,18 @@ Stream<T> watchRead<T>(
           filter: filter,
           callback: (_) => emit(),
         );
-    if (filter != null) {
+    if (filter != null && deleteKey != null) {
       bound = bound.onPostgresChanges(
         event: sb.PostgresChangeEvent.delete,
         schema: 'public',
         table: table,
         callback: (p) {
-          if (closed || !deleteHits(p.oldRecord, deleteKey, shown)) return;
-          later?.cancel();
+          if (closed) return;
+          // A read on its way may hold the row: the DELETE can't be ruled out.
+          final reading = landed < started;
+          if (!reading && !deleteHits(p.oldRecord, deleteKey, shown)) return;
+          // One re-read per burst; it comes after every delete in the burst.
+          if (later?.isActive ?? false) return;
           later = Timer(const Duration(milliseconds: 300), () => unawaited(emit()));
         },
       );
