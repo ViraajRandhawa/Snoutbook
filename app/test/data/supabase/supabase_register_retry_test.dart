@@ -25,7 +25,7 @@ Uint8List _jpeg(int shade) => Uint8List.fromList(img.encodeJpg(
     img.Image(width: 64, height: 64)..clear(img.ColorRgb8(shade, shade, shade))));
 
 /// register_dog's answer when a photo id it was given has no object (sb35).
-http.Response _notUploaded(String id) => http.Response(
+http.Response _notUploaded(String id, http.Request req) => http.Response(
     jsonEncode({
       'code': '23503',
       'details': null,
@@ -33,15 +33,16 @@ http.Response _notUploaded(String id) => http.Response(
       'message': 'photo $id was not uploaded',
     }),
     409,
+    request: req,
     headers: {'content-type': 'application/json'});
 
-http.Response _ok() => http.Response('null', 200,
-    headers: {'content-type': 'application/json'});
+http.Response _ok(http.Request req) => http.Response('null', 200,
+    request: req, headers: {'content-type': 'application/json'});
 
 void main() {
   late List<http.Request> db;
   late List<http.Request> ai;
-  late List<http.Response Function()> rpcReplies;
+  late List<http.Response Function(http.Request)> rpcReplies;
   late SupabaseDogRepository repo;
 
   List<String> photoIdsOf(http.Request rpc) => [
@@ -63,9 +64,10 @@ void main() {
         httpClient: MockClient((req) async {
           db.add(req);
           if (req.url.path.endsWith('/rpc/register_dog')) {
-            return rpcReplies.removeAt(0)();
+            return rpcReplies.removeAt(0)(req);
           }
           return http.Response('[]', 200,
+              request: req,
               headers: {'content-type': 'application/json'});
         }),
         authOptions: const sb.AuthClientOptions(autoRefreshToken: false));
@@ -92,7 +94,7 @@ void main() {
 
   test('an early upload gone from the server: every photo is sent again',
       () async {
-    rpcReplies = [() => _notUploaded('early1'), () => _ok()];
+    rpcReplies = [(r) => _notUploaded('early1', r), _ok];
     expect(await repo.registerDog(draft(), registeredBy: 'me'), 'dog1');
 
     final calls = rpcs();
@@ -118,7 +120,7 @@ void main() {
 
   test('a second "not uploaded" is not retried again: Add stays the retry',
       () async {
-    rpcReplies = [() => _notUploaded('early1'), () => _notUploaded('x')];
+    rpcReplies = [(r) => _notUploaded('early1', r), (r) => _notUploaded('x', r)];
     await expectLater(repo.registerDog(draft(), registeredBy: 'me'),
         throwsA(isA<sb.PostgrestException>()
             .having((e) => e.code, 'code', '23503')));
