@@ -10,12 +10,22 @@ class SupabaseBoardRepository implements BoardRepository {
   SupabaseBoardRepository(this._db);
   final sb.SupabaseClient _db;
 
+  /// The columns the board reads (the database grants clients no others).
+  /// had_hidden_name is read on the person's own row only, for the name sheet.
+  static const _scoreColumns =
+      'uid, points, met, added, week_key, week_points, week_met, week_added, name';
+  static const _dogScoreColumns = 'dog_id, scans, week_key, week_scans, name';
+
   @override
   Stream<Score?> watchScore(String uid) => watchRead(
         _db,
         'scores',
         () async {
-          final row = await _db.from('scores').select().eq('uid', uid).maybeSingle();
+          final row = await _db
+              .from('scores')
+              .select('$_scoreColumns, had_hidden_name')
+              .eq('uid', uid)
+              .maybeSingle();
           return row == null ? null : Score.fromMap(camelKeys(row));
         },
         filter: sb.PostgresChangeFilter(
@@ -32,7 +42,7 @@ class SupabaseBoardRepository implements BoardRepository {
       (BoardPeriod.allTime, BoardMetric.met) => 'met',
       (BoardPeriod.allTime, BoardMetric.added) => 'added',
     };
-    var q = _db.from('scores').select().gt(column, 0);
+    var q = _db.from('scores').select(_scoreColumns).gt(column, 0);
     if (period == BoardPeriod.week) q = q.eq('week_key', week);
     final rows = await q.order(column, ascending: false).limit(boardSize);
     return [
@@ -44,13 +54,13 @@ class SupabaseBoardRepository implements BoardRepository {
   Future<List<DogScore>> topDogs(BoardPeriod period, {required String week, List<String>? ids}) async {
     final List<Map<String, dynamic>> rows;
     if (ids == null) {
-      final q = _db.from('dog_scores').select();
+      final q = _db.from('dog_scores').select(_dogScoreColumns);
       rows = period == BoardPeriod.week
           ? await q.eq('week_key', week).order('week_scans', ascending: false).limit(boardSize)
           : await q.order('scans', ascending: false).limit(boardSize);
     } else {
       if (ids.isEmpty) return const [];
-      rows = await _db.from('dog_scores').select().inFilter('dog_id', ids.take(maxAreaDogs).toList());
+      rows = await _db.from('dog_scores').select(_dogScoreColumns).inFilter('dog_id', ids.take(maxAreaDogs).toList());
     }
     return rankDogs(
         [for (final r in rows) DogScore.fromMap(r['dog_id'] as String, camelKeys(r))], period, week);

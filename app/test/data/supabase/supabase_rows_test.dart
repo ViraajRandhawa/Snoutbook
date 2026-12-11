@@ -147,4 +147,33 @@ void main() {
       expect(r.at, isNotNull);
     });
   });
+
+  group('only the columns the app reads (column grants)', () {
+    test('a dog read names its columns and none of the hidden ones', () {
+      final cols = SupabaseDogRepository.columns.split(', ');
+      expect(cols, containsAll(['id', 'name', 'photo_base64', 'approx_geohash']));
+      for (final hidden in ['deleted_by', 'purge_held_at', 'deleted_at', 'place_evidence',
+          'breed_estimate']) {
+        expect(cols, isNot(contains(hidden)));
+      }
+      // Every column is one the mapper reads.
+      final row = {for (final c in cols) c: null, 'id': 'd1', 'approx_geohash': 'tdr1v'};
+      final dog = SupabaseDogRepository.dog(row);
+      expect(dog.id, 'd1');
+      expect(dog.approxGeohash, 'tdr1v');
+    });
+
+    test("a comment read without deleted_at: the empty body is the tombstone", () {
+      final c = SupabaseCommentsRepository.comment({
+        'id': 'c1', 'body': '', 'author_id': null, 'author_name': 'Someone',
+        'created_at': '2026-12-11T10:00:00Z',
+      });
+      expect(c.isDeleted, isTrue);
+      final live = SupabaseCommentsRepository.comment({
+        'id': 'c2', 'body': 'Hi', 'author_id': 'u1', 'author_name': 'A',
+        'created_at': '2026-12-11T10:00:00Z',
+      });
+      expect(live.isDeleted, isFalse);
+    });
+  });
 }

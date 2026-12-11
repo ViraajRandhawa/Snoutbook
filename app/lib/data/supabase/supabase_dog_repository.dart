@@ -46,6 +46,16 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     return m;
   }
 
+  /// The columns [dog] reads, and no more: the database grants clients these
+  /// columns only, so a `select *` would be refused. Not read: deleted_by,
+  /// purge_held_at, deleted_at, place_evidence, place_confidence,
+  /// breed_estimate (written by the AI service, not shown yet),
+  /// key_photo_focus, updated_at.
+  static const columns = 'id, name, status, sex, age_band, ear_notch, collar, '
+      'temperament_tags, notes, area_label, city, home_source, place_source, '
+      'approx_geohash, kind, photo_base64, nose_print_status, primary_photo_id, '
+      'key_photo_crop, registered_by, created_at, breed_label, archived_at';
+
   static Dog dog(Map<String, dynamic> row) => Dog.fromMap(row['id'] as String, dogMap(row));
 
   /// Firestore-shaped write fields as columns: snake_case keys, the area cell
@@ -109,7 +119,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
   Stream<List<Dog>> watchDogs() => watchRead(_db, 'dogs', () async {
         final rows = await _db
             .from('dogs')
-            .select()
+            .select(columns)
             .eq('status', 'active')
             .order('created_at', ascending: false)
             .limit(maxWatchedDogs);
@@ -212,7 +222,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
 
   @override
   Future<Dog?> getDog(String id) async {
-    final row = await _db.from('dogs').select().eq('id', id).maybeSingle();
+    final row = await _db.from('dogs').select(columns).eq('id', id).maybeSingle();
     return row == null ? null : dog(row);
   }
 
@@ -313,7 +323,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         'dogs',
         () async => (await _db
                 .from('dogs')
-                .select()
+                .select(columns)
                 .eq('registered_by', uid)
                 .eq('status', 'active')
                 .order('created_at', ascending: false)
@@ -330,7 +340,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         'dogs',
         () async => (await _db
                 .from('dogs')
-                .select()
+                .select(columns)
                 .eq('registered_by', uid)
                 .eq('status', 'archived')
                 .limit(50))

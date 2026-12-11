@@ -31,7 +31,8 @@ class SupabaseCommentsRepository implements CommentsRepository {
         () async => [
           for (final r in await _db
               .from('comments')
-              .select()
+              // Not deleted_at: an empty body is the tombstone.
+              .select('id, body, author_id, author_name, created_at')
               .eq('dog_id', dogId)
               .order('created_at')
               .order('id'))
