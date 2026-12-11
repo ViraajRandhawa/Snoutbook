@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/state/keep_for.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import 'dog_comment.dart';
@@ -198,7 +199,11 @@ final commentsRepositoryProvider = Provider<CommentsRepository>(
       : FirestoreCommentsRepository(ref.watch(firestoreProvider)),
 );
 
-/// One dog's comments, oldest first (tombstones included).
-final dogCommentsProvider = StreamProvider.family<List<DogComment>, String>(
-  (ref, dogId) => ref.watch(commentsRepositoryProvider).watchComments(dogId),
+/// One dog's comments, oldest first (tombstones included). autoDispose: the
+/// channel closes a minute after the comments leave the screen (M20).
+final dogCommentsProvider = StreamProvider.autoDispose.family<List<DogComment>, String>(
+  (ref, dogId) {
+    keepFor(ref, kPageKeep);
+    return ref.watch(commentsRepositoryProvider).watchComments(dogId);
+  },
 );
