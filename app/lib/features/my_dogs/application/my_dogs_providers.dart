@@ -20,9 +20,9 @@ final myDogsProvider = Provider<AsyncValue<List<Dog>>>(
 /// Reads My Dogs and the Archive again. Their realtime channels are filtered
 /// on the owner, and Supabase sends no DELETE events to a filtered channel,
 /// so a dog deleted for good would otherwise stay listed.
-void refreshMyDogs(WidgetRef ref) {
-  ref.invalidate(_ownDogsProvider);
-  ref.invalidate(removedDogsProvider);
+void refreshMyDogs(ProviderContainer app) {
+  app.invalidate(_ownDogsProvider);
+  app.invalidate(removedDogsProvider);
 }
 
 final _ownDogsProvider = StreamProvider<List<Dog>>((ref) {
