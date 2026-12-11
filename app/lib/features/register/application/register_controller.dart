@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
@@ -80,8 +81,11 @@ class RegisterController extends AsyncNotifier<void> {
       _finish(draft, id);
       return id;
     } catch (error, stack) {
-      // register_dog sent and not answered: it may still commit (#125 review).
-      unknown = registerSent && error is TimeoutException;
+      // register_dog sent and not answered (timed out, or the connection
+      // dropped: IOClient reports a SocketException as a ClientException), so
+      // it may still commit (#125 review). A server answer is never unknown.
+      unknown = registerSent &&
+          (error is TimeoutException || error is http.ClientException);
       state = AsyncError<void>(error, stack);
       rethrow;
     } finally {
