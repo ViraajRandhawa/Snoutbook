@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/format/text_limits.dart';
 import '../auth/app_user.dart';
 import '../users/age_confirmation_repository.dart';
 import '../users/user_repository.dart';
@@ -25,8 +26,13 @@ class SupabaseUserRepository implements UserRepository {
   Future<void> _ensure(AppUser user) async {
     final row = await _db.from('profiles').select('id').eq('id', user.uid).maybeSingle();
     if (row != null) return;
+    // The row goes in even without a usable name (H10): the database takes
+    // 1-40 code points, and a person with no profile row can't set an avatar
+    // or be named. "Someone" is a stand-in the app never shows as a name, so
+    // they are still asked for one ([realName]).
+    final name = clampRunes(user.displayName.trim(), kMaxNameLength);
     await _db.from('profiles').upsert(
-      {'id': user.uid, 'display_name': user.displayName},
+      {'id': user.uid, 'display_name': name.isEmpty ? 'Someone' : name},
       onConflict: 'id',
       ignoreDuplicates: true,
     );
@@ -35,7 +41,10 @@ class SupabaseUserRepository implements UserRepository {
   @override
   Future<void> updateDisplayName(String uid, String displayName) async {
     await _ensured();
-    await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
+    await _db
+        .from('profiles')
+        .update({'display_name': clampRunes(displayName.trim(), kMaxNameLength)})
+        .eq('id', uid);
   }
 
   @override
