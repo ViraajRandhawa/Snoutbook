@@ -85,10 +85,12 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       // a list that doesn't come is no reason to fail the scan (H7).
       List<Dog> dogs;
       try {
-        dogs = await repo.watchDogs().first.timeout(_dogsWait);
+        // Timing out the stream, not the future, cancels its subscription.
+        dogs = await repo.watchDogs().timeout(_dogsWait).first;
       } on Object {
         dogs = const [];
       }
+      if (run != _run) return null;
       if (!kAiMatching) {
         // Round 7: the person picks from the dogs around; the service only
         // keeps the crop under a receipt, so the pick can teach it later.

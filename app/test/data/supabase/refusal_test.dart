@@ -11,6 +11,7 @@ void main() {
     final cases = {
       pg('42501', 'sign in first'): 'signed out',
       pg('42501', 'not your dog'): 'didn’t allow',
+      pg('42501', 'no open scan'): 'Scan again',
       pg('PGRST301', 'JWT expired'): 'signed out',
       pg('P0429', 'too many photos'): 'all the photos it can have',
       pg('P0429', 'daily limit reached for dogs'): 'as many dogs',

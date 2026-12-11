@@ -464,7 +464,7 @@ void main() {
     expect(met, isEmpty);
   });
 
-  testWidgets('a save that hangs is told after 10 s; Scan again works (H7)',
+  testWidgets('a slow save is told after 10 s, still lands, Scan again works (H7)',
       (tester) async {
     final hold = Completer<void>();
     repo.pickHold = hold.future;
@@ -477,13 +477,26 @@ void main() {
             .widget<TextButton>(find.widgetWithText(TextButton, 'Scan again'))
             .onPressed,
         isNotNull);
-    await tester.pump(kPickTimeout + const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(find.text('Couldn’t save that. Check your connection and try again.'),
-        findsOneWidget);
+    await tester.pump(kPickSlow + const Duration(seconds: 1));
+    expect(find.text('Still saving. Check your connection.'), findsOneWidget);
     expect(met, isEmpty);
+
+    // The save lands late: the pick and its meet go through as usual.
     hold.complete();
     await tester.pumpAndSettle();
+    expect(find.text('Still saving. Check your connection.'), findsNothing);
+    expect(repo.picks.single.dogId, 'b');
+    expect(met, ['b']);
+  });
+
+  testWidgets('an expired session says sign in, not scan again (H6)',
+      (tester) async {
+    repo.pickError =
+        sb.PostgrestException(message: 'sign in first', code: '42501');
+    await show(tester, _round());
+    await pick(tester, 'Bruno');
+    expect(find.textContaining('signed out'), findsOneWidget);
+    expect(met, isEmpty);
   });
 
   testWidgets('without a receipt the pick is shown and nothing saved',
