@@ -43,7 +43,7 @@ select results_eq(
   $$select c.relname::text collate "default" from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
        and has_any_column_privilege('anon', c.oid, 'select') order by c.relname$$,
-  array['breeds', 'comments', 'dog_photos', 'dog_scores', 'dogs', 'map_pins', 'scores'],
+  array['breeds', 'comments', 'dog_photos', 'dog_scores', 'dogs', 'map_pins', 'profiles', 'scores'],
   'anon reads (some columns of) these tables, and no others');
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
