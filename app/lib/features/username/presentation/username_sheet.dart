@@ -7,6 +7,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
+import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/usernames.dart';
@@ -211,7 +212,11 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user != null && user.name != null && user.uid != _checked) {
+    // Not before the 18+ step: signing in from the account sheet keeps this
+    // shell mounted while the sheet asks for the age (sb40's tour).
+    final adult = user != null &&
+        ref.watch(ageConfirmedProvider(user.uid)).value == true;
+    if (user != null && user.name != null && adult && user.uid != _checked) {
       _checked = user.uid;
       WidgetsBinding.instance.addPostFrameCallback((_) => _check(user));
     }

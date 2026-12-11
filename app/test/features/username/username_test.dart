@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
@@ -26,15 +27,25 @@ const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
 const _gurpreet = AppUser(uid: 'me', displayName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
 
 Widget _host(FakeUsernameRepository repo, Widget child,
-        {AppUser? user = _asha, DisplayNames? names}) =>
+        {AppUser? user = _asha, DisplayNames? names, _Age? age}) =>
     ProviderScope(
       overrides: [
         usernameRepositoryProvider.overrideWithValue(repo),
+        ageConfirmationRepositoryProvider.overrideWithValue(age ?? _Age(true)),
         currentUserProvider.overrideWithValue(user),
         if (names != null) displayNamesProvider.overrideWithValue(names),
       ],
       child: MaterialApp(theme: buildLightTheme(), home: Scaffold(body: child)),
     );
+
+class _Age implements AgeConfirmationRepository {
+  _Age(this.adult);
+  bool adult;
+  @override
+  Future<bool> hasConfirmed(String uid) async => adult;
+  @override
+  Future<void> confirm(String uid) async => adult = true;
+}
 
 /// Lets the field's pause pass and the (fake) server answer.
 Future<void> _settleCheck(WidgetTester tester) async {
@@ -337,6 +348,28 @@ void main() {
       await gate(tester, repo, keepPrefs: true); // next launch
       expect(find.text(kUsernameSheetTitle), findsNothing);
       expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('waits for the 18+ step: signing in from the account sheet '
+        'asks the age first (sb40)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final age = _Age(false);
+      await tester.pumpWidget(_host(FakeUsernameRepository(),
+          const UsernameGate(child: Text('home')), age: age));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      await tester.pumpAndSettle();
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(usernameAskedKey('me')), isNull);
+
+      await age.confirm('me'); // what AgeGateScreen does
+      ProviderScope.containerOf(tester.element(find.text('home')))
+          .invalidate(ageConfirmedProvider('me'));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      await tester.pumpAndSettle();
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
     });
 
     testWidgets('a name in Gurmukhi gets an empty field, not a made-up '
