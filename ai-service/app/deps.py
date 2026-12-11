@@ -104,7 +104,7 @@ PipelineDep = Annotated[Pipeline, Depends(get_pipeline)]
 
 
 def get_load_guard(request: Request) -> LoadGuard:
-    return request.app.state.load_guard  # type: ignore[no-any-return]
+    return request.app.state.load_guard
 
 
 GuardDep = Annotated[LoadGuard, Depends(get_load_guard)]

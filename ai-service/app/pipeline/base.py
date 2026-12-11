@@ -82,6 +82,11 @@ class Pipeline(Protocol):
     def model_ids(self) -> ModelIds: ...
 
 
+# Largest image decoded (width x height), checked from the header before any
+# pixel is read: a few-KB file can declare a 50k x 50k canvas (Duet H16).
+MAX_PIXELS = 40_000_000
+
+
 def decode_image(data: bytes) -> Image:
     """Decode upload bytes to an RGB image, or raise ``InvalidImage`` (400).
 
@@ -95,6 +100,8 @@ def decode_image(data: bytes) -> Image:
 
     try:
         image = Image.open(BytesIO(data))
+        if image.width * image.height > MAX_PIXELS:
+            raise ValueError("too many pixels")
         image.load()  # force decode now so truncation raises here, not downstream
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise InvalidImage("The image could not be read. Please retake and try again.") from exc

@@ -12,11 +12,15 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     List<ScanConfirmation> toReview = const [],
     List<ScanConfirmation> learned = const [],
     this.fail = false,
+    this.deletesUnseen = false,
   })  : _toReview = [...toReview],
         _learned = [...learned];
 
   final bool admin;
   bool fail;
+
+  /// As on Supabase: a delete is not reported to a filtered watch.
+  final bool deletesUnseen;
   final List<ScanConfirmation> _toReview;
   final List<ScanConfirmation> _learned;
   final answers = <({String dogId, bool yes, String scanId, int rank})>[];
@@ -120,7 +124,7 @@ class FakeConfirmationRepository implements ConfirmationRepository {
     if (fail) throw StateError('permission-denied');
     removed.add(id);
     _learned.removeWhere((c) => c.id == id);
-    _changes.add(null);
+    if (!deletesUnseen) _changes.add(null);
   }
 
 

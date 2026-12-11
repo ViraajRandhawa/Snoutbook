@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
-import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
@@ -32,6 +31,12 @@ import '../../shell/presentation/main_shell.dart';
 /// The dog walk ([ADR-0028]): add street dogs from their sheets, and the map
 /// orders them into a short walk from where you are, draws it as a trail of
 /// paw stamps and hands turn-by-turn directions to Apple Maps.
+/// Draws the map. The app's is MapLibre's platform view; widget tests that
+/// open the Map tab put a stand-in here (the map shows without location since
+/// M17, so a test can't avoid it by denying location).
+final dogMapBuilderProvider =
+    Provider<Widget Function(DogMapProps props)>((ref) => DogMapView.new);
+
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     this.mapBuilder,
@@ -157,12 +162,22 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final location = ref.read(mapLocationProvider);
     final access = await location.access(ask: ask);
     if (!mounted) return;
-    setState(() => _access = access);
-    if (access == MapAccess.granted && _start == null) {
+    // Without location the map still opens, over all of India: pins are
+    // public, and only "near you" needs a fix (M17).
+    setState(() {
+      _access = access;
+      if (access != MapAccess.granted) {
+        _start ??= _india;
+        _noFix = true;
+      }
+    });
+    if (access == MapAccess.granted && (_start == null || _noFix)) {
       final at = await location.roughPosition();
       if (!mounted) return;
       setState(() {
-        _start = at ?? _india;
+        // Allowed later, from Settings: the open map flies to the person.
+        if (_start != null && at != null) _recentre++;
+        _start = at ?? _start ?? _india;
         _noFix = at == null;
       });
     }
@@ -379,10 +394,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ),
       body: switch (_access) {
         null => const _MapSkeleton(),
-        MapAccess.granted => _start == null ? _finding() : _map(),
-        final MapAccess access => _NoLocation(
-            access: access,
-            onRetry: () => _checkAccess(ask: true),
+        MapAccess.granted when _start == null => _finding(),
+        // One tree with or without the strip: allowing location later keeps
+        // the same map, which flies to the person.
+        final MapAccess access => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (access != MapAccess.granted)
+                _NoLocation(
+                  access: access,
+                  onRetry: () => _checkAccess(ask: true),
+                ),
+              Expanded(key: const ValueKey('map-area'), child: _map()),
+            ],
           ),
       },
     );
@@ -420,6 +444,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final props = DogMapProps(
       start: _start!,
       startZoom: _noFix ? 4 : _startZoom,
+      showMe: _access == MapAccess.granted,
       pins: _pinList,
       now: _drawnAt,
       onIdle: _onIdle,
@@ -434,7 +459,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     return Stack(
       children: [
         Positioned.fill(
-          child: widget.mapBuilder?.call(props) ?? DogMapView(props),
+          child: widget.mapBuilder?.call(props) ??
+              ref.read(dogMapBuilderProvider)(props),
         ),
         Positioned(
           top: 0,
@@ -727,8 +753,7 @@ class _CountStrip extends StatelessWidget {
   }
 }
 
-/// Location is off or refused. Settings is one tap away, and the map says
-/// plainly that your location stays on your phone.
+/// Above the map when it can't see where you are: why, and the way to fix it.
 class _NoLocation extends StatelessWidget {
   const _NoLocation({required this.access, required this.onRetry});
 
@@ -737,31 +762,46 @@ class _NoLocation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final serviceOff = access == MapAccess.serviceOff;
-    return NotebookMessage(
-      title: 'We can’t see where you are',
-      subtitle: serviceOff
-          ? 'Location is off on this phone. Turn it on to see dogs near you. '
-              'Your location stays on your phone.'
-          : 'Turn on location for Snoutbook in Settings to see dogs near you. '
-              'Your location stays on your phone.',
-      action: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () => AppSettings.openAppSettings(
-              type: serviceOff
-                  ? AppSettingsType.location
-                  : AppSettingsType.settings,
+    return Material(
+      key: const Key('map-no-location'),
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('We can’t see where you are',
+                style: theme.textTheme.titleSmall),
+            const SizedBox(height: 2),
+            Text(
+              serviceOff
+                  ? 'Location is off on this phone. Turn it on to see dogs near '
+                      'you. Your location stays on your phone.'
+                  : 'Turn on location for Snoutbook in Settings to see dogs '
+                      'near you. Your location stays on your phone.',
+              style: theme.textTheme.bodySmall,
             ),
-            icon: Icon(PhosphorIcons.gear()),
-            label: const Text('Open Settings'),
-          ),
-          if (access == MapAccess.denied) ...[
-            const SizedBox(height: 10),
-            TextButton(onPressed: onRetry, child: const Text('Try again')),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                if (access == MapAccess.denied)
+                  TextButton(onPressed: onRetry, child: const Text('Try again')),
+                TextButton.icon(
+                  onPressed: () => AppSettings.openAppSettings(
+                    type: serviceOff
+                        ? AppSettingsType.location
+                        : AppSettingsType.settings,
+                  ),
+                  icon: Icon(PhosphorIcons.gear()),
+                  label: const Text('Open Settings'),
+                ),
+              ],
+            ),
           ],
-        ],
+        ),
       ),
     );
   }

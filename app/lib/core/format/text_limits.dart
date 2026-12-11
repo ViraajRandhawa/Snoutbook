@@ -34,6 +34,9 @@ class RuneLimitFormatter extends TextInputFormatter {
     if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
       return newValue;
     }
+    // Already full: the edit is refused, so typing in the middle can't push
+    // the last character off the end (as LengthLimitingTextInputFormatter).
+    if (runeLength(oldValue.text) >= max) return oldValue;
     final text = String.fromCharCodes(newValue.text.runes.take(max));
     return TextEditingValue(
       text: text,

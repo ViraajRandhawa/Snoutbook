@@ -23,7 +23,7 @@ final blockedUserIdsProvider = StreamProvider<Set<String>>((ref) {
 /// query, because Firestore cannot express "not in this user's blocks", and
 /// because a block must give the blocked person nothing to notice.
 final visibleCommentsProvider =
-    Provider.family<AsyncValue<List<DogComment>>, String>((ref, dogId) {
+    Provider.autoDispose.family<AsyncValue<List<DogComment>>, String>((ref, dogId) {
   final comments = ref.watch(dogCommentsProvider(dogId));
   final blocked = ref.watch(blockedUserIdsProvider).value ?? const <String>{};
   return comments.whenData(
