@@ -61,8 +61,12 @@ def shows_details(request: Request, settings: Settings) -> bool:
     return bool(key) and hmac.compare_digest(given.encode(), key.encode())
 
 
+# ``async`` on purpose (Duet M19): the app gives this check 1.5 s, and as a
+# plain ``def`` it would wait for a threadpool thread behind the sync routes
+# (H17) exactly when berry is busy. Everything it reads is in memory, /proc or
+# a tmpfs file, so it never blocks the loop.
 @router.get("/healthz", response_model=HealthResponse, response_model_exclude_none=True)
-def healthz(
+async def healthz(
     request: Request, settings: Annotated[Settings, Depends(get_settings)]
 ) -> HealthResponse:
     """Report service health and identity.

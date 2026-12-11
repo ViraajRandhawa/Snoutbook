@@ -68,3 +68,13 @@ def test_busy_is_still_a_503_without_the_key() -> None:
     r = TestClient(app).get("/v1/healthz")
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "SERVER_BUSY"
+
+
+def test_healthz_runs_on_the_event_loop_not_the_threadpool() -> None:
+    # Duet M19: a full threadpool (sync routes, H17) must not delay the 1.5 s
+    # health check the app's failover waits for.
+    import inspect
+
+    from app.api.health import healthz
+
+    assert inspect.iscoroutinefunction(healthz)
