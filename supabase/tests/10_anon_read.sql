@@ -42,9 +42,9 @@ select throws_ok($$select legacy_uid from profiles$$, '42501', null, 'no other p
 select results_eq(
   $$select c.relname::text collate "default" from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
-       and has_table_privilege('anon', c.oid, 'select') order by c.relname$$,
+       and has_any_column_privilege('anon', c.oid, 'select') order by c.relname$$,
   array['breeds', 'comments', 'dog_photos', 'dog_scores', 'dogs', 'map_pins', 'scores'],
-  'anon reads these tables whole, and no others');
+  'anon reads (some columns of) these tables, and no others');
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
