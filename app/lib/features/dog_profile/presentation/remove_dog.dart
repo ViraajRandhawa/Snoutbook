@@ -111,9 +111,12 @@ Future<bool> confirmAndArchiveDog(
   );
   if (ok != true || !context.mounted) return false;
 
-  // Read before the await: the page may close (and dispose `ref`) right after.
+  // Read before the await: the page or its row may close (and dispose `ref`)
+  // as soon as the dog goes (L21).
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final pins = ref.read(pinCacheProvider);
   try {
     await whileBusy(context, () => repo.archiveDog(dog.id));
   } catch (_) {
@@ -122,10 +125,10 @@ Future<bool> confirmAndArchiveDog(
     ));
     return false;
   }
-  ref.invalidate(dogByIdProvider(dog.id));
+  scope.invalidate(dogByIdProvider(dog.id));
   // The map's copy of the pin goes too. Held here: Undo can come after this
   // screen has gone.
-  final pins = ref.read(pinCacheProvider)..forget(dog.id);
+  pins.forget(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} was archived.'),
     action: SnackBarAction(
@@ -147,6 +150,8 @@ Future<bool> restoreArchivedDog(
     BuildContext context, WidgetRef ref, Dog dog) async {
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final pins = ref.read(pinCacheProvider);
   try {
     await whileBusy(context, () => repo.restoreDog(dog.id));
   } catch (_) {
@@ -155,8 +160,8 @@ Future<bool> restoreArchivedDog(
     ));
     return false;
   }
-  ref.invalidate(dogByIdProvider(dog.id));
-  ref.read(pinCacheProvider).remember(dog.id);
+  scope.invalidate(dogByIdProvider(dog.id));
+  pins.remember(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} is back. Put them on the map again from their page.'),
   ));
@@ -175,6 +180,8 @@ Future<bool> confirmAndDeleteDog(
 
   final repo = ref.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final pins = ref.read(pinCacheProvider);
   try {
     await whileBusy(context, () => repo.deleteDog(dog.id));
   } catch (_) {
@@ -184,8 +191,8 @@ Future<bool> confirmAndDeleteDog(
     return false;
   }
   // The service deletes the pin too; this takes it off this phone's map now.
-  ref.read(pinCacheProvider).forget(dog.id);
-  ref.invalidate(dogByIdProvider(dog.id));
+  pins.forget(dog.id);
+  scope.invalidate(dogByIdProvider(dog.id));
   messenger?.showSnackBar(SnackBar(content: Text('${dog.name} was deleted.')));
   return true;
 }

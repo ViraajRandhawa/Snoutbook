@@ -1295,6 +1295,20 @@ void main() {
       expect(repo.registered, isEmpty);
     });
 
+    testWidgets('a double tap on Next opens Details once (L2)', (tester) async {
+      await pump(tester);
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      final next = find.byKey(const Key('fake-next'));
+      await tester.tap(next);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fake-next')), findsOneWidget,
+          reason: 'one back is the camera again, not a second Details');
+    });
+
     testWidgets('ear notch (i) explains it; Cancel on the camera closes',
         (tester) async {
       await pump(tester);

@@ -132,8 +132,22 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     }
   }
 
+  /// The page's messenger, kept so a word that comes after the Edit sheet
+  /// closed (a photo held for review, one that failed) is still said (L12).
+  ScaffoldMessengerState? _messenger;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.maybeOf(context);
+  }
+
   void _say(String? text) {
-    if (mounted) setState(() => _notice = text);
+    if (mounted) {
+      setState(() => _notice = text);
+    } else if (text != null) {
+      _messenger?.showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   void _warn(String text) {
@@ -291,7 +305,8 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
       u.state = _UploadState.failed;
       u.canRetry = retry;
     });
-    _say(why);
+    // With the sheet closed there is no photo to tap: say what to do.
+    _say(mounted ? why : 'A photo for ${_dog.name} didn’t upload. Add it again.');
   }
 
   void _retry(_Upload u) {
