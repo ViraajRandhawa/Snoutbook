@@ -176,4 +176,17 @@ void main() {
       expect(live.isDeleted, isFalse);
     });
   });
+
+  group('a DELETE the filtered channel never carries (A2)', () {
+    test('re-reads when the deleted key is on screen', () {
+      expect(deleteHits({'id': 'c2'}, 'id', {'c1', 'c2'}), isTrue);
+      expect(deleteHits({'id': 'c9'}, 'id', {'c1', 'c2'}), isFalse);
+    });
+
+    test("re-reads when it can't tell", () {
+      expect(deleteHits({'id': 'c9'}, null, {'c1'}), isTrue);
+      expect(deleteHits({'id': 'c9'}, 'id', null), isTrue);
+      expect(deleteHits(const {}, 'id', {'c1'}), isFalse);
+    });
+  });
 }

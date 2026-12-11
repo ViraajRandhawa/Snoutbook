@@ -46,6 +46,8 @@ class SupabaseCommentsRepository implements CommentsRepository {
         ],
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+        deleteKey: 'id',
+        shownKeys: (comments) => comments.map((c) => c.id),
       );
 
   @override

@@ -62,6 +62,8 @@ class SupabaseMapPinRepository implements MapPinRepository {
         },
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+        deleteKey: 'dog_id',
+        shownKeys: (_) => [dogId],
       );
 
   @override
