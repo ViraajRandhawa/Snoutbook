@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -30,6 +31,9 @@ class GeolocatorLocationService implements LocationService {
   /// A fix from before the dog came into view is still about here.
   static const _recent = Duration(minutes: 2);
 
+  /// iOS shows its precise-location prompt each time it is asked: once a run.
+  static bool _askedPrecise = false;
+
   @override
   Future<ScanPlace?> currentPlace() async {
     try {
@@ -42,6 +46,22 @@ class GeolocatorLocationService implements LocationService {
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         return null;
+      }
+
+      // iOS with Precise Location off gives a fix kilometres wide, so every
+      // scan asked for the spot on a map (M16). Ask iOS, once a run, for
+      // precise location this time (Info.plist `ScanPlace`); a no stands.
+      if (defaultTargetPlatform == TargetPlatform.iOS && !_askedPrecise) {
+        try {
+          if (await Geolocator.getLocationAccuracy() ==
+              LocationAccuracyStatus.reduced) {
+            _askedPrecise = true;
+            await Geolocator.requestTemporaryFullAccuracy(
+                purposeKey: 'ScanPlace');
+          }
+        } catch (_) {
+          // Optional, like everything here.
+        }
       }
 
       // `high`: the dogs are ranked by how near their pins are, street by

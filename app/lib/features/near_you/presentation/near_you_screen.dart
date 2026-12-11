@@ -299,6 +299,13 @@ class _NoLocationState extends State<_NoLocation> {
             label: const Text('Allow location'),
           ),
           const SizedBox(height: AppSpace.s),
+          // The map needs no location: its pins are for everyone (M17).
+          OutlinedButton(
+            key: const Key('near-open-map'),
+            onPressed: () => context.go('/map'),
+            child: const Text('Look on the map'),
+          ),
+          const SizedBox(height: AppSpace.s),
           OutlinedButton(
             onPressed: () => openAddDog(context),
             child: const Text('Register a dog'),
