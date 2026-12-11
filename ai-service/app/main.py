@@ -21,6 +21,7 @@ from app.admin.dog_eraser import RecordingDogEraser
 from app.admin.notifier import RecordingNotifier
 from app.admin.photo_eraser import InMemoryPhotoEraser
 from app.admin.photo_store import InMemoryPhotoStore
+from app.api.analyze import MAX_SCAN_IMAGE_BYTES
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
 from app.api.dogs import router as dogs_router
@@ -29,6 +30,7 @@ from app.api.index import router as index_router
 from app.api.meets import router as meets_router
 from app.api.migrate import router as migrate_router
 from app.api.photos import router as photos_router
+from app.body_limit import BodyLimit
 from app.config import Settings, get_settings
 from app.deps import RateLimiter
 from app.errors import PipelineError, register_error_handlers
@@ -166,6 +168,22 @@ def _install_drain(app: FastAPI, settings: Settings) -> None:
         return await call_next(request)
 
 
+def _body_cap(settings: Settings) -> Callable[[str], int]:
+    """Largest body each route takes: a scan's one photo, the breed check's
+    ``breed_max_photos``, and 1 MB for the rest (photo uploads are 700 KB at
+    most, the JSON routes far less). 64 KB covers the form fields."""
+    slack = 64 * 1024
+
+    def limit_for(path: str) -> int:
+        if path == "/v1/analyze":
+            return MAX_SCAN_IMAGE_BYTES + slack
+        if path == "/v1/breed":
+            return settings.breed_max_photos * MAX_SCAN_IMAGE_BYTES + slack
+        return 1024 * 1024
+
+    return limit_for
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
     settings = settings or get_settings()
@@ -177,6 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     _install_drain(app, settings)
     _install_request_id(app)
+    app.add_middleware(BodyLimit, limit_for=_body_cap(settings))  # outermost: before any read
     app.state.load_guard = LoadGuard(settings)
     app.state.rate_limiter = RateLimiter(settings.rate_limit_per_uid)
 
