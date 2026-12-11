@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/format/text_limits.dart';
-import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/supabase/supabase_auth_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
