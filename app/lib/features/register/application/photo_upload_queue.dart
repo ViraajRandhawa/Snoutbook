@@ -87,6 +87,11 @@ class PhotoUploadQueue {
   /// before it deletes.
   final Set<String> _submitted = {};
 
+  /// Dog ids whose Register is running now: it may still save the dog, so
+  /// a leave deletes nothing of theirs (sb35: a leave during a slow Register
+  /// deleted photos that Register then sent).
+  final Set<String> _registering = {};
+
   /// Photos go to berry one at a time (sb33). berry checks one photo at a
   /// time and turns a third request away while one runs and one waits
   /// (LoadGuard's queue of one), so photos picked together would refuse each
@@ -237,6 +242,9 @@ class PhotoUploadQueue {
     }
     _notify();
     if (_submitted.remove(dogId)) {
+      // Still running: the photos are the Register's, kept if it saves the
+      // dog and left to the upkeep job if it fails.
+      if (_registering.contains(dogId)) return;
       try {
         if (await _store!.dogExists(dogId)) return;
       } catch (_) {
@@ -256,6 +264,7 @@ class PhotoUploadQueue {
   Future<List<String?>> settle(String dogId, List<Uint8List> photos,
       {void Function(int uploaded)? onUploaded}) async {
     _submitted.add(dogId);
+    _registering.add(dogId);
     final draft = _drafts[dogId];
     if (draft == null) return List<String?>.filled(photos.length, null);
     final waits = <Future<void>>[];
@@ -295,6 +304,9 @@ class PhotoUploadQueue {
     final keep = kept.whereType<String>().toSet();
     return [...?_sent[dogId]?.where((id) => !keep.contains(id))]..sort();
   }
+
+  /// The Register for [dogId] has ended, saved or not.
+  void registerEnded(String dogId) => _registering.remove(dogId);
 
   /// [dogId] is registered: its photos are the dog's now, so they are
   /// forgotten, never deleted. A photo that failed never reached the server
