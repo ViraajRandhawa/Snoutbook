@@ -51,6 +51,14 @@ class AdminStore(Protocol):
         not exist: its photos are left out of the index."""
         ...
 
+    def confirmation_crop(self, conf_id: str) -> bytes | None: ...
+
+    def receipt_crop_sha(self, conf_id: str) -> str | None: ...
+
+    def write_confirmation_learned(
+        self, conf_id: str, learned: dict[str, Any]
+    ) -> dict[str, Any] | None: ...
+
 
 @dataclass
 class _PhotoRecord:
