@@ -9,6 +9,7 @@ Python structure) — so importing this module never loads torch weights.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -29,6 +30,7 @@ from app.api.health import router as health_router
 from app.api.index import router as index_router
 from app.api.meets import router as meets_router
 from app.api.migrate import router as migrate_router
+from app.api.photos import MAX_AVATAR_BYTES, MAX_INLINE_CHARS, MAX_PHOTO_BYTES
 from app.api.photos import router as photos_router
 from app.body_limit import BodyLimit
 from app.config import Settings, get_settings
@@ -168,10 +170,13 @@ def _install_drain(app: FastAPI, settings: Settings) -> None:
         return await call_next(request)
 
 
+_PHOTO_PUT = re.compile(r"/v1/dogs/[^/]+/photos/[^/]+")
+
+
 def _body_cap(settings: Settings) -> Callable[[str], int]:
-    """Largest body each route takes: a scan's one photo, the breed check's
-    ``breed_max_photos``, and 1 MB for the rest (photo uploads are 700 KB at
-    most, the JSON routes far less). 64 KB covers the form fields."""
+    """Largest body each route takes (security review C1): a scan's one photo,
+    the breed check's ``breed_max_photos``, one photo or avatar upload, two
+    inline thumbnails, and 16 KB for the JSON routes. 64 KB covers form fields."""
     slack = 64 * 1024
 
     def limit_for(path: str) -> int:
@@ -179,7 +184,13 @@ def _body_cap(settings: Settings) -> Callable[[str], int]:
             return MAX_SCAN_IMAGE_BYTES + slack
         if path == "/v1/breed":
             return settings.breed_max_photos * MAX_SCAN_IMAGE_BYTES + slack
-        return 1024 * 1024
+        if _PHOTO_PUT.fullmatch(path):
+            return MAX_PHOTO_BYTES
+        if path == "/v1/me/avatar":
+            return MAX_AVATAR_BYTES
+        if path == "/v1/images/check":
+            return 2 * MAX_INLINE_CHARS + slack
+        return 16 * 1024
 
     return limit_for
 
@@ -195,7 +206,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     _install_drain(app, settings)
     _install_request_id(app)
-    app.add_middleware(BodyLimit, limit_for=_body_cap(settings))  # outermost: before any read
+    # Outermost: before any byte is read (security review C1).
+    app.add_middleware(
+        BodyLimit,
+        limit_for=_body_cap(settings),
+        deadline=settings.body_deadline_seconds,
+        require_bearer=settings.auth_enabled,
+        open_paths=frozenset({"/v1/healthz"}),
+    )
     app.state.load_guard = LoadGuard(settings)
     app.state.rate_limiter = RateLimiter(settings.rate_limit_per_uid)
 
