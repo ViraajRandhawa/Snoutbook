@@ -35,13 +35,17 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// the router takes the person to sign-in instead of leaving every screen
   /// to fail on its own (H8).
   Future<void> _sessionEnded() async {
-    if (state.value == null) return;
+    if (endingSession || state.value == null) return;
     // An old event (a stream that replays its last one): the phone has a
     // session again, so nothing ended.
     if (await ref.read(authRepositoryProvider).currentUser() != null) return;
-    state = const AsyncData<AppUser?>(null);
-    ref.invalidate(dogsProvider);
+    // As a sign-out, so push forgets the account on this phone too.
+    if (ref.mounted && state.value != null) await signOut();
   }
+
+  /// True while this phone ends its own session (account deletion), whose
+  /// `signedOut` event is not news: the flow shows its own end.
+  bool endingSession = false;
 
   Future<void> signInWithEmail(String email, String password) =>
       _signIn(

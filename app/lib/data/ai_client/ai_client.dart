@@ -81,6 +81,7 @@ class AiClient {
   final http.Client _httpClient;
   final EnvConfig _envConfig;
   final AuthRepository _authRepository;
+  final DateTime Function() _clock;
 
   /// The access token, or null when signed out. An expired one that could not
   /// be renewed offline is a connection problem, not a sign-out (H9).
@@ -103,7 +104,6 @@ class AiClient {
       return null;
     }
   }
-  final DateTime Function() _clock;
 
   /// The service sleeps after ~2 idle minutes on Modal (ADR-0024) and a cold
   /// start measured 15.5 s from the home server; most of that can pass while
@@ -293,8 +293,7 @@ class AiClient {
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return null;
     try {
-      final token =
-          await _authRepository.idToken(forceRefresh: forceRefreshToken);
+      final token = await _token(forceRefresh: forceRefreshToken);
       if (token == null) return null;
       final request = http.MultipartRequest(
           'POST', Uri.parse('${_envConfig.aiBaseUrl}/v1/analyze'))
