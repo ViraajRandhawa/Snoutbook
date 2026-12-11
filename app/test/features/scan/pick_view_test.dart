@@ -144,7 +144,7 @@ void main() {
             onReset: () {},
             // Round 7: a camera pick is counted through onConfirmPick.
             onConfirmPick: camera
-                ? (id) async {
+                ? (id, _) async {
                     met.add(id);
                     final slip = meet != null
                         ? await meet

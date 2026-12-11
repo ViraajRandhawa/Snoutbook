@@ -72,7 +72,7 @@ class ScanResultView extends StatelessWidget {
   final ScanResult result;
 
   /// A saved pick, counted (round 7). Null for a gallery photo.
-  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
 
   /// Scan again at a spot put on the map.
   final VoidCallback? onChoosePlace;
@@ -81,7 +81,7 @@ class ScanResultView extends StatelessWidget {
 
   /// "Yes, it's them" on a "Could this be…?" result (ADR-0031). Null hides
   /// the button: a gallery photo can't be a meet, so its scan doesn't ask.
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +269,7 @@ class _DogRevealView extends StatelessWidget {
   final bool confident;
   final VoidCallback onReset;
   final MeetSlip? meet;
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
   final ConfirmationTicket? ticket;
 
   @override
@@ -362,7 +362,8 @@ class _DogRevealView extends StatelessWidget {
                 ),
               ] else if (!confident && onConfirmMeet != null) ...[
                 const SizedBox(height: AppSpace.m),
-                _ConfirmMeet(dog: dog, onConfirm: onConfirmMeet!),
+                _ConfirmMeet(
+                    dog: dog, scanId: ticket?.scanId, onConfirm: onConfirmMeet!),
               ],
               const SizedBox(height: AppSpace.l),
               IntrinsicHeight(
@@ -1194,10 +1195,12 @@ class MeetSlipCard extends StatelessWidget {
 /// "Yes, it's Moti" on an unsure result: the person vouches for the match the
 /// service only suggested, and it becomes a meet (ADR-0031).
 class _ConfirmMeet extends StatefulWidget {
-  const _ConfirmMeet({required this.dog, required this.onConfirm});
+  const _ConfirmMeet(
+      {required this.dog, required this.scanId, required this.onConfirm});
 
   final Dog dog;
-  final Future<MeetSlip?> Function(String dogId) onConfirm;
+  final String? scanId;
+  final Future<MeetSlip?> Function(String dogId, String? scanId) onConfirm;
 
   @override
   State<_ConfirmMeet> createState() => _ConfirmMeetState();
@@ -1215,7 +1218,7 @@ class _ConfirmMeetState extends State<_ConfirmMeet> {
       _failed = false;
     });
     try {
-      final meet = await widget.onConfirm(widget.dog.id);
+      final meet = await widget.onConfirm(widget.dog.id, widget.scanId);
       if (!mounted) return;
       setState(() {
         _meet = meet;

@@ -26,7 +26,7 @@ class ConfirmPrompt extends ConsumerStatefulWidget {
 
   final ScanCandidate candidate;
   final ConfirmationTicket ticket;
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
 
   /// Draws the slip a confirmed meet earned (the result view's MeetSlipCard).
   final Widget Function(MeetSlip meet)? meetSlip;
@@ -81,7 +81,7 @@ class _ConfirmPromptState extends ConsumerState<ConfirmPrompt> {
       if (yes && widget.onConfirmMeet != null) {
         // The confirmation is saved; a meet that fails costs only the points.
         try {
-          meet = await widget.onConfirmMeet!(dog.id);
+          meet = await widget.onConfirmMeet!(dog.id, widget.ticket.scanId);
         } on Exception {
           meet = null;
         }

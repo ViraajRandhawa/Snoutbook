@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -531,6 +532,37 @@ void _packBoardTests() {
       expect(sent.headers['Authorization'], 'Bearer test-token');
       expect(jsonDecode(sent.body), {'dogId': 'a'});
       expect(meet?.points, 5);
+    });
+
+    test('a meet names its scan, and one dropped request is sent again (M12)',
+        () async {
+      final bodies = <Object?>[];
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        if (calls == 1) throw const SocketException('connection reset');
+        bodies.add(jsonDecode(r.body));
+        return http.Response(jsonEncode({
+          'meet': {'dogId': 'a', 'points': 5, 'first': false},
+          'dog': null,
+        }), 200);
+      });
+      final answer = await ai(client).confirmPick('a', 'scan-1');
+      expect(calls, 2);
+      expect(bodies, [
+        {'dogId': 'a', 'scanId': 'scan-1'},
+      ]);
+      expect(answer.meet?.points, 5);
+
+      // A refusal is not sent again.
+      var refused = 0;
+      final no = MockClient((_) async {
+        refused++;
+        return http.Response('', 500);
+      });
+      await expectLater(
+          ai(no).confirmMeet('a', 'scan-1'), throwsA(isA<AiClientException>()));
+      expect(refused, 1);
     });
 
     test('nothing earned is null, a failure throws', () async {

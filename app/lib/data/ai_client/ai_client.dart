@@ -131,9 +131,11 @@ class AiClient {
     try {
       return await http.Response.fromStream(await _httpClient.send(request));
     } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
+      throw AiClientException('$_networkError: $e');
     }
   }
+
+  static const _networkError = 'Network error';
 
   /// A DELETE of [uri] through [_authed].
   Future<http.Response> _authedDelete(Uri uri) => _authed((token) =>
@@ -173,6 +175,9 @@ class AiClient {
   /// Cold-start backoff for `503 WARMING_UP` (min-instances=0 means the very
   /// first scan after any idle period hits this) — bounded so a genuinely
   /// broken service still fails within api-spec.md's "≤ 30 s" guidance.
+  /// Before a meet that never arrived is sent again.
+  static const _meetRetryDelay = Duration(seconds: 1);
+
   static const _warmupBackoffs = [
     Duration(seconds: 3),
     Duration(seconds: 5),
@@ -700,15 +705,18 @@ class AiClient {
   /// `POST /v1/meets`). Returns the meet it earned, or null when it earned
   /// nothing (met before, your own dog, or the scan is over ten minutes old).
   /// Throws [AiClientException] when the service can't be reached.
-  Future<MeetSlip?> confirmMeet(String dogId, {int warmupAttempt = 0}) async {
-    final response = await _sendJson(
-      'POST',
-      '/v1/meets',
-      {'dogId': dogId},
-    );
+  ///
+  /// [scanId] is the scan's `confirmation.scanId`: the meet answers that
+  /// scan's offer, so a second scan can't take the first one's points (M12).
+  Future<MeetSlip?> confirmMeet(String dogId, [String? scanId]) =>
+      _confirmMeet(dogId, scanId, 0);
+
+  Future<MeetSlip?> _confirmMeet(
+      String dogId, String? scanId, int warmupAttempt) async {
+    final response = await _sendMeet(dogId, scanId);
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return confirmMeet(dogId, warmupAttempt: warmupAttempt + 1);
+      return _confirmMeet(dogId, scanId, warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Meet failed (${response.statusCode})');
@@ -720,11 +728,16 @@ class AiClient {
   /// A saved pick of round 7 (`POST /v1/meets`): its meet, if any, and how
   /// many other people picked the dog this week. Throws [AiClientException]
   /// when the service can't be reached.
-  Future<PickAnswer> confirmPick(String dogId, {int warmupAttempt = 0}) async {
-    final response = await _sendJson('POST', '/v1/meets', {'dogId': dogId});
+  /// [scanId] as for [confirmMeet].
+  Future<PickAnswer> confirmPick(String dogId, [String? scanId]) =>
+      _confirmPick(dogId, scanId, 0);
+
+  Future<PickAnswer> _confirmPick(
+      String dogId, String? scanId, int warmupAttempt) async {
+    final response = await _sendMeet(dogId, scanId);
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return confirmPick(dogId, warmupAttempt: warmupAttempt + 1);
+      return _confirmPick(dogId, scanId, warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Pick failed (${response.statusCode})');
@@ -734,6 +747,21 @@ class AiClient {
       meet: MeetSlip.fromJson(body['meet']),
       dog: DogWeek.fromJson(body['dog']),
     );
+  }
+
+  /// `POST /v1/meets`, sent again once if it never reached the service: the
+  /// pick is already saved, and one dropped request must not cost its points
+  /// (M12). Sending it twice can't count twice: one meet per scan, and the
+  /// offer closes with the first.
+  Future<http.Response> _sendMeet(String dogId, String? scanId) async {
+    final body = {'dogId': dogId, 'scanId': ?scanId};
+    try {
+      return await _sendJson('POST', '/v1/meets', body);
+    } on AiClientException catch (e) {
+      if (!e.message.startsWith(_networkError)) rethrow;
+      await Future<void>.delayed(_meetRetryDelay);
+      return _sendJson('POST', '/v1/meets', body);
+    }
   }
 
   /// "Not {name}?" (round 8, `POST /v1/meets/undo`): takes back the caller's
