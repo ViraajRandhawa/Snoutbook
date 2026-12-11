@@ -15,6 +15,7 @@ import 'data/auth/firebase_auth_repository.dart';
 import 'data/supabase/legacy_claim.dart';
 import 'data/supabase/native_google.dart';
 import 'data/supabase/supabase_auth_repository.dart';
+import 'features/auth/application/auth_controller.dart';
 import 'features/auth/application/signed_out.dart';
 
 Future<void> main() async {
@@ -65,6 +66,10 @@ Future<void> main() async {
         ),
         legacyClaimProvider.overrideWithValue(claim),
         signedOutBrowsingProvider.overrideWithValue(kSupabase),
+        if (kSupabase)
+          sessionEndedProvider.overrideWithValue(sb
+              .Supabase.instance.client.auth.onAuthStateChange
+              .where((s) => s.event == sb.AuthChangeEvent.signedOut)),
       ],
       child: const PawIdApp(),
     ),

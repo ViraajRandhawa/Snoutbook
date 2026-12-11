@@ -188,6 +188,9 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<Dog>> watchDogs() => Stream.value(const []);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) => Stream.value(const []);
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,

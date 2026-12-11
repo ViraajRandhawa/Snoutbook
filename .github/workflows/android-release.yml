@@ -24,6 +24,11 @@ on:
         type: choice
         options: [dev, prod]
         default: dev
+      backend:
+        description: "Backend baked into the build (BACKEND dart-define). Supabase since 2026-12; firebase is read-only until deletion"
+        type: choice
+        options: [supabase, firebase]
+        default: supabase
       distribute:
         description: "Also send the APK to Firebase App Distribution on dev2 (testers group). Leave off until testers are invited."
         type: boolean
@@ -51,6 +56,9 @@ jobs:
         working-directory: app
     env:
       APP_ENV: ${{ inputs.env || 'dev' }}
+      APP_BACKEND: ${{ inputs.backend || 'supabase' }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       PACKAGE: com.pawid.pawid
       # Google Play, measured 2026-11-25: new apps and updates must target
       # API 36 (Android 16) since 2026-08-31, and native code must be 16 KB
@@ -112,8 +120,18 @@ jobs:
           BUILD_NUMBER=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           flutter pub get
-          flutter build appbundle --release --dart-define=ENV="$APP_ENV" --build-number="$BUILD_NUMBER"
-          flutter build apk --release --dart-define=ENV="$APP_ENV" --build-number="$BUILD_NUMBER"
+          # Same defines as ios-testflight.yml: without BACKEND the app falls
+          # back to Firebase, which is read-only since the Supabase cutover.
+          BACKEND_DEFINES=()
+          if [ "$APP_BACKEND" = supabase ]; then
+            if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+              echo "::error::backend=supabase needs the SUPABASE_URL variable and the SUPABASE_ANON_KEY secret"; exit 1
+            fi
+            BACKEND_DEFINES=(--dart-define=BACKEND=supabase --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY")
+          fi
+          for kind in appbundle apk; do
+            flutter build "$kind" --release --dart-define=ENV="$APP_ENV" ${BACKEND_DEFINES[@]+"${BACKEND_DEFINES[@]}"} --build-number="$BUILD_NUMBER"
+          done
           ls -la build/app/outputs/bundle/release/ build/app/outputs/flutter-apk/
 
       - name: Play checks (package, SDK levels, permissions, 16 KB, signature)
