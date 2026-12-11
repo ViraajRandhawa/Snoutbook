@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 
@@ -135,26 +137,100 @@ class _AsyncButtonState extends State<AsyncButton> {
   }
 }
 
+/// After this long the veil offers a way out (M24): the person can go on using
+/// the app while [whileBusy]'s work finishes in the background.
+const kBusyPatience = Duration(seconds: 15);
+
 /// Runs [work] under a veil with a spinner, so the tap is seen to have landed
 /// and nothing else can be tapped meanwhile. Errors pass through: the caller
 /// says what failed.
+///
+/// Work with no answer must not hold the whole app: after [kBusyPatience]
+/// the veil says so and can be closed. The work isn't cancelled (a write may
+/// still land), so the caller still hears how it ended.
 Future<T> whileBusy<T>(BuildContext context, Future<T> Function() work) async {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return work();
-  final veil = OverlayEntry(
-    builder: (_) => const Stack(
-      key: Key('busy-veil'),
-      children: [
-        ModalBarrier(dismissible: false, color: Color(0x1F000000)),
-        Center(child: CupertinoActivityIndicator(radius: 14)),
-      ],
-    ),
-  );
+  late final OverlayEntry veil;
+  var shown = true;
+  void lift() {
+    if (!shown) return;
+    shown = false;
+    veil.remove();
+    veil.dispose();
+  }
+
+  veil = OverlayEntry(builder: (_) => _Veil(onClose: lift));
   overlay.insert(veil);
   try {
     return await work();
   } finally {
-    veil.remove();
-    veil.dispose();
+    lift();
+  }
+}
+
+class _Veil extends StatefulWidget {
+  const _Veil({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  State<_Veil> createState() => _VeilState();
+}
+
+class _VeilState extends State<_Veil> {
+  Timer? _patience;
+  var _slow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _patience = Timer(kBusyPatience, () {
+      if (mounted) setState(() => _slow = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _patience?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      key: const Key('busy-veil'),
+      children: [
+        const ModalBarrier(dismissible: false, color: Color(0x1F000000)),
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CupertinoActivityIndicator(radius: 14),
+              if (_slow)
+                Card(
+                  margin: const EdgeInsets.all(24),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text('This is taking longer than usual. '
+                            'Check your connection.'),
+                        TextButton(
+                          key: const Key('busy-veil-close'),
+                          onPressed: widget.onClose,
+                          child: const Text('Keep using the app'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }

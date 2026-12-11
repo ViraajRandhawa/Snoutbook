@@ -290,6 +290,29 @@ void main() {
       expect(find.byKey(const Key('busy-veil')), findsNothing);
       expect(caught, isStateError);
     });
+
+    testWidgets('a whileBusy with no answer can be closed, and still ends (M24)',
+        (tester) async {
+      final work = Completer<int>();
+      late BuildContext context;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(builder: (c) {
+          context = c;
+          return const SizedBox();
+        }),
+      ));
+      int? got;
+      unawaited(whileBusy(context, () => work.future).then((v) => got = v));
+      await tester.pump();
+      expect(find.byKey(const Key('busy-veil-close')), findsNothing);
+      await tester.pump(kBusyPatience);
+      await tester.tap(find.byKey(const Key('busy-veil-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('busy-veil')), findsNothing);
+      work.complete(7);
+      await tester.pump();
+      expect(got, 7);
+    });
   });
 
   testWidgets('a dog page opens on the listed copy, and the read wins',
