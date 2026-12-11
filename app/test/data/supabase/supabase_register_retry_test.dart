@@ -163,6 +163,31 @@ void main() {
     }
   });
 
+  test('a photo sent this time and gone by Register goes again, same id, once',
+      () async {
+    rpcReplies = [(r) => _notUploaded('x', r), _ok];
+    final d = inlineDraft();
+    expect(await repo.registerDog(d, registeredBy: 'me'), 'dog1');
+    final sent = puts();
+    expect(sent, hasLength(4));
+    expect(sent.sublist(2), sent.sublist(0, 2));
+    expect(photoIdsOf(rpcs()[1]), sent.sublist(0, 2));
+  });
+
+  test('a 23503 that is not a missing photo is not retried', () async {
+    rpcReplies = [
+      (r) => http.Response(
+          jsonEncode({'code': '23503', 'details': null, 'hint': null, 'message': 'no such dog'}),
+          409,
+          request: r,
+          headers: {'content-type': 'application/json'}),
+    ];
+    await expectLater(repo.registerDog(inlineDraft(), registeredBy: 'me'),
+        throwsA(isA<sb.PostgrestException>()));
+    expect(rpcs(), hasLength(1));
+    expect(puts(), hasLength(2));
+  });
+
   test('a second "not uploaded" is not retried again: Add stays the retry',
       () async {
     rpcReplies = [(r) => _notUploaded('early1', r), (r) => _notUploaded('x', r)];

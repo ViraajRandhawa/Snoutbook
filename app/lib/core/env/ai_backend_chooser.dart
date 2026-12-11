@@ -143,9 +143,11 @@ class AiFailoverClient extends http.BaseClient {
 
   static const photoTimeout = Duration(seconds: 45);
 
-  /// Modal's limits (H2): a photo gets what it gets on the Pi; anything else 30
-  /// s, room for a cold start (~15 s; `AiClient` retries `WARMING_UP` itself).
-  static const fallbackTimeout = Duration(seconds: 30);
+  /// Modal's limits (H2): a photo gets what it gets on the Pi; anything else
+  /// 60 s, room for a cold start that holds the request while the container
+  /// boots and loads the model, and then the work (`AiClient` retries
+  /// `WARMING_UP` itself). Only "never answers" is cut off.
+  static const fallbackTimeout = Duration(seconds: 60);
 
   static Duration fallbackTimeoutFor(http.BaseRequest request) =>
       isPhotoUpload(request) ? photoTimeout : fallbackTimeout;
@@ -161,7 +163,11 @@ class AiFailoverClient extends http.BaseClient {
     final url = request.url.toString();
     if (fallbackBase.isEmpty || primaryBase.isEmpty || !url.startsWith(primaryBase)) {
       _lastChoice = null;
-      return _fallback.send(request).timeout(_fallbackTimeoutFor(request));
+      // Only a request that really goes to Modal gets Modal's limit; one to the
+      // Pi without a fallback, or to any other URL, passes through untouched.
+      final toModal = fallbackBase.isNotEmpty && url.startsWith(fallbackBase);
+      final sent = _fallback.send(request);
+      return toModal ? sent.timeout(_fallbackTimeoutFor(request)) : sent;
     }
     // A request body is a one-shot stream; keep the bytes so the same request
     // can go to the fallback.
