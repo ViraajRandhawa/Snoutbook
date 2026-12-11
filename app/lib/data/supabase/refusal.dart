@@ -29,6 +29,10 @@ Refusal? refusalOf(Object error) {
   switch (error.code) {
     case '42501':
       if (m.contains('sign in')) return _signedOut;
+      // submit_pick: the scan's receipt expired or has no area.
+      if (m.contains('no open scan')) {
+        return const Refusal('This scan can’t be saved any more. Scan again.');
+      }
       return const Refusal('Snoutbook didn’t allow that from your account.');
     case 'PGRST301' || 'PGRST303':
       return _signedOut;
