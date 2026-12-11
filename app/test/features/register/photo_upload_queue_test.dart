@@ -105,6 +105,20 @@ void main() {
     expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
   });
 
+  test('Add stops waiting for a photo that never answers (H2)', () async {
+    final q = PhotoUploadQueue(store,
+        backoff: (_) => Duration.zero,
+        settleLimit: const Duration(milliseconds: 20));
+    addTearDown(q.dispose);
+    final photo = _photo(1);
+    q.start('dog', photo, uploadedBy: 'me');
+    await _settle();
+    await expectLater(q.settle('dog', [photo]), throwsA(isA<TimeoutException>()));
+    // The photo is still on its way; a second Add waits for it again.
+    store.ok();
+    expect(await q.settle('dog', [photo]), ['p1']);
+  });
+
   test('an upload that never answers lets the next photo go after turnLimit',
       () async {
     final q = PhotoUploadQueue(store,

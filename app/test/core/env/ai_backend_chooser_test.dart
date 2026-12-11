@@ -291,6 +291,28 @@ void main() {
     );
   });
 
+  test('Modal that never answers times out too (H2)', () async {
+    final c = AiFailoverClient(
+      primaryBase: _pi,
+      fallbackBase: _modal,
+      chooser: chooser,
+      primaryClient: MockClient((_) async => throw http.ClientException('pi')),
+      fallbackClient: MockClient((_) => Completer<http.Response>().future),
+      timeoutFor: (_) => const Duration(milliseconds: 50),
+      fallbackTimeoutFor: (_) => const Duration(milliseconds: 50),
+    );
+    await expectLater(
+        c.get(Uri.parse('$_pi/v1/analyze')), throwsA(isA<TimeoutException>()));
+  });
+
+  test('Modal gets a photo 45 s and anything else 30 s', () {
+    Duration t(String method, String path) => AiFailoverClient.fallbackTimeoutFor(
+        http.Request(method, Uri.parse('$_pi$path')));
+    expect(t('PUT', '/v1/dogs/d/photos/p'), const Duration(seconds: 45));
+    expect(t('POST', '/v1/analyze'), const Duration(seconds: 30));
+    expect(t('GET', '/v1/healthz'), const Duration(seconds: 30));
+  });
+
   test('a fallback 5xx is returned, not retried on the Pi', () async {
     final c = AiFailoverClient(
       primaryBase: _pi,
@@ -325,7 +347,7 @@ void main() {
   test('the Pi timeouts are set per route and capped at 10 s', () {
     Duration t(String path) =>
         AiFailoverClient.timeoutFor(http.Request('POST', Uri.parse('$_pi$path')));
-    expect(t('/v1/healthz'), const Duration(milliseconds: 1500));
+    expect(t('/v1/healthz'), const Duration(seconds: 3));
     expect(t('/v1/analyze'), const Duration(seconds: 8));
     expect(t('/v1/breed'), const Duration(seconds: 10));
     expect(t('/v1/dogs/d/photos/p/index'), lessThanOrEqualTo(const Duration(seconds: 10)));
