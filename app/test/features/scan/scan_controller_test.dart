@@ -205,6 +205,7 @@ void main() {
   test('a dog list that fails to load does not fail the scan (H7)', () async {
     final h = _Harness(const DogCheck.unavailable(),
         dogs: Stream.error(StateError('cache read failed')));
+    addTearDown(h.container.dispose);
     final result = await h.scan();
     expect(result?.round, isNotNull);
     expect(h.container.read(scanControllerProvider).hasError, isFalse);
