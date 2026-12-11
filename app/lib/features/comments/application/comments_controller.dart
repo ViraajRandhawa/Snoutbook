@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../data/comments/comments_repository.dart';
 import '../../../data/comments/dog_comment.dart';
 import '../../../data/comments/report.dart';
@@ -64,7 +65,7 @@ class CommentsController {
   Future<PostResult> post(String body) async {
     final user = _ref.read(currentUserProvider);
     final trimmed = body.trim();
-    if (user == null || trimmed.isEmpty || trimmed.length > kMaxCommentLength) {
+    if (user == null || trimmed.isEmpty || runeLength(trimmed) > kMaxCommentLength) {
       return PostResult.invalid;
     }
     if (commentIsBlocked(trimmed)) return PostResult.filtered;
