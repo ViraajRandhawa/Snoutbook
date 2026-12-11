@@ -4,8 +4,14 @@ Contract: docs/02-architecture/api-spec.md#get-v1healthz. The response model is
 that contract made executable — keep the two in lockstep. ``indexSize`` and
 ``modelIds`` come from the live pipeline once it is built (Cloud Run's startup
 probe only lets traffic through after the lifespan completes).
+
+Anyone gets the status: 200 ``{"status": "ok"}`` or the busy/draining 503 the
+app's failover reads. The details (gallery size, queue, reads, model ids) are
+for us only (security review M10): with auth off (local/dev), or with
+``X-Health-Key`` equal to ``HEALTH_DETAIL_KEY``.
 """
 
+import hmac
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -33,9 +39,10 @@ class HealthResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
 
     status: str
-    index_size: int = Field(alias="indexSize")
-    pipeline_version: str = Field(alias="pipelineVersion")
-    model_ids: ModelIds = Field(alias="modelIds")
+    # Only with details (see the module docstring); absent otherwise.
+    index_size: int | None = Field(default=None, alias="indexSize")
+    pipeline_version: str | None = Field(default=None, alias="pipelineVersion")
+    model_ids: ModelIds | None = Field(default=None, alias="modelIds")
     # ADR-0032, all optional (absent from older deploys): how this process keeps
     # its gallery copy fresh ("listen" | "ttl"), when it last applied Firestore's
     # state, what that cost in reads since boot, and the scan queue.
@@ -43,6 +50,15 @@ class HealthResponse(BaseModel):
     index_synced_at: str | None = Field(default=None, alias="indexSyncedAt")
     reads: dict[str, int | str | None] | None = None
     load: dict[str, object] | None = None
+
+
+def shows_details(request: Request, settings: Settings) -> bool:
+    """Whether this caller may see more than the status (M10)."""
+    if not settings.auth_enabled:
+        return True
+    key = settings.health_detail_key
+    given = request.headers.get("x-health-key", "")
+    return bool(key) and hmac.compare_digest(given.encode(), key.encode())
 
 
 @router.get("/healthz", response_model=HealthResponse, response_model_exclude_none=True)
@@ -61,6 +77,8 @@ def healthz(
     reason = None if guard is None else guard.busy_reason()
     if reason is not None:
         raise ServerBusy(reason, settings.shed_retry_after_seconds)
+    if not shows_details(request, settings):
+        return HealthResponse(status="ok")
     pipeline = getattr(request.app.state, "pipeline", None)
     if pipeline is not None:
         ids = pipeline.model_ids

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # When false (local/dev) the token dependency accepts any request and reports
     # a fixed dev uid. Cloud Run sets AUTH_ENABLED=true (Security § AI-service auth).
     auth_enabled: bool = False
+    # GET /v1/healthz shows its details (gallery size, queue, reads, model ids)
+    # only with this in X-Health-Key when auth is on (security review M10).
+    # Empty: nobody gets them. A secret: .env, never compose.
+    health_detail_key: str = ""
     dev_uid: str = "dev-local-uid"
 
     # --- Firebase server-side identity (Admin SDK; F-007 onward) --------------
