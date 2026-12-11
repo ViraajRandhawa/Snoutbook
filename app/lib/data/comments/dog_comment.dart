@@ -39,9 +39,7 @@ class DogComment {
 
   final DateTime? deletedAt;
 
-  /// The database keeps a deleted comment's body empty and a live one's
-  /// non-blank, so the body alone says so where `deleted_at` isn't read.
-  bool get isDeleted => deletedAt != null || body.trim().isEmpty;
+  bool get isDeleted => deletedAt != null;
 
   factory DogComment.fromMap(String id, Map<String, dynamic> data) {
     final author = data['authorId'] as String?;

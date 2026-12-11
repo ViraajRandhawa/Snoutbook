@@ -150,10 +150,10 @@ void main() {
 
   group('only the columns the app reads (column grants)', () {
     test('a dog read names its columns and none of the hidden ones', () {
-      final cols = SupabaseDogRepository.columns.split(', ');
+      final cols = SupabaseDogRepository.readColumns.split(', ');
       expect(cols, containsAll(['id', 'name', 'photo_base64', 'approx_geohash']));
-      for (final hidden in ['deleted_by', 'purge_held_at', 'deleted_at', 'place_evidence',
-          'breed_estimate']) {
+      expect(cols, contains('breed_estimate'), reason: 'Dog.breed falls back to it');
+      for (final hidden in ['deleted_by', 'purge_held_at', 'deleted_at', 'place_evidence']) {
         expect(cols, isNot(contains(hidden)));
       }
       // Every column is one the mapper reads.

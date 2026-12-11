@@ -14,13 +14,19 @@ class SupabaseCommentsRepository implements CommentsRepository {
 
   static DogComment comment(Map<String, dynamic> r) {
     final author = r['author_id'] as String?;
+    final body = (r['body'] as String?) ?? '';
+    // deleted_at isn't read (hidden from clients): the table keeps a deleted
+    // comment's body empty and a live one's non-blank, so an empty body is
+    // the tombstone. Its date stands in; nothing shows when it was deleted.
+    final created = time(r['created_at']);
     return DogComment(
       id: r['id'] as String,
-      body: (r['body'] as String?) ?? '',
+      body: body,
       authorId: (author == null || author.isEmpty) ? null : author,
       authorName: r['author_name'] as String?,
-      createdAt: time(r['created_at']),
-      deletedAt: time(r['deleted_at']),
+      createdAt: created,
+      deletedAt: time(r['deleted_at']) ??
+          (body.trim().isEmpty ? (created ?? DateTime.utc(1970)) : null),
     );
   }
 

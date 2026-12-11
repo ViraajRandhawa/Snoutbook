@@ -10,7 +10,8 @@ class SupabaseBoardRepository implements BoardRepository {
   SupabaseBoardRepository(this._db);
   final sb.SupabaseClient _db;
 
-  /// The columns the board reads (the database grants clients no others).
+  /// The columns the board reads, so the database can grant clients only
+  /// these (planned, sb37).
   /// had_hidden_name is read on the person's own row only, for the name sheet.
   static const _scoreColumns =
       'uid, points, met, added, week_key, week_points, week_met, week_added, name';
