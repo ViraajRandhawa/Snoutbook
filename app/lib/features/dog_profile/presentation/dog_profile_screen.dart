@@ -11,6 +11,7 @@ import '../../../core/images/key_frame.dart';
 import '../../../core/format/dog_id.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/motion/springs.dart';
+import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
@@ -50,9 +51,16 @@ import '../../avatar/presentation/avatar_sheet.dart';
 import '../../avatar/presentation/user_avatar.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
-/// re-renders what was actually persisted (F-006 AC4).
-final dogByIdProvider = FutureProvider.family<Dog?, String>(
-  (ref, id) => ref.watch(dogRepositoryProvider).getDog(id),
+/// re-renders what was actually persisted (F-006 AC4). autoDispose: a page
+/// opened again reads the dog again, so a change made since (a new "avoid"
+/// tag, another person's edit) shows; it was kept for the whole session (M23).
+/// Kept a minute after the last row or page using it, so a list scrolled
+/// back doesn't read every dog again.
+final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
+  (ref, id) {
+    keepFor(ref, kPageKeep);
+    return ref.watch(dogRepositoryProvider).getDog(id);
+  },
 );
 
 /// The dog for its page: until the read answers, the copy the lists already
