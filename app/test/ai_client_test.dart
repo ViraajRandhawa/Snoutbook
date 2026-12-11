@@ -245,6 +245,25 @@ void main() {
     );
   });
 
+  test('offline with an expired session: a connection error, not "signed out"',
+      () async {
+    // H9: the token could not be renewed for lack of network.
+    final ai = AiClient(
+      MockClient((_) async => fail('no request without a token')),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      _OfflineAuthRepository(),
+    );
+
+    await expectLater(
+      ai.identify(photo: Uint8List(0), candidates: const []),
+      throwsA(isA<AiClientException>().having(
+          (e) => e.message, 'message', contains('Check your connection'))),
+    );
+    // The best-effort calls still give up quietly.
+    expect(await ai.suggestBreed([Uint8List(1)]), isNull);
+    await ai.indexPhoto('d', 'p', 'path');
+  });
+
   test('quality-gate rejection stays a rejection, not a weak match', () async {
     final client = MockClient(
       (_) async => http.Response(
@@ -545,6 +564,16 @@ void _packBoardTests() {
 class _StubAuthRepository implements AuthRepository {
   @override
   Future<String?> idToken({bool forceRefresh = false}) async => 'test-token';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
+}
+
+class _OfflineAuthRepository implements AuthRepository {
+  @override
+  Future<String?> idToken({bool forceRefresh = false}) =>
+      throw const AuthFailure(AuthFailureKind.network);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

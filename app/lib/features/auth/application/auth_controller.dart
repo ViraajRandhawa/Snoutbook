@@ -20,10 +20,27 @@ class AuthController extends AsyncNotifier<AppUser?> {
 
   @override
   Future<AppUser?> build() async {
+    final ended = ref
+        .read(sessionEndedProvider)
+        .listen((_) => _sessionEnded(), onError: (Object _) {});
+    ref.onDispose(ended.cancel);
     final user = await ref.read(authRepositoryProvider).currentUser();
     // Not awaited: the first screen doesn't wait a round trip for it.
     unawaited(_ensureProfile(user));
     return user;
+  }
+
+  /// The session ended without [signOut]: the server refused to renew it, or
+  /// the account was deleted on another phone. Show that, as a sign-out, so
+  /// the router takes the person to sign-in instead of leaving every screen
+  /// to fail on its own (H8).
+  Future<void> _sessionEnded() async {
+    if (state.value == null) return;
+    // An old event (a stream that replays its last one): the phone has a
+    // session again, so nothing ended.
+    if (await ref.read(authRepositoryProvider).currentUser() != null) return;
+    state = const AsyncData<AppUser?>(null);
+    ref.invalidate(dogsProvider);
   }
 
   Future<void> signInWithEmail(String email, String password) =>
@@ -165,6 +182,11 @@ class SignInPending extends Notifier<SignInMethod?> {
 
 final signInPendingProvider =
     NotifierProvider<SignInPending, SignInMethod?>(SignInPending.new);
+
+/// Fires when the session ends without the app's own sign-out (H8). Supabase's
+/// `signedOut` events in `main()`; never in tests unless one overrides it.
+final sessionEndedProvider =
+    Provider<Stream<void>>((ref) => const Stream<void>.empty());
 
 final authControllerProvider =
     AsyncNotifierProvider<AuthController, AppUser?>(AuthController.new);
