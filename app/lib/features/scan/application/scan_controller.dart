@@ -112,7 +112,9 @@ class ScanController extends AsyncNotifier<ScanResult?> {
         ticket.then<void>((_) {}, onError: (Object e) {
           if (e is! PhotoRejected) return;
           refused = e.reason;
-          if (run == _run && state.value?.round != null) {
+          // Not once the person has answered: their pick stands (a pick
+          // without a ticket earns nothing anyway).
+          if (run == _run && _answered != run && state.value?.round != null) {
             state = AsyncData(rejected(e.reason));
           }
         }).ignore();
@@ -153,6 +155,11 @@ class ScanController extends AsyncNotifier<ScanResult?> {
 
   /// Counts scans and resets, so a late answer can't land on a fresh scan.
   int _run = 0;
+  int _answered = -1;
+
+  /// The person has started to answer this scan's round (a pick or Add dog):
+  /// a late refusal from the service no longer takes the page away (M14).
+  void answered() => _answered = _run;
 
   void reset() {
     _run++;

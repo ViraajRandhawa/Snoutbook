@@ -336,8 +336,11 @@ class AiClient {
   /// The label-only scan of round 7 (`pick=2`): no ranking, no scores, no
   /// guess. The service keeps the crop under a receipt so a pick can teach
   /// Snoutbook later; the person never sees anything it computes. Returns the
-  /// ticket, or null when the service wrote none (refused the photo, is down,
-  /// or is too slow). Never throws: a pick without a ticket is still a pick.
+  /// ticket, or null when the service wrote none (is down, too slow, or
+  /// refused the photo for another reason). Throws [PhotoRejected] only when
+  /// the gate finds no dog or too poor a photo (422 NO_DOG_DETECTED,
+  /// LOW_QUALITY); nothing else throws: a pick without a ticket is still a
+  /// pick.
   Future<ConfirmationTicket?> labelTicket({
     required Uint8List photo,
     String? geohash,

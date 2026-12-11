@@ -72,6 +72,9 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The answer, once given: [_none] or an index.
   int? _answer;
   bool _recorded = false;
+
+  /// A none-of-these record still on its way.
+  bool _sendingNone = false;
   bool _quotaUsed = false;
 
   /// The pick was made but could not be kept: no receipt to keep it under,
@@ -93,6 +96,7 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// Signed in, a real name first (R12); then saved, counted and revealed.
   Future<void> _pick(int index) async {
     if (_busy) return;
+    ref.read(scanControllerProvider.notifier).answered();
     final dog = _options[index];
     if (ref.read(currentUserProvider) != null &&
         !await ensureDisplayName(context, ref)) {
@@ -295,9 +299,13 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// Best effort: a person with a new dog is never held up by the record.
   Future<void> _recordNone() async {
     final me = ref.read(currentUserProvider);
-    if (me == null || _recorded) return;
+    if (me == null || _recorded || _sendingNone) return;
+    _sendingNone = true;
     final ticket = await _round.ticket(wait: _noneTimeout);
-    if (ticket == null) return;
+    if (ticket == null) {
+      _sendingNone = false;
+      return;
+    }
     final sent = ref
         .read(confirmationRepositoryProvider)
         .pick(uid: me.uid, dog: null, round: _round, ticket: ticket);
@@ -305,21 +313,28 @@ class _PickViewState extends ConsumerState<_PickView> {
       await sent.timeout(_noneTimeout);
       _recorded = true;
       _scanId = ticket.scanId;
+      _sendingNone = false;
     } on TimeoutException {
       // Nothing queues it (Supabase has no offline queue): it counts only if
       // the request still lands. Add dog gets the scan id either way, and the
       // link to the new dog is refused if the record never arrived (M11).
       _scanId = ticket.scanId;
+      // Still on its way: a second Add dog doesn't send it again.
       sent.then((_) {
+        _sendingNone = false;
         if (mounted && _scanId == ticket.scanId) setState(() => _recorded = true);
-      }, onError: (Object _) {}).ignore();
+      }, onError: (Object _) {
+        _sendingNone = false;
+      }).ignore();
     } on Object {
       _recorded = false;
+      _sendingNone = false;
     }
   }
 
   Future<void> _addDog() async {
     if (_busy) return;
+    ref.read(scanControllerProvider.notifier).answered();
     if (ref.exists(registerWizardProvider)) {
       final draft = ref.read(registerWizardProvider);
       if (draft.bodyPhotos.isNotEmpty || draft.name.trim().isNotEmpty) {

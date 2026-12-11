@@ -61,6 +61,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
   bool _picking = false;
 
+  /// The last scan was "Check it anyway": Try again asks the service again.
+  bool _forced = false;
+
   /// How the shown photo is located: a camera shot asks the phone, a gallery
   /// photo brings its own EXIF place or none (ADR-0029). Kept so "Check it
   /// anyway" re-sends the same thing.
@@ -112,6 +115,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     setState(() {
       _photo = bytes;
       _where = where;
+      _forced = false;
     });
     _showResult(bytes);
     await ref.read(scanControllerProvider.notifier).analyze(
@@ -194,10 +198,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     ));
   }
 
-  /// The scan failed: the same photo, the same place, once more (M13).
+  /// The scan failed: the same photo, the same place, once more (M13). After
+  /// "Check it anyway" that is the service again, not the phone's check the
+  /// person overruled.
   Future<void> _retry() async {
     final photo = _photo;
     if (photo == null) return;
+    if (_forced) return _checkAnyway();
     await _scan(photo, _where);
   }
 
@@ -205,6 +212,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<void> _checkAnyway() async {
     final photo = _photo;
     if (photo == null) return;
+    _forced = true;
     await ref
         .read(scanControllerProvider.notifier)
         .analyze(
@@ -232,7 +240,21 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final ScanPhoto? picked;
     try {
       if (!await requireAccount(context, 'scan a dog') || !mounted) return;
-      picked = await ref.read(scanGalleryPickProvider)();
+      picked = await _openGallery();
+    } finally {
+      _picking = false;
+    }
+    if (picked == null) return;
+    await _scan(
+      picked.bytes,
+      (place: picked.place, askLocation: false, source: ScanSource.gallery),
+    );
+  }
+
+  /// The picked photo, or null when none was picked or it couldn't be read.
+  Future<ScanPhoto?> _openGallery() async {
+    try {
+      return await ref.read(scanGalleryPickProvider)();
     } catch (e) {
       // A photo that can't be decoded (a damaged file, a format the phone
       // won't convert) used to end the pick without a word (M15).
@@ -242,15 +264,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           content: Text('That photo couldn’t be opened. Try another one, or take a photo.'),
         ));
       }
-      return;
-    } finally {
-      _picking = false;
+      return null;
     }
-    if (picked == null) return;
-    await _scan(
-      picked.bytes,
-      (place: picked.place, askLocation: false, source: ScanSource.gallery),
-    );
   }
 
   void _reset() {
@@ -306,12 +321,16 @@ class _ScanBody extends StatelessWidget {
         alarming: false,
         title: 'Sorry, something went wrong',
         subtitle: failureSubtitle(error),
-        // "Try again" scans this photo again; only the second button drops it.
-        onReset: onRetry,
-        extraAction: TextButton(
-          onPressed: onReset,
-          child: const Text('Use another photo'),
-        ),
+        // "Try again" scans this photo again; only the second button drops
+        // it. A photo that can't be read would fail the same way: there the
+        // one button drops it.
+        onReset: error is FormatException ? onReset : onRetry,
+        extraAction: error is FormatException
+            ? null
+            : TextButton(
+                onPressed: onReset,
+                child: const Text('Use another photo'),
+              ),
       ),
       data: (result) => result == null
           ? ScanWaitView(photo: photo)
