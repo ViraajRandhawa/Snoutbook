@@ -97,8 +97,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   /// and then scans the picture just taken.
   void _onCaptured(CameraShot shot) => unawaited(_scanCaptured(shot.bytes));
 
+  /// A shot taken while a scan is already showing (a second tap on the
+  /// shutter as the result page opens) is dropped: the page shows the first
+  /// photo, so it must be the one scanned (L4).
   Future<void> _scanCaptured(Uint8List bytes) async {
+    if (_result != null) return;
     if (!await requireAccount(context, 'scan a dog') || !mounted) return;
+    if (_result != null) return;
     await _scan(bytes, _camera);
   }
 

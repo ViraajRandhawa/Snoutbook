@@ -109,13 +109,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   NavigatorState get _nav => Navigator.of(context, rootNavigator: true);
 
+  /// Details is open: a second tap on Next opens nothing more (L2).
+  bool _onDetails = false;
+
   Future<void> _toDetails(List<CameraShot> shots) async {
+    if (_onDetails) return;
+    _onDetails = true;
     ref.read(registerWizardProvider.notifier).setShots(shots);
-    await _nav.push(CupertinoPageRoute<void>(
-      settings: const RouteSettings(name: 'add-dog-details'),
-      builder: (_) =>
-          NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
-    ));
+    try {
+      await _nav.push(CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: 'add-dog-details'),
+        builder: (_) =>
+            NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
+      ));
+    } finally {
+      _onDetails = false;
+    }
     if (mounted) setState(() => _epoch++);
   }
 
