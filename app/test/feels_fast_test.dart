@@ -290,6 +290,34 @@ void main() {
       expect(find.byKey(const Key('busy-veil')), findsNothing);
       expect(caught, isStateError);
     });
+
+    testWidgets('a whileBusy with no answer ends, its page still covered (M24)',
+        (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(builder: (c) {
+          context = c;
+          return const SizedBox();
+        }),
+      ));
+      Object? failed;
+      bool? answer;
+      unawaited(whileBusy(context, () => Completer<int>().future)
+          .then<void>((_) {}, onError: (Object e) => failed = e));
+      unawaited(whileBusy(context, () => Completer<bool>().future,
+              onTimeout: () => false)
+          .then((v) => answer = v));
+      await tester.pump();
+      expect(find.byKey(const Key('busy-veil-slow')), findsNothing);
+      await tester.pump(kBusyPatience);
+      expect(find.byKey(const Key('busy-veil-slow')), findsNWidgets(2));
+      expect(find.byKey(const Key('busy-veil')), findsNWidgets(2));
+      await tester.pump(kBusyLimit - kBusyPatience);
+      expect(failed, isA<TimeoutException>());
+      expect(answer, isFalse);
+      await tester.pump();
+      expect(find.byKey(const Key('busy-veil')), findsNothing);
+    });
   });
 
   testWidgets('a dog page opens on the listed copy, and the read wins',

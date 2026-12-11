@@ -16,6 +16,7 @@ Say the weaknesses before users find them: this list feeds tester onboarding, th
 | **One dog per scan** — multi-dog frames identify only the most prominent | Multi-identity UX is disproportionate complexity for V1 | Framing guidance ("one dog, fill the frame"); primary-dog rule is deterministic |
 | **Breed estimates are approximate, weakest for Indies** | No classifier has ever been trained on Pariah dogs ([the Indie problem](../03-ai/breed-classification.md#the-indie-problem)) | Estimate voice ("Looks mostly…"), top-3 display, Indie mapping heuristic, never load-bearing for identity |
 | **Nose prints are stored, not matched** | Matching is research-stage ([ADR-0009](../02-architecture/decisions/ADR-0009-nose-print-capture-now.md)) | Flow copy is honest ("helps future identification"); archive grows regardless |
+| **A dog whose delete fails can be missing from search for up to 6 h** | [ADR-0030](../02-architecture/decisions/ADR-0030-delete-for-good-and-archive.md) takes the dog out of the search index before erasing it, so a deleted dog can never be a scan match; if the erase then fails, the dog is still there but unsearchable. Reordering would need a new ADR (General, 2026-12-11, Duet test pass L35) | The dog itself is erased last, so the owner can retry the delete; berry's full index rebuild (`index_listen_ttl_seconds`, 6 h, [ADR-0032](../02-architecture/decisions/ADR-0032-ai-service-on-berry.md)) brings it back to search meanwhile |
 
 ## Product & platform
 

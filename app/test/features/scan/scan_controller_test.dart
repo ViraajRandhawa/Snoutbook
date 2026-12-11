@@ -37,8 +37,12 @@ class _Auth implements AuthRepository {
 }
 
 class _Dogs implements DogRepository {
+  _Dogs([this.list]);
+
+  final Stream<List<Dog>>? list;
+
   @override
-  Stream<List<Dog>> watchDogs() => Stream.value(const []);
+  Stream<List<Dog>> watchDogs() => list ?? Stream.value(const []);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -68,7 +72,10 @@ class _Exact implements LocationService {
 
 class _Harness {
   _Harness(DogCheck check,
-      {ScanUpload? crop, LocationService? location, bool picks = false})
+      {ScanUpload? crop,
+      LocationService? location,
+      bool picks = false,
+      Stream<List<Dog>>? dogs})
       : vision = FakeDogVision(check) {
     container = ProviderContainer(
       overrides: [
@@ -78,7 +85,7 @@ class _Harness {
           return crop;
         }),
         locationServiceProvider.overrideWithValue(location ?? _NoLocation()),
-        dogRepositoryProvider.overrideWithValue(_Dogs()),
+        dogRepositoryProvider.overrideWithValue(_Dogs(dogs)),
         pickRoundProvider.overrideWithValue((offer, place, known) async {
           rounds.add(place);
           return PickRound(offer: offer, options: const [], place: place);
@@ -193,6 +200,15 @@ void main() {
     expect(r!.checkedOnDevice, isFalse);
     expect(h.sent.single, contains('WHOLE-PHOTO'));
     expect(h.sent.single, isNot(contains('clientDetection')));
+  });
+
+  test('a dog list that fails to load does not fail the scan (H7)', () async {
+    final h = _Harness(const DogCheck.unavailable(),
+        dogs: Stream.error(StateError('cache read failed')));
+    addTearDown(h.container.dispose);
+    final result = await h.scan();
+    expect(result?.round, isNotNull);
+    expect(h.container.read(scanControllerProvider).hasError, isFalse);
   });
 
   test('unavailable (Android, old iOS, Vision error) is the old path', () async {

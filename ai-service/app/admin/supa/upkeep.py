@@ -9,10 +9,11 @@ expired receipts and answers, the daily sweep). What is left needs the outside:
 - ``purge``: erase dogs that an open report held back once nothing holds them
   (ADR-0030), photos included.
 - ``drafts``: photos uploaded but never attached to a registered dog, after
-  24 h (ADR-0045), held ones too; filter vouchers for heroes older than 2 days.
+  24 h (ADR-0045), held ones too; filter vouchers for heroes older than 2 days;
+  avatars no profile shows and no open report holds (``avatars``).
 - ``holds``: bytes of photos held after upload (reports, a reviewer) leave the
-  public bucket (ADR-0052, ``photo_review sweep``). Always live: it hides, never
-  deletes.
+  public bucket (ADR-0052, ``photo_review sweep``), and so do deleted dogs' photos and
+  avatars reports took down (``sweep_gone``). Always live: it hides, never deletes.
 
 ``python -m app.admin.supa.upkeep alerts|purge|drafts|holds|all``. Deletes only with
 ``UPKEEP_LIVE=true``; otherwise it says what it would do.
@@ -29,7 +30,7 @@ from typing import Any
 
 from app.admin.supa.db import Db, read_secret
 from app.admin.supa.eraser import erase_dog
-from app.admin.supa.storage import BUCKET, HELD_BUCKET, Storage
+from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET, Storage
 
 logger = logging.getLogger(__name__)
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -161,6 +162,7 @@ def drafts(db: Db, storage: Storage, *, live: bool) -> int:
         " where o.bucket_id in (%s, %s)"
         " and o.created_at < now() - make_interval(hours => %s)"
         " and not exists (select 1 from dog_photos p where p.storage_path = o.name)"
+        " and o.name not like 'avatars/%%'"
         " order by o.created_at limit %s",
         (BUCKET, HELD_BUCKET, DRAFT_HOURS, MAX_DRAFTS),
     )
@@ -173,7 +175,39 @@ def drafts(db: Db, storage: Storage, *, live: bool) -> int:
     logger.info(
         "drafts: %s %d unattached photo(s)", "removed" if live else "would remove", len(names)
     )
+    avatars(db, storage, live=live)
     return len(names)
+
+
+def avatars(db: Db, storage: Storage, *, live: bool) -> int:
+    """Avatars nobody shows (M40): replaced or removed ones the upload route missed, a
+    deleted account's, and held ones whose reports are all handled."""
+    public = db.all(
+        "select o.name from storage.objects o where o.bucket_id = %s"
+        " and o.created_at < now() - make_interval(hours => %s)"
+        " and not exists (select 1 from profiles p where p.avatar_path = o.name)"
+        " and not exists (select 1 from reports r where r.target_type = 'avatar'"
+        " and r.body_snapshot = o.name and r.handled_at is null)"
+        " order by o.created_at limit %s",
+        (AVATAR_BUCKET, DRAFT_HOURS, MAX_DRAFTS),
+    )
+    held = db.all(
+        "select o.name from storage.objects o where o.bucket_id = %s and o.name like 'avatars/%%'"
+        " and not exists (select 1 from reports r where r.target_type = 'avatar'"
+        " and 'avatars/' || r.body_snapshot = o.name and r.handled_at is null)"
+        " order by o.created_at limit %s",
+        (HELD_BUCKET, MAX_DRAFTS),
+    )
+    if live:
+        storage.remove([r[0] for r in public], bucket=AVATAR_BUCKET)
+        storage.remove([r[0] for r in held], bucket=HELD_BUCKET)
+    logger.info(
+        "avatars: %s %d unused, %d no longer held",
+        "removed" if live else "would remove",
+        len(public),
+        len(held),
+    )
+    return len(public) + len(held)
 
 
 def resend_sender(api_key: str, mail_from: str, to: str, *, client: Any = None) -> Send:  # noqa: ANN401
@@ -230,9 +264,13 @@ def main(argv: list[str]) -> int:
     if job in ("drafts", "all"):
         drafts(db, storage, live=s.upkeep_live)
     if job in ("holds", "all") and db.one("select to_regclass('public.photo_holds') is not null"):
-        from app.admin.supa.photo_review import sweep
+        from app.admin.supa.photo_review import sweep, sweep_gone
 
         logger.info("holds: %d moved to the private bucket", sweep(db, storage))
+        logger.info(
+            "holds: %d deleted dogs' photo(s), %d held avatar(s) moved to the private bucket",
+            *sweep_gone(db, storage),
+        )
     return 1 if failed else 0
 
 

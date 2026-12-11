@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -201,10 +202,12 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
             if (_create) ...[
               TextFormField(
                 controller: _name,
-                maxLength: 40,
+                inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                    labelText: 'Your name', counterText: ''),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                    labelText: 'Your name',
+                    counterText: runeCounterText(_name.text, kMaxNameLength)),
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'A name is required' : null,
               ),

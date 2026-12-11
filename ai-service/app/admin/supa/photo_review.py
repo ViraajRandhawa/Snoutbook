@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.admin.supa.db import Db
-from app.admin.supa.storage import BUCKET, HELD_BUCKET, Storage
+from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET, Storage
 from app.errors import NotFound
 from app.pipeline.nsfw import NsfwClassifier, verdict
 
@@ -65,6 +65,42 @@ def sweep(db: Db, storage: Storage) -> int:
             "update photo_holds set moved_at = now() where photo_id = %s returning 1", (photo_id,)
         )
     return len(rows)
+
+
+# Reported avatars keep their bytes for the reviewer, under this prefix in the held bucket.
+HELD_AVATARS = "avatars/"
+
+
+def sweep_gone(db: Db, storage: Storage) -> tuple[int, int]:
+    """Bytes nobody may see any more leave the public buckets (security review 12-11):
+    photos of deleted dogs (the purge keeps them while a report holds the dog), and
+    avatars that reports took down (profiles.avatar_path cleared, object still public)."""
+    photos = db.all(
+        "select o.name from storage.objects o join dogs d on d.id = split_part(o.name, '/', 1)"
+        " where o.bucket_id = %s and d.status = 'deleted' order by o.created_at limit 200",
+        (BUCKET,),
+    )
+    for (name,) in photos:
+        try:
+            storage.move(name, src=BUCKET, dst=HELD_BUCKET)
+        except NotFound:
+            logger.warning("deleted dog: no public object %s to move", name)
+    avatars = db.all(
+        "select o.name from storage.objects o where o.bucket_id = %s"
+        " and not exists (select 1 from profiles p where p.avatar_path = o.name)"
+        " and exists (select 1 from reports r where r.target_type = 'avatar'"
+        " and r.body_snapshot = o.name and r.handled_at is null)"
+        " order by o.created_at limit 200",
+        (AVATAR_BUCKET,),
+    )
+    for (name,) in avatars:
+        try:
+            data = storage.download(name, bucket=AVATAR_BUCKET)
+            storage.upload(HELD_AVATARS + name, data, bucket=HELD_BUCKET)
+        except NotFound:
+            logger.warning("held avatar: no public object %s to move", name)
+        storage.remove([name], bucket=AVATAR_BUCKET)
+    return len(photos), len(avatars)
 
 
 def approve(db: Db, storage: Storage, photo_id: str) -> bool:
@@ -219,7 +255,12 @@ def main(argv: list[str]) -> int:
         print(f"{len(rows)} held")
     elif cmd == "show":
         dog_id, name = _photo(db, args[0])
-        held = db.one("select 1 from photo_holds where photo_id = %s", (args[0],))
+        # Held for review, or its dog deleted (sweep_gone moved the bytes there).
+        held = db.one(
+            "select 1 where exists (select 1 from photo_holds where photo_id = %s)"
+            " or exists (select 1 from dogs where id = %s and status = 'deleted')",
+            (args[0], dog_id),
+        )
         print(signed_url(storage, name, HELD_BUCKET if held else BUCKET))
     elif cmd == "approve":
         print("released" if approve(db, storage, args[0]) else "was not held")
