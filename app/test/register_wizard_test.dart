@@ -1298,6 +1298,7 @@ void main() {
 
     testWidgets('a double tap on Next opens Details once (L2)', (tester) async {
       await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
       await tap(tester, find.byKey(const Key('open-add-dog')));
       await tap(tester, find.byKey(const Key('fake-shutter')));
       final next = find.byKey(const Key('fake-next'));
