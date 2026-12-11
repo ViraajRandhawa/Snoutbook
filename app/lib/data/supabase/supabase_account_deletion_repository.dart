@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../account/account_deletion_repository.dart';
 import '../auth/auth_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
@@ -29,6 +31,13 @@ class SupabaseAccountDeletionRepository implements AccountDeletionRepository {
     }
     await _db.rpc<void>('delete_my_account');
     onProgress?.call(DeletionStep.authRecord);
-    await _auth.signOut();
+    try {
+      await _auth.signOut();
+    } on AuthFailure catch (e) {
+      // The phone's copy of the session is gone before Supabase is asked; its
+      // /logout then answers 403 for a user it no longer has (M27). The
+      // account is deleted: that is no failure.
+      debugPrint('sign out after delete: $e');
+    }
   }
 }
