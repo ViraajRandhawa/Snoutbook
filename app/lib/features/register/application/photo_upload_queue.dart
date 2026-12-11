@@ -61,6 +61,7 @@ class PhotoUploadQueue {
     this.maxAttempts = 5,
     Duration Function(int failures)? backoff,
     this.turnLimit = const Duration(seconds: 20),
+    this.settleLimit = const Duration(minutes: 2),
   }) : _backoff = backoff ?? _defaultBackoff;
 
   final DraftPhotoStore? _store;
@@ -69,6 +70,12 @@ class PhotoUploadQueue {
   /// How long one upload may hold the line before the next photo goes anyway
   /// (a photo is ~1-2 s on berry; a stuck request must not stop the rest).
   final Duration turnLimit;
+
+  /// The longest [settle] waits with no photo landing before it throws a
+  /// [TimeoutException]: a slow photo upload is 45 s on the Pi, then 45 s on
+  /// Modal. Each photo that lands starts it again, so a slow network that is
+  /// still getting photos through never trips it; only one that has stopped.
+  final Duration settleLimit;
   final Duration Function(int failures) _backoff;
 
   static const _pauses = [2, 4, 8, 16, 32];
@@ -91,6 +98,9 @@ class PhotoUploadQueue {
   /// a leave deletes nothing of theirs (sb35: a leave during a slow Register
   /// deleted photos that Register then sent).
   final Set<String> _registering = {};
+
+  /// Drafts whose wizard was left while their Register ran (H5).
+  final Set<String> _leftWhileRegistering = {};
 
   /// Photos go to berry one at a time (sb33). berry checks one photo at a
   /// time and turns a third request away while one runs and one waits
@@ -232,6 +242,13 @@ class PhotoUploadQueue {
   /// reply was lost), so it asks first and deletes only when there is no
   /// dog; if it can't tell, it leaves them to the upkeep job.
   Future<void> discardDraft(String dogId) async {
+    // Left while its Register runs: the Register still waits for these
+    // photos and lists the strays, so nothing changes until it ends; then a
+    // failed one is discarded as usual (H5).
+    if (_registering.contains(dogId)) {
+      _leftWhileRegistering.add(dogId);
+      return;
+    }
     _sent.remove(dogId); // what is not deleted here, the upkeep job is
     final draft = _drafts.remove(dogId);
     if (draft == null || draft.isEmpty) return;
@@ -242,9 +259,6 @@ class PhotoUploadQueue {
     }
     _notify();
     if (_submitted.remove(dogId)) {
-      // Still running: the photos are the Register's, kept if it saves the
-      // dog and left to the upkeep job if it fails.
-      if (_registering.contains(dogId)) return;
       try {
         if (await _store!.dogExists(dogId)) return;
       } catch (_) {
@@ -268,6 +282,14 @@ class PhotoUploadQueue {
     final draft = _drafts[dogId];
     if (draft == null) return List<String?>.filled(photos.length, null);
     final waits = <Future<void>>[];
+    final stalled = Completer<void>();
+    void stuck() {
+      if (!stalled.isCompleted) {
+        stalled.completeError(TimeoutException('no photo landed', settleLimit));
+      }
+    }
+
+    Timer? idle;
     var uploaded = 0;
     void count() => onUploaded?.call(++uploaded);
     for (final bytes in photos) {
@@ -283,10 +305,19 @@ class PhotoUploadQueue {
         }
         waits.add(u.settled.future.then((_) {
           if (u.status == PhotoUploadStatus.done) count();
+          idle?.cancel();
+          idle = Timer(settleLimit, stuck);
         }));
       }
     }
-    await Future.wait(waits);
+    // Each attempt ends with its HTTP timeouts; this is the backstop, so Add
+    // can never wait forever (H2). Add's error is the retry.
+    idle = Timer(settleLimit, stuck);
+    try {
+      await Future.any([Future.wait(waits), stalled.future]);
+    } finally {
+      idle?.cancel();
+    }
     return [
       for (final bytes in photos)
         draft[bytes]?.status == PhotoUploadStatus.done
@@ -305,8 +336,21 @@ class PhotoUploadQueue {
     return [...?_sent[dogId]?.where((id) => !keep.contains(id))]..sort();
   }
 
-  /// The Register for [dogId] has ended, saved or not.
-  void registerEnded(String dogId) => _registering.remove(dogId);
+  /// The Register for [dogId] has ended, saved or not. [outcomeUnknown]: the
+  /// app stopped waiting for register_dog, which may still commit on the
+  /// server, so a draft left meanwhile is forgotten, never deleted (its
+  /// photos may be the dog's); the upkeep job sweeps them if not.
+  void registerEnded(String dogId, {bool outcomeUnknown = false}) {
+    _registering.remove(dogId);
+    // A saved dog's draft is gone already ([registered]).
+    if (_leftWhileRegistering.remove(dogId) && _drafts.containsKey(dogId)) {
+      if (outcomeUnknown) {
+        registered(dogId);
+      } else {
+        unawaited(discardDraft(dogId));
+      }
+    }
+  }
 
   /// [dogId] is registered: its photos are the dog's now, so they are
   /// forgotten, never deleted. A photo that failed never reached the server

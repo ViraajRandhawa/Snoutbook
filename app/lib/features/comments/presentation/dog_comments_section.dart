@@ -17,6 +17,7 @@ import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/busy.dart';
 import '../../auth/presentation/account_sheet.dart';
 import '../../auth/application/signed_out.dart';
+import '../../../core/format/text_limits.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -140,16 +141,18 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   controller: _input,
                   minLines: 1,
                   maxLines: 4,
-                  maxLength: kMaxCommentLength,
+                  inputFormatters: const [
+                    RuneLimitFormatter(kMaxCommentLength)
+                  ],
                   textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
+                  // Every change: the counter shows near the limit.
+                  onChanged: (_) => setState(() => _error = null),
                   decoration: InputDecoration(
                     hintText: 'Add a comment',
                     errorText: _error,
                     errorMaxLines: 2,
-                    counterText: '',
+                    counterText:
+                        runeCounterText(_input.text, kMaxCommentLength),
                   ),
                 ),
               ),
@@ -282,13 +285,15 @@ class _CommentTile extends ConsumerWidget {
             context, (reason) => controller.report(comment, reason));
       case _CommentAction.delete:
         final ok = await whileBusy(
-            context, () => controller.deleteOwn(comment.id));
+            context, () => controller.deleteOwn(comment.id),
+            onTimeout: () => false);
         if (!ok && context.mounted) {
           _say(context, 'Sorry, we couldn’t delete your comment. Try again.');
         }
       case _CommentAction.block:
         final ok = await whileBusy(
-            context, () => controller.block(comment.authorId!));
+            context, () => controller.block(comment.authorId!),
+            onTimeout: () => false);
         if (context.mounted) {
           _say(
             context,

@@ -375,6 +375,38 @@ void main() {
     });
   });
 
+  test('an expired token gets one retry with a fresh one, on every call (M18)',
+      () async {
+    final auth = _RefreshingAuthRepository();
+    final seen = <String>[];
+    final ai = AiClient(
+      MockClient((req) async {
+        final token = req.headers['Authorization'];
+        seen.add('${req.method} ${req.url.path} $token');
+        return token == 'Bearer fresh'
+            ? http.Response('{"removed":true}', 200)
+            : http.Response('{}', 401);
+      }),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      auth,
+    );
+    await ai.deletePhoto('d1', 'p1');
+    expect(seen, [
+      'DELETE /v1/dogs/d1/photos/p1 Bearer old',
+      'DELETE /v1/dogs/d1/photos/p1 Bearer fresh',
+    ]);
+    expect(auth.refreshes, 1);
+
+    // A second 401 is the answer: no loop.
+    seen.clear();
+    auth.refreshes = 0;
+    auth.freshToken = 'still-bad';
+    await expectLater(
+        ai.deletePhoto('d1', 'p1'), throwsA(isA<AiClientException>()));
+    expect(seen, hasLength(2));
+    expect(auth.refreshes, 1);
+  });
+
   group('deletePhoto (sb26)', () {
     AiClient client(http.Response Function(http.Request) reply,
             {List<http.Request>? seen}) =>
@@ -604,6 +636,22 @@ void _packBoardTests() {
 class _StubAuthRepository implements AuthRepository {
   @override
   Future<String?> idToken({bool forceRefresh = false}) async => 'test-token';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
+}
+
+class _RefreshingAuthRepository implements AuthRepository {
+  int refreshes = 0;
+  String freshToken = 'fresh';
+
+  @override
+  Future<String?> idToken({bool forceRefresh = false}) async {
+    if (!forceRefresh) return 'old';
+    refreshes++;
+    return freshToken;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

@@ -187,7 +187,7 @@ class _Tally extends StatelessWidget {
 /// One dog on the owner's page: its photo taped in at a slight tilt
 /// (alternating, like snapshots stuck in by hand), the name in the serif, the
 /// ID tag, and where it lives. A hairline below; no cards.
-class _DogRow extends ConsumerWidget {
+class _DogRow extends StatelessWidget {
   const _DogRow({required this.dog, required this.index});
 
   final Dog dog;
@@ -196,7 +196,7 @@ class _DogRow extends ConsumerWidget {
   final int index;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = context.snout;
     final theme = Theme.of(context);
     final facts = [
@@ -212,7 +212,7 @@ class _DogRow extends ConsumerWidget {
       key: ValueKey('dismiss-${dog.id}'),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        await confirmAndArchiveDog(context, ref, dog);
+        await confirmAndArchiveDog(context, dog);
         return false;
       },
       background: Container(
@@ -380,7 +380,7 @@ class _RemovedHeader extends StatelessWidget {
 
 /// An archived dog: faded photo, name, when it was archived, Restore, and the
 /// owner's menu (Delete).
-class _RemovedRow extends ConsumerWidget {
+class _RemovedRow extends StatelessWidget {
   const _RemovedRow({required this.dog});
 
   final Dog dog;
@@ -391,7 +391,7 @@ class _RemovedRow extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = context.snout;
     final theme = Theme.of(context);
     final at = dog.archivedAt;
@@ -425,7 +425,7 @@ class _RemovedRow extends ConsumerWidget {
             ),
           ),
           TextButton(
-            onPressed: () => restoreArchivedDog(context, ref, dog),
+            onPressed: () => restoreArchivedDog(context, dog),
             child: Text('Restore', semanticsLabel: 'Restore ${dog.name}'),
           ),
           OwnerDogMenu(dog: dog),
