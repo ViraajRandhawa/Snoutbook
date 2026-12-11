@@ -531,11 +531,13 @@ class _PickViewState extends ConsumerState<_PickView> {
                   ),
                 )
               else if (counted)
-                const Align(
+                Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: PointsPop(
-                    key: Key('pick-points'),
-                    label: 'Already counted',
+                    key: const Key('pick-points'),
+                    // The day's picks are used up: nothing was counted
+                    // before, so "Already counted" was wrong (L7).
+                    label: _quotaUsed ? 'No more points today' : 'Already counted',
                     haptic: false,
                   ),
                 ),

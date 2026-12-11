@@ -264,6 +264,14 @@ Widget _app(
 }
 
 void main() {
+  test('the typed name matches through curly quotes, dashes and spaces (L11)',
+      () {
+    expect(sameTyped(' ollie’s ', "Ollie's"), isTrue);
+    expect(sameTyped('Mini – Moo', 'Mini - Moo'), isTrue);
+    expect(sameTyped('Mini  Moo', 'Mini Moo'), isTrue);
+    expect(sameTyped('Ollie', "Ollie's"), isFalse);
+  });
+
   group('identityLine', () {
     test('composes known fields with separators', () {
       expect(

@@ -81,7 +81,7 @@ class NativeGoogle implements GoogleIdTokens {
       }
       return (token: token, nonce: nonce);
     } on GoogleSignInException catch (e) {
-      throw AuthFailure(googleFailure(e.code));
+      throw AuthFailure(googleFailure(e.code, e.description));
     }
   }
 
@@ -109,11 +109,18 @@ GoogleIdTokens? nativeGoogleHere({required String web, required String ios}) {
   };
 }
 
-/// `google_sign_in`'s failure codes onto the app's own kinds.
-AuthFailureKind googleFailure(GoogleSignInExceptionCode code) => switch (code) {
+/// `google_sign_in`'s failure codes onto the app's own kinds. It has no code
+/// for "offline"; the platform's message names the network, so that is read
+/// too, and the person is told to check their connection rather than
+/// "something went wrong" (L15).
+AuthFailureKind googleFailure(GoogleSignInExceptionCode code,
+        [String? description]) =>
+    switch (code) {
       GoogleSignInExceptionCode.canceled ||
       GoogleSignInExceptionCode.interrupted =>
         AuthFailureKind.cancelled,
+      _ when (description ?? '').toLowerCase().contains('network') =>
+        AuthFailureKind.network,
       _ => AuthFailureKind.unknown,
     };
 

@@ -9,6 +9,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
+import '../application/area_round.dart' show kAiMatching;
 
 /// The wait while a scan is checked (Vortex, 2026-11-16: "cover that with
 /// something captivating so we can make the app feel not stuck").
@@ -34,8 +35,18 @@ class ScanWaitView extends StatefulWidget {
 
   final Uint8List photo;
 
-  /// The status lines and when each one starts.
-  static const steps = <(Duration, String)>[
+  /// The status lines and when each one starts: what this build really does
+  /// while it waits (L8). Round 7 matches nothing; it finds the dogs around.
+  static const steps = kAiMatching ? _matching : _round7;
+
+  static const _round7 = <(Duration, String)>[
+    (Duration.zero, 'Looking for the dog…'),
+    (Duration(seconds: 2), 'Finding the dogs around here…'),
+    (Duration(seconds: 10), 'Still checking…'),
+    (slowAfter, slowLine),
+  ];
+
+  static const _matching = <(Duration, String)>[
     (Duration.zero, 'Looking for the dog…'),
     (Duration(seconds: 2), 'Reading their face and coat…'),
     (coldAfter, coldLine),
@@ -55,7 +66,7 @@ class ScanWaitView extends StatefulWidget {
 
   /// The lines that tick off once passed. "Still checking…" and [slowLine]
   /// are about the wait, not steps, so they never get a tick.
-  static const _ticked = 4;
+  static const _ticked = kAiMatching ? 4 : 2;
 
   @override
   State<ScanWaitView> createState() => _ScanWaitViewState();

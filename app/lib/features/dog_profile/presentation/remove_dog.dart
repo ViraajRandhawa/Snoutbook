@@ -289,8 +289,7 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
   }
 
   bool get _matches =>
-      _typed.text.trim().toLowerCase() ==
-      DeleteDogDialog.phraseFor(widget.dog).toLowerCase();
+      sameTyped(_typed.text, DeleteDogDialog.phraseFor(widget.dog));
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +311,8 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
             TextField(
               controller: _typed,
               autocorrect: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               textCapitalization: TextCapitalization.none,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
@@ -332,4 +333,18 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
       ],
     );
   }
+}
+
+/// Whether [typed] is [phrase] as a person types it: case, outer spaces,
+/// runs of spaces and the phone's curly quotes and dashes don't count (L11:
+/// iOS turns "Ollie's" into "Ollie’s").
+bool sameTyped(String typed, String phrase) {
+  String plain(String v) => v
+      .replaceAll(RegExp('[‘’‚‛′`]'), "'")
+      .replaceAll(RegExp('[“”„‟″]'), '"')
+      .replaceAll(RegExp('[‐‑‒–—―]'), '-')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .toLowerCase();
+  return plain(typed) == plain(phrase);
 }
