@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
@@ -36,6 +39,7 @@ class RegisterController extends AsyncNotifier<void> {
     final progress = ref.read(registerProgressProvider.notifier);
     progress.set((saved: 0, total: draft.bodyPhotos.length));
     state = const AsyncLoading<void>();
+    var registerSent = false, unknown = false;
     try {
       final dogs = ref.read(dogRepositoryProvider);
       final uploads = ref.read(photoUploadQueueProvider);
@@ -64,6 +68,7 @@ class RegisterController extends AsyncNotifier<void> {
       // The dog's place is the one picked in the wizard, never where the
       // phone is at this moment (round 3: people register dogs they are not
       // standing next to).
+      registerSent = true;
       final id = await dogs.registerDog(
         draft.withUploaded(uploaded,
             strays: draftId == null ? const [] : uploads.strays(draftId, uploaded)),
@@ -76,12 +81,21 @@ class RegisterController extends AsyncNotifier<void> {
       _finish(draft, id);
       return id;
     } catch (error, stack) {
+      // register_dog sent and not answered (timed out, or the connection
+      // dropped: IOClient reports a SocketException as a ClientException), so
+      // it may still commit (#125 review). A server answer is never unknown.
+      unknown = registerSent &&
+          (error is TimeoutException || error is http.ClientException);
       state = AsyncError<void>(error, stack);
       rethrow;
     } finally {
       _busy = false;
       final draftId = draft.dogId;
-      if (draftId != null) ref.read(photoUploadQueueProvider).registerEnded(draftId);
+      if (draftId != null) {
+        ref
+            .read(photoUploadQueueProvider)
+            .registerEnded(draftId, outcomeUnknown: unknown);
+      }
     }
   }
 

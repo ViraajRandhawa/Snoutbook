@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/format/text_limits.dart';
 import '../../core/images/image_pipeline.dart';
 import '../../core/images/key_frame.dart';
 import '../../core/location/place_trust.dart';
@@ -62,6 +63,9 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     return out;
   }
 
+  static String? _place(String? s) =>
+      s == null ? null : clampRunes(s, kMaxPlaceLength);
+
   static String snake(String k) =>
       k.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
@@ -74,8 +78,9 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       'ear_notch': d.earNotch,
       'collar': d.collar,
       'temperament_tags': d.temperamentTags,
-      'area_label': opt(d.areaLabel),
-      'city': opt(d.city),
+      // The database allows 60 (H4); a longer place is cut, not refused.
+      'area_label': opt(_place(d.areaLabel)),
+      'city': opt(_place(d.city)),
       'notes': opt(d.notes),
       'breed_label': opt(d.breedLabel),
       if (d.kind != null) 'kind': d.kind!.name,
@@ -100,7 +105,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     try {
       return await write();
     } on sb.PostgrestException catch (e) {
-      if (e.code == 'P0451' || e.code == 'P0452') throw const PhotoNotAllowedException();
+      if (e.code == 'P0451') throw const KeyPhotoInReviewException();
+      if (e.code == 'P0452') throw const PhotoNotAllowedException();
       rethrow;
     }
   }
@@ -116,16 +122,40 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         return rows.map(dog).toList();
       });
 
+  /// How long the app waits for `register_dog` before Add says so and is
+  /// free again (H2). A retry first asks whether the dog is there.
+  static const registerTimeout = Duration(seconds: 30);
+
+  /// The id a photo Register sends itself was given, and whether it reached
+  /// the server, per photo (the wizard keeps the same bytes): a retried Add
+  /// sends a photo under the id it had, and not again once it is there (M2).
+  final _inline = Expando<({String dogId, String id, bool sent})>();
+
   @override
   Future<String> registerDog(DogDraft draft,
-      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+          {required String registeredBy, PhotoSaved? onPhotoSaved}) =>
+      _register(draft, registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+
+  /// [resent]: this is the one retry after "photo … was not uploaded".
+  Future<String> _register(DogDraft draft,
+      {required String registeredBy,
+      PhotoSaved? onPhotoSaved,
+      bool resent = false}) async {
     // A draft with no id yet is a new dog: a Firestore-style auto id.
     final dogId = draft.dogId ?? newDraftPhotoId('');
     final total = draft.bodyPhotos.length;
-    final ids = [for (var i = 0; i < total; i++) draft.uploadedIdOf(i) ?? newDraftPhotoId(dogId)];
+    ({String dogId, String id, bool sent})? inline(int i) {
+      final had = _inline[draft.bodyPhotos[i]];
+      return had?.dogId == dogId ? had : null;
+    }
+
+    final ids = [
+      for (var i = 0; i < total; i++)
+        draft.uploadedIdOf(i) ?? inline(i)?.id ?? newDraftPhotoId(dogId),
+    ];
     final fresh = [
       for (var i = 0; i < total; i++)
-        if (draft.uploadedIdOf(i) == null) i,
+        if (draft.uploadedIdOf(i) == null && inline(i)?.sent != true) i,
     ];
     final prepared = await compute(_prepare, (
       photos: [for (final i in fresh) draft.bodyPhotos[i]],
@@ -135,7 +165,11 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     var saved = total - fresh.length;
     if (total > 0) onPhotoSaved?.call(saved, total);
     for (var j = 0; j < fresh.length; j++) {
-      await _upload(dogId, ids[fresh[j]], prepared.jpegs[j]);
+      final photo = draft.bodyPhotos[fresh[j]];
+      final id = ids[fresh[j]];
+      _inline[photo] = (dogId: dogId, id: id, sent: false);
+      await _upload(dogId, id, prepared.jpegs[j]);
+      _inline[photo] = (dogId: dogId, id: id, sent: true);
       onPhotoSaved?.call(++saved, total);
     }
     final hero = prepared.hero;
@@ -165,17 +199,32 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         'p_pin': (draft.pinCell != null && kind != null)
             ? {'cell': draft.pinCell, 'thumb': pinThumb}
             : null,
-      }));
+      }).timeout(registerTimeout));
     } on sb.PostgrestException catch (e) {
-      // An early upload swept away under us (ADR-0045): send them all again.
-      if (e.code != '23503' || draft.uploadedPhotoIds.isEmpty) rethrow;
-      return registerDog(
+      // Only a photo the server doesn't have, and only once; anything else
+      // (no such dog, a second miss) is Add's error and Add is the retry.
+      if (e.code != '23503' || !e.message.contains('was not uploaded') || resent) {
+        rethrow;
+      }
+      // Any photo may be the one it lacks (an early upload swept away under
+      // us, ADR-0045, or one sent now or before): every photo goes again,
+      // each under the id it had, which replaces it.
+      for (var i = 0; i < total; i++) {
+        if (draft.uploadedIdOf(i) == null) {
+          _inline[draft.bodyPhotos[i]] = (dogId: dogId, id: ids[i], sent: false);
+        }
+      }
+      // The bar doesn't go back to the start while they go again (L1).
+      return _register(
           draft.withUploaded(const [], strays: [
             ...draft.strayDraftIds,
             ...draft.uploadedPhotoIds.whereType<String>(),
           ]),
           registeredBy: registeredBy,
-          onPhotoSaved: onPhotoSaved);
+          resent: true,
+          onPhotoSaved: onPhotoSaved == null
+              ? null
+              : (n, of) => onPhotoSaved(max(n, saved), of));
     }
     if (draft.strayDraftIds.isNotEmpty) {
       unawaited(_photos
@@ -280,8 +329,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     final pin = await _pin(dogId);
     await _db.from('dogs').update({
       ...columns(place.dogFields()),
-      if (areaLabel != null) 'area_label': areaLabel.isEmpty ? null : areaLabel,
-      if (city != null) 'city': city.isEmpty ? null : city,
+      if (areaLabel != null) 'area_label': areaLabel.isEmpty ? null : _place(areaLabel),
+      if (city != null) 'city': city.isEmpty ? null : _place(city),
     }).eq('id', dogId);
     await _movePin(dogId, pin, DogKind.parse(pin?['kind']), place.cell);
   }
@@ -341,17 +390,24 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       );
 
   @override
-  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos, {required String uploadedBy}) async {
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy, List<String>? photoIds}) async {
     if (photos.isEmpty) return 0;
     final ids = <String>[];
     var held = 0;
-    for (final p in photos) {
-      final id = newDraftPhotoId(dogId);
-      if (await _upload(dogId, id, await compute(_jpegOf, p))) held++;
-      await _db.rpc<void>('add_dog_photo', params: {
-        'p_dog': dogId,
-        'p_photo': {'id': id, 'type': 'body'},
-      });
+    for (var i = 0; i < photos.length; i++) {
+      final id = photoIds?[i] ?? newDraftPhotoId(dogId);
+      // A retry of a photo the last try saved (its reply lost): done (L9).
+      if (photoIds != null && await _photoSaved(dogId, id)) continue;
+      if (await _upload(dogId, id, await compute(_jpegOf, photos[i]))) held++;
+      try {
+        await _db.rpc<void>('add_dog_photo', params: {
+          'p_dog': dogId,
+          'p_photo': {'id': id, 'type': 'body'},
+        });
+      } on sb.PostgrestException catch (e) {
+        if (e.code != '23505') rethrow; // already attached: saved
+      }
       ids.add(id);
     }
     // Best effort and not waited for, as on Firebase (sb26): the calls never
@@ -361,6 +417,15 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     }
     return held;
   }
+
+  Future<bool> _photoSaved(String dogId, String photoId) async =>
+      (await _db
+          .from('dog_photos')
+          .select('id')
+          .eq('id', photoId)
+          .eq('dog_id', dogId)
+          .maybeSingle()) !=
+      null;
 
   @override
   Future<void> setKeyPhoto(String dogId,
