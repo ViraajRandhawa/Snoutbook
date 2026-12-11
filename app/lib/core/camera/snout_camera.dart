@@ -220,6 +220,11 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     setState(() => _capturing = false);
     if (shot == null) {
       Haptics.error();
+      // A buzz alone left people tapping, unsure whether it took (L3).
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text('The photo didn’t take. Try again.'),
+        duration: Duration(seconds: 3),
+      ));
       return;
     }
     if (_add) {

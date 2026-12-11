@@ -74,6 +74,9 @@ class _PickViewState extends ConsumerState<_PickView> {
   bool _recorded = false;
   bool _quotaUsed = false;
 
+  /// The name sheet is up for a pick.
+  bool _naming = false;
+
   /// The pick was made but could not be kept: no receipt to keep it under,
   /// or the server's view of the area didn't have the dog yet.
   bool _notSaved = false;
@@ -94,11 +97,16 @@ class _PickViewState extends ConsumerState<_PickView> {
   Future<void> _pick(int index) async {
     if (_busy) return;
     final dog = _options[index];
-    if (ref.read(currentUserProvider) != null &&
-        !await ensureDisplayName(context, ref)) {
-      return;
+    // One name sheet, one pick: a second tap while the sheet is up sent a
+    // second pick once the name was saved (L5).
+    if (_naming) return;
+    if (ref.read(currentUserProvider) != null) {
+      _naming = true;
+      final named = await ensureDisplayName(context, ref);
+      _naming = false;
+      if (!named) return;
     }
-    if (!mounted) return;
+    if (!mounted || _busy) return;
     Haptics.medium();
     final me = ref.read(currentUserProvider);
     setState(() {
