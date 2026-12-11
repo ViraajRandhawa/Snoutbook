@@ -379,8 +379,11 @@ def test_hidden_bytes_leave_the_public_buckets(db: Db, ids: dict[str, str]) -> N
 
     dog, photo, owner, other = ids["dog"], ids["photo"], ids["owner"], ids["other"]
     # profiles.avatar_path must look like <uid>/<32 hex>.jpg
-    shown, held, stale = (f"{owner}/{'a' * 32}.jpg", f"{owner}/{'b' * 32}.jpg",
-                          f"{other}/{'c' * 32}.jpg")
+    shown, held, stale = (
+        f"{owner}/{'a' * 32}.jpg",
+        f"{owner}/{'b' * 32}.jpg",
+        f"{other}/{'c' * 32}.jpg",
+    )
     db.one("update dogs set status = 'deleted', deleted_at = now() where id = %s", (dog,))
     db.one(
         "insert into storage.objects (bucket_id, name, created_at) values"
