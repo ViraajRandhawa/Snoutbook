@@ -62,6 +62,46 @@ void main() {
   _confirmationTests();
   _pickTests();
 
+  test('index calls go one at a time, and a 429 waits and tries again (M10)',
+      () async {
+    final seen = <String>[];
+    var busy = 0, most = 0, limited = 1;
+    final ai = AiClient(
+      MockClient((r) async {
+        busy++;
+        most = busy > most ? busy : most;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        busy--;
+        seen.add(r.url.pathSegments[4]);
+        if (r.url.path.contains('/p1/') && limited-- > 0) {
+          return http.Response('{"code":"RATE_LIMITED"}', 429);
+        }
+        return http.Response('{}', 200);
+      }),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      _StubAuthRepository(),
+    )..indexPause = (n) => n < 3 ? Duration.zero : null;
+    await Future.wait([
+      for (final id in ['p1', 'p2', 'p3']) ai.indexPhoto('d', id, 'd/$id.jpg'),
+    ]);
+    expect(most, 1);
+    expect(seen, ['p1', 'p1', 'p2', 'p3']);
+  });
+
+  test('an index call still told 429 gives up quietly', () async {
+    var calls = 0;
+    final ai = AiClient(
+      MockClient((_) async {
+        calls++;
+        return http.Response('{}', 429);
+      }),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      _StubAuthRepository(),
+    )..indexPause = (n) => n < 2 ? Duration.zero : null;
+    await ai.indexPhoto('d', 'p1', 'd/p1.jpg');
+    expect(calls, 3);
+  });
+
   test('high band asserts a match', () async {
     final result = await _analyze(
       _body('high', [('a', 0.91)]),
