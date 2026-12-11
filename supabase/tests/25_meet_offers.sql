@@ -23,6 +23,8 @@ select board_offer('00000000-0000-0000-0000-0000000000f1'::uuid, array['d5'], 's
 select is((select count(*)::int from pending_meets where uid = '00000000-0000-0000-0000-0000000000f1'::uuid), 3, 'at most three');
 select is(board_find_offer('00000000-0000-0000-0000-0000000000f1'::uuid, 'dX', 'scanA'), null, 'the oldest goes first');
 
+-- (a scan's offer covers any dog, so clear those first)
+select board_close_offer('00000000-0000-0000-0000-0000000000f1'::uuid);
 select board_offer('00000000-0000-0000-0000-0000000000f1'::uuid, array['d6'], null);
 select is(board_find_offer('00000000-0000-0000-0000-0000000000f1'::uuid, 'd6'), '{"scan_id":null}'::jsonb, 'an offer with no scan id still covers its dogs');
 select board_close_offer('00000000-0000-0000-0000-0000000000f1'::uuid);
