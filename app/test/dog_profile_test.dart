@@ -808,6 +808,20 @@ void main() {
         expect(find.byKey(const Key('edit-photo-p0')), findsOneWidget);
       });
 
+      testWidgets('the key moved but the server kept the photo: it says why, '
+          'not "try again"', (tester) async {
+        final repo = withPhotos(3)
+          ..deleteFails = const PhotoKeptException(PhotoKeptReason.tooFewPhotos);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await act(tester, 'p0', 'remove-photo');
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Add one before you remove one'),
+            findsOneWidget);
+        expect(find.textContaining('Try removing it again'), findsNothing);
+      });
+
       testWidgets('a dog with all its photos: the cap says so, no Retry (H14)',
           (tester) async {
         final repo = withPhotos(2)

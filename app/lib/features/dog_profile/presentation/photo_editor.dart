@@ -345,14 +345,21 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
       if (next != null) await _setKey(next);
       try {
         await repo.deletePhoto(dogId, doc.id);
-      } catch (_) {
+      } catch (e) {
         if (next == null) rethrow;
         // The key moved but the photo stayed: say both, never just "didn't
-        // save" over a key that did change (L10).
+        // save" over a key that did change (L10), and why when the server
+        // said, since trying again would fail the same way.
         _set(() => _removing.remove(doc.id));
         if (mounted) _reload();
+        final why = switch (e) {
+          PhotoKeptException(reason: PhotoKeptReason.keyPhoto) => keyFirst,
+          PhotoKeptException() => tooFew,
+          PhotoNotAllowedException(:final message) => message,
+          _ => 'Try removing it again.',
+        };
         _warn('Another photo is the key photo now, but this one wasn’t '
-            'removed. Try removing it again.');
+            'removed. $why');
         return;
       }
     } on PhotoKeptException catch (e) {
