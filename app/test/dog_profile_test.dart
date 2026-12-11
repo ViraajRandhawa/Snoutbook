@@ -171,6 +171,10 @@ class _FakeDogRepository implements DogRepository {
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) =>
       Stream.value(_dogs.where((d) => d.isArchived).toList());
+  @override
+  Stream<List<Dog>> watchMyDogs(String uid) => Stream.value(_dogs
+      .where((d) => !d.isArchived && d.registeredBy == uid)
+      .toList());
 }
 
 class _NamedUserRepository implements UserRepository {

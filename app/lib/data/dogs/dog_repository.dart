@@ -273,6 +273,10 @@ abstract class DogRepository {
 
   /// The owner's archived dogs, for the Archive at the bottom of My Dogs.
   Stream<List<Dog>> watchRemovedDogs(String uid);
+
+  /// The owner's active dogs, newest first, for My Dogs: its own query, so
+  /// a dog never drops out of My Dogs because the app-wide list is full (H13).
+  Stream<List<Dog>> watchMyDogs(String uid);
 }
 
 /// Where a dog lives, as the location picker set it: the cell at the dog's
@@ -385,6 +389,17 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
   /// it turns an unbounded cost into a bounded one, which is what matters
   /// before a pilot puts real dogs in there.
   static const int maxWatchedDogs = 200;
+
+  /// My Dogs' cap: far above what one person registers. On Firestore (read
+  /// only since 2026-12) the cap is taken before the sort, so past it which
+  /// dogs show is not by age.
+  static const int maxOwnDogs = 500;
+
+  /// A dog whose server time hasn't come back yet (null) is the newest.
+  static int _newestFirst(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return (a == null ? 0 : 1) - (b == null ? 0 : 1);
+    return b.compareTo(a);
+  }
 
   @override
   Stream<List<Dog>> watchDogs() {
@@ -725,6 +740,16 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
 
   @override
   Future<bool> deleteDog(String dogId) => _aiClient.deleteDog(dogId);
+
+  @override
+  Stream<List<Dog>> watchMyDogs(String uid) => _dogs
+      .where('registeredBy', isEqualTo: uid)
+      .where('status', isEqualTo: 'active')
+      .limit(maxOwnDogs)
+      .snapshots()
+      // Sorted here: ordering in the query would need a composite index.
+      .map((snap) => snap.docs.map(Dog.fromDoc).toList()
+        ..sort((a, b) => _newestFirst(a.createdAt, b.createdAt)));
 
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => _dogs
