@@ -305,12 +305,27 @@ void main() {
         c.get(Uri.parse('$_pi/v1/analyze')), throwsA(isA<TimeoutException>()));
   });
 
-  test('Modal gets a photo 45 s and anything else 30 s', () {
+  test('Modal gets a photo 45 s and anything else 60 s', () {
     Duration t(String method, String path) => AiFailoverClient.fallbackTimeoutFor(
         http.Request(method, Uri.parse('$_pi$path')));
     expect(t('PUT', '/v1/dogs/d/photos/p'), const Duration(seconds: 45));
-    expect(t('POST', '/v1/analyze'), const Duration(seconds: 30));
-    expect(t('GET', '/v1/healthz'), const Duration(seconds: 30));
+    expect(t('POST', '/v1/analyze'), const Duration(seconds: 60));
+    expect(t('GET', '/v1/healthz'), const Duration(seconds: 60));
+  });
+
+  test('with no Modal configured, a slow Pi request has no Modal limit',
+      () async {
+    final c = AiFailoverClient(
+      primaryBase: _pi,
+      fallbackBase: '',
+      chooser: chooser,
+      fallbackClient: MockClient((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        return http.Response('ok', 200);
+      }),
+      fallbackTimeoutFor: (_) => const Duration(milliseconds: 20),
+    );
+    expect((await c.get(Uri.parse('$_pi/v1/analyze'))).body, 'ok');
   });
 
   test('a fallback 5xx is returned, not retried on the Pi', () async {

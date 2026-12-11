@@ -71,9 +71,10 @@ class PhotoUploadQueue {
   /// (a photo is ~1-2 s on berry; a stuck request must not stop the rest).
   final Duration turnLimit;
 
-  /// The longest [settle] waits for the photos still on their way before it
-  /// throws a [TimeoutException]: a slow photo upload is 45 s on the Pi, then
-  /// 45 s on Modal.
+  /// The longest [settle] waits with no photo landing before it throws a
+  /// [TimeoutException]: a slow photo upload is 45 s on the Pi, then 45 s on
+  /// Modal. Each photo that lands starts it again, so a slow network that is
+  /// still getting photos through never trips it; only one that has stopped.
   final Duration settleLimit;
   final Duration Function(int failures) _backoff;
 
@@ -274,6 +275,14 @@ class PhotoUploadQueue {
     final draft = _drafts[dogId];
     if (draft == null) return List<String?>.filled(photos.length, null);
     final waits = <Future<void>>[];
+    final stalled = Completer<void>();
+    void stuck() {
+      if (!stalled.isCompleted) {
+        stalled.completeError(TimeoutException('no photo landed', settleLimit));
+      }
+    }
+
+    Timer? idle;
     var uploaded = 0;
     void count() => onUploaded?.call(++uploaded);
     for (final bytes in photos) {
@@ -289,12 +298,19 @@ class PhotoUploadQueue {
         }
         waits.add(u.settled.future.then((_) {
           if (u.status == PhotoUploadStatus.done) count();
+          idle?.cancel();
+          idle = Timer(settleLimit, stuck);
         }));
       }
     }
     // Each attempt ends with its HTTP timeouts; this is the backstop, so Add
     // can never wait forever (H2). Add's error is the retry.
-    await Future.wait(waits).timeout(settleLimit);
+    idle = Timer(settleLimit, stuck);
+    try {
+      await Future.any([Future.wait(waits), stalled.future]);
+    } finally {
+      idle?.cancel();
+    }
     return [
       for (final bytes in photos)
         draft[bytes]?.status == PhotoUploadStatus.done

@@ -133,7 +133,14 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
 
   @override
   Future<String> registerDog(DogDraft draft,
-      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+          {required String registeredBy, PhotoSaved? onPhotoSaved}) =>
+      _register(draft, registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+
+  /// [resent]: this is the one retry after "photo … was not uploaded".
+  Future<String> _register(DogDraft draft,
+      {required String registeredBy,
+      PhotoSaved? onPhotoSaved,
+      bool resent = false}) async {
     // A draft with no id yet is a new dog: a Firestore-style auto id.
     final dogId = draft.dogId ?? newDraftPhotoId('');
     final total = draft.bodyPhotos.length;
@@ -149,10 +156,6 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     final fresh = [
       for (var i = 0; i < total; i++)
         if (draft.uploadedIdOf(i) == null && inline(i)?.sent != true) i,
-    ];
-    final skipped = [
-      for (var i = 0; i < total; i++)
-        if (draft.uploadedIdOf(i) == null && inline(i)?.sent == true) i,
     ];
     final prepared = await compute(_prepare, (
       photos: [for (final i in fresh) draft.bodyPhotos[i]],
@@ -198,20 +201,27 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
             : null,
       }).timeout(registerTimeout));
     } on sb.PostgrestException catch (e) {
-      if (e.code != '23503') rethrow;
-      // A photo the server doesn't have: whatever was marked sent goes again.
-      for (final i in skipped) {
-        _inline[draft.bodyPhotos[i]] = (dogId: dogId, id: ids[i], sent: false);
+      // Only a photo the server doesn't have, and only once; anything else
+      // (no such dog, a second miss) is Add's error and Add is the retry.
+      if (e.code != '23503' || !e.message.contains('was not uploaded') || resent) {
+        rethrow;
       }
-      // An early upload swept away under us (ADR-0045): send them all again.
-      if (draft.uploadedPhotoIds.isEmpty && skipped.isEmpty) rethrow;
+      // Any photo may be the one it lacks (an early upload swept away under
+      // us, ADR-0045, or one sent now or before): every photo goes again,
+      // each under the id it had, which replaces it.
+      for (var i = 0; i < total; i++) {
+        if (draft.uploadedIdOf(i) == null) {
+          _inline[draft.bodyPhotos[i]] = (dogId: dogId, id: ids[i], sent: false);
+        }
+      }
       // The bar doesn't go back to the start while they go again (L1).
-      return registerDog(
+      return _register(
           draft.withUploaded(const [], strays: [
             ...draft.strayDraftIds,
             ...draft.uploadedPhotoIds.whereType<String>(),
           ]),
           registeredBy: registeredBy,
+          resent: true,
           onPhotoSaved: onPhotoSaved == null
               ? null
               : (n, of) => onPhotoSaved(max(n, saved), of));
