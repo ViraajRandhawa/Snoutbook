@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/auth/app_user.dart';
@@ -83,19 +84,18 @@ class _NameEditFieldState extends ConsumerState<NameEditField> {
             key: const Key('name-edit-field'),
             controller: _field,
             autofocus: true,
-            maxLength: 40,
+            inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
             enabled: !_saving,
             style: widget.style,
             textCapitalization: TextCapitalization.words,
             autofillHints: const [AutofillHints.name],
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _done(),
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
+            // Rebuilt on every change for the counter.
+            onChanged: (_) => setState(() => _error = null),
             decoration: InputDecoration(
               isDense: true,
-              counterText: '',
+              counterText: runeCounterText(_field.text, kMaxNameLength),
               errorText: _error,
               errorMaxLines: 2,
             ),

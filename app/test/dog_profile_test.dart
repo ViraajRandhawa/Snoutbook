@@ -4,10 +4,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:image_picker/image_picker.dart' show ImageSource;
 import 'package:pawid/core/camera/camera_shot.dart'
     show kMaxDogPhotos, kMinDogPhotos;
@@ -101,9 +103,15 @@ class _FakeDogRepository implements DogRepository {
   /// Stands in for the photo list when a test controls when it arrives.
   Stream<List<DogPhotoDoc>>? photoStream;
 
+  /// What updateDetails throws, if anything.
+  Object? updateFails;
+
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
-      {HomePlace? place}) async {}
+      {HomePlace? place}) async {
+    final fails = updateFails;
+    if (fails != null) throw fails;
+  }
 
   @override
   Future<void> fixHome(String dogId, HomePlace? place,
@@ -112,6 +120,7 @@ class _FakeDogRepository implements DogRepository {
   /// Every photo write, in order (sb26): `add:n`, `key:id`, `delete:id`.
   final log = <String>[];
   final added = <List<Uint8List>>[];
+  final addIds = <List<String>?>[];
 
   /// What deletePhoto throws, if anything (the service's 409 or a failure).
   Object? deleteFails;
@@ -125,9 +134,10 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {
+      {required String uploadedBy, List<String>? photoIds}) async {
     log.add('add:${photos.length}');
     added.add(photos);
+    addIds.add(photoIds);
     await addGate?.future;
     final fails = addFails;
     if (fails != null) throw fails;
@@ -470,7 +480,10 @@ void main() {
           ]);
       final remove = find.byKey(const Key('remove-photo'));
       final add = find.byKey(const Key('add-photo'));
-      Uint8List picture() => img.encodeJpg(img.Image(width: 64, height: 48));
+      // Each a different photo: the editor leaves out one already there (M9).
+      var shade = 0;
+      Uint8List picture() => img.encodeJpg(img.Image(width: 64, height: 48)
+        ..clear(img.ColorRgb8(++shade % 256, 0, 0)));
 
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -806,6 +819,129 @@ void main() {
         expect(find.text('Take a photo'), findsNothing);
         expect(find.textContaining('at most $kMaxDogPhotos photos'), findsOneWidget);
         expect(repo.log, isEmpty);
+      });
+
+      testWidgets('removing the key photo when the removal fails: the key '
+          'moved, and it says so (L10)', (tester) async {
+        final repo = withPhotos(3)..deleteFails = Exception('offline');
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await act(tester, 'p0', 'remove-photo');
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(repo.log, ['key:p1']);
+        expect(find.textContaining('is the key photo now, but this one'),
+            findsOneWidget);
+        expect(find.text("That didn't save. Try again."), findsNothing);
+        expect(find.byKey(const Key('edit-photo-p0')), findsOneWidget);
+      });
+
+      testWidgets('the key moved but the server kept the photo: it says why, '
+          'not "try again"', (tester) async {
+        final repo = withPhotos(3)
+          ..deleteFails = const PhotoKeptException(PhotoKeptReason.tooFewPhotos);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await act(tester, 'p0', 'remove-photo');
+        await tester.tap(find.byKey(const Key('remove-photo-confirm')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Add one before you remove one'),
+            findsOneWidget);
+        expect(find.textContaining('Try removing it again'), findsNothing);
+      });
+
+      testWidgets('a dog with all its photos: the cap says so, no Retry (H14)',
+          (tester) async {
+        final repo = withPhotos(2)
+          ..addFails =
+              const PostgrestException(message: 'too many photos', code: 'P0429');
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('upload-retry-0')), findsNothing);
+        expect(find.textContaining('all the photos it can have'), findsOneWidget);
+        expect(find.textContaining("didn't upload"), findsNothing);
+      });
+
+      testWidgets('a retried photo is sent under the id it had (L9)',
+          (tester) async {
+        final repo = withPhotos(2)..addFails = Exception('reply lost');
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        repo.addFails = null;
+        await tester.tap(find.byKey(const Key('upload-retry-0')));
+        await tester.pumpAndSettle();
+        expect(repo.addIds, hasLength(2));
+        expect(repo.addIds[0], hasLength(1));
+        expect(repo.addIds[1], repo.addIds[0]);
+      });
+
+      testWidgets('camera turned off for Snoutbook: it says so (M7)',
+          (tester) async {
+        final repo = withPhotos(2);
+        await pump(
+            tester,
+            _app(null,
+                viewerUid: 'alice',
+                repo: repo,
+                capture: (_) async =>
+                    throw PlatformException(code: 'camera_access_denied')));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('can’t use the camera'), findsOneWidget);
+        expect(repo.log, isEmpty);
+      });
+
+      testWidgets('the same photo picked again while it uploads goes once (M9)',
+          (tester) async {
+        final repo = withPhotos(2)..addGate = Completer<void>();
+        final shot = picture();
+        await pump(
+            tester,
+            _app(null,
+                viewerUid: 'alice',
+                repo: repo,
+                capture: (_) async => Uint8List.fromList(shot)));
+        await openEdit(tester);
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(add);
+          await frames(tester);
+          await tester.tap(find.text('Take a photo'));
+          await frames(tester);
+        }
+        expect(find.byKey(const Key('upload-0')), findsOneWidget);
+        expect(find.byKey(const Key('upload-1')), findsNothing);
+        expect(find.textContaining('already here'), findsOneWidget);
+        repo.addGate!.complete();
+        await tester.pumpAndSettle();
+        expect(repo.log, ['add:1']);
+      });
+
+      testWidgets('a Save the server refuses says why inside the sheet (M5, H4)',
+          (tester) async {
+        final repo = withPhotos(3)
+          ..updateFails = const PostgrestException(
+              message: 'new row for relation "dogs" violates check constraint',
+              code: '23514');
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-error')), findsOneWidget);
+        expect(find.textContaining('Shorten'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
       });
     });
 

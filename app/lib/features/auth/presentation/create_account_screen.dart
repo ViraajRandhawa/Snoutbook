@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
@@ -78,12 +79,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                   TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
-                    maxLength: 40,
+                    inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                     autofillHints: const [AutofillHints.name],
-                    decoration: const InputDecoration(
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
                       labelText: 'Your name',
-                      border: OutlineInputBorder(),
-                      counterText: '',
+                      border: const OutlineInputBorder(),
+                      counterText: runeCounterText(_name.text, kMaxNameLength),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'A name is required'

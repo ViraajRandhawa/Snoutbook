@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/format/text_limits.dart';
 import '../auth/app_user.dart';
 import '../users/age_confirmation_repository.dart';
 import '../users/user_repository.dart';
@@ -25,8 +26,14 @@ class SupabaseUserRepository implements UserRepository {
   Future<void> _ensure(AppUser user) async {
     final row = await _db.from('profiles').select('id').eq('id', user.uid).maybeSingle();
     if (row != null) return;
+    // The row goes in even without a usable name (H10): a person with no
+    // profile row can't set an avatar or be named. No name is null, "not
+    // chosen yet" (20261211100200_profile_name.sql, sb37's #113: merge that
+    // first), and the database takes at most 40 code points. A generated or
+    // stand-in name counts as none, as in DisplayNames.save.
+    final real = realName(user.displayName);
     await _db.from('profiles').upsert(
-      {'id': user.uid, 'display_name': user.displayName},
+      {'id': user.uid, 'display_name': real == null ? null : clampRunes(real, kMaxNameLength)},
       onConflict: 'id',
       ignoreDuplicates: true,
     );
@@ -35,7 +42,10 @@ class SupabaseUserRepository implements UserRepository {
   @override
   Future<void> updateDisplayName(String uid, String displayName) async {
     await _ensured();
-    await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
+    await _db
+        .from('profiles')
+        .update({'display_name': clampRunes(displayName.trim(), kMaxNameLength)})
+        .eq('id', uid);
   }
 
   @override

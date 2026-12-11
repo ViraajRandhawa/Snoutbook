@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -46,8 +47,9 @@ class DisplayNames {
   /// board. Throws when either profile write fails; a board copy that fails
   /// is retried at the next launch ([check]).
   Future<void> save(String uid, String name) async {
-    final clean = realName(name);
-    if (clean == null) throw ArgumentError.value(name, 'name', 'not a name');
+    final real = realName(name);
+    if (real == null) throw ArgumentError.value(name, 'name', 'not a name');
+    final clean = clampRunes(real, kMaxNameLength);
     await _auth.updateDisplayName(clean);
     await _users.updateDisplayName(uid, clean);
     await syncBoard(uid, force: true);

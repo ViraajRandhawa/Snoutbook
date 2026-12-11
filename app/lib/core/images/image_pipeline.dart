@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -117,7 +117,15 @@ Stream<Uint8List> pickAndPrepareMany(int limit) async* {
       : await picker.pickMultiImage(
           limit: limit, maxWidth: kPickEdge, maxHeight: kPickEdge);
   for (final file in files.take(limit)) {
-    yield await compute(normalizeImage, await file.readAsBytes());
+    // One photo that can't be read is left out, not the whole pick (M7).
+    final Uint8List bytes;
+    try {
+      bytes = await compute(normalizeImage, await file.readAsBytes());
+    } catch (e) {
+      debugPrint('pick: a photo could not be read ($e)');
+      continue;
+    }
+    yield bytes;
   }
 }
 
