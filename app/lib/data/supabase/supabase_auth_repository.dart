@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/format/text_limits.dart';
 import '../auth/app_user.dart';
 import '../auth/auth_repository.dart';
 import 'native_google.dart';
@@ -44,7 +45,10 @@ class SupabaseAuthRepository implements AuthRepository {
     if (u == null) return null;
     final meta = u.userMetadata ?? const {};
     final name = (meta['display_name'] ?? meta['full_name'] ?? meta['name']) as String?;
-    return AppUser(uid: u.id, displayName: (name ?? '').trim());
+    // A Google or Apple name can be longer than the 40 the profile takes
+    // (H10).
+    return AppUser(
+        uid: u.id, displayName: clampRunes((name ?? '').trim(), kMaxNameLength));
   }
 
   Future<T> _run<T>(Future<T> Function() body) async {
@@ -107,7 +111,7 @@ class SupabaseAuthRepository implements AuthRepository {
     required String password,
   }) =>
       _run(() async {
-        final name = displayName.trim();
+        final name = clampRunes(displayName.trim(), kMaxNameLength);
         final r = await _auth.signUp(
           email: email.trim(),
           password: password,
@@ -183,7 +187,9 @@ class SupabaseAuthRepository implements AuthRepository {
           nonce: raw,
         );
         // Apple hands over the name only on the very first sign-in.
-        final name = [cred.givenName, cred.familyName].whereType<String>().join(' ').trim();
+        final name = clampRunes(
+            [cred.givenName, cred.familyName].whereType<String>().join(' ').trim(),
+            kMaxNameLength);
         if (name.isNotEmpty && (map(r.user)?.displayName ?? '').isEmpty) {
           await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
           return _signedIn(AppUser(uid: r.user!.id, displayName: name));
@@ -207,7 +213,8 @@ class SupabaseAuthRepository implements AuthRepository {
 
   @override
   Future<void> updateDisplayName(String displayName) =>
-      _run(() => _auth.updateUser(sb.UserAttributes(data: {'display_name': displayName.trim()})));
+      _run(() => _auth.updateUser(sb.UserAttributes(
+          data: {'display_name': clampRunes(displayName.trim(), kMaxNameLength)})));
 
   /// The Auth user goes inside `delete_my_account` (one transaction with the
   /// rest), so there is nothing left to delete here.
