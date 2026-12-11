@@ -21,6 +21,12 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// A stream that re-reads [read] on start and whenever Realtime reports a
 /// change to [table] matching [filter]. Realtime only says "something
 /// changed"; the re-read goes through RLS like any other select.
+///
+/// It also re-reads when the channel joins again after a drop (the app was in
+/// the background, the network changed): changes made meanwhile were never
+/// sent, and the list would stay stale until the next one (M21). Realtime
+/// sends no DELETE through a filtered channel, so a screen that deletes
+/// re-reads itself.
 Stream<T> watchRead<T>(
   sb.SupabaseClient db,
   String table,
@@ -40,6 +46,7 @@ Stream<T> watchRead<T>(
       }
     }
 
+    var joined = false;
     channel = db
         .channel(name)
         .onPostgresChanges(
@@ -49,7 +56,11 @@ Stream<T> watchRead<T>(
           filter: filter,
           callback: (_) => emit(),
         )
-        .subscribe();
+        .subscribe((status, _) {
+      if (status != sb.RealtimeSubscribeStatus.subscribed) return;
+      if (joined) unawaited(emit());
+      joined = true;
+    });
     unawaited(emit());
     out.onCancel = () async {
       closed = true;

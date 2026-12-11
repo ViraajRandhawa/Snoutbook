@@ -198,7 +198,8 @@ final commentsRepositoryProvider = Provider<CommentsRepository>(
       : FirestoreCommentsRepository(ref.watch(firestoreProvider)),
 );
 
-/// One dog's comments, oldest first (tombstones included).
-final dogCommentsProvider = StreamProvider.family<List<DogComment>, String>(
+/// One dog's comments, oldest first (tombstones included). autoDispose: the
+/// channel closes when the dog's page does (M20).
+final dogCommentsProvider = StreamProvider.autoDispose.family<List<DogComment>, String>(
   (ref, dogId) => ref.watch(commentsRepositoryProvider).watchComments(dogId),
 );

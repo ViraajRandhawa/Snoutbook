@@ -246,9 +246,10 @@ class _Labelled extends StatelessWidget {
 
 /// Approved pictures of [dog] that its owner confirmed, with Remove
 /// (ADR-0037; Privacy Policy 7.12). Others' approved pictures aren't readable
-/// by the owner. Hidden when empty.
+/// by the owner. Hidden when empty. autoDispose: the channel closes with the
+/// page (M20).
 final learnedPhotosProvider =
-    StreamProvider.family<List<ScanConfirmation>, String>((ref, dogId) {
+    StreamProvider.autoDispose.family<List<ScanConfirmation>, String>((ref, dogId) {
   final me = ref.watch(currentUserProvider);
   if (me == null) return Stream.value(const []);
   return ref
@@ -329,6 +330,9 @@ class LearnedPhotosSection extends ConsumerWidget {
     if (ok != true) return;
     try {
       await ref.read(confirmationRepositoryProvider).remove(item.id);
+      // Realtime sends no DELETE through the dog-filtered channel: read the
+      // list again, or the removed photo stays on the page.
+      ref.invalidate(learnedPhotosProvider(item.dogId));
     } on Object {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

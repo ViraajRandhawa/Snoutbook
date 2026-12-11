@@ -844,7 +844,8 @@ final dogsProvider = StreamProvider<List<Dog>>(
 );
 
 /// One dog's photo docs (S-08 gallery).
-final dogPhotosProvider = StreamProvider.family<List<DogPhotoDoc>, String>(
+/// autoDispose: the channel closes when the dog's page does (M20).
+final dogPhotosProvider = StreamProvider.autoDispose.family<List<DogPhotoDoc>, String>(
   (ref, dogId) => ref.watch(dogRepositoryProvider).watchPhotos(dogId),
 );
 

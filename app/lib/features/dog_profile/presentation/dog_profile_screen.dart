@@ -50,8 +50,10 @@ import '../../avatar/presentation/avatar_sheet.dart';
 import '../../avatar/presentation/user_avatar.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
-/// re-renders what was actually persisted (F-006 AC4).
-final dogByIdProvider = FutureProvider.family<Dog?, String>(
+/// re-renders what was actually persisted (F-006 AC4). autoDispose: a page
+/// opened again reads the dog again, so a change made since (a new "avoid"
+/// tag, another person's edit) shows; it was kept for the whole session (M23).
+final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
   (ref, id) => ref.watch(dogRepositoryProvider).getDog(id),
 );
 
