@@ -54,7 +54,7 @@ class FirestoreAgeConfirmationRepository implements AgeConfirmationRepository {
     unawaited(_doc(uid)
         .set({'adultConfirmedAt': FieldValue.serverTimestamp()})
         .catchError((Object e) {
-      debugPrint('users/$uid/private/consent write failed: $e');
+      debugPrint('consent write failed: $e'); // no user id in logs (L3)
     }));
   }
 }
@@ -82,7 +82,7 @@ final ageConfirmedProvider = FutureProvider.family<bool, String>((ref, uid) asyn
   try {
     return await ref.read(ageConfirmationRepositoryProvider).hasConfirmed(uid);
   } catch (e) {
-    debugPrint('age confirmation check failed for $uid: $e');
+    debugPrint('age confirmation check failed: $e');
     return false;
   }
 });

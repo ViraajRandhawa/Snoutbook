@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_album_page.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/key_frame.dart';
@@ -175,6 +176,30 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     )));
   }
 
+  /// The opener's key and the photos it was opened with. The album and the
+  /// camera ask before losing only the photos added on them, so a draft
+  /// that came back from Details is asked about here (M1).
+  String? _openedKey;
+  List<CameraShot> _openedWith = const [];
+
+  /// Leaving now would lose something the opener page doesn't ask about:
+  /// photos it was opened with (other than a scan's own photo) or details.
+  bool _wouldLose(WizardState w) {
+    if (w.shots.any((s) => !_openedWith.contains(s))) return false; // it asks
+    final scanPhoto = ref.read(addDogPrefillProvider)?.photo;
+    return w.shots.any((s) => !identical(s.bytes, scanPhoto)) ||
+        w.name.trim().isNotEmpty ||
+        w.notes.trim().isNotEmpty;
+  }
+
+  Future<void> _cancel() async {
+    if (_wouldLose(ref.read(registerWizardProvider)) &&
+        !await confirmDiscardDog(context)) {
+      return;
+    }
+    if (mounted) _close();
+  }
+
   @override
   Widget build(BuildContext context) {
     // Keeps the draft alive while Add dog is open, and starts the opener
@@ -182,13 +207,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final draftId =
         ref.watch(registerWizardProvider.select((w) => w.draftId));
     final controller = ref.read(registerWizardProvider.notifier);
-    return ref.watch(addDogOpenerProvider)(
-      key: ValueKey('$draftId/$_epoch/$_camera'),
-      camera: _camera,
-      initial: ref.read(registerWizardProvider).shots,
-      onNext: _toDetails,
-      onCancel: _close,
-      onChanged: controller.setShots,
+    final key = '$draftId/$_epoch/$_camera';
+    if (key != _openedKey) {
+      _openedKey = key;
+      _openedWith = ref.read(registerWizardProvider).shots;
+    }
+    final ask = ref.watch(registerWizardProvider.select(_wouldLose));
+    return PopScope(
+      canPop: !ask,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_cancel());
+      },
+      child: ref.watch(addDogOpenerProvider)(
+        key: ValueKey(key),
+        camera: _camera,
+        initial: _openedWith,
+        onNext: _toDetails,
+        onCancel: _cancel,
+        onChanged: controller.setShots,
+      ),
     );
   }
 }
@@ -277,7 +314,13 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
         keyFrame: wizard.effectiveKeyFrame,
       ));
     } on RegisterInProgress {
-      // The first tap is still adding; it ends this.
+      // An Add started from an earlier Add dog screen is still running; this
+      // screen's tap never started, so nothing would end its spinner (H2).
+      if (mounted) {
+        setState(() => _frozen = null);
+        messenger.showSnackBar(_aboveAddBar(context,
+            'Your last dog is still being added. Wait a moment, then tap Add.'));
+      }
     } on KeyPhotoInReviewException {
       Haptics.error();
       // The key photo is held for review (P0451): it is marked, and another
