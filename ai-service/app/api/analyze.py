@@ -25,7 +25,7 @@ from app.pipeline.client_detection import parse_client_detection
 router = APIRouter(tags=["scan"])
 
 # Cloud Run allows 32 MB requests; the client compresses to <= 4 MB (ADR-0014).
-_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_SCAN_IMAGE_BYTES = 4 * 1024 * 1024
 
 
 @router.post("/analyze", response_model=AnalyzeResponse, response_model_exclude_none=True)
@@ -43,7 +43,7 @@ async def analyze(
     data = await image.read()
     if not data:
         raise InvalidImage("The image was empty. Please retake and try again.")
-    if len(data) > _MAX_IMAGE_BYTES:
+    if len(data) > MAX_SCAN_IMAGE_BYTES:
         raise InvalidImage("That photo is too large. Please retake and try again.")
     # The phone's own detection (ADR-0025); malformed means absent, never a 400.
     detection = parse_client_detection(client_detection)

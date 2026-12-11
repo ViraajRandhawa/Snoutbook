@@ -52,6 +52,10 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.registeredBy == uid).toList());
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,

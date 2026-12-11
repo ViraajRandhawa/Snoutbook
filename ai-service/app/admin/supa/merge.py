@@ -62,15 +62,18 @@ _ADD_SCORES = """
 update public.scores t set
   points = t.points + f.points, met = t.met + f.met, added = t.added + f.added,
   week_key = greatest(t.week_key, f.week_key),
-  week_points = case when t.week_key is not distinct from f.week_key then t.week_points + f.week_points
-                     when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_points
-                     else t.week_points end,
-  week_met    = case when t.week_key is not distinct from f.week_key then t.week_met + f.week_met
-                     when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_met
-                     else t.week_met end,
-  week_added  = case when t.week_key is not distinct from f.week_key then t.week_added + f.week_added
-                     when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_added
-                     else t.week_added end,
+  week_points = case
+    when t.week_key is not distinct from f.week_key then t.week_points + f.week_points
+    when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_points
+    else t.week_points end,
+  week_met = case
+    when t.week_key is not distinct from f.week_key then t.week_met + f.week_met
+    when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_met
+    else t.week_met end,
+  week_added = case
+    when t.week_key is not distinct from f.week_key then t.week_added + f.week_added
+    when coalesce(f.week_key, '') > coalesce(t.week_key, '') then f.week_added
+    else t.week_added end,
   updated_at = now()
 from public.scores f where t.uid = %(into)s and f.uid = %(from)s
 """

@@ -22,10 +22,10 @@ on:
         # prod is empty until launch: a build left on it shows no dogs.
         default: dev
       backend:
-        description: "Backend baked into the build (BACKEND dart-define). supabase only for the cutover build (docs/06-operations/supabase-cutover.md)"
+        description: "Backend baked into the build (BACKEND dart-define). Supabase since 2026-12; firebase is read-only until deletion"
         type: choice
-        options: [firebase, supabase]
-        default: firebase
+        options: [supabase, firebase]
+        default: supabase
       upload:
         description: "Upload to App Store Connect (off = build and sign only)"
         type: boolean
@@ -91,7 +91,7 @@ jobs:
         working-directory: app
     env:
       APP_ENV: ${{ inputs.env }}
-      APP_BACKEND: ${{ inputs.backend || 'firebase' }}
+      APP_BACKEND: ${{ inputs.backend || 'supabase' }}
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       BUNDLE_ID: com.snoutbook.app

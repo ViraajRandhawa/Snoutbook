@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -93,6 +94,28 @@ class AiClient {
   final AuthRepository _authRepository;
   final DateTime Function() _clock;
 
+  /// The access token, or null when signed out. An expired one that could not
+  /// be renewed offline is a connection problem, not a sign-out (H9).
+  Future<String?> _token({bool forceRefresh = false}) async {
+    try {
+      return await _authRepository.idToken(forceRefresh: forceRefresh);
+    } on AuthFailure catch (e) {
+      if (e.kind != AuthFailureKind.network) rethrow;
+      throw const AiClientException(
+        'Sorry, we couldn’t connect. Check your connection and try again.',
+      );
+    }
+  }
+
+  /// [_token] for the best-effort calls, which give up quietly.
+  Future<String?> _quietToken() async {
+    try {
+      return await _authRepository.idToken();
+    } on AuthFailure {
+      return null;
+    }
+  }
+
   /// The service sleeps after ~2 idle minutes on Modal (ADR-0024) and a cold
   /// start measured 15.5 s from the home server; most of that can pass while
   /// the person is still framing the photo.
@@ -164,7 +187,7 @@ class AiClient {
     required bool forceRefreshToken,
     required int warmupAttempt,
   }) async {
-    final token = await _authRepository.idToken(forceRefresh: forceRefreshToken);
+    final token = await _token(forceRefresh: forceRefreshToken);
     if (token == null) {
       throw const AiClientException(
         'You’re signed out. Sign in and try again.',
@@ -281,8 +304,7 @@ class AiClient {
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return null;
     try {
-      final token =
-          await _authRepository.idToken(forceRefresh: forceRefreshToken);
+      final token = await _token(forceRefresh: forceRefreshToken);
       if (token == null) return null;
       final request = http.MultipartRequest(
           'POST', Uri.parse('${_envConfig.aiBaseUrl}/v1/analyze'))
@@ -359,7 +381,7 @@ class AiClient {
   /// field they were about to type anyway.
   Future<BreedSuggestion?> suggestBreed(List<Uint8List> photos) async {
     if (_envConfig.aiBaseUrl.isEmpty || photos.isEmpty) return null;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return null;
 
     final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/breed');
@@ -409,14 +431,35 @@ class AiClient {
   /// index is a best-effort accelerant, not part of registration's atomicity
   /// guarantee. `ai-service/scripts/backfill_embeddings.py` is the safety net
   /// for anything that doesn't land here.
-  Future<void> indexPhoto(
+  ///
+  /// The service allows 30 requests a minute per person, and a big Add (its
+  /// uploads, then one index per photo) can pass that (M10): index calls go
+  /// one at a time, and one told 429 waits [indexPause] and tries again, so
+  /// the photos still reach search.
+  Future<void> indexPhoto(String dogId, String photoId, String storagePath) {
+    final run = _indexLine.then((_) => _index(dogId, photoId, storagePath));
+    _indexLine = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _indexLine = Future<void>.value();
+
+  /// The wait after a 429 on an index call, by how many it has had; null
+  /// gives up (the backfill picks the photo up). The service's window is a
+  /// minute.
+  @visibleForTesting
+  Duration? Function(int limited) indexPause = (limited) =>
+      limited < 3 ? Duration(seconds: 20 * (limited + 1)) : null;
+
+  Future<void> _index(
     String dogId,
     String photoId,
     String storagePath, {
     int warmupAttempt = 0,
+    int limited = 0,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return;
 
     final uri =
@@ -437,7 +480,14 @@ class AiClient {
 
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      await indexPhoto(dogId, photoId, storagePath, warmupAttempt: warmupAttempt + 1);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt + 1, limited: limited);
+    } else if (response.statusCode == 429) {
+      final pause = indexPause(limited);
+      if (pause == null) return;
+      await Future<void>.delayed(pause);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt, limited: limited + 1);
     }
     // Any other non-2xx (quality-gate rejection, auth hiccup, ...) is
     // swallowed by design — see the doc comment above.
@@ -450,7 +500,7 @@ class AiClient {
   /// one never loads it.
   Future<void> dropFromSearch(String dogId) async {
     if (_envConfig.aiBaseUrl.isEmpty) return;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return;
     try {
       await _httpClient.delete(
@@ -473,7 +523,7 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
+    final token = await _token();
     if (token == null) throw const AiClientException('Not signed in');
 
     final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId');
@@ -511,7 +561,7 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
+    final token = await _token();
     if (token == null) throw const AiClientException('Not signed in');
 
     final uri =
@@ -554,7 +604,7 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
+    final token = await _token();
     if (token == null) throw const AiClientException('Not signed in');
     final request = http.Request(
         'PUT', Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId'))
@@ -614,7 +664,7 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
+    final token = await _token();
     if (token == null) throw const AiClientException('Not signed in');
     final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
       ..headers['Authorization'] = 'Bearer $token';
@@ -729,7 +779,7 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
+    final token = await _token();
     if (token == null) throw const AiClientException('Not signed in');
     final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
       ..headers['Authorization'] = 'Bearer $token'
