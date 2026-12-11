@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -420,11 +421,32 @@ class AiClient {
   /// index is a best-effort accelerant, not part of registration's atomicity
   /// guarantee. `ai-service/scripts/backfill_embeddings.py` is the safety net
   /// for anything that doesn't land here.
-  Future<void> indexPhoto(
+  ///
+  /// The service allows 30 requests a minute per person, and a big Add (its
+  /// uploads, then one index per photo) can pass that (M10): index calls go
+  /// one at a time, and one told 429 waits [indexPause] and tries again, so
+  /// the photos still reach search.
+  Future<void> indexPhoto(String dogId, String photoId, String storagePath) {
+    final run = _indexLine.then((_) => _index(dogId, photoId, storagePath));
+    _indexLine = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _indexLine = Future<void>.value();
+
+  /// The wait after a 429 on an index call, by how many it has had; null
+  /// gives up (the backfill picks the photo up). The service's window is a
+  /// minute.
+  @visibleForTesting
+  Duration? Function(int limited) indexPause = (limited) =>
+      limited < 3 ? Duration(seconds: 20 * (limited + 1)) : null;
+
+  Future<void> _index(
     String dogId,
     String photoId,
     String storagePath, {
     int warmupAttempt = 0,
+    int limited = 0,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return;
     final token = await _quietToken();
@@ -448,7 +470,14 @@ class AiClient {
 
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      await indexPhoto(dogId, photoId, storagePath, warmupAttempt: warmupAttempt + 1);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt + 1, limited: limited);
+    } else if (response.statusCode == 429) {
+      final pause = indexPause(limited);
+      if (pause == null) return;
+      await Future<void>.delayed(pause);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt, limited: limited + 1);
     }
     // Any other non-2xx (quality-gate rejection, auth hiccup, ...) is
     // swallowed by design — see the doc comment above.
