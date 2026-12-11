@@ -282,13 +282,15 @@ class _CommentTile extends ConsumerWidget {
             context, (reason) => controller.report(comment, reason));
       case _CommentAction.delete:
         final ok = await whileBusy(
-            context, () => controller.deleteOwn(comment.id));
+            context, () => controller.deleteOwn(comment.id),
+            onTimeout: () => false);
         if (!ok && context.mounted) {
           _say(context, 'Sorry, we couldn’t delete your comment. Try again.');
         }
       case _CommentAction.block:
         final ok = await whileBusy(
-            context, () => controller.block(comment.authorId!));
+            context, () => controller.block(comment.authorId!),
+            onTimeout: () => false);
         if (context.mounted) {
           _say(
             context,

@@ -100,22 +100,29 @@ class AiClient {
   /// Sends the request [build] makes with the person's token. A 401 (the
   /// token may have just expired) gets one retry with a fresh token, as scans
   /// do (M18). The service refuses a 401 before doing anything, so the retry
-  /// can't do anything twice.
+  /// can't do anything twice. If no fresh token comes, the 401 is the answer.
   Future<http.Response> _authed(
       http.BaseRequest Function(String token) build) async {
-    for (final fresh in const [false, true]) {
-      final token = await _token(forceRefresh: fresh);
-      if (token == null) throw const AiClientException('Not signed in');
-      final http.Response response;
-      try {
-        response =
-            await http.Response.fromStream(await _httpClient.send(build(token)));
-      } on Exception catch (e) {
-        throw AiClientException('Network error: $e');
-      }
-      if (response.statusCode != 401 || fresh) return response;
+    final token = await _token();
+    if (token == null) throw const AiClientException('Not signed in');
+    final first = await _sendWith(build(token));
+    if (first.statusCode != 401) return first;
+    final String? fresh;
+    try {
+      fresh = await _token(forceRefresh: true);
+    } on Object {
+      return first;
     }
-    throw StateError('unreachable');
+    if (fresh == null) return first;
+    return _sendWith(build(fresh));
+  }
+
+  Future<http.Response> _sendWith(http.BaseRequest request) async {
+    try {
+      return await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
   }
 
   /// A DELETE of [uri] through [_authed].

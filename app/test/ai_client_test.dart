@@ -401,8 +401,10 @@ void main() {
     seen.clear();
     auth.refreshes = 0;
     auth.freshToken = 'still-bad';
-    await expectLater(ai.deletePhoto('d1', 'p1'), throwsA(anything));
+    await expectLater(
+        ai.deletePhoto('d1', 'p1'), throwsA(isA<AiClientException>()));
     expect(seen, hasLength(2));
+    expect(auth.refreshes, 1);
   });
 
   group('deletePhoto (sb26)', () {

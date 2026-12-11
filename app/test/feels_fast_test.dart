@@ -291,9 +291,8 @@ void main() {
       expect(caught, isStateError);
     });
 
-    testWidgets('a whileBusy with no answer can be closed, and still ends (M24)',
+    testWidgets('a whileBusy with no answer ends, its page still covered (M24)',
         (tester) async {
-      final work = Completer<int>();
       late BuildContext context;
       await tester.pumpWidget(MaterialApp(
         home: Builder(builder: (c) {
@@ -301,17 +300,23 @@ void main() {
           return const SizedBox();
         }),
       ));
-      int? got;
-      unawaited(whileBusy(context, () => work.future).then((v) => got = v));
+      Object? failed;
+      bool? answer;
+      unawaited(whileBusy(context, () => Completer<int>().future)
+          .then<void>((_) {}, onError: (Object e) => failed = e));
+      unawaited(whileBusy(context, () => Completer<bool>().future,
+              onTimeout: () => false)
+          .then((v) => answer = v));
       await tester.pump();
-      expect(find.byKey(const Key('busy-veil-close')), findsNothing);
+      expect(find.byKey(const Key('busy-veil-slow')), findsNothing);
       await tester.pump(kBusyPatience);
-      await tester.tap(find.byKey(const Key('busy-veil-close')));
+      expect(find.byKey(const Key('busy-veil-slow')), findsNWidgets(2));
+      expect(find.byKey(const Key('busy-veil')), findsNWidgets(2));
+      await tester.pump(kBusyLimit - kBusyPatience);
+      expect(failed, isA<TimeoutException>());
+      expect(answer, isFalse);
       await tester.pump();
       expect(find.byKey(const Key('busy-veil')), findsNothing);
-      work.complete(7);
-      await tester.pump();
-      expect(got, 7);
     });
   });
 

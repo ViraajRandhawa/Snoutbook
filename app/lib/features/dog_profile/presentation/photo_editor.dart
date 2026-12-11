@@ -361,7 +361,8 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
   /// Runs a key-photo or framing write, saying so if it fails.
   Future<void> _write(Future<void> Function() write) async {
     try {
-      await whileBusy(context, write);
+      // Sends a photo: a slow uplink gets longer than the usual limit.
+      await whileBusy(context, write, limit: const Duration(minutes: 2));
       if (mounted) _reload();
     } on PhotoNotAllowedException catch (e) {
       _warn(e.message);

@@ -388,15 +388,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
       ),
       body: switch (_access) {
         null => const _MapSkeleton(),
-        MapAccess.granted => _start == null ? _finding() : _map(),
+        MapAccess.granted when _start == null => _finding(),
+        // One tree with or without the strip: allowing location later keeps
+        // the same map, which flies to the person.
         final MapAccess access => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _NoLocation(
-                access: access,
-                onRetry: () => _checkAccess(ask: true),
-              ),
-              Expanded(child: _map()),
+              if (access != MapAccess.granted)
+                _NoLocation(
+                  access: access,
+                  onRetry: () => _checkAccess(ask: true),
+                ),
+              Expanded(key: const ValueKey('map-area'), child: _map()),
             ],
           ),
       },
@@ -743,8 +746,6 @@ class _CountStrip extends StatelessWidget {
   }
 }
 
-/// Location is off or refused. Settings is one tap away, and the map says
-/// plainly that your location stays on your phone.
 /// Above the map when it can't see where you are: why, and the way to fix it.
 class _NoLocation extends StatelessWidget {
   const _NoLocation({required this.access, required this.onRetry});

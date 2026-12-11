@@ -137,42 +137,43 @@ class _AsyncButtonState extends State<AsyncButton> {
   }
 }
 
-/// After this long the veil offers a way out (M24): the person can go on using
-/// the app while [whileBusy]'s work finishes in the background.
+/// After this long the veil says the wait is unusual (M24).
 const kBusyPatience = Duration(seconds: 15);
+
+/// After this long [whileBusy] stops waiting (M24): the caller hears a failure
+/// while its page is still there, and says what didn't work.
+const kBusyLimit = Duration(seconds: 30);
 
 /// Runs [work] under a veil with a spinner, so the tap is seen to have landed
 /// and nothing else can be tapped meanwhile. Errors pass through: the caller
 /// says what failed.
 ///
-/// Work with no answer must not hold the whole app: after [kBusyPatience]
-/// the veil says so and can be closed. The work isn't cancelled (a write may
-/// still land), so the caller still hears how it ended.
-Future<T> whileBusy<T>(BuildContext context, Future<T> Function() work) async {
+/// Work with no answer must not hold the whole app (M24): after
+/// [kBusyPatience] the veil says so, and after [limit] the wait ends with
+/// [onTimeout]'s value or, without one, a [TimeoutException]. The page stays
+/// covered until then, so nothing is tapped twice and the caller's code after
+/// the wait still finds its page. The work isn't cancelled: a write may still
+/// land, and a retry of these actions is harmless.
+Future<T> whileBusy<T>(
+  BuildContext context,
+  Future<T> Function() work, {
+  Duration limit = kBusyLimit,
+  FutureOr<T> Function()? onTimeout,
+}) async {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return work();
-  late final OverlayEntry veil;
-  var shown = true;
-  void lift() {
-    if (!shown) return;
-    shown = false;
-    veil.remove();
-    veil.dispose();
-  }
-
-  veil = OverlayEntry(builder: (_) => _Veil(onClose: lift));
+  final veil = OverlayEntry(builder: (_) => const _Veil());
   overlay.insert(veil);
   try {
-    return await work();
+    return await work().timeout(limit, onTimeout: onTimeout);
   } finally {
-    lift();
+    veil.remove();
+    veil.dispose();
   }
 }
 
 class _Veil extends StatefulWidget {
-  const _Veil({required this.onClose});
-
-  final VoidCallback onClose;
+  const _Veil();
 
   @override
   State<_Veil> createState() => _VeilState();
@@ -208,22 +209,14 @@ class _VeilState extends State<_Veil> {
             children: [
               const CupertinoActivityIndicator(radius: 14),
               if (_slow)
-                Card(
-                  margin: const EdgeInsets.all(24),
+                const Card(
+                  margin: EdgeInsets.all(24),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text('This is taking longer than usual. '
-                            'Check your connection.'),
-                        TextButton(
-                          key: const Key('busy-veil-close'),
-                          onPressed: widget.onClose,
-                          child: const Text('Keep using the app'),
-                        ),
-                      ],
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'This is taking longer than usual. '
+                      'Check your connection.',
+                      key: Key('busy-veil-slow'),
                     ),
                   ),
                 ),

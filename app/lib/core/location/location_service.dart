@@ -52,10 +52,10 @@ class GeolocatorLocationService implements LocationService {
       // scan asked for the spot on a map (M16). Ask iOS, once a run, for
       // precise location this time (Info.plist `ScanPlace`); a no stands.
       if (defaultTargetPlatform == TargetPlatform.iOS && !_askedPrecise) {
+        _askedPrecise = true; // before any wait: two scans ask once
         try {
           if (await Geolocator.getLocationAccuracy() ==
               LocationAccuracyStatus.reduced) {
-            _askedPrecise = true;
             await Geolocator.requestTemporaryFullAccuracy(
                 purposeKey: 'ScanPlace');
           }
