@@ -88,19 +88,20 @@ def meet_after_scan(
     pipeline: Pipeline, board: Board, uid: str, result: AnalyzeResponse, source: str | None
 ) -> MeetSlip | None:
     """Record what [result] earns [uid], if anything. Never raises."""
-    if source == "gallery" or not result.match.candidates:
+    match = result.match
+    if source == "gallery" or match is None or not match.candidates:
         return None
     try:
-        if result.match.band == "high":
-            top = result.match.candidates[0]
+        if match.band == "high":
+            top = match.candidates[0]
             if top.score >= NEAR_COPY:
                 return None
             owner = pipeline.dog_registrant(top.dog_id)
             if owner is None or owner == uid:
                 return None
             return _slip(board.record_meet(uid, top.dog_id, owner))
-        if result.match.band == "mid":
-            board.offer(uid, [c.dog_id for c in result.match.candidates])
+        if match.band == "mid":
+            board.offer(uid, [c.dog_id for c in match.candidates])
     except Exception:  # noqa: BLE001 — the scan answers whatever the board does
         logger.warning("pack board: meet not recorded", exc_info=True)
     return None
@@ -180,7 +181,7 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
 
 @router.post("/meets/undo", response_model=UndoResponse)
 async def undo_meet(body: UndoRequest, board: BoardDep, uid: AuthedUid) -> UndoResponse:
-    """"Not {name}?": take back the caller's own pick of this scan, made less than
+    """ "Not {name}?": take back the caller's own pick of this scan, made less than
     ten minutes ago and not yet reviewed, with its meet, its points (theirs, the
     first-meet bonus, the owner's) and its count on the dog board, and open the
     scan's offer again. Anything else is ``undone: false`` (200), and the pick

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 
+# fmt: off
 _WORDS = (
     "cunt", "cunts", "bitch", "bitches", "whore", "whores", "slut", "sluts",
     "fag", "fags", "faggot", "faggots", "retard", "retards", "retarded",
@@ -36,12 +37,21 @@ _FRAGMENTS = (
     "bhosdi", "bhosad", "chutiya", "chutiye", "chutia",
     "मादरचोद", "बहनचोद", "भेनचोद", "भोसड़", "भोसडी", "चूतिया", "चुतिया",
 )
+# fmt: on
 
 _PHRASES = ("kill yourself", "kill urself", "hope you die")
 
 _LEET = {
-    "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
-    "@": "a", "$": "s", "!": "i", "*": "u",
+    "0": "o",
+    "1": "i",
+    "3": "e",
+    "4": "a",
+    "5": "s",
+    "7": "t",
+    "@": "a",
+    "$": "s",
+    "!": "i",
+    "*": "u",
 }
 
 _JOINERS = re.compile("[‌‍]")
