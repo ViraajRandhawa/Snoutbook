@@ -143,7 +143,7 @@ class _Dogs implements DogRepository {
       {String? areaLabel, String? city}) async {}
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-          {required String uploadedBy}) async =>
+          {required String uploadedBy, List<String>? photoIds}) async =>
       0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}

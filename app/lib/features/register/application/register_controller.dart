@@ -80,6 +80,8 @@ class RegisterController extends AsyncNotifier<void> {
       rethrow;
     } finally {
       _busy = false;
+      final draftId = draft.dogId;
+      if (draftId != null) ref.read(photoUploadQueueProvider).registerEnded(draftId);
     }
   }
 
