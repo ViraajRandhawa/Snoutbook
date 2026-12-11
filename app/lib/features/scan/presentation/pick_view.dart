@@ -298,17 +298,21 @@ class _PickViewState extends ConsumerState<_PickView> {
     if (me == null || _recorded) return;
     final ticket = await _round.ticket(wait: _noneTimeout);
     if (ticket == null) return;
+    final sent = ref
+        .read(confirmationRepositoryProvider)
+        .pick(uid: me.uid, dog: null, round: _round, ticket: ticket);
     try {
-      await ref
-          .read(confirmationRepositoryProvider)
-          .pick(uid: me.uid, dog: null, round: _round, ticket: ticket)
-          .timeout(_noneTimeout);
+      await sent.timeout(_noneTimeout);
       _recorded = true;
       _scanId = ticket.scanId;
     } on TimeoutException {
-      // Queued: it goes up, and the link after it, when there is a connection.
-      _recorded = true;
+      // Nothing queues it (Supabase has no offline queue): it counts only if
+      // the request still lands. Add dog gets the scan id either way, and the
+      // link to the new dog is refused if the record never arrived (M11).
       _scanId = ticket.scanId;
+      sent.then((_) {
+        if (mounted && _scanId == ticket.scanId) setState(() => _recorded = true);
+      }, onError: (Object _) {}).ignore();
     } on Object {
       _recorded = false;
     }
@@ -367,7 +371,7 @@ class _PickViewState extends ConsumerState<_PickView> {
           : fine.fromPhone
               ? HomeSource.here
               : HomeSource.pin,
-      scanId: _recorded ? _scanId : null,
+      scanId: _scanId,
     ));
     unawaited(context.push('/register'));
   }

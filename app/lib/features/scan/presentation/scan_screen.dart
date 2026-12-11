@@ -11,6 +11,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/location/scan_place.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../data/ai_client/ai_client.dart';
+import '../../../data/supabase/refusal.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
@@ -58,6 +59,7 @@ class ScanScreen extends ConsumerStatefulWidget {
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
+  bool _picking = false;
 
   /// How the shown photo is located: a camera shot asks the phone, a gallery
   /// photo brings its own EXIF place or none (ADR-0029). Kept so "Check it
@@ -136,6 +138,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                 photo: photo,
                 state: ref.watch(scanControllerProvider),
                 onReset: _closeResult,
+                onRetry: _retry,
                 onCheckAnyway: _checkAnyway,
                 // Only a camera scan can be a meet (ADR-0031).
                 onConfirmMeet: _where.source == ScanSource.camera
@@ -191,6 +194,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     ));
   }
 
+  /// The scan failed: the same photo, the same place, once more (M13).
+  Future<void> _retry() async {
+    final photo = _photo;
+    if (photo == null) return;
+    await _scan(photo, _where);
+  }
+
   /// The phone said "no dog" but the person disagrees: ask the AI service.
   Future<void> _checkAnyway() async {
     final photo = _photo;
@@ -216,8 +226,26 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
     // to how the dog was registered. The gallery pick also reads the photo's own
     // EXIF place first and never asks where the phone is now (ADR-0029).
-    if (!await requireAccount(context, 'scan a dog') || !mounted) return;
-    final picked = await ref.read(scanGalleryPickProvider)();
+    // One picker at a time: a second tap while it opens did nothing useful.
+    if (_picking) return;
+    _picking = true;
+    final ScanPhoto? picked;
+    try {
+      if (!await requireAccount(context, 'scan a dog') || !mounted) return;
+      picked = await ref.read(scanGalleryPickProvider)();
+    } catch (e) {
+      // A photo that can't be decoded (a damaged file, a format the phone
+      // won't convert) used to end the pick without a word (M15).
+      debugPrint('scan: gallery photo not read ($e)');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content: Text('That photo couldn’t be opened. Try another one, or take a photo.'),
+        ));
+      }
+      return;
+    } finally {
+      _picking = false;
+    }
     if (picked == null) return;
     await _scan(
       picked.bytes,
@@ -252,6 +280,7 @@ class _ScanBody extends StatelessWidget {
     required this.photo,
     required this.state,
     required this.onReset,
+    required this.onRetry,
     required this.onCheckAnyway,
     this.onConfirmMeet,
     this.onConfirmPick,
@@ -261,6 +290,7 @@ class _ScanBody extends StatelessWidget {
   final Uint8List photo;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
+  final VoidCallback onRetry;
   final VoidCallback onCheckAnyway;
   final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
   final Future<PickAnswer> Function(String dogId)? onConfirmPick;
@@ -276,7 +306,12 @@ class _ScanBody extends StatelessWidget {
         alarming: false,
         title: 'Sorry, something went wrong',
         subtitle: failureSubtitle(error),
-        onReset: onReset,
+        // "Try again" scans this photo again; only the second button drops it.
+        onReset: onRetry,
+        extraAction: TextButton(
+          onPressed: onReset,
+          child: const Text('Use another photo'),
+        ),
       ),
       data: (result) => result == null
           ? ScanWaitView(photo: photo)
@@ -314,5 +349,10 @@ class _ScanBody extends StatelessWidget {
 /// nothing and makes a field report diagnosable; anything else stays generic,
 /// because an unrecognised exception has no message worth showing a stranger.
 @visibleForTesting
-String failureSubtitle(Object error) =>
-    error is AiClientException ? error.message : 'Try again.';
+String failureSubtitle(Object error) => switch (error) {
+      AiClientException(:final message) => message,
+      TimeoutException() =>
+        'Snoutbook took too long to answer. Check your connection and try again.',
+      FormatException() => 'This photo couldn’t be read. Try another one.',
+      _ => refusalOf(error)?.message ?? 'Try again.',
+    };
