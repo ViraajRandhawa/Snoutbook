@@ -53,8 +53,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           # Pinned to the version the project was built and tested on (docs:
           # "Flutter 3.44.6"). 3.47+ deprecates package:flutter/material.dart in
@@ -68,7 +68,7 @@ jobs:
       # berry has no Flutter: the lock pub resolved here is the one to commit
       # when it differs (sb24, 2026-12-10).
       - run: git diff --stat --exit-code -- pubspec.lock || echo "::warning::pubspec.lock is out of date; commit the pubspec-lock artifact"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pubspec-lock
           path: app/pubspec.lock
@@ -84,6 +84,8 @@ jobs:
     name: build, sign, upload
     if: github.event_name == 'workflow_dispatch'
     needs: checks
+    # Signing certs and App Store Connect keys live in the protected "release" Environment (H10).
+    environment: release
     runs-on: macos-26
     timeout-minutes: 60
     defaults:
@@ -100,7 +102,7 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       IOS_PROFILE_NAME: ${{ secrets.IOS_PROFILE_NAME }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Required secrets are present
         env:
@@ -124,7 +126,7 @@ jobs:
           # older than iOS 26 (Xcode 26).
           if [ "$major" -lt 26 ]; then echo "::error::Xcode $major is too old; need 26+"; exit 1; fi
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           # Pinned to the version the project was built and tested on (docs:
           # "Flutter 3.44.6"). 3.47+ deprecates package:flutter/material.dart in
@@ -248,11 +250,12 @@ jobs:
           plutil -p "$plist" | grep -q "app-1-91690328901-ios-e8434abbe97757c6c4d42c" \
             || { echo "::error::prod Google sign-in URL scheme missing"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snoutbook-ios-${{ inputs.env }}-${{ env.BUILD_NUMBER }}
           path: app/build/ios/ipa/*.ipa
-          retention-days: 14
+          # A signed build: a day to fetch it, not two weeks (L1). TestFlight keeps the real copy.
+          retention-days: 1
 
       - name: Upload to App Store Connect (TestFlight)
         if: inputs.upload
@@ -282,7 +285,7 @@ jobs:
         working-directory: .
         run: ./.github/scripts/site-shots.sh "$RUNNER_TEMP/site-shots"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && inputs.shots
         with:
           name: snoutbook-site-shots-${{ env.BUILD_NUMBER }}

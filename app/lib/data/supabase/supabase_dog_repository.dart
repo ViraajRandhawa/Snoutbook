@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/format/text_limits.dart';
 import '../../core/images/image_pipeline.dart';
 import '../../core/images/key_frame.dart';
 import '../../core/location/place_trust.dart';
@@ -62,6 +63,9 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     return out;
   }
 
+  static String? _place(String? s) =>
+      s == null ? null : clampRunes(s, kMaxPlaceLength);
+
   static String snake(String k) =>
       k.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
@@ -74,8 +78,9 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       'ear_notch': d.earNotch,
       'collar': d.collar,
       'temperament_tags': d.temperamentTags,
-      'area_label': opt(d.areaLabel),
-      'city': opt(d.city),
+      // The database allows 60 (H4); a longer place is cut, not refused.
+      'area_label': opt(_place(d.areaLabel)),
+      'city': opt(_place(d.city)),
       'notes': opt(d.notes),
       'breed_label': opt(d.breedLabel),
       if (d.kind != null) 'kind': d.kind!.name,
@@ -100,7 +105,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     try {
       return await write();
     } on sb.PostgrestException catch (e) {
-      if (e.code == 'P0451' || e.code == 'P0452') throw const PhotoNotAllowedException();
+      if (e.code == 'P0451') throw const KeyPhotoInReviewException();
+      if (e.code == 'P0452') throw const PhotoNotAllowedException();
       rethrow;
     }
   }
@@ -280,8 +286,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     final pin = await _pin(dogId);
     await _db.from('dogs').update({
       ...columns(place.dogFields()),
-      if (areaLabel != null) 'area_label': areaLabel.isEmpty ? null : areaLabel,
-      if (city != null) 'city': city.isEmpty ? null : city,
+      if (areaLabel != null) 'area_label': areaLabel.isEmpty ? null : _place(areaLabel),
+      if (city != null) 'city': city.isEmpty ? null : _place(city),
     }).eq('id', dogId);
     await _movePin(dogId, pin, DogKind.parse(pin?['kind']), place.cell);
   }
@@ -341,17 +347,24 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       );
 
   @override
-  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos, {required String uploadedBy}) async {
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy, List<String>? photoIds}) async {
     if (photos.isEmpty) return 0;
     final ids = <String>[];
     var held = 0;
-    for (final p in photos) {
-      final id = newDraftPhotoId(dogId);
-      if (await _upload(dogId, id, await compute(_jpegOf, p))) held++;
-      await _db.rpc<void>('add_dog_photo', params: {
-        'p_dog': dogId,
-        'p_photo': {'id': id, 'type': 'body'},
-      });
+    for (var i = 0; i < photos.length; i++) {
+      final id = photoIds?[i] ?? newDraftPhotoId(dogId);
+      // A retry of a photo the last try saved (its reply lost): done (L9).
+      if (photoIds != null && await _photoSaved(dogId, id)) continue;
+      if (await _upload(dogId, id, await compute(_jpegOf, photos[i]))) held++;
+      try {
+        await _db.rpc<void>('add_dog_photo', params: {
+          'p_dog': dogId,
+          'p_photo': {'id': id, 'type': 'body'},
+        });
+      } on sb.PostgrestException catch (e) {
+        if (e.code != '23505') rethrow; // already attached: saved
+      }
       ids.add(id);
     }
     // Best effort and not waited for, as on Firebase (sb26): the calls never
@@ -361,6 +374,15 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     }
     return held;
   }
+
+  Future<bool> _photoSaved(String dogId, String photoId) async =>
+      (await _db
+          .from('dog_photos')
+          .select('id')
+          .eq('id', photoId)
+          .eq('dog_id', dogId)
+          .maybeSingle()) !=
+      null;
 
   @override
   Future<void> setKeyPhoto(String dogId,
