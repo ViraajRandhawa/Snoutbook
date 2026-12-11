@@ -456,7 +456,7 @@ void main() {
   testWidgets('a scan too old to save says so, not "try again" (H6)',
       (tester) async {
     repo.pickError =
-        sb.PostgrestException(message: 'no open scan', code: '42501');
+        const sb.PostgrestException(message: 'no open scan', code: '42501');
     await show(tester, _round());
     await pick(tester, 'Bruno');
     expect(find.text('This scan can’t be saved any more. Scan again.'),
@@ -492,7 +492,7 @@ void main() {
   testWidgets('an expired session says sign in, not scan again (H6)',
       (tester) async {
     repo.pickError =
-        sb.PostgrestException(message: 'sign in first', code: '42501');
+        const sb.PostgrestException(message: 'sign in first', code: '42501');
     await show(tester, _round());
     await pick(tester, 'Bruno');
     expect(find.textContaining('signed out'), findsOneWidget);
