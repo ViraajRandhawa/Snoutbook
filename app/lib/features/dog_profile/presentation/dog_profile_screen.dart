@@ -9,8 +9,10 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/key_frame.dart';
 import '../../../core/format/dog_id.dart';
+import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/motion/springs.dart';
+import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
@@ -26,6 +28,7 @@ import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
+import '../../../data/supabase/refusal.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../comments/application/comments_controller.dart';
@@ -50,9 +53,16 @@ import '../../avatar/presentation/avatar_sheet.dart';
 import '../../avatar/presentation/user_avatar.dart';
 
 /// Loads a single dog by id. Invalidated after registrant edits so the profile
-/// re-renders what was actually persisted (F-006 AC4).
-final dogByIdProvider = FutureProvider.family<Dog?, String>(
-  (ref, id) => ref.watch(dogRepositoryProvider).getDog(id),
+/// re-renders what was actually persisted (F-006 AC4). autoDispose: a page
+/// opened again reads the dog again, so a change made since (a new "avoid"
+/// tag, another person's edit) shows; it was kept for the whole session (M23).
+/// Kept a minute after the last row or page using it, so a list scrolled
+/// back doesn't read every dog again.
+final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
+  (ref, id) {
+    keepFor(ref, kPageKeep);
+    return ref.watch(dogRepositoryProvider).getDog(id);
+  },
 );
 
 /// The dog for its page: until the read answers, the copy the lists already
@@ -588,7 +598,7 @@ class _GalleryState extends ConsumerState<_Gallery>
 /// One gallery photo: renders inline base64 for legacy (pre-Storage) docs,
 /// or resolves a Storage download URL for `storagePath` docs — a photo doc
 /// carries exactly one of the two (data-model.md, TD-BETA-PHOTO).
-class _GalleryPhoto extends StatefulWidget {
+class _GalleryPhoto extends ConsumerStatefulWidget {
   const _GalleryPhoto({required this.doc, this.frame});
 
   final DogPhotoDoc doc;
@@ -598,10 +608,10 @@ class _GalleryPhoto extends StatefulWidget {
   final KeyFrame? frame;
 
   @override
-  State<_GalleryPhoto> createState() => _GalleryPhotoState();
+  ConsumerState<_GalleryPhoto> createState() => _GalleryPhotoState();
 }
 
-class _GalleryPhotoState extends State<_GalleryPhoto> {
+class _GalleryPhotoState extends ConsumerState<_GalleryPhoto> {
   /// Resolved once per photo doc, not once per build. Built inline in `build()`
   /// this kicked off a fresh `getDownloadURL()` network round-trip on every
   /// rebuild — and a PageView rebuilds on every swipe — so swiping the gallery
@@ -624,6 +634,33 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
     }
   }
 
+  /// A stored photo with a frame is fetched as bytes once, so it shows as it
+  /// was framed (M6); the bare URL can only be cropped from the middle. While
+  /// it comes, a placeholder; if it can't be had, the URL as before.
+  bool _fetching = false;
+
+  void _fetchFramed() {
+    final doc = widget.doc;
+    if (_bytes != null || widget.frame == null || doc.storagePath == null) return;
+    _fetching = true;
+    ref
+        .read(photoBytesProvider)(doc)
+        .catchError((Object _) => null)
+        .then((b) {
+      if (!mounted || widget.doc.storagePath != doc.storagePath) return;
+      setState(() {
+        _fetching = false;
+        if (b != null && jpegSize(b) != null) _bytes = b;
+      });
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchFramed();
+  }
+
   Future<String>? _resolve() {
     final path = widget.doc.storagePath;
     if (path == null) return null;
@@ -639,10 +676,15 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
     super.didUpdateWidget(oldWidget);
     // A recycled element pointed at a different photo must re-resolve — but
     // only then.
-    if (oldWidget.doc.storagePath != widget.doc.storagePath) {
-      _url = _resolve();
+    if (oldWidget.doc.storagePath != widget.doc.storagePath ||
+        oldWidget.doc.inlineData != widget.doc.inlineData) {
+      if (oldWidget.doc.storagePath != widget.doc.storagePath) _url = _resolve();
+      _bytes = _decode();
+      _fetching = false;
+      _fetchFramed();
+    } else if (oldWidget.frame == null && widget.frame != null) {
+      _fetchFramed();
     }
-    if (oldWidget.doc.inlineData != widget.doc.inlineData) _bytes = _decode();
   }
 
   @override
@@ -665,6 +707,13 @@ class _GalleryPhotoState extends State<_GalleryPhoto> {
       return AspectRatio(
         aspectRatio: frame.w * size.width / (frame.h * size.height),
         child: FramedPhoto(bytes: bytes, frame: frame),
+      );
+    }
+    if (_fetching) {
+      return const AspectRatio(
+        aspectRatio: 4 / 3,
+        child: SkeletonBlock(
+            width: double.infinity, height: double.infinity, radius: 2),
       );
     }
     final url = _url;
@@ -867,14 +916,21 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   late DogKind? _kind = widget.dog.kind;
   bool _saving = false;
 
+  /// Why the last Save failed, shown in the sheet itself: a snackbar sat
+  /// behind it, under the 85% sheet (M5).
+  String? _error;
+
   bool get _valid =>
       _placeReady &&
       _name.trim().isNotEmpty &&
-      _name.trim().length <= 40 &&
-      _notes.trim().length <= 280;
+      runeLength(_name.trim()) <= kMaxNameLength &&
+      runeLength(_notes.trim()) <= kMaxNotesLength;
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await ref.read(dogRepositoryProvider).updateDetails(
             widget.dog.id,
@@ -886,8 +942,12 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               collar: _collar,
               temperamentTags: _tags,
               notes: _notes.trim().isEmpty ? null : _notes.trim(),
-              areaLabel: _area.trim().isEmpty ? null : _area.trim(),
-              city: _city.trim().isEmpty ? null : _city.trim(),
+              areaLabel: _area.trim().isEmpty
+                  ? null
+                  : clampRunes(_area.trim(), kMaxPlaceLength),
+              city: _city.trim().isEmpty
+                  ? null
+                  : clampRunes(_city.trim(), kMaxPlaceLength),
               breedLabel: _breedLabel,
               kind: _kind,
             ),
@@ -898,15 +958,14 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       // Re-render from persisted truth, not local optimism (AC4).
       ref.invalidate(dogByIdProvider(widget.dog.id));
       if (mounted) Navigator.of(context).pop();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        setState(() => _saving = false);
         Haptics.warning();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'Sorry, that didn’t save. Check your connection and try again.')),
-        );
+        setState(() {
+          _saving = false;
+          _error = refusalOf(e)?.message ??
+              'Sorry, that didn’t save. Check your connection and try again.';
+        });
       }
     }
   }
@@ -931,16 +990,26 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               ),
             ],
           ),
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                error,
+                key: const Key('edit-error'),
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: theme.colorScheme.error),
+              ),
+            ),
           const SizedBox(height: AppSpace.m),
           DogPhotoEditor(dog: widget.dog),
           const SizedBox(height: AppSpace.m),
           TextFormField(
             initialValue: _name,
             textCapitalization: TextCapitalization.words,
-            maxLength: 40,
-            decoration: const InputDecoration(
+            inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
+            decoration: InputDecoration(
               labelText: 'Name *',
-              counterText: '',
+              counterText: runeCounterText(_name, kMaxNameLength),
             ),
             onChanged: (v) => setState(() => _name = v),
           ),
@@ -1052,10 +1121,11 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
           const SizedBox(height: AppSpace.m),
           TextFormField(
             initialValue: _notes,
-            maxLength: 280,
+            inputFormatters: const [RuneLimitFormatter(kMaxNotesLength)],
             maxLines: 3,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Notes',
+              counterText: runeCounterText(_notes, kMaxNotesLength),
             ),
             onChanged: (v) => setState(() => _notes = v),
           ),

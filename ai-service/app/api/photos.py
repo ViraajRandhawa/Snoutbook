@@ -38,6 +38,7 @@ from app.errors import (
     UploadsUnavailable,
 )
 from app.logging_config import StageTimer, log_request_summary
+from app.pipeline.base import MAX_PIXELS
 from app.pipeline.nsfw import NsfwClassifier, verdict
 
 if TYPE_CHECKING:
@@ -48,7 +49,6 @@ router = APIRouter(tags=["photos"])
 MAX_PHOTO_BYTES = 716_800  # the dog-photos bucket's limit
 MAX_INLINE_CHARS = 200_000  # dogs.photo_base64's limit
 MAX_AVATAR_BYTES = 204_800  # the avatars bucket's limit
-MAX_PIXELS = 40_000_000
 NOT_ALLOWED = "This photo can't be used on Snoutbook."
 
 

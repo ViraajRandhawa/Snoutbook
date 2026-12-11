@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -54,8 +55,18 @@ class PhotoNotAllowedException extends AiClientException {
       : super("This photo can't be used on Snoutbook. Please choose another "
             'photo of the dog.');
 
+  const PhotoNotAllowedException._(super.message);
+
   @override
   String toString() => message;
+}
+
+/// The photo meant as the key photo is waiting for review (Postgres P0451):
+/// it stays, but another photo has to be the key photo (H3).
+class KeyPhotoInReviewException extends PhotoNotAllowedException {
+  const KeyPhotoInReviewException()
+      : super._('This photo is waiting for a quick review, so it can’t be '
+            'the key photo yet. Make another photo the key photo.');
 }
 
 /// Real [ScanController] backing (F-011/T1 slice): calls the deployed AI
@@ -82,6 +93,60 @@ class AiClient {
   final EnvConfig _envConfig;
   final AuthRepository _authRepository;
   final DateTime Function() _clock;
+
+  /// The access token, or null when signed out. An expired one that could not
+  /// be renewed offline is a connection problem, not a sign-out (H9).
+  Future<String?> _token({bool forceRefresh = false}) async {
+    try {
+      return await _authRepository.idToken(forceRefresh: forceRefresh);
+    } on AuthFailure catch (e) {
+      if (e.kind != AuthFailureKind.network) rethrow;
+      throw const AiClientException(
+        'Sorry, we couldn’t connect. Check your connection and try again.',
+      );
+    }
+  }
+
+  /// Sends the request [build] makes with the person's token. A 401 (the
+  /// token may have just expired) gets one retry with a fresh token, as scans
+  /// do (M18). The service refuses a 401 before doing anything, so the retry
+  /// can't do anything twice. If no fresh token comes, the 401 is the answer.
+  Future<http.Response> _authed(
+      http.BaseRequest Function(String token) build) async {
+    final token = await _token();
+    if (token == null) throw const AiClientException('Not signed in');
+    final first = await _sendWith(build(token));
+    if (first.statusCode != 401) return first;
+    final String? fresh;
+    try {
+      fresh = await _token(forceRefresh: true);
+    } on Object {
+      return first;
+    }
+    if (fresh == null) return first;
+    return _sendWith(build(fresh));
+  }
+
+  Future<http.Response> _sendWith(http.BaseRequest request) async {
+    try {
+      return await http.Response.fromStream(await _httpClient.send(request));
+    } on Exception catch (e) {
+      throw AiClientException('Network error: $e');
+    }
+  }
+
+  /// A DELETE of [uri] through [_authed].
+  Future<http.Response> _authedDelete(Uri uri) => _authed((token) =>
+      http.Request('DELETE', uri)..headers['Authorization'] = 'Bearer $token');
+
+  /// [_token] for the best-effort calls, which give up quietly.
+  Future<String?> _quietToken() async {
+    try {
+      return await _authRepository.idToken();
+    } on AuthFailure {
+      return null;
+    }
+  }
 
   /// The service sleeps after ~2 idle minutes on Modal (ADR-0024) and a cold
   /// start measured 15.5 s from the home server; most of that can pass while
@@ -154,7 +219,7 @@ class AiClient {
     required bool forceRefreshToken,
     required int warmupAttempt,
   }) async {
-    final token = await _authRepository.idToken(forceRefresh: forceRefreshToken);
+    final token = await _token(forceRefresh: forceRefreshToken);
     if (token == null) {
       throw const AiClientException(
         'You’re signed out. Sign in and try again.',
@@ -271,8 +336,7 @@ class AiClient {
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return null;
     try {
-      final token =
-          await _authRepository.idToken(forceRefresh: forceRefreshToken);
+      final token = await _token(forceRefresh: forceRefreshToken);
       if (token == null) return null;
       final request = http.MultipartRequest(
           'POST', Uri.parse('${_envConfig.aiBaseUrl}/v1/analyze'))
@@ -349,7 +413,7 @@ class AiClient {
   /// field they were about to type anyway.
   Future<BreedSuggestion?> suggestBreed(List<Uint8List> photos) async {
     if (_envConfig.aiBaseUrl.isEmpty || photos.isEmpty) return null;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return null;
 
     final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/breed');
@@ -399,14 +463,35 @@ class AiClient {
   /// index is a best-effort accelerant, not part of registration's atomicity
   /// guarantee. `ai-service/scripts/backfill_embeddings.py` is the safety net
   /// for anything that doesn't land here.
-  Future<void> indexPhoto(
+  ///
+  /// The service allows 30 requests a minute per person, and a big Add (its
+  /// uploads, then one index per photo) can pass that (M10): index calls go
+  /// one at a time, and one told 429 waits [indexPause] and tries again, so
+  /// the photos still reach search.
+  Future<void> indexPhoto(String dogId, String photoId, String storagePath) {
+    final run = _indexLine.then((_) => _index(dogId, photoId, storagePath));
+    _indexLine = run.catchError((Object _) {});
+    return run;
+  }
+
+  Future<void> _indexLine = Future<void>.value();
+
+  /// The wait after a 429 on an index call, by how many it has had; null
+  /// gives up (the backfill picks the photo up). The service's window is a
+  /// minute.
+  @visibleForTesting
+  Duration? Function(int limited) indexPause = (limited) =>
+      limited < 3 ? Duration(seconds: 20 * (limited + 1)) : null;
+
+  Future<void> _index(
     String dogId,
     String photoId,
     String storagePath, {
     int warmupAttempt = 0,
+    int limited = 0,
   }) async {
     if (_envConfig.aiBaseUrl.isEmpty) return;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return;
 
     final uri =
@@ -427,7 +512,14 @@ class AiClient {
 
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      await indexPhoto(dogId, photoId, storagePath, warmupAttempt: warmupAttempt + 1);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt + 1, limited: limited);
+    } else if (response.statusCode == 429) {
+      final pause = indexPause(limited);
+      if (pause == null) return;
+      await Future<void>.delayed(pause);
+      await _index(dogId, photoId, storagePath,
+          warmupAttempt: warmupAttempt, limited: limited + 1);
     }
     // Any other non-2xx (quality-gate rejection, auth hiccup, ...) is
     // swallowed by design — see the doc comment above.
@@ -440,7 +532,7 @@ class AiClient {
   /// one never loads it.
   Future<void> dropFromSearch(String dogId) async {
     if (_envConfig.aiBaseUrl.isEmpty) return;
-    final token = await _authRepository.idToken();
+    final token = await _quietToken();
     if (token == null) return;
     try {
       await _httpClient.delete(
@@ -463,19 +555,8 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
-    if (token == null) throw const AiClientException('Not signed in');
-
-    final uri = Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId');
-    final http.Response response;
-    try {
-      response = await _httpClient.delete(
-        uri,
-        headers: {'Authorization': 'Bearer $token'},
-      );
-    } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
-    }
+    final response = await _authedDelete(
+        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId'));
 
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
@@ -501,20 +582,8 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
-    if (token == null) throw const AiClientException('Not signed in');
-
-    final uri =
-        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId');
-    final http.Response response;
-    try {
-      response = await _httpClient.delete(
-        uri,
-        headers: {'Authorization': 'Bearer $token'},
-      );
-    } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
-    }
+    final response = await _authedDelete(
+        Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId'));
 
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
@@ -544,19 +613,11 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
-    if (token == null) throw const AiClientException('Not signed in');
-    final request = http.Request(
+    final response = await _authed((token) => http.Request(
         'PUT', Uri.parse('${_envConfig.aiBaseUrl}/v1/dogs/$dogId/photos/$photoId'))
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Content-Type'] = 'image/jpeg'
-      ..bodyBytes = jpeg;
-    final http.Response response;
-    try {
-      response = await http.Response.fromStream(await _httpClient.send(request));
-    } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
-    }
+      ..bodyBytes = jpeg);
     final error = _errorOf(response);
     if (response.statusCode == 503 &&
         error?.code == 'WARMING_UP' &&
@@ -604,20 +665,17 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
-    if (token == null) throw const AiClientException('Not signed in');
-    final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
-      ..headers['Authorization'] = 'Bearer $token';
-    if (jpeg != null) {
-      request
-        ..headers['Content-Type'] = 'image/jpeg'
-        ..bodyBytes = jpeg;
-    }
-    try {
-      return await http.Response.fromStream(await _httpClient.send(request));
-    } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
-    }
+    return _authed((token) {
+      final request =
+          http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
+            ..headers['Authorization'] = 'Bearer $token';
+      if (jpeg != null) {
+        request
+          ..headers['Content-Type'] = 'image/jpeg'
+          ..bodyBytes = jpeg;
+      }
+      return request;
+    });
   }
 
   /// A hero or map thumbnail is written inline, so berry checks it first and
@@ -719,17 +777,11 @@ class AiClient {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');
     }
-    final token = await _authRepository.idToken();
-    if (token == null) throw const AiClientException('Not signed in');
-    final request = http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
-      ..headers['Authorization'] = 'Bearer $token'
-      ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode(body);
-    try {
-      return await http.Response.fromStream(await _httpClient.send(request));
-    } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
-    }
+    return _authed((token) =>
+        http.Request(method, Uri.parse('${_envConfig.aiBaseUrl}$path'))
+          ..headers['Authorization'] = 'Bearer $token'
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode(body));
   }
 
   RejectionReason _mapRejectionReason(_AiError? error) {

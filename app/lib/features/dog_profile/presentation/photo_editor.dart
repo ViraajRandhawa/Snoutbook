@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +12,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/key_frame.dart';
+import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
@@ -22,6 +23,7 @@ import '../../../data/ai_client/ai_client.dart'
     show PhotoKeptException, PhotoKeptReason, PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/supabase/refusal.dart';
 import '../../auth/application/auth_controller.dart';
 import 'dog_profile_screen.dart' show dogByIdProvider, watchDogForPage;
 
@@ -68,6 +70,13 @@ class _Upload {
   /// False when trying again can't help (too large, refused by the filter).
   bool canRetry = true;
 
+  /// The id it is saved under, kept for a retry: a photo the last try did
+  /// save is not added a second time (L9).
+  String? photoId;
+
+  /// Still takes one of the dog's photo places: not refused for good.
+  bool get counts => !(state == _UploadState.failed && !canRetry);
+
   /// The photo list it was saved against: the tile gives way to the real one
   /// when the next list comes.
   Object? doneWith;
@@ -94,6 +103,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
 
   /// The dog as stored now, so a new key photo shows without reopening.
   late Dog _dog = widget.dog;
+
+  /// For [_reload], which may run after the sheet has closed.
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
 
   String? _notice;
 
@@ -132,9 +150,11 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     _say(text);
   }
 
+  /// Through the container, not [ref]: an upload carries on after the sheet
+  /// closes, and the dog's page must still hear of it.
   void _reload() {
-    ref.invalidate(dogByIdProvider(_dog.id));
-    ref.invalidate(dogPhotosProvider(_dog.id));
+    _container.invalidate(dogByIdProvider(_dog.id));
+    _container.invalidate(dogPhotosProvider(_dog.id));
   }
 
   /// Camera or library, up to [kMaxDogPhotos] in all, with the wizard's check
@@ -146,7 +166,9 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     final me = ref.read(currentUserProvider);
     if (me == null) return;
     _say(null);
-    final room = kMaxDogPhotos - _shown.length - _uploads.length;
+    // A refused tile waiting to be removed takes no place (M9).
+    final room =
+        kMaxDogPhotos - _shown.length - _uploads.where((u) => u.counts).length;
     if (room <= 0) {
       _warn('A dog has at most $kMaxDogPhotos photos. Remove one first.');
       return;
@@ -157,18 +179,46 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     );
     if (source == null || !mounted) return;
     final picked = <Uint8List>[];
-    if (source == ImageSource.camera) {
-      final bytes = await ref.read(imageCaptureProvider)(ImageSource.camera);
-      if (bytes != null) picked.add(bytes);
-    } else {
-      await for (final bytes in ref.read(galleryPickProvider)(room)) {
-        picked.add(bytes);
+    try {
+      if (source == ImageSource.camera) {
+        final bytes = await ref.read(imageCaptureProvider)(ImageSource.camera);
+        if (bytes != null) picked.add(bytes);
+      } else {
+        await for (final bytes in ref.read(galleryPickProvider)(room)) {
+          picked.add(bytes);
+        }
       }
+    } on PlatformException catch (e) {
+      // Camera or photos turned off for Snoutbook: say so, not nothing (M7).
+      _warn(switch (e.code) {
+        'camera_access_denied' => 'Snoutbook can’t use the camera. Allow it '
+            'in Settings › Snoutbook, or choose from your library.',
+        'photo_access_denied' => 'Snoutbook can’t see your photos. Allow it '
+            'in Settings › Snoutbook, or take a photo.',
+        _ => 'Couldn’t open that. Try again.',
+      });
+      return;
+    } catch (_) {
+      _warn('Couldn’t open that. Try again.');
+      return;
     }
     if (picked.isEmpty || !mounted) return;
 
+    // The same photo picked twice, or already on its way, goes once (M9).
+    final fresh = <Uint8List>[];
+    for (final bytes in picked) {
+      final seen = [...fresh, for (final u in _uploads) if (u.counts) u.bytes];
+      if (!seen.any((b) => samePhoto(b, bytes))) fresh.add(bytes);
+    }
+    if (fresh.length < picked.length) {
+      _say(picked.length - fresh.length == 1
+          ? 'That photo is already here, so it was left out.'
+          : 'Some photos were already here, so they were left out.');
+    }
+    if (fresh.isEmpty) return;
+
     final batch = [
-      for (final bytes in picked.take(room)) _Upload(bytes, _uploadCount++),
+      for (final bytes in fresh.take(room)) _Upload(bytes, _uploadCount++),
     ];
     setState(() => _uploads.addAll(batch));
 
@@ -211,9 +261,10 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
             _uploads.where((u) => u.state == _UploadState.waiting).firstOrNull;
         if (next == null) break;
         _set(() => next.state = _UploadState.sending);
+        next.photoId ??= newPhotoId();
         try {
           held += await repo.addBodyPhotos(dogId, [next.bytes],
-              uploadedBy: uid);
+              uploadedBy: uid, photoIds: [next.photoId!]);
           _set(() {
             next.state = _UploadState.done;
             next.doneWith = _listSeen;
@@ -224,8 +275,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
               retry: false);
         } on PhotoNotAllowedException catch (e) {
           _failed(next, e.message, retry: false);
-        } catch (_) {
-          _failed(next, "That photo didn't upload. Tap it to try again.");
+        } catch (e) {
+          // A refusal (the photo cap, a limit) says so and is not offered
+          // again (H14); anything else is the connection.
+          final why = refusalOf(e);
+          if (why != null) {
+            _failed(next, why.message, retry: why.retry);
+          } else {
+            _failed(next, "That photo didn't upload. Tap it to try again.");
+          }
         }
       }
     } finally {
@@ -296,7 +354,25 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     setState(() => _removing.add(doc.id));
     try {
       if (next != null) await _setKey(next);
-      await repo.deletePhoto(dogId, doc.id);
+      try {
+        await repo.deletePhoto(dogId, doc.id);
+      } catch (e) {
+        if (next == null) rethrow;
+        // The key moved but the photo stayed: say both, never just "didn't
+        // save" over a key that did change (L10), and why when the server
+        // said, since trying again would fail the same way.
+        _set(() => _removing.remove(doc.id));
+        if (mounted) _reload();
+        final why = switch (e) {
+          PhotoKeptException(reason: PhotoKeptReason.keyPhoto) => keyFirst,
+          PhotoKeptException() => tooFew,
+          PhotoNotAllowedException(:final message) => message,
+          _ => 'Try removing it again.',
+        };
+        _warn('Another photo is the key photo now, but this one wasn’t '
+            'removed. $why');
+        return;
+      }
     } on PhotoKeptException catch (e) {
       _set(() => _removing.remove(doc.id));
       _warn(e.reason == PhotoKeptReason.keyPhoto ? keyFirst : tooFew);
@@ -350,7 +426,8 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
   /// Runs a key-photo or framing write, saying so if it fails.
   Future<void> _write(Future<void> Function() write) async {
     try {
-      await whileBusy(context, write);
+      // Sends a photo: a slow uplink gets longer than the usual limit.
+      await whileBusy(context, write, limit: const Duration(minutes: 2));
       if (mounted) _reload();
     } on PhotoNotAllowedException catch (e) {
       _warn(e.message);

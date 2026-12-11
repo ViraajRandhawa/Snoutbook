@@ -168,6 +168,9 @@ void main() {
     await _settle();
     expect(store.deleted, ['dog/p1']);
     expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+    store.ok();
+    // Register sends only the new photo, never the deleted one.
+    expect(await queue.settle('dog', [b]), ['p2']);
   });
 
   test('a refused write is tried again under the same id, then lands',
@@ -339,6 +342,7 @@ void main() {
     queue.start('dog', a, uploadedBy: 'me');
     store.ok();
     await queue.settle('dog', [a]);
+    queue.registerEnded('dog');
     store.dogThere = true;
     await queue.discardDraft('dog');
     await _settle();
@@ -351,6 +355,7 @@ void main() {
     queue.start('dog', a, uploadedBy: 'me');
     store.ok();
     await queue.settle('dog', [a]);
+    queue.registerEnded('dog');
     store.existsError = StateError('offline');
     await queue.discardDraft('dog');
     await _settle();
@@ -362,9 +367,33 @@ void main() {
     queue.start('dog', a, uploadedBy: 'me');
     store.ok();
     await queue.settle('dog', [a]);
+    queue.registerEnded('dog');
     await queue.discardDraft('dog');
     await _settle();
     expect(store.deleted, ['dog/p1']);
+  });
+
+  test('leaving while Register runs deletes nothing it may still send (sb35)',
+      () async {
+    // Build 3331: Add waited on a photo that never landed, the person left,
+    // and the leave deleted the photos the running Register then sent
+    // (register_dog: "photo ... was not uploaded").
+    final a = _photo(1), b = _photo(2);
+    queue
+      ..start('dog', a, uploadedBy: 'me')
+      ..start('dog', b, uploadedBy: 'me');
+    await store.okInTurn(1);
+    await _settle();
+    expect(store.calls, hasLength(2)); // b is on its way, and stays there
+    final ids = queue.settle('dog', [a, b]);
+    await queue.discardDraft('dog');
+    expect(await ids, ['p1', null]);
+    await _settle();
+    expect(store.deleted, isEmpty); // the dog's if it saves, else upkeep's
+    queue.registerEnded('dog');
+    await queue.discardDraft('dog');
+    await _settle();
+    expect(store.deleted, isEmpty);
   });
 
   test('a registered dog\'s photos are forgotten, never deleted', () async {

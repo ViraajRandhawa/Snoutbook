@@ -55,6 +55,11 @@ class VectorIndex:
         vec = np.asarray(vector, dtype="float32").reshape(1, -1)
         self._index.add_with_ids(vec, np.asarray([int_id], dtype="int64"))
 
+    def dog_of(self, photo_id: str) -> str | None:
+        """The dog a photo's vector is filed under, or None if it isn't here."""
+        int_id = self._photo_to_int.get(photo_id)
+        return None if int_id is None else self._int_to_meta[int_id][1]
+
     def remove(self, photo_id: str) -> bool:
         """Remove a photo's vector. Missing photoId -> False (converges on rebuild)."""
         import numpy as np

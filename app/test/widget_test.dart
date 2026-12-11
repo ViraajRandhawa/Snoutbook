@@ -52,6 +52,10 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.registeredBy == uid).toList());
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
@@ -82,7 +86,7 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async => 0;
+      {required String uploadedBy, List<String>? photoIds}) async => 0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}
 
@@ -165,6 +169,8 @@ ProviderScope _app(
       if (location != null) ...[
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
+        // MapLibre's platform view isn't there in a widget test.
+        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
       ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider

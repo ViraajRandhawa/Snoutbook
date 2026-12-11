@@ -132,6 +132,9 @@ class _Dogs implements DogRepository {
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.registeredBy == uid).toList());
+  @override
   Future<String> registerDog(DogDraft draft,
           {required String registeredBy, PhotoSaved? onPhotoSaved}) =>
       throw UnsupportedError('the tour never registers');
@@ -143,7 +146,7 @@ class _Dogs implements DogRepository {
       {String? areaLabel, String? city}) async {}
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-          {required String uploadedBy}) async =>
+          {required String uploadedBy, List<String>? photoIds}) async =>
       0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}
