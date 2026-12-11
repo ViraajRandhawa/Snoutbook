@@ -1276,6 +1276,29 @@ void main() {
       expect(wizard().onMap, isTrue);
     });
 
+    testWidgets('Cancel after coming back from Details asks first (M1)',
+        (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      expect(find.text('Discard this dog?'), findsOneWidget);
+      await tap(tester, find.text('Keep adding'));
+      expect(wizard().name, 'Laddu');
+      expect(find.byKey(const Key('fake-cancel')), findsOneWidget);
+
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      await tap(tester, find.text('Discard'));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+
     testWidgets('ear notch (i) explains it; Cancel on the camera closes',
         (tester) async {
       await pump(tester);

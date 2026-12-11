@@ -99,6 +99,9 @@ class PhotoUploadQueue {
   /// deleted photos that Register then sent).
   final Set<String> _registering = {};
 
+  /// Drafts whose wizard was left while their Register ran (H5).
+  final Set<String> _leftWhileRegistering = {};
+
   /// Photos go to berry one at a time (sb33). berry checks one photo at a
   /// time and turns a third request away while one runs and one waits
   /// (LoadGuard's queue of one), so photos picked together would refuse each
@@ -239,6 +242,13 @@ class PhotoUploadQueue {
   /// reply was lost), so it asks first and deletes only when there is no
   /// dog; if it can't tell, it leaves them to the upkeep job.
   Future<void> discardDraft(String dogId) async {
+    // Left while its Register runs: the Register still waits for these
+    // photos and lists the strays, so nothing changes until it ends; then a
+    // failed one is discarded as usual (H5).
+    if (_registering.contains(dogId)) {
+      _leftWhileRegistering.add(dogId);
+      return;
+    }
     _sent.remove(dogId); // what is not deleted here, the upkeep job is
     final draft = _drafts.remove(dogId);
     if (draft == null || draft.isEmpty) return;
@@ -249,9 +259,6 @@ class PhotoUploadQueue {
     }
     _notify();
     if (_submitted.remove(dogId)) {
-      // Still running: the photos are the Register's, kept if it saves the
-      // dog and left to the upkeep job if it fails.
-      if (_registering.contains(dogId)) return;
       try {
         if (await _store!.dogExists(dogId)) return;
       } catch (_) {
@@ -329,8 +336,21 @@ class PhotoUploadQueue {
     return [...?_sent[dogId]?.where((id) => !keep.contains(id))]..sort();
   }
 
-  /// The Register for [dogId] has ended, saved or not.
-  void registerEnded(String dogId) => _registering.remove(dogId);
+  /// The Register for [dogId] has ended, saved or not. [outcomeUnknown]: the
+  /// app stopped waiting for register_dog, which may still commit on the
+  /// server, so a draft left meanwhile is forgotten, never deleted (its
+  /// photos may be the dog's); the upkeep job sweeps them if not.
+  void registerEnded(String dogId, {bool outcomeUnknown = false}) {
+    _registering.remove(dogId);
+    // A saved dog's draft is gone already ([registered]).
+    if (_leftWhileRegistering.remove(dogId) && _drafts.containsKey(dogId)) {
+      if (outcomeUnknown) {
+        registered(dogId);
+      } else {
+        unawaited(discardDraft(dogId));
+      }
+    }
+  }
 
   /// [dogId] is registered: its photos are the dog's now, so they are
   /// forgotten, never deleted. A photo that failed never reached the server
