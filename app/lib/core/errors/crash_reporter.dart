@@ -12,59 +12,64 @@ const String kAppBuild = String.fromEnvironment('APP_BUILD',
 
 /// Errors nobody caught, and failures the app only logged, sent to the
 /// database's `app_errors` (M41) instead of a third-party crash SDK. The
-/// database scrubs and caps what it keeps; this keeps a broken screen from
-/// sending a report a frame: the same error goes once a run, at most
-/// [perRun] reports a run, none within [gap] of the last.
+/// database scrubs, groups and caps what it keeps; this keeps a broken
+/// screen from sending a report a frame: the same error goes once a run, at
+/// most [perRun] reports a run. Nothing is sent, or counted, while
+/// [canSend] says no (signed out), so the error still goes once signed in.
 ///
 /// Never throws: a report that fails is dropped, so reporting can't cause
 /// the next error.
 class CrashReporter {
   CrashReporter({
     required SendReport send,
+    bool Function()? canSend,
     String? platform,
     this.build = kAppBuild,
     this.perRun = 20,
-    this.gap = const Duration(seconds: 2),
-    DateTime Function()? now,
   })  : _send = send,
-        platform = platform ?? platformName(defaultTargetPlatform),
-        _now = now ?? DateTime.now;
+        _canSend = canSend ?? (() => true),
+        platform = platform ?? platformName(defaultTargetPlatform);
 
   final SendReport _send;
+  final bool Function() _canSend;
   final String platform;
   final String build;
   final int perRun;
-  final Duration gap;
-  final DateTime Function() _now;
 
   final _seen = <String>{};
-  DateTime? _last;
 
   /// How many reports this run has sent (or tried to).
   int get sent => _seen.length;
 
   /// Reports [error] from [origin] (a short name for where it happened). The
-  /// future completes when the report is sent or dropped.
+  /// future completes when the report is sent or dropped. Without [stack],
+  /// the caller's own is sent: the database groups reports by their top
+  /// frames.
   Future<void> report(Object error, StackTrace? stack, {required String origin}) async {
+    final trace = stack ?? StackTrace.current;
     final kind = error.runtimeType.toString();
     final message = _cap(error.toString(), 1000);
     final key = '$origin|$kind|$message';
-    final now = _now();
     if (_seen.contains(key) || _seen.length >= perRun) return;
-    if (_last case final last? when now.difference(last) < gap) return;
+    bool ready;
+    try {
+      ready = _canSend();
+    } on Object {
+      ready = false;
+    }
+    if (!ready) return;
     _seen.add(key);
-    _last = now;
     try {
       await _send({
         'p_kind': _cap(kind, 120),
         'p_message': message,
-        'p_stack': _cap(stack?.toString() ?? '', 6000),
+        'p_stack': _cap(trace.toString(), 6000),
         'p_origin': _cap(origin, 40),
         'p_app_version': _cap(build, 40),
         'p_platform': platform,
       });
     } on Object {
-      // Dropped: offline, signed out, or the database's own cap.
+      // Dropped: offline, or the database's own cap.
     }
   }
 
@@ -85,11 +90,12 @@ CrashReporter? crashReporter;
 /// name for the place (it becomes the report's origin), never a user id.
 void reportFailure(String where, Object error, [StackTrace? stack]) {
   debugPrint('$where: $error');
-  unawaited(crashReporter?.report(error, stack, origin: where));
+  unawaited(crashReporter?.report(error, stack ?? StackTrace.current, origin: where));
 }
 
 /// Sends every error nobody caught to [reporter], keeping what each hook did
-/// before (Flutter's own console dump of a framework error).
+/// before (Flutter's own console dump of a framework error, any earlier
+/// platform handler).
 void installCrashHooks(CrashReporter reporter) {
   crashReporter = reporter;
   final previous = FlutterError.onError;
@@ -99,8 +105,10 @@ void installCrashHooks(CrashReporter reporter) {
       unawaited(reporter.report(details.exception, details.stack, origin: 'flutter'));
     }
   };
+  final before = PlatformDispatcher.instance.onError;
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('uncaught: $error');
+    final handled = before?.call(error, stack) ?? false;
+    if (!handled) debugPrint('uncaught: $error');
     unawaited(reporter.report(error, stack, origin: 'uncaught'));
     return true;
   };

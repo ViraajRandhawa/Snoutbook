@@ -23,6 +23,19 @@ import 'features/auth/application/signed_out.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Errors nobody caught, and failures only logged, go to the database's
+  // app_errors (M41): Supabase builds, signed in; debug builds keep them on
+  // the console. Installed first so start-up errors are caught too; until
+  // Supabase is up, and while signed out, nothing is sent or counted, so a
+  // repeat once signed in still goes.
+  if (kSupabase && !kDebugMode) {
+    installCrashHooks(CrashReporter(
+      canSend: () => sb.Supabase.instance.client.auth.currentSession != null,
+      send: (params) => sb.Supabase.instance.client
+          .rpc('log_app_error', params: params)
+          .timeout(const Duration(seconds: 10)),
+    ));
+  }
   configureNotebookFonts();
   // Which Firebase project this build talks to is decided here and nowhere
   // else, off the same `--dart-define=ENV` that picks the AI service URL
@@ -44,18 +57,6 @@ Future<void> main() async {
             : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
       ),
     );
-    // Errors nobody caught, and failures only logged, go to the database's
-    // app_errors (M41), signed-in only; debug builds keep them on the
-    // console.
-    if (!kDebugMode) {
-      final client = sb.Supabase.instance.client;
-      installCrashHooks(CrashReporter(send: (params) async {
-        if (client.auth.currentSession == null) return;
-        await client
-            .rpc('log_app_error', params: params)
-            .timeout(const Duration(seconds: 10));
-      }));
-    }
     if (kClaimFirebase) {
       claim = LegacyClaim(
         readLegacy: _firebaseAccount,

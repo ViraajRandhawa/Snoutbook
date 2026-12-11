@@ -1,8 +1,9 @@
 
+import 'package:flutter/foundation.dart';
+
 import '../account/account_deletion_repository.dart';
 import '../auth/auth_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
-import '../../core/errors/crash_reporter.dart';
 
 /// One `delete_my_account` call (ADR-0049): the database cascades the
 /// profile, points, answers, meets, push devices and comments, takes the
@@ -37,7 +38,7 @@ class SupabaseAccountDeletionRepository implements AccountDeletionRepository {
       // The phone's copy of the session is gone before Supabase is asked; its
       // /logout then answers 403 for a user it no longer has (M27). The
       // account is deleted: that is no failure.
-      reportFailure('sign out after delete', e);
+      debugPrint('sign out after delete: $e');
     }
   }
 }
