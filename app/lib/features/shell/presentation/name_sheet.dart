@@ -149,14 +149,14 @@ class _NameSheetState extends ConsumerState<NameSheet> {
         if (s != UsernameStatus.ok) {
           Haptics.warning();
           if (!mounted) return;
+          final onField = s == UsernameStatus.taken ||
+              s == UsernameStatus.reserved ||
+              s == UsernameStatus.invalid;
           setState(() {
             _saving = false;
-            if (s == UsernameStatus.taken || s == UsernameStatus.reserved || s == UsernameStatus.invalid) {
-              _usernameKey.currentState?.showStatus(s);
-            } else {
-              _error = usernameStatusText(s);
-            }
+            if (!onField) _error = usernameStatusText(s);
           });
+          if (onField) _usernameKey.currentState?.showStatus(s); // e.g. taken meanwhile
           return;
         }
       }

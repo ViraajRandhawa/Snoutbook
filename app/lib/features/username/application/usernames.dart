@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/users/username_repository.dart';
@@ -60,11 +61,16 @@ String shortDate(DateTime d) {
   return '${d.day} ${months[d.month - 1]}';
 }
 
-/// The signed-in person's username. Null signed out or where usernames don't
-/// exist (Firebase); an error offline.
+/// The signed-in person's username. Null signed out, offline, or where
+/// usernames don't exist (Firebase): then nothing about usernames shows.
 final myUsernameProvider = FutureProvider.autoDispose<MyUsername?>((ref) async {
   final repo = ref.watch(usernameRepositoryProvider);
   final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
   if (uid == null || !repo.supported) return null;
-  return repo.mine(uid);
+  try {
+    return await repo.mine(uid);
+  } on Object catch (e) {
+    debugPrint('my username: $e');
+    return null;
+  }
 });

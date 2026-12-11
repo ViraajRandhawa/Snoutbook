@@ -1,0 +1,466 @@
+// Usernames in the app (sb39): the picker's live check (free, taken,
+// invalid, offline, slow), the pick/change sheet, the one-time ask after
+// sign-in, the username step in the name sheet, and the "not picked yet"
+// state on You. Display names in Gurmukhi and Devanagari sit next to ASCII
+// usernames throughout.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/users/username_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/shell/application/display_name.dart';
+import 'package:pawid/features/shell/presentation/name_sheet.dart';
+import 'package:pawid/features/username/application/usernames.dart';
+import 'package:pawid/features/username/presentation/my_username_line.dart';
+import 'package:pawid/features/username/presentation/username_field.dart';
+import 'package:pawid/features/username/presentation/username_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../fakes/fake_username_repository.dart';
+
+const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
+const _gurpreet = AppUser(uid: 'me', displayName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
+
+Widget _host(FakeUsernameRepository repo, Widget child,
+        {AppUser? user = _asha, DisplayNames? names}) =>
+    ProviderScope(
+      overrides: [
+        usernameRepositoryProvider.overrideWithValue(repo),
+        currentUserProvider.overrideWithValue(user),
+        if (names != null) displayNamesProvider.overrideWithValue(names),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: Scaffold(body: child)),
+    );
+
+/// Lets the field's pause pass and the (fake) server answer.
+Future<void> _settleCheck(WidgetTester tester) async {
+  await tester.pump(kUsernameCheckDelay);
+  await tester.pump();
+  await tester.pump();
+}
+
+Finder get _field => find.byKey(const Key('username-field'));
+
+class _Names extends Fake implements DisplayNames {
+  final saved = <String>[];
+  @override
+  Future<void> save(String uid, String name) async => saved.add(name);
+}
+
+void main() {
+  group('rules', () {
+    test('suggestions come from the display name, ASCII only', () {
+      expect(suggestUsername('Asha Kaur'), 'asha_kaur');
+      expect(suggestUsername('  Priya   K.  '), 'priya_k');
+      expect(suggestUsername('42 Ravi'), 'ravi');
+      expect(suggestUsername('Ananya Krishnamurthy Iyer'), 'ananya_krishnamurthy');
+      expect(suggestUsername('Ananya Krishnamurth Iyer'), 'ananya_krishnamurth');
+      // No ASCII letters to go on: no suggestion rather than a made-up one.
+      expect(suggestUsername('ਗੁਰਪ੍ਰੀਤ ਕੌਰ'), '');
+      expect(suggestUsername('गुरप्रीत'), '');
+      expect(suggestUsername('गुरप्रीत Kaur'), 'kaur');
+      expect(suggestUsername('Zoë'), '');
+      expect(suggestUsername(null), '');
+      expect(suggestUsername('Al'), '');
+      for (final s in ['Asha Kaur', '  Priya   K.  ', '42 Ravi', 'a_._b.c']) {
+        final u = suggestUsername(s);
+        expect(u.isEmpty || usernameShapeHint(u) == null, isTrue, reason: s);
+      }
+    });
+
+    test('shape hints match the server rules', () {
+      expect(usernameShapeHint(''), isNull);
+      expect(usernameShapeHint('asha'), isNull);
+      expect(usernameShapeHint('a.b_c9'), isNull);
+      expect(usernameShapeHint('as'), 'At least 3 characters.');
+      expect(usernameShapeHint('a' * 21), 'At most 20 characters.');
+      expect(usernameShapeHint('1asha'), 'Start with a letter.');
+      expect(usernameShapeHint('_asha'), 'Start with a letter.');
+      expect(usernameShapeHint('as..ha'), 'No two dots in a row.');
+      expect(usernameShapeHint('asha.'), 'It can’t end with a dot.');
+      expect(usernameShapeHint('asha k'), 'Use only a–z, 0–9, _ and .');
+      expect(usernameShapeHint('Karan'), 'Use only a–z, 0–9, _ and .');
+    });
+  });
+
+  group('UsernameField', () {
+    late TextEditingController c;
+    String? ready;
+    setUp(() {
+      c = TextEditingController();
+      ready = 'unset';
+    });
+    tearDown(() => c.dispose());
+
+    Widget field(FakeUsernameRepository repo) => _host(
+          repo,
+          UsernameField(controller: c, onReady: (v) => ready = v),
+        );
+
+    testWidgets('a free name is checked once typing stops, then ticked',
+        (tester) async {
+      final repo = FakeUsernameRepository();
+      await tester.pumpWidget(field(repo));
+      await tester.enterText(_field, 'asha_k');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(repo.statusAsked, isEmpty);
+      await _settleCheck(tester);
+      expect(repo.statusAsked, ['asha_k']);
+      expect(find.byKey(const Key('username-free')), findsOneWidget);
+      expect(find.text('Free to use.'), findsOneWidget);
+      expect(ready, 'asha_k');
+    });
+
+    testWidgets('a taken name says so and is not ready', (tester) async {
+      final repo = FakeUsernameRepository(taken: {'asha'});
+      await tester.pumpWidget(field(repo));
+      await tester.enterText(_field, 'asha');
+      await _settleCheck(tester);
+      expect(find.text('Someone already has that one.'), findsOneWidget);
+      expect(find.byKey(const Key('username-free')), findsNothing);
+      expect(ready, isNull);
+    });
+
+    testWidgets('a reserved or abusive name gets one plain answer',
+        (tester) async {
+      final repo = FakeUsernameRepository(reserved: {'admin'});
+      await tester.pumpWidget(field(repo));
+      await tester.enterText(_field, 'admin');
+      await _settleCheck(tester);
+      expect(find.text('That one can’t be used. Try another.'), findsOneWidget);
+      expect(ready, isNull);
+    });
+
+    testWidgets('a malformed name is explained without asking the server',
+        (tester) async {
+      final repo = FakeUsernameRepository();
+      await tester.pumpWidget(field(repo));
+      for (final (typed, says) in [
+        ('as', 'At least 3 characters.'),
+        ('9lives', 'Start with a letter.'),
+        ('as..ha', 'No two dots in a row.'),
+        ('asha.', 'It can’t end with a dot.'),
+      ]) {
+        await tester.enterText(_field, typed);
+        await _settleCheck(tester);
+        expect(find.text(says), findsOneWidget, reason: typed);
+        expect(ready, isNull);
+      }
+      expect(repo.statusAsked, isEmpty);
+    });
+
+    testWidgets('capitals are lowered; spaces, look-alikes and other scripts '
+        'never get in', (tester) async {
+      await tester.pumpWidget(field(FakeUsernameRepository()));
+      await tester.enterText(_field, 'Asha K!');
+      expect(c.text, 'ashak');
+      await tester.enterText(_field, 'Karan'); // Kelvin sign, not K
+      expect(c.text, 'aran');
+      await tester.enterText(_field, 'ਗੁਰਪ੍ਰੀਤ');
+      expect(c.text, '');
+      await tester.enterText(_field, 'a' * 30);
+      expect(c.text.length, kMaxUsernameLength);
+      await _settleCheck(tester);
+    });
+
+    testWidgets('offline: says it could not check, and is not ready',
+        (tester) async {
+      final repo = FakeUsernameRepository()..offline = true;
+      await tester.pumpWidget(field(repo));
+      await tester.enterText(_field, 'asha');
+      await _settleCheck(tester);
+      expect(find.text('Couldn’t check. Check your connection.'), findsOneWidget);
+      expect(ready, isNull);
+    });
+
+    testWidgets('slow: shows Checking…, and a late answer for an old name is '
+        'ignored', (tester) async {
+      final repo = FakeUsernameRepository(taken: {'asha'})
+        ..delay = const Duration(seconds: 2);
+      await tester.pumpWidget(field(repo));
+      await tester.enterText(_field, 'asha');
+      await tester.pump(kUsernameCheckDelay);
+      await tester.pump();
+      expect(find.text('Checking…'), findsOneWidget);
+      // Typed on before the answer for "asha" came back.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(_field, 'asha_k');
+      await tester.pump(const Duration(seconds: 2)); // "asha" (taken) answers
+      expect(find.text('Someone already has that one.'), findsNothing);
+      expect(find.text('Checking…'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('Free to use.'), findsOneWidget);
+      expect(ready, 'asha_k');
+      expect(repo.statusAsked, ['asha', 'asha_k']);
+    });
+  });
+
+  group('UsernameSheet', () {
+    Future<void> open(WidgetTester tester, FakeUsernameRepository repo,
+        {String prefill = '', MyUsername? current, bool optional = false}) async {
+      await tester.pumpWidget(_host(
+        repo,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showUsernameSheet(context,
+                uid: 'me', prefill: prefill, current: current, optional: optional),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Finder save() => find.byKey(const Key('username-sheet-save'));
+    bool saveEnabled(WidgetTester tester) =>
+        tester.widget<FilledButton>(save()).onPressed != null;
+
+    testWidgets('picks the suggested name', (tester) async {
+      final repo = FakeUsernameRepository();
+      await open(tester, repo, prefill: 'asha_kaur', optional: true);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(find.byKey(const Key('username-sheet-later')), findsOneWidget);
+      expect(saveEnabled(tester), isTrue);
+      await tester.tap(save());
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+    });
+
+    testWidgets('Save waits for a free name', (tester) async {
+      final repo = FakeUsernameRepository(taken: {'asha'});
+      await open(tester, repo, prefill: 'asha');
+      expect(find.text('Someone already has that one.'), findsOneWidget);
+      expect(saveEnabled(tester), isFalse);
+      await tester.enterText(_field, 'asha2');
+      await _settleCheck(tester);
+      expect(saveEnabled(tester), isTrue);
+    });
+
+    testWidgets('taken between the check and Save: says so, stays open',
+        (tester) async {
+      final repo = FakeUsernameRepository()..claimAnswer = UsernameStatus.taken;
+      await open(tester, repo, prefill: 'asha');
+      await tester.tap(save());
+      await tester.pumpAndSettle();
+      expect(find.text('Someone already has that one.'), findsOneWidget);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(saveEnabled(tester), isFalse);
+    });
+
+    testWidgets('offline at Save: says so, keeps the name', (tester) async {
+      final repo = FakeUsernameRepository();
+      await open(tester, repo, prefill: 'asha');
+      repo.offline = true;
+      await tester.tap(save());
+      await tester.pumpAndSettle();
+      expect(find.text('Couldn’t save. Check your connection and try again.'),
+          findsOneWidget);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(repo.claimed, isEmpty);
+    });
+
+    testWidgets('a change within the week is not offered', (tester) async {
+      final at = DateTime.now().subtract(const Duration(days: 2));
+      final repo = FakeUsernameRepository(names: {'me': 'asha'}, setAt: at);
+      await open(tester, repo, current: MyUsername('asha', at));
+      expect(find.text('Change your username'), findsOneWidget);
+      expect(
+          find.text('You can change it again on '
+              '${shortDate(at.add(const Duration(days: 7)))}.'),
+          findsOneWidget);
+      expect(tester.widget<TextField>(_field).enabled, isFalse);
+      expect(saveEnabled(tester), isFalse);
+    });
+
+    testWidgets('a change after the week frees the old name', (tester) async {
+      final at = DateTime.now().subtract(const Duration(days: 8));
+      final repo = FakeUsernameRepository(names: {'me': 'asha'}, setAt: at);
+      await open(tester, repo, current: MyUsername('asha', at));
+      expect(find.textContaining('Your old one becomes free'), findsOneWidget);
+      await tester.enterText(_field, 'asha_k');
+      await _settleCheck(tester);
+      await tester.tap(save());
+      await tester.pumpAndSettle();
+      expect(repo.names['me'], 'asha_k');
+    });
+  });
+
+  group('UsernameGate', () {
+    /// A fresh launch: a new tree, and (unless [keepPrefs]) a fresh install.
+    Future<void> gate(WidgetTester tester, FakeUsernameRepository repo,
+        {AppUser? user = _asha, bool keepPrefs = false}) async {
+      if (!keepPrefs) SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+          _host(repo, const UsernameGate(child: Text('home')), user: user));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks once, with a suggestion from the name, and "Not now" '
+        'is the end of it', (tester) async {
+      final repo = FakeUsernameRepository();
+      await gate(tester, repo);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
+      await tester.tap(find.byKey(const Key('username-sheet-later')));
+      await tester.pumpAndSettle();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(usernameAskedKey('me')), isTrue);
+
+      await gate(tester, repo, keepPrefs: true); // next launch
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('a name in Gurmukhi gets an empty field, not a made-up '
+        'username', (tester) async {
+      await gate(tester, FakeUsernameRepository(), user: _gurpreet);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(tester.widget<TextField>(_field).controller!.text, '');
+    });
+
+    testWidgets('does not ask someone who has one, or nobody, or on Firebase',
+        (tester) async {
+      await gate(tester, FakeUsernameRepository(names: {'me': 'asha'}));
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      await gate(tester, FakeUsernameRepository(), user: null);
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      await gate(tester, FakeUsernameRepository(supported: false));
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      // Someone without a name picks it in the name sheet instead.
+      await gate(tester, FakeUsernameRepository(),
+          user: const AppUser(uid: 'me', displayName: ''));
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+    });
+
+    testWidgets('offline: asks on a later launch instead', (tester) async {
+      final repo = FakeUsernameRepository()..offline = true;
+      await gate(tester, repo);
+      expect(find.text(kUsernameSheetTitle), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(usernameAskedKey('me')), isNull);
+      repo.offline = false;
+      await gate(tester, repo, keepPrefs: true);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+    });
+  });
+
+  group('name sheet', () {
+    Future<_Names> open(WidgetTester tester, FakeUsernameRepository repo) async {
+      final names = _Names();
+      await tester.pumpWidget(_host(
+        repo,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showNameSheet(context, uid: 'me', askUsername: true),
+            child: const Text('open'),
+          ),
+        ),
+        user: const AppUser(uid: 'me', displayName: ''),
+        names: names,
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return names;
+    }
+
+    final nameField = find.byKey(const Key('name-sheet-field'));
+    final save = find.byKey(const Key('name-sheet-save'));
+
+    testWidgets('a new person picks name and username in one step; the '
+        'username follows the name until they edit it', (tester) async {
+      final repo = FakeUsernameRepository();
+      final names = await open(tester, repo);
+      expect(_field, findsOneWidget);
+      await tester.enterText(nameField, 'Asha Kaur');
+      await tester.pump();
+      expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
+      await tester.enterText(_field, 'ashak');
+      await tester.enterText(nameField, 'Asha K');
+      await tester.pump();
+      expect(tester.widget<TextField>(_field).controller!.text, 'ashak');
+      await _settleCheck(tester);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['ashak']);
+      expect(names.saved, ['Asha K']);
+    });
+
+    testWidgets('a Gurmukhi name with an ASCII username', (tester) async {
+      final repo = FakeUsernameRepository();
+      final names = await open(tester, repo);
+      await tester.enterText(nameField, 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
+      await tester.pump();
+      expect(tester.widget<TextField>(_field).controller!.text, '');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(_field, 'gurpreet');
+      await _settleCheck(tester);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.names['me'], 'gurpreet');
+      expect(names.saved, ['ਗੁਰਪ੍ਰੀਤ ਕੌਰ']);
+    });
+
+    testWidgets('a username taken at Save keeps the sheet and the name unsaved',
+        (tester) async {
+      final repo = FakeUsernameRepository()..claimAnswer = UsernameStatus.taken;
+      final names = await open(tester, repo);
+      await tester.enterText(nameField, 'Asha Kaur');
+      await _settleCheck(tester);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('Someone already has that one.'), findsOneWidget);
+      expect(names.saved, isEmpty);
+    });
+
+    testWidgets('someone who has a username sees only the name field',
+        (tester) async {
+      await open(tester, FakeUsernameRepository(names: {'me': 'asha'}));
+      expect(nameField, findsOneWidget);
+      expect(_field, findsNothing);
+    });
+  });
+
+  group('not picked yet', () {
+    Widget line(FakeUsernameRepository repo, {AppUser user = _asha}) =>
+        _host(repo, MyUsernameLine(uid: 'me', displayName: user.name), user: user);
+
+    testWidgets('You shows a "Pick a username" link that opens the picker',
+        (tester) async {
+      await tester.pumpWidget(line(FakeUsernameRepository()));
+      await tester.pumpAndSettle();
+      expect(find.text('Pick a username'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('you-pick-username')));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      expect(find.text(kUsernameSheetTitle), findsOneWidget);
+      expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
+    });
+
+    testWidgets('You shows @username once picked', (tester) async {
+      await tester.pumpWidget(line(FakeUsernameRepository(names: {'me': 'gurpreet'}),
+          user: _gurpreet));
+      await tester.pumpAndSettle();
+      expect(find.text('@gurpreet'), findsOneWidget);
+      expect(find.text('Pick a username'), findsNothing);
+    });
+
+    testWidgets('nothing at all offline or on Firebase', (tester) async {
+      await tester.pumpWidget(line(FakeUsernameRepository()..offline = true));
+      await tester.pumpAndSettle();
+      expect(find.byType(InkWell), findsNothing);
+      await tester.pumpWidget(line(FakeUsernameRepository(supported: false)));
+      await tester.pumpAndSettle();
+      expect(find.byType(InkWell), findsNothing);
+    });
+  });
+}
