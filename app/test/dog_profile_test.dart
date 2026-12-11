@@ -452,7 +452,10 @@ void main() {
           ]);
       final remove = find.byKey(const Key('remove-photo'));
       final add = find.byKey(const Key('add-photo'));
-      Uint8List picture() => img.encodeJpg(img.Image(width: 64, height: 48));
+      // Each a different photo: the editor leaves out one already there (M9).
+      var shade = 0;
+      Uint8List picture() => img.encodeJpg(img.Image(width: 64, height: 48)
+        ..clear(img.ColorRgb8(++shade % 256, 0, 0)));
 
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
