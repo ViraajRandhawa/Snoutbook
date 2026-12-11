@@ -301,6 +301,31 @@ void main() {
     expect(fake.saved, [('u1', 'tok-1', false)]);
   });
 
+  testWidgets('Settings: turning one on when the phone refuses says where to change it (L18)',
+      (tester) async {
+    fake.permission = false;
+    fake.asked = true;
+    await push.choose('u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushRepositoryProvider.overrideWithValue(fake),
+        pushServiceProvider.overrideWithValue(push),
+        currentUserProvider.overrideWithValue(
+            const AppUser(uid: 'u1', displayName: 'Asha')),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: PushSettingsSection())),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('push-nearNew')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PencilSwitch>(find.byKey(const Key('push-nearNew'))).value,
+        isFalse);
+    expect(find.text(kPushRefused), findsOneWidget);
+    expect(find.widgetWithText(SnackBarAction, 'Settings'), findsOneWidget);
+  });
+
   testWidgets('Settings: a switch turned off stays off when push is refused',
       (tester) async {
     fake.permission = false;

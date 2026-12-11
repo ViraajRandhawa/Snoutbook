@@ -88,11 +88,16 @@ class MainShell extends ConsumerWidget {
     // Push follows the signed-in person's choices; a tapped notification
     // opens its dog.
     ref.watch(pushSyncProvider);
-    ref.listen(pushTapProvider, (_, tap) {
-      if (tap case AsyncData(:final value)) {
-        GoRouter.of(context).push('/dog/${value.dogId}');
-      }
-    });
+    ref.listen(pendingPushTapProvider, (_, tap) {
+      if (tap == null) return;
+      // Also a tap from before the shell was up (fireImmediately): open it
+      // after this build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final open = ref.read(pendingPushTapProvider.notifier).take();
+        if (open != null) unawaited(GoRouter.of(context).push('/dog/${open.dogId}'));
+      });
+    }, fireImmediately: true);
     ref.listen(lostPhotoProvider, (_, photo) {
       if (photo != null) unawaited(GoRouter.of(context).push('/register'));
     });

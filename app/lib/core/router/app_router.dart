@@ -14,6 +14,7 @@ import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
 import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
+import '../../features/notifications/application/push_service.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
 import '../../features/settings/presentation/about_page.dart';
@@ -67,6 +68,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     refresh.value++;
   });
   ref.listen(_routerAgeProvider, (_, _) => refresh.value++);
+  // Taps on notifications are kept from launch, for the shell to open.
+  ref.listen(pendingPushTapProvider, (_, _) {});
   ref.listen(signingInPlaceProvider, (_, _) => refresh.value++);
 
   router = GoRouter(

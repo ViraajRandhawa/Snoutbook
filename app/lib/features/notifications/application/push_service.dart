@@ -330,7 +330,8 @@ final pushSyncProvider = FutureProvider<void>((ref) async {
 /// same dog apart.
 typedef PushTap = ({String dogId, int n});
 
-/// Each notification tapped, in order; the shell opens `/dog/<dogId>`.
+/// Each notification tapped, in order. Read through [pendingPushTapProvider],
+/// which keeps a tap until the shell is there to open it.
 final pushTapProvider = StreamProvider<PushTap>((ref) {
   final repo = ref.watch(pushRepositoryProvider);
   if (repo == null) return const Stream<PushTap>.empty();
@@ -340,3 +341,26 @@ final pushTapProvider = StreamProvider<PushTap>((ref) {
           (dogId: id, n: n++),
       ]);
 });
+
+/// The last tapped notification not opened yet. The router keeps this alive
+/// from launch, so a tap that comes while the sign-in screen or the 18+
+/// question is up waits for the shell instead of being lost (L19).
+final pendingPushTapProvider =
+    NotifierProvider<PendingPushTap, PushTap?>(PendingPushTap.new);
+
+class PendingPushTap extends Notifier<PushTap?> {
+  @override
+  PushTap? build() {
+    ref.listen(pushTapProvider, (_, tap) {
+      if (tap case AsyncData(:final value)) state = value;
+    });
+    return null;
+  }
+
+  /// The tap to open now, if any; it is opened once.
+  PushTap? take() {
+    final tap = state;
+    state = null;
+    return tap;
+  }
+}
