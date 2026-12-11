@@ -86,6 +86,23 @@ def test_board_maps_function_results() -> None:
     assert db.calls[0][0] == "select public.board_record_meet(%s, %s, %s, %s)"
 
 
+def test_board_names_a_scan_only_when_there_is_one() -> None:
+    # The 2-argument calls work before and after the M12 migration (p_scan defaults
+    # to null), so a service deployed first doesn't break the board.
+    db = FakeDb([None, None, None, None])
+    board = SupabaseBoard(db)  # type: ignore[arg-type]
+    board.find_offer("u", "d1")
+    board.find_offer("u", "d1", "s1")
+    board.close_offer("u")
+    board.close_offer("u", "s1")
+    assert db.calls == [
+        ("select public.board_find_offer(%s, %s)", ("u", "d1")),
+        ("select public.board_find_offer(%s, %s, %s)", ("u", "d1", "s1")),
+        ("select public.board_close_offer(%s)", ("u",)),
+        ("select public.board_close_offer(%s, %s)", ("u", "s1")),
+    ]
+
+
 def _watch(db: FakeDb, seen: dict[str, list[Any]]) -> ChangeLogWatch:
     return ChangeLogWatch(
         db,  # type: ignore[arg-type]
