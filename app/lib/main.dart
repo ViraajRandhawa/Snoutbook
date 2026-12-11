@@ -17,6 +17,7 @@ import 'data/supabase/native_google.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/application/signed_out.dart';
+import 'features/welcome/application/intro_seen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,6 +47,7 @@ Future<void> main() async {
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   }
+  final introSeen = await readIntroSeen();
   runApp(
     ProviderScope(
       overrides: [
@@ -66,6 +68,7 @@ Future<void> main() async {
         ),
         legacyClaimProvider.overrideWithValue(claim),
         signedOutBrowsingProvider.overrideWithValue(kSupabase),
+        introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
         if (kSupabase)
           sessionEndedProvider.overrideWithValue(sb
               .Supabase.instance.client.auth.onAuthStateChange
