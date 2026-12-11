@@ -85,19 +85,9 @@ class MainShell extends ConsumerWidget {
     ref.watch(homeFixupProvider);
     // A camera photo that came back after Android stopped the app goes to
     // Register, where it was taken.
-    // Push follows the signed-in person's choices; a tapped notification
-    // opens its dog.
+    // Push follows the signed-in person's choices; the router opens a tapped
+    // notification's dog (routerProvider).
     ref.watch(pushSyncProvider);
-    ref.listen(pendingPushTapProvider, (_, tap) {
-      if (tap == null) return;
-      // Also a tap from before the shell was up (fireImmediately): open it
-      // after this build.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        final open = ref.read(pendingPushTapProvider.notifier).take();
-        if (open != null) unawaited(GoRouter.of(context).push('/dog/${open.dogId}'));
-      });
-    }, fireImmediately: true);
     ref.listen(lostPhotoProvider, (_, photo) {
       if (photo != null) unawaited(GoRouter.of(context).push('/register'));
     });

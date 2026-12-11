@@ -86,9 +86,21 @@ class _Push implements PushRepository {
     };
   }
 
+  final tapped = StreamController<Map<String, Object?>>.broadcast();
+
   @override
-  Stream<Map<String, Object?>> taps() => const Stream.empty();
+  Stream<Map<String, Object?>> taps() => tapped.stream;
 }
+
+/// The signed-in person, changeable in a test.
+class _Who extends Notifier<AppUser?> {
+  @override
+  AppUser? build() => const AppUser(uid: 'u1', displayName: 'Asha');
+
+  set who(AppUser? user) => state = user;
+}
+
+final _who = NotifierProvider<_Who, AppUser?>(_Who.new);
 
 Set<String> _topics(String kind, String cell) =>
     {for (final c in cellsAround(cell)) '${kind}_$c'};
@@ -299,6 +311,30 @@ void main() {
       ..._topics('nearSeen', 'tdr1v'),
     });
     expect(fake.saved, [('u1', 'tok-1', false)]);
+  });
+
+  test('a tapped notification waits to be opened once, and not for another account (L19)',
+      () async {
+    final container = ProviderContainer(overrides: [
+      pushRepositoryProvider.overrideWithValue(fake),
+      currentUserProvider.overrideWith((ref) => ref.watch(_who)),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(pendingPushTapProvider, (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+
+    fake.tapped.add({'dogId': 'd1'});
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(pendingPushTapProvider)?.dogId, 'd1');
+    final pending = container.read(pendingPushTapProvider.notifier);
+    expect(pending.take()?.dogId, 'd1');
+    expect(pending.take(), isNull);
+
+    fake.tapped.add({'dogId': 'd2'});
+    await Future<void>.delayed(Duration.zero);
+    container.read(_who.notifier).who = null; // signed out
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(pendingPushTapProvider), isNull);
   });
 
   testWidgets('Settings: turning one on when the phone refuses says where to change it (L18)',

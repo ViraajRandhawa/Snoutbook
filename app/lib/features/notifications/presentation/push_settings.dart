@@ -73,9 +73,10 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     setState(() => _busy = false);
     // A switch that snaps back says why, and where to change it (L18).
     final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
     if (saved == false) {
-      messenger.showSnackBar(SnackBar(
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
         content: const Text(kPushRefused),
         action: SnackBarAction(
           label: 'Settings',
@@ -83,7 +84,9 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ),
       ));
     } else if (saved == null) {
-      messenger.showSnackBar(const SnackBar(
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
           content: Text('Couldn’t save that. Try again.')));
     }
   }

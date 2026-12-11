@@ -343,8 +343,9 @@ final pushTapProvider = StreamProvider<PushTap>((ref) {
 });
 
 /// The last tapped notification not opened yet. The router keeps this alive
-/// from launch, so a tap that comes while the sign-in screen or the 18+
-/// question is up waits for the shell instead of being lost (L19).
+/// from launch and opens it once the person is in the app, so a tap that
+/// comes while the sign-in screen or the 18+ question is up waits instead of
+/// being lost (L19).
 final pendingPushTapProvider =
     NotifierProvider<PendingPushTap, PushTap?>(PendingPushTap.new);
 
@@ -353,6 +354,10 @@ class PendingPushTap extends Notifier<PushTap?> {
   PushTap? build() {
     ref.listen(pushTapProvider, (_, tap) {
       if (tap case AsyncData(:final value)) state = value;
+    });
+    // A tap kept for one account is not opened for the next one.
+    ref.listen(currentUserProvider.select((u) => u?.uid), (before, now) {
+      if (before != null && before != now) state = null;
     });
     return null;
   }
