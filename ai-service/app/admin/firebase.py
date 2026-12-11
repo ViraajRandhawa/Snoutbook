@@ -456,7 +456,7 @@ def _confirmation_record(
     dog_id = data.get("dogId")
     if not isinstance(dog_id, str) or not dog_id or not may_learn(data):
         return None
-    created = data.get("createdAt")
+    created: Any = data.get("createdAt")
     learned = data.get("learned")
     crop = data.get("crop") if with_crop else None
     return ConfirmationRecord(

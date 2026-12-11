@@ -370,7 +370,9 @@ def dog_board_fields(dog: dict[str, Any]) -> dict[str, str]:
 
 def dog_on_board(dog: dict[str, Any] | None) -> bool:
     """An active dog that isn't archived: the only kind the dog board counts."""
-    return bool(dog) and dog.get("status", "active") == "active" and dog.get("archivedAt") is None
+    if not dog:
+        return False
+    return dog.get("status", "active") == "active" and dog.get("archivedAt") is None
 
 
 def record_dog_scan(
@@ -390,7 +392,7 @@ def record_dog_scan(
     worth one point on a popularity list)."""
     now = now or dt.datetime.now(dt.UTC)
     dog = _data(db.collection("dogs").document(dog_id))
-    if not dog_on_board(dog) or not uid or dog.get("registeredBy") == uid:
+    if dog is None or not dog_on_board(dog) or not uid or dog.get("registeredBy") == uid:
         return None
     day, week = day_key(now), week_key(now)
     mark = db.collection("dogScanDays").document(f"{dog_id}_{uid}")
@@ -429,8 +431,9 @@ def record_dog_scan(
     return DogScan(week_pickers=others, first_this_week=others == 0)
 
 
-def unbumped(score: dict[str, Any] | None, week: object, now: dt.datetime, *,
-             points: int = 0, met: int = 0) -> dict[str, Any]:
+def unbumped(
+    score: dict[str, Any] | None, week: object, now: dt.datetime, *, points: int = 0, met: int = 0
+) -> dict[str, Any]:
     """[score] with a meet of [week] taken back: always from the all-time
     numbers, from the week's only while it is still that week. Never below 0."""
     s = dict(score or {})
@@ -445,7 +448,7 @@ def unbumped(score: dict[str, Any] | None, week: object, now: dt.datetime, *,
 
 
 def undo_pick(db: Any, uid: str, scan_id: str, *, now: dt.datetime | None = None) -> Undo | None:
-    """"Not {name}?": take back [uid]'s pick of [scan_id] and all it counted, or
+    """ "Not {name}?": take back [uid]'s pick of [scan_id] and all it counted, or
     None when there is nothing [uid] may take back. Only their own yes pick,
     still waiting for review, and made less than [UNDO_TTL] ago.
 
