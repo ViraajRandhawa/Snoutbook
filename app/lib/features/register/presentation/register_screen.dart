@@ -22,7 +22,7 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
-import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
+import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
@@ -32,6 +32,8 @@ import '../application/photo_upload_queue.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 import 'celebration.dart';
+import '../../../core/format/text_limits.dart';
+import '../../../data/supabase/refusal.dart';
 
 /// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
 /// tabs. The album page (or, from a scan, the camera with the scan photo in
@@ -227,6 +229,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
   /// celebration instead of blanking.
   WizardState? _frozen;
 
+  /// The key photo Register found waiting for review, marked until it is no
+  /// longer in the draft (H3).
+  Uint8List? _inReview;
+
   @override
   void initState() {
     super.initState();
@@ -272,15 +278,29 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       ));
     } on RegisterInProgress {
       // The first tap is still adding; it ends this.
+    } on KeyPhotoInReviewException {
+      Haptics.error();
+      // The key photo is held for review (P0451): it is marked, and another
+      // one has to be the key (H3).
+      if (mounted) {
+        setState(() {
+          _frozen = null;
+          _inReview = wizard.shots.first.bytes;
+        });
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            '$name’s key photo is waiting for a quick review. Make another '
+            'photo the key photo, then tap Add.'));
+      }
     } catch (e) {
       Haptics.error();
-      // The draft is intact and Add is the retry (AC6).
+      // The draft is intact and Add is the retry (AC6). A refusal says what
+      // to change (H3); anything else is the connection.
       if (mounted) {
         messenger.showSnackBar(_aboveAddBar(
             context,
-            e is PhotoNotAllowedException
-                ? e.message
-                : 'Couldn’t add $name. Check your connection, or try again in a '
+            refusalOf(e)?.message ??
+                'Couldn’t add $name. Check your connection, or try again in a '
                     'few minutes. Your photos are still here.'));
       }
       if (mounted) setState(() => _frozen = null);
@@ -365,7 +385,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       ),
       slivers: [
         SliverToBoxAdapter(
-          child: _PhotoStrip(wizard: w, enabled: !busy),
+          child: _PhotoStrip(wizard: w, enabled: !busy, inReview: _inReview),
         ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
@@ -375,13 +395,13 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               controller: _name,
               enabled: !busy,
               textCapitalization: TextCapitalization.words,
-              maxLength: 40,
+              inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
               style: theme.textTheme.headlineSmall,
               decoration: InputDecoration(
                 hintText: DetailsWords.name,
                 hintStyle:
                     theme.textTheme.headlineSmall?.copyWith(color: t.inkMuted),
-                counterText: '',
+                counterText: runeCounterText(w.name, kMaxNameLength),
               ),
               onChanged: controller.setName,
             ),
@@ -530,10 +550,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               enabled: !busy,
               minLines: 1,
               maxLines: 6,
-              maxLength: 280,
-              decoration: const InputDecoration(
+              inputFormatters: const [RuneLimitFormatter(kMaxNotesLength)],
+              decoration: InputDecoration(
                 hintText: DetailsWords.notesHint,
-                counterText: '',
+                counterText: runeCounterText(w.notes, kMaxNotesLength),
               ),
               onChanged: controller.setNotes,
             ),
@@ -626,10 +646,14 @@ String? verdictTag(DogCheck? check) => switch (check?.verdict) {
 /// 96 pt photos, the KEY one first; the last tile `+` reopens the camera
 /// with the strip. Long-press a photo: Make key, Frame, Remove.
 class _PhotoStrip extends ConsumerWidget {
-  const _PhotoStrip({required this.wizard, required this.enabled});
+  const _PhotoStrip(
+      {required this.wizard, required this.enabled, this.inReview});
 
   final WizardState wizard;
   final bool enabled;
+
+  /// The photo Register found waiting for review, if any (H3).
+  final Uint8List? inReview;
 
   static const size = 96.0;
 
@@ -708,7 +732,9 @@ class _PhotoStrip extends ConsumerWidget {
                 bytes: shots[i].bytes,
                 frame: wizard.frameOf(i),
                 isKey: i == 0,
-                tag: verdictTag(wizard.checkOf(i)),
+                tag: identical(shots[i].bytes, inReview)
+                    ? 'IN REVIEW'
+                    : verdictTag(wizard.checkOf(i)),
                 onLongPress:
                     enabled ? () => unawaited(_menu(context, ref, i)) : null,
               ),

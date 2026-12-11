@@ -54,8 +54,18 @@ class PhotoNotAllowedException extends AiClientException {
       : super("This photo can't be used on Snoutbook. Please choose another "
             'photo of the dog.');
 
+  const PhotoNotAllowedException._(super.message);
+
   @override
   String toString() => message;
+}
+
+/// The photo meant as the key photo is waiting for review (Postgres P0451):
+/// it stays, but another photo has to be the key photo (H3).
+class KeyPhotoInReviewException extends PhotoNotAllowedException {
+  const KeyPhotoInReviewException()
+      : super._('This photo is waiting for a quick review, so it can’t be '
+            'the key photo yet. Make another photo the key photo.');
 }
 
 /// Real [ScanController] backing (F-011/T1 slice): calls the deployed AI

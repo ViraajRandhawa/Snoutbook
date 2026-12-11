@@ -164,6 +164,10 @@ String newDogId() =>
     String.fromCharCodes(List.generate(
         20, (_) => _idChars.codeUnitAt(_idRandom.nextInt(_idChars.length))));
 
+/// A new photo id, the same shape: made by the caller, so a retry can send
+/// the photo again under the id it had (L9).
+String newPhotoId() => newDogId();
+
 /// The inline copies of the photos not sent early, and the hero thumbnail
 /// cut from the key photo. Pure Dart image work, so it runs off the UI
 /// isolate ([compute]).
@@ -228,8 +232,12 @@ abstract class DogRepository {
   /// [PhotoNotAllowedException] when the photo filter refuses one (ADR-0052;
   /// the ones before it are saved). Returns how many are kept for a review
   /// before they show.
+  ///
+  /// [photoIds], one per photo, are the ids to save them under; give the same
+  /// ones on a retry, and a photo the last try already saved is not added a
+  /// second time (L9).
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy});
+      {required String uploadedBy, List<String>? photoIds});
 
   /// Registrant edit (sb26): removes [photoId] through the AI service, which
   /// deletes the photo doc, any old Storage object and its search vector, so
@@ -739,6 +747,7 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
     String dogId,
     List<Uint8List> photos, {
     required String uploadedBy,
+    List<String>? photoIds,
   }) async {
     if (photos.isEmpty) return 0;
     final dogRef = _dogs.doc(dogId);
