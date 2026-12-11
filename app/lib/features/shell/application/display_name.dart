@@ -61,7 +61,7 @@ class DisplayNames {
     try {
       doc = realName(await _users.displayNameOf(uid));
     } on Object catch (e) {
-      debugPrint('name check: users/$uid unread: $e');
+      debugPrint('name check: profile unread: $e'); // no user id in logs (L3)
       return user.name == null ? NameStatus.unknown : NameStatus.named;
     }
     final auth = user.name;
@@ -71,7 +71,7 @@ class DisplayNames {
           await _users.updateDisplayName(uid, auth);
           await syncBoard(uid, force: true);
         } on Object catch (e) {
-          debugPrint('name check: users/$uid not updated: $e');
+          debugPrint('name check: profile not updated: $e');
         }
       } else {
         await syncBoard(uid);

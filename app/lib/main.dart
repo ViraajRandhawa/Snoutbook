@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
@@ -22,10 +21,6 @@ import 'features/auth/application/signed_out.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // A store build's log is readable by any app with log access on older
-  // Androids and by anyone with the phone on a Mac, and some lines name
-  // user ids (security L3). The debug and test builds keep them.
-  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   configureNotebookFonts();
   // Which Firebase project this build talks to is decided here and nowhere
   // else, off the same `--dart-define=ENV` that picks the AI service URL

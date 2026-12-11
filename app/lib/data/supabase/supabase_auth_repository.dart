@@ -131,13 +131,13 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<AppUser> signInWithGoogle() => _run(() async {
         final g = google;
         if (g == null) return _googleInBrowser();
-        final token = await g.idToken();
+        final (:token, :nonce) = await g.idToken();
         sb.AuthResponse r;
         try {
           r = await _auth.signInWithIdToken(
             provider: sb.OAuthProvider.google,
             idToken: token,
-            nonce: g.rawNonce,
+            nonce: nonce,
           );
         } on sb.AuthException catch (e) {
           // A platform whose Google SDK put no nonce in the token: the same

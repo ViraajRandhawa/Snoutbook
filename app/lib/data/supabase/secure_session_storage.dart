@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 /// Where a secret string is kept: the Keychain / Android Keystore in the app,
@@ -42,17 +43,40 @@ String sessionKeyFor(String supabaseUrl) =>
 /// signed out by the update. If the secure store fails on a phone, the old
 /// preferences keep the session for that run rather than signing anyone out;
 /// the next run moves it back.
+///
+/// The iOS Keychain outlives the app: a reinstall must not bring back the
+/// last owner's session, so a fresh install clears it first ([firstRun],
+/// the app's preferences, which go with the app). A sign-out whose secure
+/// delete failed leaves [_signedOut] in the preferences, so the old copy
+/// can't sign anyone back in on the next start.
 class SecureSessionStorage extends sb.LocalStorage {
   SecureSessionStorage({
     required this.key,
     SecretStore secure = const KeychainStore(),
     sb.LocalStorage? legacy,
+    Future<bool> Function()? firstRun,
   })  : _secure = secure,
-        _legacy = legacy ?? sb.SharedPreferencesLocalStorage(persistSessionKey: key);
+        _legacy = legacy ?? sb.SharedPreferencesLocalStorage(persistSessionKey: key),
+        _firstRun = firstRun ?? _firstRunHere;
 
   final String key;
   final SecretStore _secure;
   final sb.LocalStorage _legacy;
+  final Future<bool> Function() _firstRun;
+
+  /// Kept in the preferences in place of a session: signed out, whatever the
+  /// secure store still holds.
+  static const _signedOut = '';
+
+  static const _installedKey = 'session-store-installed';
+
+  /// True once per install, on the first start of this version or later.
+  static Future<bool> _firstRunHere() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_installedKey) ?? false) return false;
+    await prefs.setBool(_installedKey, true);
+    return true;
+  }
 
   /// The session as last read or written: read once at start.
   String? _session;
@@ -65,6 +89,15 @@ class SecureSessionStorage extends sb.LocalStorage {
     await _legacy.initialize();
     final old = await _legacy.accessToken();
     try {
+      if (old == _signedOut) {
+        await _secure.delete(key);
+        await _legacy.removePersistedSession();
+        _session = null;
+        return;
+      }
+      // A session an older version saved is still in the preferences: an
+      // update, not an install, so there is nothing stale to clear.
+      if (await _firstRun() && old == null) await _secure.delete(key);
       _session = await _secure.read(key);
       if (old != null) {
         // Saved by an older version, or in a run whose secure store failed:
@@ -75,7 +108,7 @@ class SecureSessionStorage extends sb.LocalStorage {
       }
     } on Object {
       _fallback = true;
-      _session = old;
+      _session = old == _signedOut ? null : old;
     }
   }
 
@@ -104,10 +137,10 @@ class SecureSessionStorage extends sb.LocalStorage {
     _session = null;
     try {
       await _secure.delete(key);
+      await _legacy.removePersistedSession();
     } on Object {
-      // Signed out on this phone regardless: the cached session is gone, and
-      // a stale one left behind has a refresh token Supabase revoked.
+      // The copy left behind must not sign anyone back in next start.
+      await _legacy.persistSession(_signedOut);
     }
-    await _legacy.removePersistedSession();
   }
 }

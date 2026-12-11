@@ -13,13 +13,11 @@ import '../auth/auth_repository.dart';
 /// came back through a redirect. Here nothing leaves the app and Google shows
 /// the consent screen's own name ("Snoutbook").
 abstract class GoogleIdTokens {
-  /// The nonce whose SHA-256 the last [idToken] carries; passed to Supabase
-  /// as is. New for every sign-in (security L8).
-  String get rawNonce;
-
-  /// An ID token for the account the person picks. Throws an [AuthFailure]
-  /// ([AuthFailureKind.cancelled] when they back out).
-  Future<String> idToken();
+  /// An ID token for the account the person picks, and the nonce whose
+  /// SHA-256 it carries (passed to Supabase as is), new for every sign-in
+  /// (security L8). Throws an [AuthFailure] ([AuthFailureKind.cancelled]
+  /// when they back out).
+  Future<({String token, String nonce})> idToken();
 
   /// Forgets the picked account, so the next sign-in offers the choice again.
   Future<void> signOut();
@@ -39,8 +37,8 @@ class NativeGoogle implements GoogleIdTokens {
   /// The iOS client (null on Android, which needs only [serverClientId]).
   final String? clientId;
 
-  @override
-  String rawNonce = randomNonce();
+  /// The nonce `initialize` needs; each sign-in replaces it.
+  final String _firstNonce = randomNonce();
 
   Future<void>? _ready;
 
@@ -51,7 +49,7 @@ class NativeGoogle implements GoogleIdTokens {
       await GoogleSignIn.instance.initialize(
         clientId: clientId,
         serverClientId: serverClientId,
-        nonce: _hash(rawNonce),
+        nonce: _hash(_firstNonce),
       );
     } on Object {
       _ready = null; // tried again on the next tap
@@ -60,23 +58,28 @@ class NativeGoogle implements GoogleIdTokens {
   }
 
   @override
-  Future<String> idToken() async {
+  Future<({String token, String nonce})> idToken() async {
     try {
       await _init();
       final nonce = randomNonce();
-      await GoogleSignInPlatform.instance.init(InitParameters(
-        clientId: clientId,
-        serverClientId: serverClientId,
-        nonce: _hash(nonce),
-      ));
-      rawNonce = nonce;
+      try {
+        await GoogleSignInPlatform.instance.init(InitParameters(
+          clientId: clientId,
+          serverClientId: serverClientId,
+          nonce: _hash(nonce),
+        ));
+      } on GoogleSignInException {
+        rethrow;
+      } on Object {
+        throw const AuthFailure(AuthFailureKind.unknown);
+      }
       final account = await GoogleSignIn.instance
           .authenticate(scopeHint: const ['email', 'profile']);
       final token = account.authentication.idToken;
       if (token == null || token.isEmpty) {
         throw const AuthFailure(AuthFailureKind.unknown);
       }
-      return token;
+      return (token: token, nonce: nonce);
     } on GoogleSignInException catch (e) {
       throw AuthFailure(googleFailure(e.code));
     }

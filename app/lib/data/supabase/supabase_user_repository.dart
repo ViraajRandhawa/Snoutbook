@@ -74,6 +74,6 @@ class SupabaseAgeConfirmationRepository implements AgeConfirmationRepository {
     unawaited(_db
         .from('consents')
         .upsert({'user_id': uid}, onConflict: 'user_id', ignoreDuplicates: true)
-        .then((_) {}, onError: (Object e) => debugPrint('consents write failed for $uid: $e')));
+        .then((_) {}, onError: (Object e) => debugPrint('consents write failed: $e')));
   }
 }

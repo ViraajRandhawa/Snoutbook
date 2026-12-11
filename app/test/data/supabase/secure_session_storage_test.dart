@@ -63,7 +63,7 @@ void main() {
     final secure = _Secure();
     final prefs = _Prefs('old-session');
     final storage =
-        SecureSessionStorage(key: key, secure: secure, legacy: prefs);
+        SecureSessionStorage(key: key, secure: secure, legacy: prefs, firstRun: () async => false);
     await storage.initialize();
     expect(await storage.accessToken(), 'old-session');
     expect(secure.values[key], 'old-session');
@@ -83,7 +83,7 @@ void main() {
     final secure = _Secure()..broken = true;
     final prefs = _Prefs('old-session');
     final storage =
-        SecureSessionStorage(key: key, secure: secure, legacy: prefs);
+        SecureSessionStorage(key: key, secure: secure, legacy: prefs, firstRun: () async => false);
     await storage.initialize();
     expect(await storage.accessToken(), 'old-session');
 
@@ -93,7 +93,7 @@ void main() {
     // Next run, the store works again: the newest session moves over.
     secure.broken = false;
     secure.values[key] = 'stale';
-    final next = SecureSessionStorage(key: key, secure: secure, legacy: prefs);
+    final next = SecureSessionStorage(key: key, secure: secure, legacy: prefs, firstRun: () async => false);
     await next.initialize();
     expect(await next.accessToken(), 'new-session');
     expect(secure.values[key], 'new-session');
@@ -102,9 +102,52 @@ void main() {
 
   test('signed out: nothing at all', () async {
     final storage =
-        SecureSessionStorage(key: key, secure: _Secure(), legacy: _Prefs());
+        SecureSessionStorage(
+        key: key, secure: _Secure(), legacy: _Prefs(), firstRun: () async => false);
     await storage.initialize();
     expect(await storage.hasAccessToken(), isFalse);
     expect(await storage.accessToken(), isNull);
+  });
+
+  test('a sign-out whose secure delete failed lasts past a restart', () async {
+    final secure = _Secure()..values[key] = 'session';
+    final prefs = _Prefs();
+    final storage = SecureSessionStorage(
+        key: key, secure: secure, legacy: prefs, firstRun: () async => false);
+    await storage.initialize();
+    expect(await storage.accessToken(), 'session');
+    secure.broken = true;
+    await storage.removePersistedSession();
+    expect(await storage.hasAccessToken(), isFalse);
+
+    secure.broken = false;
+    final next = SecureSessionStorage(
+        key: key, secure: secure, legacy: prefs, firstRun: () async => false);
+    await next.initialize();
+    expect(await next.hasAccessToken(), isFalse);
+    expect(secure.values, isEmpty);
+    expect(prefs.value, isNull);
+  });
+
+  test("a fresh install doesn't inherit the Keychain's last session (iOS)",
+      () async {
+    final secure = _Secure()..values[key] = 'last-owner';
+    final storage = SecureSessionStorage(
+        key: key, secure: secure, legacy: _Prefs(), firstRun: () async => true);
+    await storage.initialize();
+    expect(await storage.hasAccessToken(), isFalse);
+    expect(secure.values, isEmpty);
+  });
+
+  test('the update itself keeps the person signed in', () async {
+    final secure = _Secure();
+    final storage = SecureSessionStorage(
+        key: key,
+        secure: secure,
+        legacy: _Prefs('old-session'),
+        firstRun: () async => true);
+    await storage.initialize();
+    expect(await storage.accessToken(), 'old-session');
+    expect(secure.values[key], 'old-session');
   });
 }
