@@ -357,6 +357,23 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
       _aiClient.deletePhoto(dogId, photoId);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) => watchRead(
+        _db,
+        'dogs',
+        () async => (await _db
+                .from('dogs')
+                .select()
+                .eq('registered_by', uid)
+                .eq('status', 'active')
+                .order('created_at', ascending: false)
+                .limit(FirestoreDogRepository.maxOwnDogs))
+            .map(dog)
+            .toList(),
+        filter: sb.PostgresChangeFilter(
+            type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+      );
+
+  @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => watchRead(
         _db,
         'dogs',

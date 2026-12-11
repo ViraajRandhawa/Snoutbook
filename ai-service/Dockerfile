@@ -89,4 +89,4 @@ USER 1000
 
 EXPOSE 8080
 # Single worker (one model set per process, ADR-0013).
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --limit-concurrency 32"]

@@ -9,6 +9,8 @@ insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b'),
   ('00000000-0000-0000-0000-00000000000c'), ('00000000-0000-0000-0000-00000000000d'),
   ('00000000-0000-0000-0000-00000000000e');
+-- reporters' accounts are old enough to count (20261211100700, M33)
+update auth.users set created_at = now() - interval '30 days';
 insert into profiles (id, display_name) values
   ('00000000-0000-0000-0000-00000000000a', 'Asha'), ('00000000-0000-0000-0000-00000000000b', 'Bina');
 insert into dogs (id, name, sex, age_band, ear_notch, kind, registered_by) values

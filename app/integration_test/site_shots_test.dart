@@ -113,6 +113,9 @@ class _Dogs implements DogRepository {
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value([for (final d in _dogs) if (d.registeredBy == uid) d]);
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnsupportedError('the site shots never write dogs');
 }

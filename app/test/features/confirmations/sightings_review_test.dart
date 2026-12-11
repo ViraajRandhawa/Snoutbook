@@ -149,5 +149,22 @@ void main() {
       expect(repo.removed, ['a']);
       expect(find.text('Remove'), findsOneWidget);
     });
+
+    testWidgets('a removed photo leaves though no delete event comes (M20)',
+        (tester) async {
+      final repo = FakeConfirmationRepository(deletesUnseen: true, learned: [
+        _c('a', status: ConfirmationStatus.approved),
+        _c('b', status: ConfirmationStatus.approved),
+      ]);
+      await tester.pumpWidget(
+          _app(const LearnedPhotosSection(dog: _fofo), repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove').last);
+      await tester.pumpAndSettle();
+      expect(repo.removed, ['a']);
+      expect(find.text('Remove'), findsOneWidget);
+    });
   });
 }

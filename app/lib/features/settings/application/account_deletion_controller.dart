@@ -53,6 +53,7 @@ class AccountDeletionController extends Notifier<DeletionState> {
       state = const DeletionFailed('You’re not signed in.');
       return;
     }
+    final auth = ref.read(authControllerProvider.notifier)..endingSession = true;
     try {
       await ref.read(accountDeletionRepositoryProvider).deleteAccount(
             uid: user.uid,
@@ -88,6 +89,8 @@ class AccountDeletionController extends Notifier<DeletionState> {
         'Sorry, something went wrong. Your account isn’t fully deleted yet. Try '
         'again and it will continue where it stopped.',
       );
+    } finally {
+      auth.endingSession = false;
     }
   }
 
