@@ -390,11 +390,16 @@ class FirestoreDogRepository implements DogRepository, DraftPhotoStore {
   /// before a pilot puts real dogs in there.
   static const int maxWatchedDogs = 200;
 
-  /// My Dogs' cap: far above what one person registers.
+  /// My Dogs' cap: far above what one person registers. On Firestore (read
+  /// only since 2026-12) the cap is taken before the sort, so past it which
+  /// dogs show is not by age.
   static const int maxOwnDogs = 500;
 
-  static int _newestFirst(DateTime? a, DateTime? b) =>
-      (b ?? DateTime(0)).compareTo(a ?? DateTime(0));
+  /// A dog whose server time hasn't come back yet (null) is the newest.
+  static int _newestFirst(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return (a == null ? 0 : 1) - (b == null ? 0 : 1);
+    return b.compareTo(a);
+  }
 
   @override
   Stream<List<Dog>> watchDogs() {
