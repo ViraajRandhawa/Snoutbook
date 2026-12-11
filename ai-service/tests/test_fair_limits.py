@@ -12,7 +12,7 @@ from starlette.requests import Request
 from app.config import Settings
 from app.deps import RateLimiter, is_heavy
 from app.errors import RateLimited
-from app.load_guard import LoadGuard, ServerBusy
+from app.load_guard import INDEX_PER_UID_WAITING, LoadGuard, ServerBusy
 
 
 class Clock:
@@ -114,7 +114,7 @@ def guard() -> LoadGuard:
     return LoadGuard(settings, load=lambda: 0.1, mem_psi=lambda: 0.0, viewers=lambda: 0)
 
 
-def test_one_account_takes_one_place_and_another_still_gets_in() -> None:
+def test_one_account_has_one_call_in_and_another_still_gets_in() -> None:
     async def main() -> list[Any]:
         g = guard()
         release = threading.Event()
@@ -125,18 +125,40 @@ def test_one_account_takes_one_place_and_another_still_gets_in() -> None:
 
         a1 = asyncio.create_task(g.run(slow, uid="a"))
         await asyncio.sleep(0.05)
-        a2 = asyncio.create_task(g.run(lambda: "a2", uid="a"))  # waits its own turn
-        await asyncio.sleep(0.05)
-        assert (g.inflight, g.queued) == (1, 0)  # a2 is not in the shared queue
-        with pytest.raises(RateLimited):  # a third from the same account: 429, not 503
-            await g.run(lambda: "a3", uid="a")
+        with pytest.raises(RateLimited):  # a second from the same account: 429, not 503
+            await g.run(lambda: "a2", uid="a")
         b = asyncio.create_task(g.run(lambda: "b", uid="b"))  # someone else: queued, not shed
         await asyncio.sleep(0.05)
-        assert g.queued == 1
+        assert (g.inflight, g.queued) == (1, 1)
         release.set()
-        return [await a1, await b, await a2]
+        out = [await a1, await b]
+        out.append(await g.run(lambda: "a again", uid="a"))  # its turn is free again
+        assert g._turns == {}
+        return out
 
-    assert asyncio.run(main()) == ["a", "b", "a2"]
+    assert asyncio.run(main()) == ["a", "b", "a again"]
+
+
+def test_a_new_dogs_index_calls_queue_behind_each_other() -> None:
+    async def main() -> list[str]:
+        g = guard()
+        n = INDEX_PER_UID_WAITING + 1  # one running, the rest waiting
+        calls = [g.run(str, i, uid="a", may_wait=INDEX_PER_UID_WAITING) for i in range(n)]
+        results = await asyncio.gather(*calls)
+        with pytest.raises(RateLimited):  # past that: 429
+            blocker = threading.Event()
+            running = [
+                asyncio.create_task(g.run(blocker.wait, 5, uid="b", may_wait=1)) for _ in range(2)
+            ]
+            await asyncio.sleep(0.05)
+            try:
+                await g.run(str, 0, uid="b", may_wait=1)
+            finally:
+                blocker.set()
+                await asyncio.gather(*running)
+        return results
+
+    assert asyncio.run(main()) == [str(i) for i in range(INDEX_PER_UID_WAITING + 1)]
 
 
 def test_without_a_uid_the_guard_sheds_as_before() -> None:

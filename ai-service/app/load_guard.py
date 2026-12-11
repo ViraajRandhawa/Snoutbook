@@ -78,9 +78,12 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
-# One account's heavy calls beyond the one running: the app sends its photos
-# one at a time, so one waiting call is already more than it needs.
-PER_UID_WAITING = 1
+# One account's heavy calls beyond the one running: none for a scan, a breed
+# check, an upload or an image check (the app sends those one at a time). The
+# app sends a new dog's index calls all at once and unawaited, one per photo
+# (kMaxDogPhotos = 5, supabase_dog_repository.dart), so those wait their turn.
+PER_UID_WAITING = 0
+INDEX_PER_UID_WAITING = 5
 
 
 class _Turn:
@@ -137,21 +140,28 @@ class LoadGuard:
         except OSError as exc:
             logger.warning("busy marker not written", extra={"error": str(exc)})
 
-    async def run(self, fn: Callable[..., T], *args: object, uid: str | None = None) -> T:
+    async def run(
+        self,
+        fn: Callable[..., T],
+        *args: object,
+        uid: str | None = None,
+        may_wait: int = PER_UID_WAITING,
+    ) -> T:
         """``fn(*args)`` in the thread pool, or ServerBusy.
 
-        With ``uid``, one account's calls take their turn one at a time, so a
-        single account holds at most one place in the queue and everyone else
-        still gets the other (security review H7). More than
-        ``PER_UID_WAITING`` of its calls waiting is a 429, not a 503: the app
-        must not send that to Modal.
+        With ``uid``, one account has one heavy call in the guard at a time, so
+        it holds at most one place and everyone else still gets the other
+        (security review H7). A second call while one runs is a 429, not a
+        503 (the app must not send that on to Modal), unless fewer than
+        ``may_wait`` of that account's calls are already waiting: those take
+        their turn one after another.
         """
         if uid is None:
             return await self._run(fn, *args)
         turn = self._turns.get(uid)
         if turn is None:
             turn = self._turns[uid] = _Turn()
-        if turn.users > PER_UID_WAITING:
+        if turn.users > may_wait:
             raise RateLimited("You're scanning very fast — give it a moment.")
         turn.users += 1
         try:
