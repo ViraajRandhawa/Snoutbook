@@ -52,11 +52,10 @@ String sessionKeyFor(String supabaseUrl) =>
 class SecureSessionStorage extends sb.LocalStorage {
   SecureSessionStorage({
     required this.key,
-    SecretStore secure = const KeychainStore(),
+    this._secure = const KeychainStore(),
     sb.LocalStorage? legacy,
     Future<bool> Function()? firstRun,
-  })  : _secure = secure,
-        _legacy = legacy ?? sb.SharedPreferencesLocalStorage(persistSessionKey: key),
+  })  : _legacy = legacy ?? sb.SharedPreferencesLocalStorage(persistSessionKey: key),
         _firstRun = firstRun ?? _firstRunHere;
 
   final String key;
