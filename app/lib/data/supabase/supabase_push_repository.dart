@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../push/push_repository.dart';
 import '../../core/env/backend.dart';
+import '../../core/errors/crash_reporter.dart';
 
 /// Push on Supabase (ADR-0049 § 6), iOS only: the APNs device token from
 /// `ios/Runner/ApnsPlugin.swift`, stored in `push_devices` through
@@ -184,7 +185,7 @@ class SupabasePushRepository implements PushRepository {
         });
         if (r.statusCode < 500) return;
       } on Object catch (e) {
-        debugPrint('push: row not removed: $e');
+        reportFailure('push: row not removed', e);
       }
       if (attempt < 3) await Future<void>.delayed(retryAfter * attempt);
     }

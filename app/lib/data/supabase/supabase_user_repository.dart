@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../auth/app_user.dart';
 import '../users/age_confirmation_repository.dart';
 import '../users/user_repository.dart';
+import '../../core/errors/crash_reporter.dart';
 
 /// `profiles` in place of `users/{uid}` (ADR-0049).
 class SupabaseUserRepository implements UserRepository {
@@ -74,6 +74,6 @@ class SupabaseAgeConfirmationRepository implements AgeConfirmationRepository {
     unawaited(_db
         .from('consents')
         .upsert({'user_id': uid}, onConflict: 'user_id', ignoreDuplicates: true)
-        .then((_) {}, onError: (Object e) => debugPrint('consents write failed: $e')));
+        .then((_) {}, onError: (Object e) => reportFailure('consents write failed', e)));
   }
 }

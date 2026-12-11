@@ -1,12 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'core/env/app_env.dart';
 import 'core/env/backend.dart';
+import 'core/errors/crash_reporter.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/font_licenses.dart';
@@ -43,6 +44,18 @@ Future<void> main() async {
             : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
       ),
     );
+    // Errors nobody caught, and failures only logged, go to the database's
+    // app_errors (M41), signed-in only; debug builds keep them on the
+    // console.
+    if (!kDebugMode) {
+      final client = sb.Supabase.instance.client;
+      installCrashHooks(CrashReporter(send: (params) async {
+        if (client.auth.currentSession == null) return;
+        await client
+            .rpc('log_app_error', params: params)
+            .timeout(const Duration(seconds: 10));
+      }));
+    }
     if (kClaimFirebase) {
       claim = LegacyClaim(
         readLegacy: _firebaseAccount,
