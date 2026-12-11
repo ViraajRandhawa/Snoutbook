@@ -199,8 +199,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
     settings = settings or get_settings()
     setup_logging(settings.env)
+    # The interactive docs and the schema are for local work: with auth on
+    # they are not served at all (Duet L35).
+    docs = not settings.auth_enabled
     app = FastAPI(
-        title="Snoutbook AI Service", version=settings.pipeline_version, lifespan=lifespan
+        title="Snoutbook AI Service",
+        version=settings.pipeline_version,
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
 
     register_error_handlers(app)

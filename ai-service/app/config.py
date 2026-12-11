@@ -38,8 +38,10 @@ class Settings(BaseSettings):
 
     # --- Auth -----------------------------------------------------------------
     # When false (local/dev) the token dependency accepts any request and reports
-    # a fixed dev uid. Cloud Run sets AUTH_ENABLED=true (Security § AI-service auth).
-    auth_enabled: bool = False
+    # a fixed dev uid. On by default (Duet L25): a deploy that forgets the
+    # variable must not answer as anyone. Local runs set AUTH_ENABLED=false
+    # (.env.example); the tests do in conftest.py. The image sets it too.
+    auth_enabled: bool = True
     dev_uid: str = "dev-local-uid"
 
     # --- Firebase server-side identity (Admin SDK; F-007 onward) --------------

@@ -50,14 +50,22 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging(env: str) -> None:
-    """Configure the ``pawid`` logger once. DEBUG in dev, INFO in prod."""
-    logger = logging.getLogger("pawid")
-    logger.setLevel(logging.DEBUG if env == "dev" else logging.INFO)
-    logger.handlers.clear()
+    """Configure the service's loggers once. DEBUG in dev, INFO in prod.
+
+    ``pawid`` is the request log; ``app`` is every module that logs under its
+    own name (``logging.getLogger(__name__)``: the Supabase store, eraser,
+    upkeep, push...). Without a handler of its own, ``app`` fell through to
+    Python's last-resort handler, which drops everything below WARNING
+    (Duet L35).
+    """
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
-    logger.addHandler(handler)
-    logger.propagate = False
+    for name in ("pawid", "app"):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.DEBUG if env == "dev" else logging.INFO)
+        logger.handlers.clear()
+        logger.addHandler(handler)
+        logger.propagate = False
 
 
 class StageTimer:

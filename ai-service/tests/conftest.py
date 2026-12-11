@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from io import BytesIO
 
 import numpy as np
@@ -9,8 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.config import Settings, get_settings
-from app.main import create_app
+# The service defaults to auth on (L25); the suite runs as local dev does,
+# and the tests that need auth turn it on themselves.
+os.environ.setdefault("AUTH_ENABLED", "false")
+
+from app.config import Settings, get_settings  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 
 def make_jpeg(width: int = 200, height: int = 160, *, noisy: bool = True) -> bytes:
