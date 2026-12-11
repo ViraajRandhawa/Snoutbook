@@ -14,7 +14,7 @@ import 'username_field.dart';
 
 const kUsernameSheetTitle = 'Pick a username';
 const kUsernameSheetNote =
-    'Your name can be the same as someone else’s. Your username is only yours, '
+    "Your name can be the same as someone else's. Your username is only yours, "
     'and shows as @name next to it.';
 
 /// Set once [UsernameGate] has asked [uid]: it asks once, not every launch.
@@ -106,7 +106,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Couldn’t save. Check your connection and try again.';
+          _error = "Couldn't save. Check your connection and try again.";
         });
       }
       return;

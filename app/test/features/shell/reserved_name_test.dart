@@ -63,6 +63,6 @@ void main() {
   });
 
   test('the message', () {
-    expect(ReservedNameException.message, 'That name can’t be used. Pick another.');
+    expect(ReservedNameException.message, "That name can't be used. Pick another.");
   });
 }

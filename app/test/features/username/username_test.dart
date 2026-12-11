@@ -91,7 +91,7 @@ void main() {
       expect(usernameShapeHint('1asha'), 'Start with a letter.');
       expect(usernameShapeHint('_asha'), 'Start with a letter.');
       expect(usernameShapeHint('as..ha'), 'No two dots in a row.');
-      expect(usernameShapeHint('asha.'), 'It can’t end with a dot.');
+      expect(usernameShapeHint('asha.'), "It can't end with a dot.");
       expect(usernameShapeHint('asha k'), 'Use only a–z, 0–9, _ and .');
       expect(usernameShapeHint('Karan'), 'Use only a–z, 0–9, _ and .');
     });
@@ -141,7 +141,7 @@ void main() {
       await tester.pumpWidget(field(repo));
       await tester.enterText(_field, 'admin');
       await _settleCheck(tester);
-      expect(find.text('That one can’t be used. Try another.'), findsOneWidget);
+      expect(find.text("That one can't be used. Try another."), findsOneWidget);
       expect(ready, isNull);
     });
 
@@ -153,7 +153,7 @@ void main() {
         ('as', 'At least 3 characters.'),
         ('9lives', 'Start with a letter.'),
         ('as..ha', 'No two dots in a row.'),
-        ('asha.', 'It can’t end with a dot.'),
+        ('asha.', "It can't end with a dot."),
       ]) {
         await tester.enterText(_field, typed);
         await _settleCheck(tester);
@@ -183,7 +183,7 @@ void main() {
       await tester.pumpWidget(field(repo));
       await tester.enterText(_field, 'asha');
       await _settleCheck(tester);
-      expect(find.text('Couldn’t check. Check your connection.'), findsOneWidget);
+      expect(find.text("Couldn't check. Check your connection."), findsOneWidget);
       expect(ready, isNull);
       // Back online: the same text is checked again on the next touch.
       repo.offline = false;
@@ -278,7 +278,7 @@ void main() {
       repo.offline = true;
       await tester.tap(save());
       await tester.pumpAndSettle();
-      expect(find.text('Couldn’t save. Check your connection and try again.'),
+      expect(find.text("Couldn't save. Check your connection and try again."),
           findsOneWidget);
       expect(find.text(kUsernameSheetTitle), findsOneWidget);
       expect(repo.claimed, isEmpty);

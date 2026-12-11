@@ -117,7 +117,7 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
     final good = s == UsernameStatus.available || s == UsernameStatus.yours;
     final String? error = shape ??
         (_offline
-            ? 'Couldn’t check. Check your connection.'
+            ? "Couldn't check. Check your connection."
             : s != null && !good
                 ? usernameStatusText(s)
                 : null);

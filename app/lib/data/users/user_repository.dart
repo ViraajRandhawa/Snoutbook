@@ -34,7 +34,7 @@ class ReservedNameException implements Exception {
   const ReservedNameException();
 
   /// What to tell them.
-  static const message = 'That name can’t be used. Pick another.';
+  static const message = "That name can't be used. Pick another.";
 }
 
 class FirestoreUserRepository implements UserRepository {

@@ -21,7 +21,7 @@ String? usernameShapeHint(String raw) {
   if (v.length < 3) return 'At least 3 characters.';
   if (v.length > kMaxUsernameLength) return 'At most $kMaxUsernameLength characters.';
   if (v.contains('..')) return 'No two dots in a row.';
-  if (v.endsWith('.')) return 'It can’t end with a dot.';
+  if (v.endsWith('.')) return "It can't end with a dot.";
   return null;
 }
 
@@ -47,13 +47,13 @@ String usernameStatusText(UsernameStatus s, {DateTime? nextChange}) => switch (s
       UsernameStatus.available => 'Free to use.',
       UsernameStatus.yours || UsernameStatus.ok => 'This one is yours.',
       UsernameStatus.taken => 'Someone already has that one.',
-      UsernameStatus.invalid => 'Use 3–20 of a–z, 0–9, _ and ., starting with a letter.',
-      UsernameStatus.reserved => 'That one can’t be used. Try another.',
+      UsernameStatus.invalid => 'Use 3 to 20 of a–z, 0–9, _ and ., starting with a letter.',
+      UsernameStatus.reserved => "That one can't be used. Try another.",
       UsernameStatus.tooSoon => nextChange == null
           ? 'You can change your username once a week.'
           : 'You can change it again on ${shortDate(nextChange)}.',
       UsernameStatus.rateLimited => 'Too many tries. Wait a minute and try again.',
-      UsernameStatus.unknown => 'Couldn’t check. Try again.',
+      UsernameStatus.unknown => "Couldn't check. Try again.",
     };
 
 String shortDate(DateTime d) {
