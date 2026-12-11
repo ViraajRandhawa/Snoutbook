@@ -21,13 +21,12 @@ const String kAppBuild = String.fromEnvironment('APP_BUILD',
 /// the next error.
 class CrashReporter {
   CrashReporter({
-    required SendReport send,
+    required this._send,
     bool Function()? canSend,
     String? platform,
     this.build = kAppBuild,
     this.perRun = 20,
-  })  : _send = send,
-        _canSend = canSend ?? (() => true),
+  })  : _canSend = canSend ?? (() => true),
         platform = platform ?? platformName(defaultTargetPlatform);
 
   final SendReport _send;

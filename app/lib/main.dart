@@ -32,7 +32,7 @@ Future<void> main() async {
     installCrashHooks(CrashReporter(
       canSend: () => sb.Supabase.instance.client.auth.currentSession != null,
       send: (params) => sb.Supabase.instance.client
-          .rpc('log_app_error', params: params)
+          .rpc<dynamic>('log_app_error', params: params)
           .timeout(const Duration(seconds: 10)),
     ));
   }
