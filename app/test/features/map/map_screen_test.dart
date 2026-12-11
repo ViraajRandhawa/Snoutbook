@@ -173,6 +173,26 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
   });
 
+  testWidgets('location denied: the map still opens, over India, no dot (M17)',
+      (tester) async {
+    final location = _FakeLocation(MapAccess.denied);
+    await open(tester, location);
+    expect(find.byKey(mapKey), findsOneWidget);
+    expect(props.showMe, isFalse);
+    expect(props.startZoom, 4);
+    final recentre = props.recentre;
+
+    // Allowed after all: the open map flies to the person.
+    location.result = MapAccess.granted;
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('map-no-location')), findsNothing);
+    expect(props.showMe, isTrue);
+    expect(props.start, (lat: 12.9716, lon: 77.5946));
+    expect(props.recentre, recentre + 1);
+  });
+
   testWidgets('denied for good: Settings is the only way', (tester) async {
     await open(tester, _FakeLocation(MapAccess.deniedForever));
     expect(find.text('Open Settings'), findsOneWidget);
