@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
@@ -147,7 +148,8 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               key: const Key('name-sheet-field'),
               controller: _field,
               autofocus: true,
-              maxLength: 40,
+              // Runes, as the database counts them (H10).
+              inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.name],
@@ -155,6 +157,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               onSubmitted: (_) => _save(),
               decoration: InputDecoration(
                 hintText: 'e.g. Priya',
+                counterText: runeCounterText(_field.text, kMaxNameLength),
                 errorText: _error ?? hint,
               ),
             ),

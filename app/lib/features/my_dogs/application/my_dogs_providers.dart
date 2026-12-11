@@ -17,19 +17,11 @@ import '../../auth/application/auth_controller.dart';
 final myDogsProvider = Provider<AsyncValue<List<Dog>>>(
     (ref) => ref.watch(_ownDogsProvider));
 
-/// Reads My Dogs and the Archive again. Their realtime channels are filtered
-/// on the owner, and Supabase sends no DELETE events to a filtered channel,
-/// so a dog deleted for good would otherwise stay listed.
-void refreshMyDogs(WidgetRef ref) {
-  ref.invalidate(_ownDogsProvider);
-  ref.invalidate(removedDogsProvider);
-}
-
-/// [refreshMyDogs] for code that runs after its widget may be gone: pass the
-/// container read before the await.
-void refreshMyDogsIn(ProviderContainer scope) {
-  scope.invalidate(_ownDogsProvider);
-  scope.invalidate(removedDogsProvider);
+/// Reads My Dogs and the Archive again, at once, after this phone deleted a
+/// dog for good (the realtime DELETE, A2, comes a moment later).
+void refreshMyDogs(ProviderContainer app) {
+  app.invalidate(_ownDogsProvider);
+  app.invalidate(removedDogsProvider);
 }
 
 final _ownDogsProvider = StreamProvider<List<Dog>>((ref) {
