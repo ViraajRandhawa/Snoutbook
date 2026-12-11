@@ -87,7 +87,7 @@ begin
     elsif not exists (select 1 from storage.objects o
                        where o.bucket_id = case c.verdict when 'held' then 'dog-photos-held' else 'dog-photos' end
                          and o.name = v_path) then
-      raise exception 'photo % is no longer stored', v_pid using errcode = '23503';
+      raise exception 'photo % was not uploaded (no longer stored)', v_pid using errcode = '23503';
     end if;
     v_held := c.verdict = 'held';
   elsif not (
@@ -95,7 +95,7 @@ begin
                 where schemaname = 'storage' and tablename = 'objects' and policyname = 'dog_photos_insert')
        and exists (select 1 from storage.objects o
                     where o.bucket_id = 'dog-photos' and o.name = v_path and o.owner_id = me::text)) then
-    raise exception 'photo % was never uploaded', v_pid using errcode = '23503';
+    raise exception 'photo % was not uploaded', v_pid using errcode = '23503';
   end if;
   if v_held and exists (select 1 from dogs where id = p_dog and primary_photo_id = v_pid) then
     raise exception 'photo % is waiting for review and cannot be the key photo', v_pid
