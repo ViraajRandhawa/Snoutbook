@@ -41,6 +41,9 @@ Future<bool> ensureDisplayNameIn(
     container.invalidate(authControllerProvider);
     return true;
   }
+  // Offline: the name can't be read, and a sheet whose Save can't reach the
+  // server would hold them (M29). The next check asks.
+  if (status == NameStatus.unknown) return true;
   if (!context.mounted) return false;
   return showNameSheet(context, uid: user.uid);
 }

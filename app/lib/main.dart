@@ -63,11 +63,21 @@ Future<void> main() async {
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,
       );
-      // Signed in: before the first screen, so nothing is read for the empty
-      // account first. Signed out: the sign-in screen doesn't wait for it
-      // (its note appears when the answer does).
+      // Signed in: a few seconds before the first screen, so a quick claim is
+      // in before anything is read. A slow one (berry down, a slow Firebase
+      // token: up to ~30 s, every launch until it lands) no longer holds the
+      // app; when it lands, the account is read again (M30). Signed out: the
+      // sign-in screen doesn't wait for it (its note appears when the answer
+      // does).
       final first = claim.run();
-      if (sb.Supabase.instance.client.auth.currentSession != null) await first;
+      if (sb.Supabase.instance.client.auth.currentSession != null) {
+        var landed = false;
+        await first.then((_) => landed = true).timeout(
+              const Duration(seconds: 4),
+              onTimeout: () => false,
+            );
+        if (!landed) _lateClaim = first;
+      }
     }
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
@@ -121,6 +131,22 @@ Future<LegacyAccount?> _firebaseAccount() async {
   );
 }
 
+/// An old account claimed after the first screen (M30): the account is read
+/// again, so its name and dogs show without a restart.
+Future<ClaimResult>? _lateClaim;
+
+final _lateClaimProvider = Provider<void>((ref) {
+  final pending = _lateClaim;
+  if (pending == null) return;
+  var gone = false;
+  ref.onDispose(() => gone = true);
+  pending.then((r) {
+    if (!gone && r.outcome == ClaimOutcome.claimed) {
+      ref.invalidate(authControllerProvider);
+    }
+  }).ignore();
+});
+
 /// Root of the Snoutbook app. Renders the `go_router` config, whose redirect is the
 /// auth gate (frontend.md). Riverpod `ProviderScope` supplies all dependencies.
 class PawIdApp extends ConsumerWidget {
@@ -128,6 +154,7 @@ class PawIdApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_lateClaimProvider);
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Snoutbook',
