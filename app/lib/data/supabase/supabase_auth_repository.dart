@@ -195,17 +195,20 @@ class SupabaseAuthRepository implements AuthRepository {
           // Apple never sends it again: a blip here must not lose it, nor
           // fail a sign-in that already worked (M26). Three tries; after
           // that the name sheet asks.
+          // Only the save is retried: afterSignIn's own refusal must reach
+          // the screen.
           for (var attempt = 0; attempt < 3; attempt++) {
             try {
               await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
-              return _signedIn(AppUser(uid: r.user!.id, displayName: name));
-            } on Object catch (e, st) {
+            } on sb.AuthException catch (e, st) {
               if (attempt == 2) {
                 reportFailure('apple name not saved', e, st);
                 break;
               }
               await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+              continue;
             }
+            return _signedIn(AppUser(uid: r.user!.id, displayName: name));
           }
         }
         return _signedIn(map(r.user)!);

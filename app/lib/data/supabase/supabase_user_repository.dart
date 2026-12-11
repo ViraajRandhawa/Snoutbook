@@ -38,14 +38,21 @@ class SupabaseUserRepository implements UserRepository {
     await _db.from('profiles').update({'display_name': displayName}).eq('id', uid);
   }
 
+  /// Null: no name, or the server refused the read (then the sheet still
+  /// asks, as before). A read that never reached the server throws, so
+  /// offline is not taken for "no name" and nobody is held in a sheet whose
+  /// Save can't get through (M29).
   @override
-  /// Null: no name. A profile that can't be read throws, so offline is not
-  /// taken for "no name" and nobody is held in the name sheet (M29).
   Future<String?> displayNameOf(String uid) async {
     await _ensured();
-    final row =
-        await _db.from('profiles').select('display_name').eq('id', uid).maybeSingle();
-    return row?['display_name'] as String?;
+    try {
+      final row =
+          await _db.from('profiles').select('display_name').eq('id', uid).maybeSingle();
+      return row?['display_name'] as String?;
+    } on sb.PostgrestException catch (e) {
+      reportFailure('profile name unread', e);
+      return null;
+    }
   }
 }
 
@@ -86,7 +93,15 @@ class SupabaseAgeConfirmationRepository implements AgeConfirmationRepository {
     unawaited(_save(uid, prefs));
   }
 
-  Future<void> _save(String uid, SharedPreferences prefs) async {
+  /// One save at a time per person, and one report per launch, however
+  /// often the gate checks.
+  final _saving = <String, Future<void>>{};
+  final _reported = <String>{};
+
+  Future<void> _save(String uid, SharedPreferences prefs) =>
+      _saving[uid] ??= _saveOnce(uid, prefs).whenComplete(() => _saving.remove(uid));
+
+  Future<void> _saveOnce(String uid, SharedPreferences prefs) async {
     try {
       await _db
           .from('consents')
@@ -94,7 +109,7 @@ class SupabaseAgeConfirmationRepository implements AgeConfirmationRepository {
           .timeout(const Duration(seconds: 15));
       await prefs.setBool(_savedKey(uid), true);
     } on Object catch (e) {
-      reportFailure('consents write failed', e);
+      if (_reported.add(uid)) reportFailure('consents write failed', e);
     }
   }
 }
