@@ -113,6 +113,29 @@ def test_a_stranger_cannot_deindex_someone_elses_dog() -> None:
     assert response.status_code == 404
 
 
+def test_an_owner_cannot_deindex_another_dogs_photo_through_their_own_dog() -> None:
+    # H15: the route checks the caller owns the dog in the path, so the photo
+    # must belong to that dog too, or anyone with a dog could drop any photo.
+    pipeline, store = build()
+    store.dog_registrant["attacker-dog"] = ATTACKER
+    client_as(OWNER, pipeline).post(
+        "/v1/dogs/victim-dog/photos/p1/index",
+        json={"storagePath": "dogs/victim-dog/photos/p1.jpg"},
+    )
+    assert pipeline._index.dog_of("p1") == "victim-dog"
+
+    response = client_as(ATTACKER, pipeline).delete("/v1/dogs/attacker-dog/photos/p1/index")
+
+    assert response.status_code == 200
+    assert response.json() == {"removed": False}
+    assert pipeline._index.dog_of("p1") == "victim-dog"
+
+    response = client_as(OWNER, pipeline).delete("/v1/dogs/victim-dog/photos/p1/index")
+
+    assert response.json() == {"removed": True}
+    assert pipeline._index.dog_of("p1") is None
+
+
 def test_the_registrant_can_index_their_own_dog() -> None:
     pipeline, store = build()
 
