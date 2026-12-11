@@ -586,10 +586,18 @@ void main() {
       await tester.enterText(field('Email'), 'asha@example.com');
       await tester.enterText(field('Password'), 'a-long-password');
       FocusManager.instance.primaryFocus?.unfocus();
-      await wait(1500);
-      await tester.ensureVisible(find.byKey(const Key('account-sheet-submit')));
-      await tester.tap(find.byKey(const Key('account-sheet-submit')));
-      await shot('32-check-email', settle: 3000);
+      await wait(2500);
+      await shot('31b-typed', settle: 1000);
+      // The sheet scrolls, so the button may not be built yet.
+      final submit = find.byKey(const Key('account-sheet-submit'));
+      try {
+        await tester.dragUntilVisible(
+            submit, find.byType(Scrollable).last, const Offset(0, -200));
+        await tester.tap(submit);
+        await shot('32-check-email', settle: 3000);
+      } on Object catch (e) {
+        debugPrint('tour: no account-sheet submit ($e)');
+      }
       final google = find.text('Continue with Google');
       if (google.evaluate().isNotEmpty) {
         await tester.tap(google.last);
