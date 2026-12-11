@@ -51,7 +51,7 @@ begin
     end if;
     execute format('grant execute on function %s to service_role', r.sig);
     execute format('revoke execute on function %s from public', r.sig);
-    raise notice 'PUBLIC execute revoked: %%%', r.sig, case when used then ' (kept for anon/authenticated: used by a policy)' else '' end;
+    raise notice 'PUBLIC execute revoked: % %', r.sig, case when used then ' (kept for anon/authenticated: used by a policy)' else '' end;
   end loop;
 end $$;
 
