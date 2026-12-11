@@ -14,6 +14,7 @@ import 'package:pawid/core/camera/camera_shot.dart'
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/image_pipeline.dart'
     show galleryPickProvider, imageCaptureProvider;
+import 'package:pawid/core/widgets/key_photo_framer.dart' show FramedPhoto;
 import 'package:pawid/data/ai_client/ai_client.dart'
     show PhotoKeptException, PhotoKeptReason;
 import 'package:pawid/core/images/key_frame.dart';
@@ -382,6 +383,29 @@ void main() {
       ));
 
       expect(find.textContaining('one to avoid'), findsOneWidget);
+    });
+
+    testWidgets('a stored photo shows as it was framed (M6)', (tester) async {
+      final repo = _FakeDogRepository([
+        _dog()
+      ], [
+        const DogPhotoDoc(
+            id: 'p1',
+            type: 'body',
+            uploadedBy: 'alice',
+            storagePath: 'dogs/d1/p1.jpg',
+            frame: KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.5)),
+      ]);
+      final asked = <String>[];
+      await pump(
+          tester,
+          _app(null, viewerUid: 'bob', repo: repo, photoBytes: (doc) async {
+            asked.add(doc.id);
+            return img.encodeJpg(img.Image(width: 80, height: 60));
+          }));
+      await tester.pumpAndSettle();
+      expect(asked, ['p1']);
+      expect(find.byType(FramedPhoto), findsWidgets);
     });
 
     testWidgets('the registrant makes another photo the key photo',
