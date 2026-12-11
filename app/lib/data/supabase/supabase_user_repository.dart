@@ -26,13 +26,13 @@ class SupabaseUserRepository implements UserRepository {
   Future<void> _ensure(AppUser user) async {
     final row = await _db.from('profiles').select('id').eq('id', user.uid).maybeSingle();
     if (row != null) return;
-    // The row goes in even without a usable name (H10): the database takes
-    // 1-40 code points, and a person with no profile row can't set an avatar
-    // or be named. "Someone" is a stand-in the app never shows as a name, so
-    // they are still asked for one ([realName]).
+    // The row goes in even without a usable name (H10): a person with no
+    // profile row can't set an avatar or be named. No name is null, "not
+    // chosen yet" (20261211100200_profile_name.sql), and the database takes
+    // at most 40 code points.
     final name = clampRunes(user.displayName.trim(), kMaxNameLength);
     await _db.from('profiles').upsert(
-      {'id': user.uid, 'display_name': name.isEmpty ? 'Someone' : name},
+      {'id': user.uid, 'display_name': name.isEmpty ? null : name},
       onConflict: 'id',
       ignoreDuplicates: true,
     );

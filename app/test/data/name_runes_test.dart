@@ -76,6 +76,5 @@ void main() {
         DisplayNames(auth: auth, users: _Users(), refreshBoard: () async {});
     await names.save('u1', '  Priya   Nair ');
     expect(auth.names.single, 'Priya Nair');
-    expect(realName('Someone'), isNull, reason: 'the profile stand-in');
   });
 }
