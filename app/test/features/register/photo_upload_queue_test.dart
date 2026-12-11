@@ -449,6 +449,24 @@ void main() {
     expect(store.deleted, isEmpty);
   });
 
+  test('left while Register runs, and Register timed out: nothing is deleted',
+      () async {
+    final a = _photo(1);
+    queue.start('dog', a, uploadedBy: 'me');
+    await _settle();
+    final ids = queue.settle('dog', [a]);
+    await queue.discardDraft('dog');
+    store.ok();
+    expect(await ids, ['p1']);
+    // register_dog may still commit on the server: the upkeep decides.
+    queue.registerEnded('dog', outcomeUnknown: true);
+    await _settle();
+    expect(store.deleted, isEmpty);
+    await queue.discardDraft('dog');
+    await _settle();
+    expect(store.deleted, isEmpty);
+  });
+
   test('a registered dog\'s photos are forgotten, never deleted', () async {
     final a = _photo(1);
     queue.start('dog', a, uploadedBy: 'me');

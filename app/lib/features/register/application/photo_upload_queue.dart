@@ -336,12 +336,19 @@ class PhotoUploadQueue {
     return [...?_sent[dogId]?.where((id) => !keep.contains(id))]..sort();
   }
 
-  /// The Register for [dogId] has ended, saved or not.
-  void registerEnded(String dogId) {
+  /// The Register for [dogId] has ended, saved or not. [outcomeUnknown]: the
+  /// app stopped waiting for register_dog, which may still commit on the
+  /// server, so a draft left meanwhile is forgotten, never deleted (its
+  /// photos may be the dog's); the upkeep job sweeps them if not.
+  void registerEnded(String dogId, {bool outcomeUnknown = false}) {
     _registering.remove(dogId);
     // A saved dog's draft is gone already ([registered]).
     if (_leftWhileRegistering.remove(dogId) && _drafts.containsKey(dogId)) {
-      unawaited(discardDraft(dogId));
+      if (outcomeUnknown) {
+        registered(dogId);
+      } else {
+        unawaited(discardDraft(dogId));
+      }
     }
   }
 
