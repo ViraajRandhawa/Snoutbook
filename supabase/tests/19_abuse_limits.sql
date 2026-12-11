@@ -26,14 +26,14 @@ set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c7","r
 insert into reports (id, target_type, dog_id, photo_id, body_snapshot, reason) values ('x2', 'photo', 'dA', 'pA', 'x', 'sexual');
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000d7","role":"authenticated"}';
 insert into reports (id, target_type, dog_id, photo_id, body_snapshot, reason) values ('x3', 'photo', 'dA', 'pA', 'x', 'sexual');
-select is((select count(*)::int from photo_holds where photo_id = 'pA'), 0,
-  'three brand-new accounts don''t hide a photo (M33)');
 select throws_ok($$insert into scans (id, outcome) values ('s1', 'no_match')$$, '42501', null,
   'clients don''t write scans (M38)');
 select throws_ok($$insert into blocks (blocked_id) values ('00000000-0000-0000-0000-0000000000d7')$$, '23514', null,
   'nobody blocks themselves');
 
 reset role; set local request.jwt.claims = '';
+select is((select count(*)::int from photo_holds where photo_id = 'pA'), 0,
+  'three brand-new accounts don''t hide a photo (M33)');
 select results_eq($$select author_id::text || '|' || body_snapshot from reports where id = 'x9'$$,
   $$values ('00000000-0000-0000-0000-0000000000a7|she is lovely')$$, 'the comment''s real author and text (M34)');
 select is((select body_snapshot from reports where id = 'x1'), e'Moti\nby the tea stall', 'the dog''s own text');
