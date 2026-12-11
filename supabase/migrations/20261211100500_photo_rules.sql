@@ -117,6 +117,10 @@ begin
   if me is null or not exists (select 1 from dogs where id = p_dog and registered_by = me and status <> 'deleted') then
     raise exception 'not your dog' using errcode = '42501';
   end if;
+  -- The wrong kind of photo is refused as such, before any count.
+  if coalesce(p_photo->>'type', 'body') not in ('body', 'face') then
+    raise exception 'only body and face photos are kept' using errcode = '23514';
+  end if;
   -- Locks the dog, so two adds at once can't pass the cap together.
   perform 1 from dogs where id = p_dog for update;
   if (select count(*) from dog_photos p where p.dog_id = p_dog and p.type in ('body', 'face')
