@@ -78,9 +78,7 @@ class FirestoreBoard:
     def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
         return area_picked(self._db, uid, dog_id, scan_id)
 
-    def record_dog_scan(
-        self, uid: str, dog_id: str, scan_id: str | None = None
-    ) -> DogScan | None:
+    def record_dog_scan(self, uid: str, dog_id: str, scan_id: str | None = None) -> DogScan | None:
         return record_dog_scan(self._db, uid, dog_id, scan_id=scan_id)
 
     def undo_pick(self, uid: str, scan_id: str) -> Undo | None:
@@ -150,9 +148,7 @@ class RecordingBoard:
     def area_picked(self, uid: str, dog_id: str, scan_id: str) -> bool:
         return self.area_picks.get(scan_id) == (uid, dog_id)
 
-    def record_dog_scan(
-        self, uid: str, dog_id: str, scan_id: str | None = None
-    ) -> DogScan | None:
+    def record_dog_scan(self, uid: str, dog_id: str, scan_id: str | None = None) -> DogScan | None:
         """Once per person per dog (the tests' "day" never ends)."""
         if self.dog_owners.get(dog_id) == uid or (uid, dog_id) in self.dog_scans:
             return None

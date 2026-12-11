@@ -83,6 +83,9 @@ class SupabaseAuthRepository implements AuthRepository {
     if (forceRefresh || _auth.currentSession!.isExpired) {
       try {
         await _auth.refreshSession();
+      } on sb.AuthRetryableFetchException {
+        // No network: still signed in, just offline (H9).
+        throw const AuthFailure(AuthFailureKind.network);
       } on sb.AuthException {
         return null;
       }

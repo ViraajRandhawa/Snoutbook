@@ -104,6 +104,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
   /// The dog as stored now, so a new key photo shows without reopening.
   late Dog _dog = widget.dog;
 
+  /// For [_reload], which may run after the sheet has closed.
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
+
   String? _notice;
 
   /// Photos being added, in the order picked (sb31).
@@ -141,9 +150,11 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     _say(text);
   }
 
+  /// Through the container, not [ref]: an upload carries on after the sheet
+  /// closes, and the dog's page must still hear of it.
   void _reload() {
-    ref.invalidate(dogByIdProvider(_dog.id));
-    ref.invalidate(dogPhotosProvider(_dog.id));
+    _container.invalidate(dogByIdProvider(_dog.id));
+    _container.invalidate(dogPhotosProvider(_dog.id));
   }
 
   /// Camera or library, up to [kMaxDogPhotos] in all, with the wizard's check
@@ -415,7 +426,8 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
   /// Runs a key-photo or framing write, saying so if it fails.
   Future<void> _write(Future<void> Function() write) async {
     try {
-      await whileBusy(context, write);
+      // Sends a photo: a slow uplink gets longer than the usual limit.
+      await whileBusy(context, write, limit: const Duration(minutes: 2));
       if (mounted) _reload();
     } on PhotoNotAllowedException catch (e) {
       _warn(e.message);

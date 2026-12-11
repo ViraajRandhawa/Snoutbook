@@ -68,6 +68,14 @@ class Settings(BaseSettings):
     apns_team_id: str = ""
     apns_topic: str = "com.snoutbook.app"  # the iOS bundle id
     apns_sandbox: bool = False
+    # Sign in with Apple token revoke on account deletion (H11, App Store
+    # guideline 5.1.1(v)): a .p8 key with "Sign in with Apple" enabled for the
+    # app id. Empty key file = revoke answers "not configured" and deletion
+    # goes ahead (POST /v1/account/apple-revoke).
+    apple_signin_key_file: str = ""
+    apple_signin_key_id: str = ""
+    apple_signin_team_id: str = ""
+    apple_client_id: str = "com.snoutbook.app"  # the iOS bundle id: aud of its ID tokens
 
     # Upkeep emails on berry (report and signup alerts) through Resend, the
     # sender the privacy policy names. Key from a file; addresses are config.
@@ -146,6 +154,9 @@ class Settings(BaseSettings):
     # own cap (WizardState.maxBodyPhotos) — the endpoint exists to serve it, and
     # each extra photo is another full classifier pass on CPU.
     breed_max_photos: int = 5
+    # Seconds a request body may take to arrive (app/body_limit.py, security
+    # review C1). A 700 KB photo at 2G's ~30 KB/s takes about 25 s.
+    body_deadline_seconds: float = 60.0
 
     # --- Search + matching (F-010) --------------------------------------------
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation

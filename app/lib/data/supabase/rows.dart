@@ -21,6 +21,14 @@ DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : nul
 /// A stream that re-reads [read] on start and whenever Realtime reports a
 /// change to [table] matching [filter]. Realtime only says "something
 /// changed"; the re-read goes through RLS like any other select.
+///
+/// It also re-reads each time the channel joins: on the first join, for
+/// changes made between the first read and the join; after a drop (the app
+/// was in the background, the network changed), for changes made meanwhile,
+/// which were never sent (M21). The first read doesn't wait for the join, so
+/// a page shows at once even when Realtime can't connect. Realtime
+/// sends no DELETE through a filtered channel, so a screen that deletes
+/// re-reads itself.
 Stream<T> watchRead<T>(
   sb.SupabaseClient db,
   String table,
@@ -31,12 +39,16 @@ Stream<T> watchRead<T>(
   final name = 'w:$table:${filter?.column ?? ''}:${filter?.value ?? ''}:${DateTime.now().microsecondsSinceEpoch}';
   return Stream<T>.multi((out) {
     var closed = false;
+    // Reads can overlap (a join and a change event at once) and answer out
+    // of order: only the newest one started may land.
+    var started = 0;
     Future<void> emit() async {
+      final mine = ++started;
       try {
         final v = await read();
-        if (!closed) out.add(v);
+        if (!closed && mine == started) out.add(v);
       } catch (e, s) {
-        if (!closed) out.addError(e, s);
+        if (!closed && mine == started) out.addError(e, s);
       }
     }
 
@@ -49,7 +61,9 @@ Stream<T> watchRead<T>(
           filter: filter,
           callback: (_) => emit(),
         )
-        .subscribe();
+        .subscribe((status, _) {
+      if (status == sb.RealtimeSubscribeStatus.subscribed) unawaited(emit());
+    });
     unawaited(emit());
     out.onCancel = () async {
       closed = true;

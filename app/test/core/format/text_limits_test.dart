@@ -31,6 +31,18 @@ void main() {
     expect(runeLength(type('', hindi).text), 4);
   });
 
+  test('typing in the middle of a full field changes nothing', () {
+    const f = RuneLimitFormatter(4);
+    const full = TextEditingValue(
+        text: 'abcd', selection: TextSelection.collapsed(offset: 2));
+    final out = f.formatEditUpdate(
+        full,
+        const TextEditingValue(
+            text: 'abXcd', selection: TextSelection.collapsed(offset: 3)));
+    expect(out.text, 'abcd');
+    expect(out.selection.baseOffset, 2);
+  });
+
   test('the formatter leaves a word being composed alone', () {
     const f = RuneLimitFormatter(2);
     const composing = TextEditingValue(
