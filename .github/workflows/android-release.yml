@@ -49,6 +49,9 @@ concurrency:
 jobs:
   build:
     name: build + Play checks
+    # Signing keys live in the protected "release" Environment (H10). Pull requests and
+    # pushes build unsigned and need no approval, so only a dispatched run enters it.
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'release' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -214,7 +217,8 @@ jobs:
           path: |
             app/build/app/outputs/bundle/release/app-release.aab
             app/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+          # Signed builds: a day to fetch one, not two weeks for anyone with repo read (L1).
+          retention-days: 1
 
       # Firebase App Distribution on dev2 (free): the testers get the APK by
       # email / the invite link and install it with the App Tester app. Only

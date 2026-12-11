@@ -50,6 +50,8 @@ permissions:
 jobs:
   deploy:
     name: check guard, deploy
+    # The Modal token lives in the protected "release" Environment (H10).
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

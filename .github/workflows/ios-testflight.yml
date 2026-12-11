@@ -84,6 +84,8 @@ jobs:
     name: build, sign, upload
     if: github.event_name == 'workflow_dispatch'
     needs: checks
+    # Signing certs and App Store Connect keys live in the protected "release" Environment (H10).
+    environment: release
     runs-on: macos-26
     timeout-minutes: 60
     defaults:
@@ -252,7 +254,8 @@ jobs:
         with:
           name: snoutbook-ios-${{ inputs.env }}-${{ env.BUILD_NUMBER }}
           path: app/build/ios/ipa/*.ipa
-          retention-days: 14
+          # A signed build: a day to fetch it, not two weeks (L1). TestFlight keeps the real copy.
+          retention-days: 1
 
       - name: Upload to App Store Connect (TestFlight)
         if: inputs.upload
