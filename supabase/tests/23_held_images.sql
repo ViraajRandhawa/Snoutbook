@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(6);
+select plan(7);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000aa');
 insert into dogs (id, name, sex, age_band, ear_notch, kind, registered_by, photo_base64) values
@@ -27,7 +27,7 @@ select ok(release_photo('h1'), 'released');
 select is((select count(*)::int from refused_images where photo_id = 'h1'), 0, 'a released hero is allowed again');
 
 update dogs set primary_photo_id = 'h2', photo_base64 = 'SEVSTw==' where id = 'dH';
-select hold_photo('h2', 'admin');
+select ok(hold_photo('h2', 'admin'), 'the new key photo is held');
 delete from held_heroes where photo_id = 'h2';
 delete from dog_photos where id = 'h2';
 select is((select count(*)::int from refused_images where photo_id = 'h2'), 1, 'a rejected hero stays refused');
