@@ -176,7 +176,7 @@ Supabase backend only, during the move off Firebase ([ADR-0049](decisions/ADR-00
 
 ## GET /v1/healthz
 
-No auth. `{ "status": "ok", "indexSize": 1234, "pipelineVersion": "2026-07-a", "modelIds": { "detector": "...", "embedder": "...", "breed": "..." } }` — used by Cloud Run health checks and the deploy checklist ([Deployment](../06-operations/deployment.md)).
+No auth. Without the key below the body is only `{ "status": "ok" }`, or the `SERVER_BUSY` / `DRAINING` 503 the app's failover reads (security review M10, 2026-12-11). The details come with auth off (local/dev) or with header `X-Health-Key` equal to the `HEALTH_DETAIL_KEY` secret (a secret in berry's `.env`; empty means nobody gets them): `{ "status": "ok", "indexSize": 1234, "pipelineVersion": "2026-07-a", "modelIds": { "detector": "...", "embedder": "...", "breed": "..." } }` — used by Cloud Run health checks and the deploy checklist ([Deployment](../06-operations/deployment.md)).
 
 Optional fields ([ADR-0032](decisions/ADR-0032-ai-service-on-berry.md)), absent when they don't apply: `indexMode` (`"listen"` while Firestore listeners keep the gallery copy fresh, `"ttl"` when the timed rebuild does), `indexSyncedAt` (ISO time the copy last took Firestore's state), `reads` (`listenStarts`, `fullReads`, `docsRead`, `changesApplied`, `since`: Firestore reads this process has spent since it started, approximate), `load` (`inflight`, `queued`, `shed`: counts of `SERVER_BUSY` by reason).
 
