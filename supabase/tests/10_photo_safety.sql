@@ -35,13 +35,13 @@ select throws_ok($$select register_dog('{"id":"d1","name":"Moti","sex":"female",
   "kind":"street","photo_base64":"HERO"}', '[{"id":"h1"},{"id":"k1"}]')$$,
   'P0451', null, 'a held photo can''t be the key photo');
 select throws_ok($$select register_dog('{"id":"d1","name":"Moti","sex":"female","age_band":"adult","ear_notch":"yes",
-  "kind":"street","photo_base64":"HERO"}', '[{"id":"x1"}]')$$,
-  '23503', null, 'a refused photo was never stored');
+  "kind":"street","photo_base64":"HERO"}', '[{"id":"k1"},{"id":"x1"}]')$$,
+  'P0452', null, 'a refused photo is refused as such');
 select throws_ok($$select register_dog('{"id":"d1","name":"Moti","sex":"female","age_band":"adult","ear_notch":"yes",
-  "kind":"street","photo_base64":"UNCHECKED"}', '[{"id":"k1"}]')$$,
+  "kind":"street","photo_base64":"UNCHECKED"}', '[{"id":"k1"},{"id":"k2"}]')$$,
   'P0452', null, 'a hero the filter never saw is refused');
 select throws_ok($$select register_dog('{"id":"d1","name":"Moti","sex":"female","age_band":"adult","ear_notch":"yes",
-  "kind":"street","photo_base64":"HERO"}', '[{"id":"k1"}]', '{"cell":"tdr1v9xy","thumb":"UNCHECKED"}')$$,
+  "kind":"street","photo_base64":"HERO"}', '[{"id":"k1"},{"id":"k2"}]', '{"cell":"tdr1v9xy","thumb":"UNCHECKED"}')$$,
   'P0452', null, 'so is a map thumbnail');
 select is(register_dog('{"id":"d1","name":"Moti","sex":"female","age_band":"adult","ear_notch":"yes",
   "kind":"street","photo_base64":"HERO"}', '[{"id":"k1"},{"id":"h1"}]', '{"cell":"tdr1v9xy","thumb":"THUMB"}'),
