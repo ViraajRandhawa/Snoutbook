@@ -1,0 +1,103 @@
+# Deploy the AI service (snoutbook-ai) to Modal. Started by hand only:
+# Actions → "Modal deploy" → Run workflow, on the branch to deploy.
+#
+# It needs two repository secrets, a Modal token of the owner's account
+# (workspace viraajrandhawa), made with `modal token new`:
+#   MODAL_TOKEN_ID      ak-...
+#   MODAL_TOKEN_SECRET  as-...
+# Settings → Secrets and variables → Actions → New repository secret.
+#
+# Order, and why:
+# 1. The Modal job tests (the same ones modal-jobs.yml runs on a PR).
+# 2. The ADR-0040 cutoff is set (deploy/modal/check_cutoff.py), then the guard token check (deploy/modal/guard_check.py): a small container with
+#    the real snoutbook-guard secret reads this month's billing the way
+#    spend_guard does. If it can't, or the month is already over the stop line,
+#    nothing is deployed: the guard would stop the app within the hour anyway,
+#    and the owner's rule is that the card is never charged (ADR-0024, BUG-043).
+# 3. `modal deploy` of snoutbook_ai.py, then snoutbook_upkeep.py (the jobs that
+#    outlive a stop by the guard). This order because the free-tier workspace allows
+#    5 scheduled functions in all: snoutbook-ai must drop jobs it no longer has
+#    before upkeep adds them (DEPLOY.md). A new cron must fit under 5 workspace-wide.
+# 4. A health check of the live URL (a cold start loads the models first).
+#
+# Cost: the check runs on an eighth of a core for a few seconds, and the health
+# check wakes the service for a couple of minutes, cents at most. An image
+# rebuild happens only when ai-service/ changes.
+
+name: Modal deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      breed_gate:
+        description: "Breed gate (ADR-0035)"
+        type: choice
+        options: ["on", "off"]
+        default: "on"
+      learn_confirmations:
+        description: "Learn from approved confirmations (ADR-0036)"
+        type: choice
+        options: ["on", "off"]
+        default: "on"
+
+concurrency:
+  group: modal-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: check guard, deploy
+    # The Modal token lives in the protected "release" Environment (H10).
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: pip install modal==1.6.4 pytest==9.1.1
+
+      - name: Modal token is set
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add the MODAL_TOKEN_ID and MODAL_TOKEN_SECRET repository secrets (see this file's header)."
+            exit 1
+          fi
+
+      - name: Modal job tests
+        working-directory: deploy/modal
+        run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_dog_board.py test_push.py test_report_alerts.py test_signup_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py test_draft_photos.py
+
+      - name: The ADR-0040 cutoff is set
+        run: python deploy/modal/check_cutoff.py
+
+      - name: Guard token can read billing
+        run: modal run deploy/modal/guard_check.py
+
+      - name: Deploy snoutbook-ai
+        env:
+          BREED_GATE: ${{ inputs.breed_gate }}
+          LEARN_CONFIRMATIONS: ${{ inputs.learn_confirmations }}
+        run: modal deploy deploy/modal/snoutbook_ai.py
+
+      - name: Deploy snoutbook-upkeep
+        run: modal deploy deploy/modal/snoutbook_upkeep.py
+
+      - name: Health check
+        run: |
+          url=https://viraajrandhawa--snoutbook-ai.us-east.modal.run/v1/healthz
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 90 "$url"; then echo; exit 0; fi
+            echo "attempt $attempt failed; retrying in 20 s"
+            sleep 20
+          done
+          echo "::error::$url did not answer after a deploy. Check: modal app logs snoutbook-ai"
+          exit 1
