@@ -225,6 +225,12 @@ def test_board_meet_and_add(db: Db, ids: dict[str, str]) -> None:
     board.offer(ids["other"], [ids["dog"]], "scan-z")
     offer = board.find_offer(ids["other"], ids["dog"])
     assert offer is not None and offer.scan_id == "scan-z"
+    board.offer(ids["other"], [], "scan-w")  # a second scan keeps the first one's offer (M12)
+    assert board.find_offer(ids["other"], ids["dog"], "scan-z") == offer
+    board.close_offer(ids["other"], "scan-z")
+    assert board.find_offer(ids["other"], ids["dog"], "scan-z") is None
+    found = board.find_offer(ids["other"], ids["dog"], "scan-w")
+    assert found is not None and found.scan_id == "scan-w"
     board.close_offer(ids["other"])
     assert board.find_offer(ids["other"], ids["dog"]) is None
     board.refresh_name(ids["owner"])
