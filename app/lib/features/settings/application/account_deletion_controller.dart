@@ -48,6 +48,17 @@ class AccountDeletionController extends Notifier<DeletionState> {
   /// Runs the sequence. Call again after [DeletionNeedsReauth] is cleared by
   /// [reauthenticate]; the completed steps repeat harmlessly.
   Future<void> deleteAccount() async {
+    // The state lives while a deletion runs, even off the screen; after that
+    // it goes with the screen, so the next visit starts fresh (M28).
+    final alive = ref.keepAlive();
+    try {
+      await _delete();
+    } finally {
+      alive.close();
+    }
+  }
+
+  Future<void> _delete() async {
     final user = ref.read(authControllerProvider).value;
     if (user == null) {
       state = const DeletionFailed('You’re not signed in.');
@@ -97,6 +108,15 @@ class AccountDeletionController extends Notifier<DeletionState> {
   /// Proves identity, then resumes. [password] is needed only for accounts that
   /// sign in with one; Google re-prompts natively.
   Future<void> reauthenticate({String? password}) async {
+    final alive = ref.keepAlive();
+    try {
+      await _reauthenticate(password);
+    } finally {
+      alive.close();
+    }
+  }
+
+  Future<void> _reauthenticate(String? password) async {
     try {
       await ref.read(authRepositoryProvider).reauthenticate(password: password);
     } on AuthFailure {
@@ -105,13 +125,13 @@ class AccountDeletionController extends Notifier<DeletionState> {
       );
       return;
     }
-    await deleteAccount();
+    await _delete();
   }
 
   void reset() => state = const DeletionIdle();
 }
 
 final accountDeletionControllerProvider =
-    NotifierProvider<AccountDeletionController, DeletionState>(
+    NotifierProvider.autoDispose<AccountDeletionController, DeletionState>(
   AccountDeletionController.new,
 );

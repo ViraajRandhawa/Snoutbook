@@ -22,6 +22,7 @@ from app.admin.dog_eraser import RecordingDogEraser
 from app.admin.notifier import RecordingNotifier
 from app.admin.photo_eraser import InMemoryPhotoEraser
 from app.admin.photo_store import InMemoryPhotoStore
+from app.api.account import router as account_router
 from app.api.analyze import MAX_SCAN_IMAGE_BYTES
 from app.api.analyze import router as analyze_router
 from app.api.breed import router as breed_router
@@ -141,7 +142,8 @@ def _install_request_id(app: FastAPI) -> None:
     async def request_id(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request.state.request_id = uuid.uuid4().hex
+        # BodyLimit (outermost) already chose one; keep it.
+        request.state.request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
         response = await call_next(request)
         response.headers["X-Request-Id"] = request.state.request_id
         return response
@@ -199,8 +201,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI app."""
     settings = settings or get_settings()
     setup_logging(settings.env)
+    # The interactive docs and the schema are for local work: with auth on
+    # they are not served at all (Duet L35).
+    docs = not settings.auth_enabled
     app = FastAPI(
-        title="Snoutbook AI Service", version=settings.pipeline_version, lifespan=lifespan
+        title="Snoutbook AI Service",
+        version=settings.pipeline_version,
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
 
     register_error_handlers(app)
@@ -230,6 +240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meets_router, prefix="/v1")
     app.include_router(migrate_router, prefix="/v1")
     app.include_router(photos_router, prefix="/v1")
+    app.include_router(account_router, prefix="/v1")
 
     # Stub pipeline is cheap and torch-free: build it now so TestClient (which may
     # skip the lifespan) still has a pipeline. Real mode waits for lifespan.

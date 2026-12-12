@@ -18,6 +18,7 @@ import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/location/location_service.dart';
@@ -176,6 +177,9 @@ class _NoLocation implements LocationService {
 class _FakeDogRepository implements DogRepository {
   /// The first Register fails as if offline (AC6).
   bool failFirstRegister = false;
+
+  /// What the next registerDog throws, once (a refusal from the server).
+  Object? registerFailsWith;
   final List<DogDraft> registered = [];
 
   /// Photos after this many are "lost" (a later write failed).
@@ -196,6 +200,11 @@ class _FakeDogRepository implements DogRepository {
     required String registeredBy,
     PhotoSaved? onPhotoSaved,
   }) async {
+    final failWith = registerFailsWith;
+    if (failWith != null) {
+      registerFailsWith = null;
+      throw failWith;
+    }
     final total = draft.bodyPhotos.length;
     for (var i = 1; i <= total; i++) {
       // A test can hold each photo's "server confirmation" open.
@@ -246,7 +255,7 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async => 0;
+      {required String uploadedBy, List<String>? photoIds}) async => 0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}
 
@@ -1212,6 +1221,45 @@ void main() {
       expect(find.byKey(const Key('celebration-title')), findsOneWidget);
     });
 
+    testWidgets('a refused Add says why, not "check your connection" (H3)',
+        (tester) async {
+      repo.registerFailsWith = const PostgrestException(
+          message: 'daily limit reached for dogs', code: 'P0429');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('as many dogs as you can today'),
+          findsOneWidget);
+      expect(find.textContaining('Check your connection'), findsNothing);
+      expect(wizard().name, 'Laddu');
+    });
+
+    testWidgets('a key photo held for review is marked IN REVIEW (H3)',
+        (tester) async {
+      repo.registerFailsWith = const KeyPhotoInReviewException();
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('key photo is waiting for a quick review'),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('strip-photo-0')),
+              matching: find.text('IN REVIEW')),
+          findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+
     testWidgets('a pet goes on the map only after the warning',
         (tester) async {
       await pump(tester);
@@ -1226,6 +1274,44 @@ void main() {
       expect(find.text('Put your pet on the map?'), findsOneWidget);
       await tap(tester, find.text('Show the area'));
       expect(wizard().onMap, isTrue);
+    });
+
+    testWidgets('Cancel after coming back from Details asks first (M1)',
+        (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      expect(find.text('Discard this dog?'), findsOneWidget);
+      await tap(tester, find.text('Keep adding'));
+      expect(wizard().name, 'Laddu');
+      expect(find.byKey(const Key('fake-cancel')), findsOneWidget);
+
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      await tap(tester, find.text('Discard'));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+
+    testWidgets('a double tap on Next opens Details once (L2)', (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      final next = find.byKey(const Key('fake-next'));
+      await tester.tap(next);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fake-next')), findsOneWidget,
+          reason: 'one back is the camera again, not a second Details');
     });
 
     testWidgets('ear notch (i) explains it; Cancel on the camera closes',

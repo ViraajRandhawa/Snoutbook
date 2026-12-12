@@ -26,7 +26,7 @@ _WORDS = (
     "fcking", "fking",
     "gandu", "gaandu", "randi", "randwa", "lund", "lauda", "lavda", "loda",
     "lodu", "harami", "haramzada", "haramzade", "haramkhor", "chamar",
-    "bhangi", "katua", "katwa", "chinki", "bsdk",
+    "bhangi", "katua", "chinki", "bsdk",
     "गांडू", "गान्डू", "रंडी", "लंड", "लौड़ा", "लोडू", "हरामी", "हरामज़ादा",
     "हरामखोर", "चमार", "भंगी", "कटुआ",
 )

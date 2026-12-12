@@ -61,19 +61,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       );
       return;
     }
+    Object? failed;
     try {
       await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
-    } catch (_) {
-      // Deliberately the same message either way: reset must not reveal which
-      // addresses have accounts (security.md — no enumeration).
+    } catch (e) {
+      // The same message whether or not the address has an account: reset
+      // must not reveal which do (security.md, no enumeration).
+      failed = e;
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'If that address has an account, a reset email is on its way.',
-        ),
-      ),
+      SnackBar(content: Text(resetAnswer(failed))),
     );
   }
 
@@ -502,3 +500,12 @@ class _EarlierSignInNote extends StatelessWidget {
     );
   }
 }
+
+/// What "Forgot password?" says. Whether the address has an account is never
+/// told; a request that never reached the server is, since then no email is
+/// coming whoever asked (L16).
+String resetAnswer(Object? error) =>
+    error is AuthFailure && error.kind == AuthFailureKind.network
+        ? 'We couldn’t connect, so no email was sent. Check your connection '
+            'and try again.'
+        : 'If that address has an account, a reset email is on its way.';

@@ -18,7 +18,7 @@ from app.admin.supa.claim import Claimer
 from app.admin.supa.db import Db
 from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
 from app.admin.supa.push import SupabaseNotifier
-from app.admin.supa.storage import BUCKET, HELD_BUCKET
+from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET
 from app.admin.supa.store import SupabaseAdminStore
 from app.api.schemas import Quality
 from app.errors import Conflict, NotFound
@@ -34,11 +34,13 @@ class FakeStorage:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.held: dict[str, bytes] = {}
+        self.avatars: dict[str, bytes] = {}
         self.removed: list[str] = []
         self.removed_held: list[str] = []
+        self.removed_avatars: list[str] = []
 
     def _b(self, bucket: str) -> dict[str, bytes]:
-        return self.objects if bucket == BUCKET else self.held
+        return {BUCKET: self.objects, AVATAR_BUCKET: self.avatars}.get(bucket, self.held)
 
     def download(self, name: str, *, bucket: str = BUCKET) -> bytes:
         if name not in self._b(bucket):
@@ -52,7 +54,9 @@ class FakeStorage:
         return [n for n in self._b(bucket) if n.startswith(prefix + "/")]
 
     def remove(self, names: list[str], *, bucket: str = BUCKET) -> None:
-        (self.removed if bucket == BUCKET else self.removed_held).extend(names)
+        {BUCKET: self.removed, AVATAR_BUCKET: self.removed_avatars}.get(
+            bucket, self.removed_held
+        ).extend(names)
         for n in names:
             self._b(bucket).pop(n, None)
 
@@ -365,6 +369,53 @@ def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:
     drafts(db, storage, live=True)
     assert f"{dog}/old.jpg" in storage.removed and f"{dog}/new.jpg" not in storage.removed
     assert f"{dog}/oldheld.jpg" in storage.removed_held
+
+
+def test_hidden_bytes_leave_the_public_buckets(db: Db, ids: dict[str, str]) -> None:
+    """Security review 12-11: a deleted dog's photos and a reported-away avatar stop being
+    public at once (holds job, always on); unused avatars go with the drafts (M40)."""
+    from app.admin.supa.photo_review import sweep_gone
+    from app.admin.supa.upkeep import avatars
+
+    dog, photo, owner, other = ids["dog"], ids["photo"], ids["owner"], ids["other"]
+    # profiles.avatar_path must look like <uid>/<32 hex>.jpg
+    shown, held, stale = (
+        f"{owner}/{'a' * 32}.jpg",
+        f"{owner}/{'b' * 32}.jpg",
+        f"{other}/{'c' * 32}.jpg",
+    )
+    db.one("update dogs set status = 'deleted', deleted_at = now() where id = %s", (dog,))
+    db.one(
+        "insert into storage.objects (bucket_id, name, created_at) values"
+        " ('dog-photos', %s, now()), ('avatars', %s, now() - interval '2 days'),"
+        " ('avatars', %s, now() - interval '2 days'), ('avatars', %s, now() - interval '2 days')",
+        (f"{dog}/{photo}.jpg", shown, held, stale),
+    )
+    db.one("update profiles set avatar_path = %s where id = %s", (shown, owner))
+    db.one(
+        "insert into reports (id, target_type, dog_id, author_id, body_snapshot, reason)"
+        " values (%s, 'avatar', %s, %s, %s, 'other')",
+        (f"a{dog}", dog, owner, held),
+    )
+    storage = FakeStorage()
+    storage.objects[f"{dog}/{photo}.jpg"] = b"x"
+    storage.avatars.update({shown: b"s", held: b"h", stale: b"t"})
+
+    sweep_gone(db, storage)
+    assert f"{dog}/{photo}.jpg" in storage.held and f"{dog}/{photo}.jpg" not in storage.objects
+    assert storage.held.get(f"avatars/{held}") == b"h" and held not in storage.avatars
+    assert shown in storage.avatars and stale in storage.avatars
+
+    db.one(
+        "insert into storage.objects (bucket_id, name) values ('dog-photos-held', %s)",
+        (f"avatars/{held}",),
+    )
+    avatars(db, storage, live=True)
+    assert stale in storage.removed_avatars and shown not in storage.removed_avatars
+    assert f"avatars/{held}" not in storage.removed_held  # its report is open
+    db.one("update reports set handled_at = now() where id = %s", (f"a{dog}",))
+    avatars(db, storage, live=True)
+    assert f"avatars/{held}" in storage.removed_held
 
 
 def test_claim_moves_a_guest_and_refuses_a_signed_in_account(db: Db, ids: dict[str, str]) -> None:

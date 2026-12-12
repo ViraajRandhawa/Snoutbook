@@ -18,6 +18,7 @@ import '../../../data/map/map_pin.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../map/data/place_namer.dart';
 import 'photo_upload_queue.dart';
+import '../../../core/format/text_limits.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
 /// the real `/v1/analyze` call behind it.
@@ -193,10 +194,10 @@ class WizardState {
 
   bool get nameValid {
     final trimmed = name.trim();
-    return trimmed.isNotEmpty && trimmed.length <= 40;
+    return trimmed.isNotEmpty && runeLength(trimmed) <= kMaxNameLength;
   }
 
-  bool get notesValid => notes.trim().length <= 280;
+  bool get notesValid => runeLength(notes.trim()) <= kMaxNotesLength;
 
   /// The draft to register. The place is the map pin (if the dog goes on
   /// the map), and its first five characters the dog's ~5 km area.

@@ -147,4 +147,46 @@ void main() {
       expect(r.at, isNotNull);
     });
   });
+
+  group('only the columns the app reads (column grants)', () {
+    test('a dog read names its columns and none of the hidden ones', () {
+      final cols = SupabaseDogRepository.readColumns.split(', ');
+      expect(cols, containsAll(['id', 'name', 'photo_base64', 'approx_geohash']));
+      expect(cols, contains('breed_estimate'), reason: 'Dog.breed falls back to it');
+      for (final hidden in ['deleted_by', 'purge_held_at', 'deleted_at', 'place_evidence']) {
+        expect(cols, isNot(contains(hidden)));
+      }
+      // Every column is one the mapper reads.
+      final row = {for (final c in cols) c: null, 'id': 'd1', 'approx_geohash': 'tdr1v'};
+      final dog = SupabaseDogRepository.dog(row);
+      expect(dog.id, 'd1');
+      expect(dog.approxGeohash, 'tdr1v');
+    });
+
+    test("a comment read without deleted_at: the empty body is the tombstone", () {
+      final c = SupabaseCommentsRepository.comment({
+        'id': 'c1', 'body': '', 'author_id': null, 'author_name': 'Someone',
+        'created_at': '2026-12-11T10:00:00Z',
+      });
+      expect(c.isDeleted, isTrue);
+      final live = SupabaseCommentsRepository.comment({
+        'id': 'c2', 'body': 'Hi', 'author_id': 'u1', 'author_name': 'A',
+        'created_at': '2026-12-11T10:00:00Z',
+      });
+      expect(live.isDeleted, isFalse);
+    });
+  });
+
+  group('a DELETE the filtered channel never carries (A2)', () {
+    test('re-reads when the deleted key is on screen', () {
+      expect(deleteHits({'id': 'c2'}, 'id', {'c1', 'c2'}), isTrue);
+      expect(deleteHits({'id': 'c9'}, 'id', {'c1', 'c2'}), isFalse);
+    });
+
+    test("re-reads when it can't tell", () {
+      expect(deleteHits({'id': 'c9'}, null, {'c1'}), isTrue);
+      expect(deleteHits({'id': 'c9'}, 'id', null), isTrue);
+      expect(deleteHits(const {}, 'id', {'c1'}), isFalse);
+    });
+  });
 }

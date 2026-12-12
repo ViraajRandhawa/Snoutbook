@@ -153,6 +153,8 @@ class SupabaseConfirmationRepository implements ConfirmationRepository {
             .toList(),
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+        deleteKey: 'scan_id',
+        shownKeys: (items) => items.map((c) => c.id),
       );
 
   @override

@@ -16,6 +16,8 @@ on:
       - "ai-service/app/admin/supa/**"
       - "ai-service/app/mail/**"
       - "ai-service/app/api/migrate.py"
+      - "ai-service/app/api/account.py"
+      - "ai-service/tests/test_apple_revoke.py"
       - "ai-service/tests/test_supabase_*.py"
       - ".github/workflows/db.yml"
   push:
@@ -25,6 +27,8 @@ on:
       - "ai-service/app/admin/supa/**"
       - "ai-service/app/mail/**"
       - "ai-service/app/api/migrate.py"
+      - "ai-service/app/api/account.py"
+      - "ai-service/tests/test_apple_revoke.py"
       - "ai-service/tests/test_supabase_*.py"
       - ".github/workflows/db.yml"
 
@@ -41,14 +45,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
-          version: latest
+          version: 3.6.0  # pinned: "latest" asks the GitHub API and hits its rate limit (#130, #143)
       - run: supabase db start
       - run: supabase test db
       - run: supabase db lint --level error
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
           cache: pip
@@ -58,7 +62,7 @@ jobs:
         working-directory: ai-service
         env:
           SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: python -m pytest -q -rs tests/test_supabase_pg.py tests/test_supabase_migrate.py tests/test_supabase_claim.py tests/test_supabase_welcome.py
+        run: python -m pytest -q -rs tests/test_supabase_pg.py tests/test_supabase_migrate.py tests/test_supabase_claim.py tests/test_supabase_welcome.py tests/test_apple_revoke.py
       # The account-merge script's SQL, against the same database (ADR-0050).
       - run: python -m pytest -q -p no:cacheprovider --noconftest -c /dev/null --rootdir . tests/test_supabase_merge.py
         working-directory: ai-service

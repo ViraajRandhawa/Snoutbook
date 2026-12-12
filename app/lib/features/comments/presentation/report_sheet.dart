@@ -52,7 +52,8 @@ Future<void> reportWithReason(
     ),
   );
   if (reason == null || !context.mounted) return;
-  final ok = await whileBusy(context, () => send(reason));
+  final ok =
+      await whileBusy(context, () => send(reason), onTimeout: () => false);
   if (!context.mounted) return;
   // Never confirm a report that did not land: someone told it worked stops
   // trying.

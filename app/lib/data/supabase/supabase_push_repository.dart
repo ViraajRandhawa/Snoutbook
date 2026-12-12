@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../push/push_repository.dart';
 import '../../core/env/backend.dart';
+import '../../core/errors/crash_reporter.dart';
 
 /// Push on Supabase (ADR-0049 § 6), iOS only: the APNs device token from
 /// `ios/Runner/ApnsPlugin.swift`, stored in `push_devices` through
@@ -176,6 +177,8 @@ class SupabasePushRepository implements PushRepository {
   Future<void> removeWith(String access, String token) async {
     final at = Uri.parse('$url/rest/v1/push_devices')
         .replace(queryParameters: {'token': 'eq.$token'});
+    Object? last;
+    StackTrace? lastStack;
     for (var attempt = 1; attempt <= 3; attempt++) {
       try {
         final r = await _http.delete(at, headers: {
@@ -183,11 +186,16 @@ class SupabasePushRepository implements PushRepository {
           'Authorization': 'Bearer $access',
         });
         if (r.statusCode < 500) return;
-      } on Object catch (e) {
-        debugPrint('push: row not removed: $e');
+        last = 'HTTP ${r.statusCode}';
+        lastStack = null;
+      } on Object catch (e, st) {
+        last = e;
+        lastStack = st;
       }
       if (attempt < 3) await Future<void>.delayed(retryAfter * attempt);
     }
+    // Once, after the last try.
+    reportFailure('push: row not removed', last!, lastStack);
   }
 
   @override
