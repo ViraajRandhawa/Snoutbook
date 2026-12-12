@@ -25,7 +25,7 @@ class _PickView extends ConsumerStatefulWidget {
 
   /// Counts a saved pick (`POST /v1/meets`). Null for a gallery photo: it
   /// counts nothing.
-  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
 
   /// Scans the photo again at a spot the person puts on the map: offered when
   /// nobody knows where the dog was.
@@ -226,7 +226,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     }
 
     try {
-      final answer = confirm(dogId);
+      final answer = confirm(dogId, _scanId);
       try {
         take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {

@@ -312,8 +312,8 @@ class _ScanBody extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onRetry;
   final VoidCallback onCheckAnyway;
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
-  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
   final VoidCallback? onChoosePlace;
 
   @override
