@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +16,7 @@ import '../../features/dog_profile/presentation/dog_profile_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
 import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
+import '../../features/notifications/application/push_service.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
 import '../../features/settings/presentation/about_page.dart';
@@ -31,6 +34,9 @@ final _routerAgeProvider = Provider<AsyncValue<bool>?>((ref) {
 });
 
 /// Pages that are about the person's own account or write something.
+/// Where a tapped notification waits instead of opening its dog.
+const _outsideApp = {'/', '/signin', '/signup', '/confirm-age'};
+
 bool _needsAccount(String location) =>
     location == '/register' ||
     location == '/settings/delete-account' ||
@@ -230,7 +236,28 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // A tapped notification opens its dog once the person is in the app:
+  // signed in, past the 18+ question, not on sign-in (L19). Taps are kept
+  // from launch (pendingPushTapProvider) and checked again on every move.
+  var gone = false;
+  void openTap() {
+    if (gone || ref.read(pendingPushTapProvider) == null) return;
+    if (ref.read(authControllerProvider).value == null) return;
+    final now = router.routerDelegate.currentConfiguration;
+    if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
+    final tap = ref.read(pendingPushTapProvider.notifier).take();
+    if (tap != null) unawaited(router.push('/dog/${tap.dogId}'));
+  }
+
+  void later() => scheduleMicrotask(openTap);
+  final VoidCallback onMove = later;
+  ref.listen(pendingPushTapProvider, (_, _) => later(), fireImmediately: true);
+  ref.listen(authControllerProvider, (_, _) => later());
+  router.routerDelegate.addListener(onMove);
   ref.onDispose(() {
+    gone = true;
+    router.routerDelegate.removeListener(onMove);
     router.dispose();
     refresh.dispose();
   });
