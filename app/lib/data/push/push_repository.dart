@@ -11,6 +11,7 @@ import '../../core/env/backend.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../supabase/client.dart';
 import '../supabase/supabase_push_repository.dart';
+import '../../core/errors/crash_reporter.dart';
 
 /// Push notifications (round 7): the phone's FCM token, the topics it listens
 /// on, and `pushTokens/{uid}`, which the service reads to send "your dog was
@@ -209,7 +210,7 @@ class FirebasePushRepository implements PushRepository {
       if (token != null) await removeToken(uid, token);
       await deleteToken();
     } on Object catch (e) {
-      debugPrint('push detach: $e');
+      reportFailure('push detach', e);
     }
     return () async {};
   }

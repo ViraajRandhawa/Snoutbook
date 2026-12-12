@@ -131,7 +131,7 @@ def add_after_index(board: Board, uid: str, dog_id: str) -> bool:
 
 
 @router.post("/meets", response_model=MeetResponse)
-async def confirm_meet(
+def confirm_meet(
     body: MeetRequest,
     pipeline: PipelineDep,
     board: BoardDep,
@@ -180,7 +180,7 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
 
 
 @router.post("/meets/undo", response_model=UndoResponse)
-async def undo_meet(body: UndoRequest, board: BoardDep, uid: AuthedUid) -> UndoResponse:
+def undo_meet(body: UndoRequest, board: BoardDep, uid: AuthedUid) -> UndoResponse:
     """ "Not {name}?": take back the caller's own pick of this scan, made less than
     ten minutes ago and not yet reviewed, with its meet, its points (theirs, the
     first-meet bonus, the owner's) and its count on the dog board, and open the
@@ -193,7 +193,7 @@ async def undo_meet(body: UndoRequest, board: BoardDep, uid: AuthedUid) -> UndoR
 
 
 @router.put("/board/me", response_model=BoardMeResponse)
-async def refresh_my_name(
+def refresh_my_name(
     board: BoardDep, uid: AuthedUid, body: BoardMeRequest | None = None
 ) -> BoardMeResponse:
     """Copy the caller's current display name onto the board (after a rename,

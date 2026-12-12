@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_album_page.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/key_frame.dart';
@@ -22,7 +23,7 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
-import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
+import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../map/presentation/location_picker.dart';
@@ -32,6 +33,8 @@ import '../application/photo_upload_queue.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 import 'celebration.dart';
+import '../../../core/format/text_limits.dart';
+import '../../../data/supabase/refusal.dart';
 
 /// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
 /// tabs. The album page (or, from a scan, the camera with the scan photo in
@@ -106,13 +109,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   NavigatorState get _nav => Navigator.of(context, rootNavigator: true);
 
+  /// Details is open: a second tap on Next opens nothing more (L2).
+  bool _onDetails = false;
+
   Future<void> _toDetails(List<CameraShot> shots) async {
+    if (_onDetails) return;
+    _onDetails = true;
     ref.read(registerWizardProvider.notifier).setShots(shots);
-    await _nav.push(CupertinoPageRoute<void>(
-      settings: const RouteSettings(name: 'add-dog-details'),
-      builder: (_) =>
-          NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
-    ));
+    try {
+      await _nav.push(CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: 'add-dog-details'),
+        builder: (_) =>
+            NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
+      ));
+    } finally {
+      _onDetails = false;
+    }
     if (mounted) setState(() => _epoch++);
   }
 
@@ -173,6 +185,30 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     )));
   }
 
+  /// The opener's key and the photos it was opened with. The album and the
+  /// camera ask before losing only the photos added on them, so a draft
+  /// that came back from Details is asked about here (M1).
+  String? _openedKey;
+  List<CameraShot> _openedWith = const [];
+
+  /// Leaving now would lose something the opener page doesn't ask about:
+  /// photos it was opened with (other than a scan's own photo) or details.
+  bool _wouldLose(WizardState w) {
+    if (w.shots.any((s) => !_openedWith.contains(s))) return false; // it asks
+    final scanPhoto = ref.read(addDogPrefillProvider)?.photo;
+    return w.shots.any((s) => !identical(s.bytes, scanPhoto)) ||
+        w.name.trim().isNotEmpty ||
+        w.notes.trim().isNotEmpty;
+  }
+
+  Future<void> _cancel() async {
+    if (_wouldLose(ref.read(registerWizardProvider)) &&
+        !await confirmDiscardDog(context)) {
+      return;
+    }
+    if (mounted) _close();
+  }
+
   @override
   Widget build(BuildContext context) {
     // Keeps the draft alive while Add dog is open, and starts the opener
@@ -180,13 +216,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final draftId =
         ref.watch(registerWizardProvider.select((w) => w.draftId));
     final controller = ref.read(registerWizardProvider.notifier);
-    return ref.watch(addDogOpenerProvider)(
-      key: ValueKey('$draftId/$_epoch/$_camera'),
-      camera: _camera,
-      initial: ref.read(registerWizardProvider).shots,
-      onNext: _toDetails,
-      onCancel: _close,
-      onChanged: controller.setShots,
+    final key = '$draftId/$_epoch/$_camera';
+    if (key != _openedKey) {
+      _openedKey = key;
+      _openedWith = ref.read(registerWizardProvider).shots;
+    }
+    final ask = ref.watch(registerWizardProvider.select(_wouldLose));
+    return PopScope(
+      canPop: !ask,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_cancel());
+      },
+      child: ref.watch(addDogOpenerProvider)(
+        key: ValueKey(key),
+        camera: _camera,
+        initial: _openedWith,
+        onNext: _toDetails,
+        onCancel: _cancel,
+        onChanged: controller.setShots,
+      ),
     );
   }
 }
@@ -226,6 +274,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
   /// empty draft at once; the form keeps showing this one under the
   /// celebration instead of blanking.
   WizardState? _frozen;
+
+  /// The key photo Register found waiting for review, marked until it is no
+  /// longer in the draft (H3).
+  Uint8List? _inReview;
 
   @override
   void initState() {
@@ -271,16 +323,36 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
         keyFrame: wizard.effectiveKeyFrame,
       ));
     } on RegisterInProgress {
-      // The first tap is still adding; it ends this.
+      // An Add started from an earlier Add dog screen is still running; this
+      // screen's tap never started, so nothing would end its spinner (H2).
+      if (mounted) {
+        setState(() => _frozen = null);
+        messenger.showSnackBar(_aboveAddBar(context,
+            'Your last dog is still being added. Wait a moment, then tap Add.'));
+      }
+    } on KeyPhotoInReviewException {
+      Haptics.error();
+      // The key photo is held for review (P0451): it is marked, and another
+      // one has to be the key (H3).
+      if (mounted) {
+        setState(() {
+          _frozen = null;
+          _inReview = wizard.shots.first.bytes;
+        });
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            '$name’s key photo is waiting for a quick review. Make another '
+            'photo the key photo, then tap Add.'));
+      }
     } catch (e) {
       Haptics.error();
-      // The draft is intact and Add is the retry (AC6).
+      // The draft is intact and Add is the retry (AC6). A refusal says what
+      // to change (H3); anything else is the connection.
       if (mounted) {
         messenger.showSnackBar(_aboveAddBar(
             context,
-            e is PhotoNotAllowedException
-                ? e.message
-                : 'Couldn’t add $name. Check your connection, or try again in a '
+            refusalOf(e)?.message ??
+                'Couldn’t add $name. Check your connection, or try again in a '
                     'few minutes. Your photos are still here.'));
       }
       if (mounted) setState(() => _frozen = null);
@@ -365,7 +437,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       ),
       slivers: [
         SliverToBoxAdapter(
-          child: _PhotoStrip(wizard: w, enabled: !busy),
+          child: _PhotoStrip(wizard: w, enabled: !busy, inReview: _inReview),
         ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
@@ -375,13 +447,13 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               controller: _name,
               enabled: !busy,
               textCapitalization: TextCapitalization.words,
-              maxLength: 40,
+              inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
               style: theme.textTheme.headlineSmall,
               decoration: InputDecoration(
                 hintText: DetailsWords.name,
                 hintStyle:
                     theme.textTheme.headlineSmall?.copyWith(color: t.inkMuted),
-                counterText: '',
+                counterText: runeCounterText(w.name, kMaxNameLength),
               ),
               onChanged: controller.setName,
             ),
@@ -530,10 +602,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               enabled: !busy,
               minLines: 1,
               maxLines: 6,
-              maxLength: 280,
-              decoration: const InputDecoration(
+              inputFormatters: const [RuneLimitFormatter(kMaxNotesLength)],
+              decoration: InputDecoration(
                 hintText: DetailsWords.notesHint,
-                counterText: '',
+                counterText: runeCounterText(w.notes, kMaxNotesLength),
               ),
               onChanged: controller.setNotes,
             ),
@@ -626,10 +698,14 @@ String? verdictTag(DogCheck? check) => switch (check?.verdict) {
 /// 96 pt photos, the KEY one first; the last tile `+` reopens the camera
 /// with the strip. Long-press a photo: Make key, Frame, Remove.
 class _PhotoStrip extends ConsumerWidget {
-  const _PhotoStrip({required this.wizard, required this.enabled});
+  const _PhotoStrip(
+      {required this.wizard, required this.enabled, this.inReview});
 
   final WizardState wizard;
   final bool enabled;
+
+  /// The photo Register found waiting for review, if any (H3).
+  final Uint8List? inReview;
 
   static const size = 96.0;
 
@@ -708,7 +784,9 @@ class _PhotoStrip extends ConsumerWidget {
                 bytes: shots[i].bytes,
                 frame: wizard.frameOf(i),
                 isKey: i == 0,
-                tag: verdictTag(wizard.checkOf(i)),
+                tag: identical(shots[i].bytes, inReview)
+                    ? 'IN REVIEW'
+                    : verdictTag(wizard.checkOf(i)),
                 onLongPress:
                     enabled ? () => unawaited(_menu(context, ref, i)) : null,
               ),

@@ -37,6 +37,7 @@ from app.errors import (
     RateLimited,
     UploadsUnavailable,
 )
+from app.jpeg_meta import strip_jpeg_metadata
 from app.logging_config import StageTimer, log_request_summary
 from app.pipeline.base import MAX_PIXELS
 from app.pipeline.nsfw import NsfwClassifier, verdict
@@ -130,7 +131,7 @@ async def upload_photo(
         size = len(data)
         if not data or len(data) > MAX_PHOTO_BYTES:
             raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-        image = _open(data, ("JPEG",))
+        image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
         with timer("check"):
             reason = await run_in_threadpool(store.upload_check, uid, dog_id, photo_id)
         if reason in ("bad-name", "not-your-dog", "exists"):
@@ -154,7 +155,14 @@ async def upload_photo(
         v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
         with timer("store"):
             await run_in_threadpool(
-                store.put, uid, dog_id, photo_id, data, verdict=v, score=p, model_id=nsfw.model_id
+                store.put,
+                uid,
+                dog_id,
+                photo_id,
+                strip_jpeg_metadata(data),
+                verdict=v,
+                score=p,
+                model_id=nsfw.model_id,
             )
         outcome = v
     except Exception as exc:
@@ -189,7 +197,8 @@ async def check_images(
     outcome = "error"
     try:
         images: list[Any] = []
-        with timer("decode"):
+
+        def decode() -> None:
             for text in body.images:
                 if not text or len(text) > MAX_INLINE_CHARS:
                     raise InvalidImage("Not a photo we can use.")
@@ -197,7 +206,10 @@ async def check_images(
                     raw = base64.b64decode(text, validate=True)
                 except (binascii.Error, ValueError) as exc:
                     raise InvalidImage("Not a photo we can use.") from exc
-                images.append(_open(raw, ("JPEG", "PNG")))
+                images.append(_open(raw, ("JPEG",)))  # no PNG: alpha hid pixels (M39)
+
+        with timer("decode"):
+            await run_in_threadpool(decode)  # off the event loop (H17)
 
         def score() -> list[float]:
             with timer("model"):
@@ -246,7 +258,7 @@ async def upload_avatar(
     data = await request.body()
     if not data or len(data) > MAX_AVATAR_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
-    image = _open(data, ("JPEG",))
+    image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
     reason = await run_in_threadpool(store.avatar_check, uid)
     if reason == "no-profile":
         raise NotFound("Set your name first.")
@@ -266,7 +278,7 @@ async def upload_avatar(
     p = await guard.run(score)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
     path = await run_in_threadpool(
-        store.put_avatar, uid, data, verdict=v, score=p, model_id=nsfw.model_id
+        store.put_avatar, uid, strip_jpeg_metadata(data), verdict=v, score=p, model_id=nsfw.model_id
     )
     if path is None:
         raise PhotoNotAllowed(NOT_ALLOWED)

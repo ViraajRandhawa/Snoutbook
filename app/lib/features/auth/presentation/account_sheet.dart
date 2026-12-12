@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -11,7 +12,7 @@ import '../../../data/users/age_confirmation_repository.dart';
 import '../application/auth_controller.dart';
 import '../application/signed_out.dart';
 import 'age_gate_screen.dart';
-import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote;
+import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote, resetAnswer;
 
 /// Before anything that needs an account: true when the person may go on.
 /// Signed out, a sheet over the page offers Apple, Google or email (and the
@@ -105,14 +106,16 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       setState(() => _note = 'Enter your email first.');
       return;
     }
+    Object? failed;
     try {
       await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
-    } catch (_) {
-      // The same answer either way: it must not say who has an account.
+    } catch (e) {
+      // The same answer with or without an account: it must not say who has
+      // one.
+      failed = e;
     }
     if (!mounted) return;
-    setState(() =>
-        _note = 'If that address has an account, a reset email is on its way.');
+    setState(() => _note = resetAnswer(failed));
   }
 
   @override
@@ -201,10 +204,12 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
             if (_create) ...[
               TextFormField(
                 controller: _name,
-                maxLength: 40,
+                inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                    labelText: 'Your name', counterText: ''),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                    labelText: 'Your name',
+                    counterText: runeCounterText(_name.text, kMaxNameLength)),
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'A name is required' : null,
               ),

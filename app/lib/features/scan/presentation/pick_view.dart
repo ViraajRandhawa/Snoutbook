@@ -25,7 +25,7 @@ class _PickView extends ConsumerStatefulWidget {
 
   /// Counts a saved pick (`POST /v1/meets`). Null for a gallery photo: it
   /// counts nothing.
-  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
 
   /// Scans the photo again at a spot the person puts on the map: offered when
   /// nobody knows where the dog was.
@@ -43,6 +43,13 @@ const _noneTimeout = Duration(seconds: 8);
 
 /// How long a saved pick waits for its meet before the reveal.
 const kMeetTimeout = Duration(seconds: 10);
+
+/// How long saving a pick may take before the person is told it is slow
+/// (H7). The save goes on: dropping it would leave a pick that lands later
+/// without its meet, and a second tap on another dog would meet "already
+/// saved".
+const kPickSlow = Duration(seconds: 10);
+const _slowNote = 'Still saving. Check your connection.';
 
 /// "Not {name}?" takes a pick back on the server (`POST /v1/meets/undo`):
 /// true when it was taken back. Tests swap it.
@@ -65,7 +72,17 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The answer, once given: [_none] or an index.
   int? _answer;
   bool _recorded = false;
+
+  /// A none-of-these record still on its way.
+  bool _sendingNone = false;
   bool _quotaUsed = false;
+
+  /// The name sheet is up for a pick.
+  bool _naming = false;
+
+  /// Counts picks and undos, so a late meet answer is only taken by the
+  /// pick that asked for it.
+  int _pickCount = 0;
 
   /// The pick was made but could not be kept: no receipt to keep it under,
   /// or the server's view of the area didn't have the dog yet.
@@ -86,12 +103,22 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// Signed in, a real name first (R12); then saved, counted and revealed.
   Future<void> _pick(int index) async {
     if (_busy) return;
+    ref.read(scanControllerProvider.notifier).answered();
     final dog = _options[index];
-    if (ref.read(currentUserProvider) != null &&
-        !await ensureDisplayName(context, ref)) {
-      return;
+    // One name sheet, one pick: a second tap while the sheet is up sent a
+    // second pick once the name was saved (L5).
+    if (_naming) return;
+    if (ref.read(currentUserProvider) != null) {
+      _naming = true;
+      final bool named;
+      try {
+        named = await ensureDisplayName(context, ref);
+      } finally {
+        _naming = false;
+      }
+      if (!named) return;
     }
-    if (!mounted) return;
+    if (!mounted || _busy) return;
     Haptics.medium();
     final me = ref.read(currentUserProvider);
     setState(() {
@@ -99,6 +126,18 @@ class _PickViewState extends ConsumerState<_PickView> {
       _saving = dog.id;
       _problem = null;
     });
+    final slow = Timer(kPickSlow, () {
+      if (mounted && _saving == dog.id) setState(() => _problem = _slowNote);
+    });
+    try {
+      await _save(dog, index, me);
+    } finally {
+      slow.cancel();
+      if (mounted && _problem == _slowNote) setState(() => _problem = null);
+    }
+  }
+
+  Future<void> _save(Dog dog, int index, AppUser? me) async {
     final ticket = await _round.ticket();
     if (!mounted) return;
     if (me == null || ticket == null) {
@@ -135,6 +174,25 @@ class _PickViewState extends ConsumerState<_PickView> {
         await _checkStillThere(dog);
         if (!_options.any((d) => d.id == dog.id)) return;
         _notSaved = true;
+      } on sb.PostgrestException catch (e) {
+        // submit_pick's own refusals (H6).
+        if (!kAiMatching &&
+            e.code == '42501' &&
+            e.message.contains('not offered')) {
+          // As above: the service's view of the area is behind the phone's.
+          await _checkStillThere(dog);
+          if (!_options.any((d) => d.id == dog.id)) return;
+          _notSaved = true;
+        } else {
+          final refusal = refusalOf(e);
+          if (refusal == null) rethrow;
+          // A dog deleted since the scan drops out of the grid.
+          if (e.code == '23503') await _checkStillThere(dog);
+          if (!_options.any((d) => d.id == dog.id)) return;
+          _problem = refusal.message;
+          Haptics.error();
+          return;
+        }
       } on QuotaUsedUp {
         _quotaUsed = true;
       } on AlreadyPicked catch (e) {
@@ -183,14 +241,18 @@ class _PickViewState extends ConsumerState<_PickView> {
       _met = true;
     }
 
+    final pick = ++_pickCount;
     try {
-      final answer = confirm(dogId);
+      final answer = confirm(dogId, _scanId);
       try {
         take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {
         answer.then((a) {
-          // Only while this pick is still the one shown.
-          if (mounted && _scanId != null) setState(() => take(a));
+          // Only while this pick is still the one shown: after "Not {name}?"
+          // and a new pick, a late answer belongs to the old one (L6).
+          if (mounted && _scanId != null && pick == _pickCount) {
+            setState(() => take(a));
+          }
         }).ignore();
       }
     } on Object {
@@ -215,6 +277,7 @@ class _PickViewState extends ConsumerState<_PickView> {
         return;
       }
       Haptics.light();
+      _pickCount++;
       _answer = null;
       _recorded = false;
       _scanId = null;
@@ -257,27 +320,42 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// Best effort: a person with a new dog is never held up by the record.
   Future<void> _recordNone() async {
     final me = ref.read(currentUserProvider);
-    if (me == null || _recorded) return;
+    if (me == null || _recorded || _sendingNone) return;
+    _sendingNone = true;
     final ticket = await _round.ticket(wait: _noneTimeout);
-    if (ticket == null) return;
+    if (ticket == null) {
+      _sendingNone = false;
+      return;
+    }
+    final sent = ref
+        .read(confirmationRepositoryProvider)
+        .pick(uid: me.uid, dog: null, round: _round, ticket: ticket);
     try {
-      await ref
-          .read(confirmationRepositoryProvider)
-          .pick(uid: me.uid, dog: null, round: _round, ticket: ticket)
-          .timeout(_noneTimeout);
+      await sent.timeout(_noneTimeout);
       _recorded = true;
       _scanId = ticket.scanId;
+      _sendingNone = false;
     } on TimeoutException {
-      // Queued: it goes up, and the link after it, when there is a connection.
-      _recorded = true;
+      // Nothing queues it (Supabase has no offline queue): it counts only if
+      // the request still lands. Add dog gets the scan id either way, and the
+      // link to the new dog is refused if the record never arrived (M11).
       _scanId = ticket.scanId;
+      // Still on its way: a second Add dog doesn't send it again.
+      sent.then((_) {
+        _sendingNone = false;
+        if (mounted && _scanId == ticket.scanId) setState(() => _recorded = true);
+      }, onError: (Object _) {
+        _sendingNone = false;
+      }).ignore();
     } on Object {
       _recorded = false;
+      _sendingNone = false;
     }
   }
 
   Future<void> _addDog() async {
     if (_busy) return;
+    ref.read(scanControllerProvider.notifier).answered();
     if (ref.exists(registerWizardProvider)) {
       final draft = ref.read(registerWizardProvider);
       if (draft.bodyPhotos.isNotEmpty || draft.name.trim().isNotEmpty) {
@@ -329,7 +407,7 @@ class _PickViewState extends ConsumerState<_PickView> {
           : fine.fromPhone
               ? HomeSource.here
               : HomeSource.pin,
-      scanId: _recorded ? _scanId : null,
+      scanId: _scanId,
     ));
     unawaited(context.push('/register'));
   }
@@ -395,7 +473,9 @@ class _PickViewState extends ConsumerState<_PickView> {
                 ),
               const SizedBox(height: AppSpace.xs),
               TextButton(
-                onPressed: _busy ? null : widget.onReset,
+                // Never held by a pick that hangs (H7). A pick already sent
+                // may still land: it was the person's answer.
+                onPressed: widget.onReset,
                 child: const Text('Scan again'),
               ),
             ],
@@ -491,11 +571,13 @@ class _PickViewState extends ConsumerState<_PickView> {
                   ),
                 )
               else if (counted)
-                const Align(
+                Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: PointsPop(
-                    key: Key('pick-points'),
-                    label: 'Already counted',
+                    key: const Key('pick-points'),
+                    // The day's picks are used up: nothing was counted
+                    // before, so "Already counted" was wrong (L7).
+                    label: _quotaUsed ? 'No more points today' : 'Already counted',
                     haptic: false,
                   ),
                 ),

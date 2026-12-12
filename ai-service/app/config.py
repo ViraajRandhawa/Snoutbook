@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # variable must not answer as anyone. Local runs set AUTH_ENABLED=false
     # (.env.example); the tests do in conftest.py. The image sets it too.
     auth_enabled: bool = True
+    # GET /v1/healthz shows its details (gallery size, queue, reads, model ids)
+    # only with this in X-Health-Key when auth is on (security review M10).
+    # Empty: nobody gets them. A secret: .env, never compose.
+    health_detail_key: str = ""
     dev_uid: str = "dev-local-uid"
 
     # --- Firebase server-side identity (Admin SDK; F-007 onward) --------------
@@ -70,6 +74,14 @@ class Settings(BaseSettings):
     apns_team_id: str = ""
     apns_topic: str = "com.snoutbook.app"  # the iOS bundle id
     apns_sandbox: bool = False
+    # Sign in with Apple token revoke on account deletion (H11, App Store
+    # guideline 5.1.1(v)): a .p8 key with "Sign in with Apple" enabled for the
+    # app id. Empty key file = revoke answers "not configured" and deletion
+    # goes ahead (POST /v1/account/apple-revoke).
+    apple_signin_key_file: str = ""
+    apple_signin_key_id: str = ""
+    apple_signin_team_id: str = ""
+    apple_client_id: str = "com.snoutbook.app"  # the iOS bundle id: aud of its ID tokens
 
     # Upkeep emails on berry (report and signup alerts) through Resend, the
     # sender the privacy policy names. Key from a file; addresses are config.

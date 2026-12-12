@@ -49,7 +49,7 @@ PhotoEraserDep = Annotated[PhotoEraser, Depends(get_photo_eraser)]
 
 
 @router.delete("/dogs/{dog_id}", response_model=DeleteDogResponse)
-async def delete_dog(
+def delete_dog(
     dog_id: str,
     pipeline: PipelineDep,
     eraser: EraserDep,
@@ -62,7 +62,7 @@ async def delete_dog(
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}", response_model=DeleteResponse)
-async def delete_dog_photo(
+def delete_dog_photo(
     dog_id: str,
     photo_id: str,
     pipeline: PipelineDep,
