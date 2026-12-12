@@ -9,7 +9,7 @@ on:
   pull_request:
     paths: ["deploy/modal/**", "ai-service/app/admin/dog_purge.py", "ai-service/app/admin/scoreboard.py", ".github/workflows/modal-jobs.yml"]
   push:
-    branches: [main]
+    branches: [main, "build/**"]
     paths: ["deploy/modal/**", "ai-service/app/admin/dog_purge.py", "ai-service/app/admin/scoreboard.py", ".github/workflows/modal-jobs.yml"]
 
 concurrency:
