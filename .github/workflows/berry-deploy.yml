@@ -1,0 +1,60 @@
+# Ask berry to build and start a commit of the AI service.
+# Started by hand only: Actions → "Berry deploy" → Run workflow, on the
+# branch to deploy (build/round7 for now). It deploys that branch's newest
+# commit.
+#
+# Nothing here can reach berry: no self-hosted runner, no SSH key, no open
+# port. This job only points the annotated tag `berry-live` at the commit.
+# berry looks at that tag every 5 minutes (deploy/berry/deploy-watch/) and,
+# when it moved, runs deploy/berry/install.sh and `berry up snoutbook`, then
+# pings Vortex's phone with the result. A deploy therefore starts up to 5
+# minutes after this job, and the build itself takes as long as by hand.
+#
+# It runs in the protected "release" environment, so every run waits for the
+# owner's approval. It needs no secrets: the job's own token moves the tag.
+# Re-running it on the same commit deploys that commit again.
+
+name: Berry deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: berry-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # the berry-live tag only
+
+jobs:
+  request:
+    name: ask berry to deploy
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REF: ${{ github.ref }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Branch is main or a build branch
+        run: |
+          case "$REF" in
+            refs/heads/main|refs/heads/build/*) ;;
+            *) echo "::error::Run this on main or a build/ branch, not $REF."; exit 1 ;;
+          esac
+
+      - name: Move the berry-live tag
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" \
+            -f tag=berry-live -f type=commit -f object="$SHA" \
+            -f message="berry deploy of $SHA from $REF, run $GITHUB_RUN_ID by $GITHUB_ACTOR" --jq .sha)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/berry-live" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/berry-live" -f sha="$tag" -F force=true >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/berry-live -f sha="$tag" >/dev/null
+          fi
+          {
+            echo "Asked berry to deploy \`${SHA:0:7}\` from \`${REF#refs/heads/}\`."
+            echo "berry checks every 5 minutes, then builds and restarts the AI service; the result goes to Vortex's phone."
+          } >> "$GITHUB_STEP_SUMMARY"
