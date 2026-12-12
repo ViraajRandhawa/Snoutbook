@@ -12,7 +12,7 @@ from starlette.requests import Request
 from app.config import Settings
 from app.deps import RateLimiter, is_heavy
 from app.errors import RateLimited
-from app.load_guard import INDEX_PER_UID_WAITING, LoadGuard, ServerBusy
+from app.load_guard import INDEX_PER_UID_WAITING, OWN_CALLS_WAITING, LoadGuard, ServerBusy
 
 
 class Clock:
@@ -159,6 +159,32 @@ def test_a_new_dogs_index_calls_queue_behind_each_other() -> None:
         return results
 
     assert asyncio.run(main()) == [str(i) for i in range(INDEX_PER_UID_WAITING + 1)]
+
+
+def test_the_next_upload_waits_behind_the_last_photos_index() -> None:
+    """The Edit sheet uploads the next photo while the last one's index call
+    still runs (addBodyPhotos doesn't wait for it): that upload, a scan right
+    after a new dog, or an image check takes its turn instead of a 429."""
+
+    async def main() -> list[str]:
+        g = guard()
+        release = threading.Event()
+
+        def index() -> str:
+            release.wait(5)
+            return "index"
+
+        running = asyncio.create_task(g.run(index, uid="a", may_wait=INDEX_PER_UID_WAITING))
+        await asyncio.sleep(0.05)
+        upload = asyncio.create_task(g.run(lambda: "upload", uid="a", may_wait=OWN_CALLS_WAITING))
+        await asyncio.sleep(0.05)
+        assert not upload.done()  # waiting its turn, not refused
+        release.set()
+        out = [await running, await upload]
+        assert g._turns == {}
+        return out
+
+    assert asyncio.run(main()) == ["index", "upload"]
 
 
 def test_without_a_uid_the_guard_sheds_as_before() -> None:

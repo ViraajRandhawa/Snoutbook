@@ -78,12 +78,17 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
-# One account's heavy calls beyond the one running: none for a scan, a breed
-# check, an upload or an image check (the app sends those one at a time). The
-# app sends a new dog's index calls all at once and unawaited, one per photo
-# (kMaxDogPhotos = 5, supabase_dog_repository.dart), so those wait their turn.
+# One account's heavy calls beyond the one running. The guard's default is
+# none. The app sends a new dog's index calls all at once and unawaited, one per
+# photo (kMaxDogPhotos = 5, supabase_dog_repository.dart), so those wait their
+# turn. The app's own calls also wait behind them: the Edit sheet uploads the
+# next photo while the last one's index call still runs (addBodyPhotos fires it
+# unawaited), and a scan or an Add can follow a new dog straight away. A 429
+# there would refuse the person's own next step, so those routes pass
+# OWN_CALLS_WAITING. Waiting calls hold no place in the guard, only a turn.
 PER_UID_WAITING = 0
 INDEX_PER_UID_WAITING = 5
+OWN_CALLS_WAITING = INDEX_PER_UID_WAITING
 
 
 class _Turn:

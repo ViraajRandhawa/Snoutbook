@@ -20,6 +20,7 @@ from app.api.meets import BoardDep, meet_after_scan, offer_pick
 from app.api.schemas import AnalyzeResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import InvalidImage
+from app.load_guard import OWN_CALLS_WAITING
 from app.pipeline.client_detection import parse_client_detection
 
 router = APIRouter(tags=["scan"])
@@ -68,4 +69,4 @@ async def analyze(
         return result
 
     # Off the event loop, one at a time, or 503 SERVER_BUSY (ADR-0032).
-    return await guard.run(scan, uid=uid)
+    return await guard.run(scan, uid=uid, may_wait=OWN_CALLS_WAITING)
