@@ -265,6 +265,10 @@ language sql immutable set search_path = public as $$
               'founder|ceo)(team|staff|support|official)?$')
   from n
 $$;
+-- tg_profile_name calls this as the person saving their profile. Since
+-- 20261211101500_advisor_hygiene a new function has no PUBLIC execute, so without this
+-- grant every profile save fails with 42501.
+grant execute on function public.display_name_reserved(text) to authenticated, service_role;
 
 -- sb37's trigger (20261211100200_profile_name.sql) plus the check. A new name that is
 -- reserved: refused on UPDATE (the app says to pick another), stored as null on INSERT

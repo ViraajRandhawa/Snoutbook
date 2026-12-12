@@ -9,6 +9,7 @@ import '../dogs/dog_repository.dart' show firestoreProvider;
 import '../../core/env/backend.dart';
 import '../supabase/client.dart';
 import '../supabase/supabase_user_repository.dart';
+import '../../core/errors/crash_reporter.dart';
 
 /// Whether a person has confirmed they are 18 or older. Snoutbook is for
 /// adults only (owner's ruling 2026-11-16; India's DPDP Act treats anyone
@@ -54,7 +55,7 @@ class FirestoreAgeConfirmationRepository implements AgeConfirmationRepository {
     unawaited(_doc(uid)
         .set({'adultConfirmedAt': FieldValue.serverTimestamp()})
         .catchError((Object e) {
-      debugPrint('users/$uid/private/consent write failed: $e');
+      reportFailure('consent write failed', e); // no user id in logs (L3)
     }));
   }
 }
@@ -82,7 +83,7 @@ final ageConfirmedProvider = FutureProvider.family<bool, String>((ref, uid) asyn
   try {
     return await ref.read(ageConfirmationRepositoryProvider).hasConfirmed(uid);
   } catch (e) {
-    debugPrint('age confirmation check failed for $uid: $e');
+    reportFailure('age confirmation check failed', e);
     return false;
   }
 });

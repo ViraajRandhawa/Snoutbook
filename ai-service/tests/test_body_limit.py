@@ -154,3 +154,19 @@ def test_no_bearer_token_is_401_before_the_body_is_read() -> None:
 def test_the_service_caps_json_routes_at_16_kb(client) -> None:
     response = client.post("/v1/meets", content=b"{" + b" " * 20_000 + b"}")
     assert_too_large(response)
+
+
+def test_our_refusals_carry_a_request_id_and_the_app_keeps_it() -> None:
+    # sb15's review of #123: the 401/400/408 had no X-Request-Id.
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    client = TestClient(create_app(Settings(auth_enabled=True)))
+    refused = client.post("/v1/meets", json={"dogId": "d"})
+    assert refused.status_code == 401
+    assert len(refused.headers["X-Request-Id"]) == 32
+    ok = client.get("/v1/healthz")
+    assert len(ok.headers["X-Request-Id"]) == 32
+    assert ok.headers["X-Request-Id"] != refused.headers["X-Request-Id"]

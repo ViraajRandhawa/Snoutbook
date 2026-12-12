@@ -281,3 +281,23 @@ def test_resend_sender_raises_with_the_reason_not_the_key() -> None:
     with pytest.raises(RuntimeError) as err:
         send("s", "t", "k1")
     assert "domain not verified" in str(err.value) and "re_secret" not in str(err.value)
+
+
+def test_verify_allows_a_little_clock_skew(signer: Any) -> None:
+    # Duet L33: a phone clock a few seconds ahead must not be a stray 401.
+    now = int(dt.datetime.now(dt.UTC).timestamp())
+    assert auth.verify(signer(iat=now + 20, nbf=now + 20), URL) == "uuid-1"
+    assert auth.verify(signer(exp=now - 10), URL) == "uuid-1"
+    with pytest.raises(jwt.InvalidTokenError):
+        auth.verify(signer(exp=now - auth.LEEWAY_SECONDS - 60), URL)
+
+
+def test_the_jwks_fetch_has_a_time_limit_and_caches_keys() -> None:
+    # Security review L5: PyJWT's default is 30 s per fetch.
+    auth._jwks.cache_clear()
+    try:
+        client = auth._jwks("https://example.invalid")
+        assert client.timeout == 5
+        assert hasattr(client.get_signing_key, "cache_info")  # cache_keys=True
+    finally:
+        auth._jwks.cache_clear()

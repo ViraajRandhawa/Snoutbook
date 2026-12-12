@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/auth/app_user.dart';
@@ -8,6 +7,7 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../notifications/application/push_service.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../core/errors/crash_reporter.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
 /// states cannot be forgotten (ADR-0016 / Screens). All of F-002's entry
@@ -119,7 +119,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
     try {
       await leaving;
     } on Object catch (e) {
-      debugPrint('sign out: $e');
+      reportFailure('sign out', e);
       // Still signed in on the phone: say so, rather than pretend.
       final still = await repo.currentUser();
       if (still != null) state = AsyncData<AppUser?>(still);
@@ -169,7 +169,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
     try {
       await ref.read(userRepositoryProvider).ensureProfile(user);
     } catch (e) {
-      debugPrint('users/${user.uid} profile ensure failed: $e');
+      reportFailure('profile ensure failed', e); // no user id in logs (L3)
     }
   }
 }

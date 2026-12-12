@@ -7,6 +7,7 @@ import '../../../core/images/dog_vision.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/location/scan_place.dart';
 import '../../../data/ai_client/ai_client.dart';
+import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
 import 'area_round.dart';
@@ -80,7 +81,16 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       }
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
-      final dogs = await repo.watchDogs().first;
+      // Only a head start for the round, which reads what it lacks itself:
+      // a list that doesn't come is no reason to fail the scan (H7).
+      List<Dog> dogs;
+      try {
+        // Timing out the stream, not the future, cancels its subscription.
+        dogs = await repo.watchDogs().timeout(_dogsWait).first;
+      } on Object {
+        dogs = const [];
+      }
+      if (run != _run) return null;
       if (!kAiMatching) {
         // Round 7: the person picks from the dogs around; the service only
         // keeps the crop under a receipt, so the pick can teach it later.
@@ -92,8 +102,25 @@ class ScanController extends AsyncNotifier<ScanResult?> {
               clientDetection: clientDetection,
               source: source,
             );
+        // The service's gate still decides whether there is a dog: Android
+        // has no check of its own, and the grid for a photo of a wall was
+        // the answer (M14). A refusal turns the page into "no dog", now or
+        // as soon as it comes.
+        RejectionReason? refused;
+        ScanResult rejected(RejectionReason r) =>
+            ScanResult(outcome: ScanOutcome.rejected, rejectionReason: r);
+        ticket.then<void>((_) {}, onError: (Object e) {
+          if (e is! PhotoRejected) return;
+          refused = e.reason;
+          // Not once the person has answered: their pick stands (a pick
+          // without a ticket earns nothing anyway).
+          if (run == _run && _answered != run && state.value?.round != null) {
+            state = AsyncData(rejected(e.reason));
+          }
+        }).ignore();
         final round = await ref.read(areaRoundProvider)(where, dogs, ticket);
         if (run != _run) return null;
+        if (refused case final r?) return rejected(r);
         return ScanResult(outcome: ScanOutcome.noMatch, round: round);
       }
       final result = await ref.read(aiClientProvider).identify(
@@ -124,8 +151,15 @@ class ScanController extends AsyncNotifier<ScanResult?> {
     }
   }
 
+  static const _dogsWait = Duration(seconds: 5);
+
   /// Counts scans and resets, so a late answer can't land on a fresh scan.
   int _run = 0;
+  int _answered = -1;
+
+  /// The person has started to answer this scan's round (a pick or Add dog):
+  /// a late refusal from the service no longer takes the page away (M14).
+  void answered() => _answered = _run;
 
   void reset() {
     _run++;

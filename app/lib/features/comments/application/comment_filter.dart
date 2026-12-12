@@ -29,7 +29,9 @@ const _words = <String>[
   // Hinglish
   'gandu', 'gaandu', 'randi', 'randwa', 'lund', 'lauda', 'lavda', 'loda',
   'lodu', 'harami', 'haramzada', 'haramzade', 'haramkhor', 'chamar',
-  'bhangi', 'katua', 'katwa', 'chinki', 'bsdk',
+  // Not "katwa": a town in West Bengal (L13). "randi" stays: here the slur
+  // is far the commoner reading than the name.
+  'bhangi', 'katua', 'chinki', 'bsdk',
   // Devanagari
   'गांडू', 'गान्डू', 'रंडी', 'लंड', 'लौड़ा', 'लोडू', 'हरामी', 'हरामज़ादा',
   'हरामखोर', 'चमार', 'भंगी', 'कटुआ',

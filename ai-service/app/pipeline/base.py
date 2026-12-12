@@ -87,19 +87,25 @@ class Pipeline(Protocol):
 MAX_PIXELS = 40_000_000
 
 
-def decode_image(data: bytes) -> Image:
+# What a client may send (security review H8): the app has sent JPEG only since
+# July 2026 (image_pipeline.dart), and each extra Pillow decoder is attack surface.
+CLIENT_FORMATS = ("JPEG",)
+
+
+def decode_image(data: bytes, formats: tuple[str, ...] | None = CLIENT_FORMATS) -> Image:
     """Decode upload bytes to an RGB image, or raise ``InvalidImage`` (400).
 
     Inputs are never trusted (Errors & Logging): an unreadable or truncated upload
     is a client fault, not a 500. Uses Pillow only — no torch — so both pipelines
-    (stub and real) validate identically.
+    (stub and real) validate identically. ``formats=None`` takes any format
+    Pillow reads: only for bytes the service stored itself.
     """
     from io import BytesIO
 
     from PIL import Image, UnidentifiedImageError
 
     try:
-        image = Image.open(BytesIO(data))
+        image = Image.open(BytesIO(data), formats=formats)
         if image.width * image.height > MAX_PIXELS:
             raise ValueError("too many pixels")
         image.load()  # force decode now so truncation raises here, not downstream

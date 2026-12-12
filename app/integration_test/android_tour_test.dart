@@ -17,6 +17,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +30,9 @@ import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/router/app_router.dart';
+import 'package:pawid/features/auth/application/signed_out.dart';
+import 'package:pawid/features/welcome/application/intro_seen.dart';
+import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:pawid/core/theme/font_licenses.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -235,12 +240,17 @@ Widget _app(
         {AppUser? user,
         bool adult = true,
         String? policyDate,
-        bool pinsFail = false}) =>
+        bool pinsFail = false,
+        FakeAuthRepository? auth,
+        bool browsing = false,
+        bool intro = false}) =>
     ProviderScope(
       key: UniqueKey(),
       overrides: [
         authRepositoryProvider
-            .overrideWithValue(FakeAuthRepository(initialUser: user)),
+            .overrideWithValue(auth ?? FakeAuthRepository(initialUser: user)),
+        if (browsing) signedOutBrowsingProvider.overrideWithValue(true),
+        introSeenProvider.overrideWith(() => IntroSeen(!intro)),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
         mapPinRepositoryProvider.overrideWithValue(_Pins(fails: pinsFail)),
         mapLocationProvider.overrideWithValue(_Here()),
@@ -549,5 +559,52 @@ void main() {
       ),
     )));
     await shot('23-register-map-switch');
+
+    // The sign-up guide's pictures (sb40): the first-run intro, then signing
+    // up from My dogs as an iPhone shows it (Sign in with Apple first), the
+    // check-your-email note and the 18+ question.
+    final auth = FakeAuthRepository()..confirmEmails = true;
+    await tester.pumpWidget(
+        _app(auth: auth, browsing: true, intro: true, adult: false));
+    for (var i = 1; i <= kIntroPages.length; i++) {
+      await shot('30-intro-$i', settle: 3000);
+      if (i < kIntroPages.length) {
+        await tester.tap(find.byKey(const Key('intro-next')));
+      }
+    }
+    await tester.tap(find.byKey(const Key('intro-next')));
+    await shot('30-intro-done', settle: 8000);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      router().go('/my-dogs');
+      await wait(3000);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await shot('31-account-sheet', settle: 3000);
+      Finder field(String label) =>
+          find.widgetWithText(TextFormField, label).last;
+      await tester.enterText(field('Your name'), 'Asha');
+      await tester.enterText(field('Email'), 'asha@example.com');
+      await tester.enterText(field('Password'), 'a-long-password');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await wait(2500);
+      await shot('31b-typed', settle: 1000);
+      // The sheet scrolls, so the button may not be built yet.
+      final submit = find.byKey(const Key('account-sheet-submit'));
+      try {
+        await tester.dragUntilVisible(
+            submit, find.byType(Scrollable).last, const Offset(0, -200));
+        await tester.tap(submit);
+        await shot('32-check-email', settle: 3000);
+      } on Object catch (e) {
+        debugPrint('tour: no account-sheet submit ($e)');
+      }
+      final google = find.text('Continue with Google');
+      if (google.evaluate().isNotEmpty) {
+        await tester.tap(google.last);
+        await shot('33-age', settle: 3000);
+      }
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

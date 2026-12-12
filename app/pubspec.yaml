@@ -53,6 +53,10 @@ dependencies:
   # Google's own sign-in sheet on the phone (sb31), then Supabase's
   # signInWithIdToken: no browser, no supabase.co page. BSD-3-Clause, Flutter team.
   google_sign_in: ^7.2.0
+  # NativeGoogle hands each sign-in a new nonce through the plugin's own init.
+  google_sign_in_platform_interface: ^3.0.0
+  # The Supabase session in the Keychain / Keystore (security L2).
+  flutter_secure_storage: ^11.2.0
   crypto: ^3.0.6
   image_picker: ^1.2.3
   # Live viewfinder for the scan screen's nose-alignment overlay. Sanctioned in

@@ -134,6 +134,9 @@ class _FakeDogRepository implements DogRepository {
   Completer<void>? addGate;
   Completer<void>? deleteGate;
 
+  /// How many photos each add says are held for a review.
+  int addHeld = 0;
+
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
       {required String uploadedBy, List<String>? photoIds}) async {
@@ -143,7 +146,7 @@ class _FakeDogRepository implements DogRepository {
     await addGate?.future;
     final fails = addFails;
     if (fails != null) throw fails;
-    return 0;
+    return addHeld;
   }
 
   @override
@@ -176,9 +179,16 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> restoreDog(String dogId) async => restored.add(dogId);
   final deleted = <String>[];
+
+  /// Called as the delete starts (a list dropping the dog's row), and held
+  /// until the test lets it go.
+  VoidCallback? onDelete;
+  Completer<void>? deleteDogGate;
   @override
   Future<bool> deleteDog(String dogId) async {
     deleted.add(dogId);
+    onDelete?.call();
+    await deleteDogGate?.future;
     return false;
   }
   @override
@@ -270,6 +280,14 @@ Widget _app(
 }
 
 void main() {
+  test('the typed name matches through curly quotes, dashes and spaces (L11)',
+      () {
+    expect(sameTyped(' ollie’s ', "Ollie's"), isTrue);
+    expect(sameTyped('Mini – Moo', 'Mini - Moo'), isTrue);
+    expect(sameTyped('Mini  Moo', 'Mini Moo'), isTrue);
+    expect(sameTyped('Ollie', "Ollie's"), isFalse);
+  });
+
   group('identityLine', () {
     test('composes known fields with separators', () {
       expect(
@@ -767,6 +785,27 @@ void main() {
         expect(find.byKey(const Key('upload-0')), findsOneWidget);
         expect(spinnerIn('upload-0'), findsNothing);
         expect(find.byKey(const Key('upload-retry-0')), findsNothing);
+      });
+
+      testWidgets('held for review after the Edit sheet closed: still said (L12)',
+          (tester) async {
+        final repo = withPhotos(2)
+          ..addGate = Completer<void>()
+          ..addHeld = 1;
+        await pump(tester,
+            _app(null, viewerUid: 'alice', repo: repo, capture: (_) async => picture()));
+        await openEdit(tester);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Take a photo'));
+        await frames(tester);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(DogPhotoEditor), findsNothing);
+
+        repo.addGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('waiting for a quick review'), findsOneWidget);
       });
 
       testWidgets('a photo that fails to upload stays, with Retry (sb31)',
@@ -1298,6 +1337,43 @@ void main() {
       await pump(tester, _app(dog, viewerUid: 'alice', repo: repo));
       await openMenuItem(tester, 'Restore dog');
       expect(repo.restored, ['d1']);
+    });
+
+    testWidgets('deleting from a row that goes with the dog: no error (L21)',
+        (tester) async {
+      final shown = ValueNotifier(true);
+      final repo = _FakeDogRepository([_dog()])
+        ..deleteDogGate = Completer<void>()
+        ..onDelete = () => shown.value = false;
+      await pump(
+          tester,
+          _app(_dog(),
+              viewerUid: 'alice',
+              repo: repo,
+              home: Scaffold(
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: shown,
+                  builder: (_, on, _) => on
+                      ? OwnerDogMenu(dog: _dog())
+                      : const SizedBox.shrink(),
+                ),
+              )));
+      await tester.tap(find.byTooltip('Options for Bruno'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Type Bruno to confirm'), 'Bruno');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(TextButton, 'Delete for good'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(OwnerDogMenu), findsNothing);
+
+      repo.deleteDogGate!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Bruno was deleted.'), findsOneWidget);
     });
 
     testWidgets('delete stays off until the name is typed, then deletes',

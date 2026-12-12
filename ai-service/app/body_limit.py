@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -44,7 +45,7 @@ TOO_SLOW = (408, _envelope("TIMEOUT", "The upload took too long. Please try agai
 NO_TOKEN = (401, _envelope("UNAUTHENTICATED", "Sign-in required."))
 
 
-async def _answer(send: Send, answer: tuple[int, bytes]) -> None:
+async def _answer(send: Send, answer: tuple[int, bytes], request_id: str) -> None:
     status, body = answer
     await send(
         {
@@ -54,6 +55,7 @@ async def _answer(send: Send, answer: tuple[int, bytes]) -> None:
                 (b"content-type", b"application/json"),
                 (b"content-length", str(len(body)).encode()),
                 (b"connection", b"close"),
+                (b"x-request-id", request_id.encode()),
             ],
         }
     )
@@ -81,6 +83,11 @@ class BodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        # The request id starts here, so our own 401/400/408 carry it like every
+        # other reply; the request-id middleware reuses it. Refusals are not
+        # logged: a flood of them must not become a flood of SD-card writes.
+        rid = uuid.uuid4().hex
+        scope.setdefault("state", {})["request_id"] = rid
         path = scope["path"]
         headers = dict(scope["headers"])
         if (
@@ -88,12 +95,12 @@ class BodyLimit:
             and path not in self.open_paths
             and not headers.get(b"authorization", b"").startswith(b"Bearer ")
         ):
-            await _answer(send, NO_TOKEN)
+            await _answer(send, NO_TOKEN, rid)
             return
         limit = self.limit_for(path)
         declared = headers.get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:
-            await _answer(send, TOO_LARGE)
+            await _answer(send, TOO_LARGE, rid)
             return
 
         ends = time.monotonic() + self.deadline
@@ -133,4 +140,4 @@ class BodyLimit:
             if refused is None:
                 raise
         if refused is not None and not started:
-            await _answer(send, refused)
+            await _answer(send, refused, rid)

@@ -18,6 +18,7 @@ request body.
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks
+from starlette.concurrency import run_in_threadpool
 
 from app.api.meets import BoardDep, NotifierDep, add_after_index
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
@@ -50,7 +51,8 @@ async def index_photo(
     guard: GuardDep,
     uid: AuthedUid,
 ) -> IndexResponse:
-    _authorize(pipeline, dog_id, uid)
+    # Reads the dog's owner (a database call on Supabase): off the event loop (H17).
+    await run_in_threadpool(_authorize, pipeline, dog_id, uid)
     # `body` is accepted and ignored: `storagePath` stays in the schema so
     # existing app builds keep working, but the pipeline derives the path from
     # the URL now (BUG-009 — see `canonical_storage_path`). Deleting the field
@@ -69,7 +71,7 @@ async def index_photo(
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)
-async def delete_photo_index(
+def delete_photo_index(
     dog_id: str,
     photo_id: str,
     pipeline: PipelineDep,
@@ -80,7 +82,7 @@ async def delete_photo_index(
 
 
 @router.delete("/dogs/{dog_id}/index", response_model=DeleteResponse)
-async def delete_dog_index(
+def delete_dog_index(
     dog_id: str,
     pipeline: PipelineDep,
     uid: AuthedUid,
