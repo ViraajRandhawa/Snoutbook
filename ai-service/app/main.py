@@ -142,7 +142,8 @@ def _install_request_id(app: FastAPI) -> None:
     async def request_id(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request.state.request_id = uuid.uuid4().hex
+        # BodyLimit (outermost) already chose one; keep it.
+        request.state.request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
         response = await call_next(request)
         response.headers["X-Request-Id"] = request.state.request_id
         return response
