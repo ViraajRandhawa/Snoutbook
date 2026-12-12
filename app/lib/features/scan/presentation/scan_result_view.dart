@@ -35,6 +35,7 @@ import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
 import '../../shell/presentation/name_sheet.dart';
 import '../application/area_round.dart';
+import '../application/scan_controller.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
