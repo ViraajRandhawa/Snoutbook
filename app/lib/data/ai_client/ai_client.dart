@@ -47,6 +47,18 @@ class PhotoKeptException extends AiClientException {
   String toString() => 'PhotoKeptException(${reason.name})';
 }
 
+/// A round-7 scan's photo failed the service's quality gate (no dog, too
+/// small, too blurry): what the phone's own check would have said, from the
+/// server. Android has no on-device check, so this is its only one (M14).
+class PhotoRejected implements Exception {
+  const PhotoRejected(this.reason);
+
+  final RejectionReason reason;
+
+  @override
+  String toString() => 'PhotoRejected(${reason.name})';
+}
+
 /// The explicit-photo filter refused a photo (ADR-0052, `PHOTO_NOT_ALLOWED`),
 /// or a write named one the filter never passed (Postgres P0451 / P0452). The
 /// message is the app's own copy, shown as it is.
@@ -324,8 +336,11 @@ class AiClient {
   /// The label-only scan of round 7 (`pick=2`): no ranking, no scores, no
   /// guess. The service keeps the crop under a receipt so a pick can teach
   /// Snoutbook later; the person never sees anything it computes. Returns the
-  /// ticket, or null when the service wrote none (refused the photo, is down,
-  /// or is too slow). Never throws: a pick without a ticket is still a pick.
+  /// ticket, or null when the service wrote none (is down, too slow, or
+  /// refused the photo for another reason). Throws [PhotoRejected] only when
+  /// the gate finds no dog or too poor a photo (422 NO_DOG_DETECTED,
+  /// LOW_QUALITY); nothing else throws: a pick without a ticket is still a
+  /// pick.
   Future<ConfirmationTicket?> labelTicket({
     required Uint8List photo,
     String? geohash,
@@ -358,6 +373,12 @@ class AiClient {
         final body = jsonDecode(response.body);
         return body is Map<String, dynamic> ? _ticket(body) : null;
       }
+      if (response.statusCode == 422) {
+        final error = _tryParseError(response.body);
+        if (error?.code == 'NO_DOG_DETECTED' || error?.code == 'LOW_QUALITY') {
+          throw PhotoRejected(_mapRejectionReason(error));
+        }
+      }
       if (response.statusCode == 503 &&
           warmupAttempt < _warmupBackoffs.length) {
         await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
@@ -381,6 +402,8 @@ class AiClient {
         );
       }
       return null;
+    } on PhotoRejected {
+      rethrow;
     } on Object {
       return null;
     }
