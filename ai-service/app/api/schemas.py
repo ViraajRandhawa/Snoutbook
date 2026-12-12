@@ -269,3 +269,21 @@ class BoardMeResponse(BaseModel):
     model_config = _CAMEL
 
     show_name: bool = Field(alias="showName")
+
+
+class AppleRevokeRequest(BaseModel):
+    """POST /v1/account/apple-revoke body (H11): a fresh Sign in with Apple
+    authorization code, got just before deleting the account."""
+
+    model_config = _CAMEL
+
+    authorization_code: str = Field(alias="authorizationCode", min_length=1, max_length=2048)
+
+
+class AppleRevokeResponse(BaseModel):
+    """``revoked`` false never blocks deletion; ``reason`` is for logs and support."""
+
+    model_config = _CAMEL
+
+    revoked: bool
+    reason: str

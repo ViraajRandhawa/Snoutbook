@@ -49,8 +49,8 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
 select lives_ok($$select add_dog_photo('d1', '{"id":"old"}')$$,
   'before part 2, an object an older build wrote with its own JWT attaches');
-select throws_ok($$select add_dog_photo('d1', '{"id":"refused"}')$$, '23503', null,
-  'but not one the filter refused');
+select throws_ok($$select add_dog_photo('d1', '{"id":"refused"}')$$, 'P0452', null,
+  'but not one the filter refused, and it says so');
 select throws_ok($$select add_dog_photo('d1', '{"id":"bown"}')$$, '23503', null,
   'nor someone else''s');
 

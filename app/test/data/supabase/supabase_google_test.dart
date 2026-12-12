@@ -15,12 +15,9 @@ class _Google implements GoogleIdTokens {
   int signOuts = 0;
 
   @override
-  String get rawNonce => 'raw-nonce';
-
-  @override
-  Future<String> idToken() async {
+  Future<({String token, String nonce})> idToken() async {
     if (fail case final e?) throw e;
-    return 'google-id-token';
+    return (token: 'google-id-token', nonce: 'raw-nonce');
   }
 
   @override
@@ -129,6 +126,15 @@ void main() {
     expect(googleFailure(GoogleSignInExceptionCode.canceled), AuthFailureKind.cancelled);
     expect(googleFailure(GoogleSignInExceptionCode.clientConfigurationError),
         AuthFailureKind.unknown);
+    // L15: offline says so.
+    expect(
+        googleFailure(GoogleSignInExceptionCode.unknownError,
+            'A network error occurred'),
+        AuthFailureKind.network);
+    expect(
+        googleFailure(GoogleSignInExceptionCode.unknownError,
+            'The Internet connection appears to be offline.'),
+        AuthFailureKind.network);
   });
 
   test('a nonce is 32 URL-safe characters, new each time', () {

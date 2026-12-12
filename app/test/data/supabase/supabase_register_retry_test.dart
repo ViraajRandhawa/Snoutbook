@@ -118,6 +118,76 @@ void main() {
     }
   });
 
+  DogDraft inlineDraft() => DogDraft(
+        details: const DogDetails(name: 'Rex'),
+        bodyPhotos: [_jpeg(40), _jpeg(200)],
+        dogId: 'dog1',
+      );
+
+  http.Response failed(http.Request req) => http.Response(
+      jsonEncode({'code': 'XX000', 'details': null, 'hint': null, 'message': 'boom'}),
+      500,
+      request: req,
+      headers: {'content-type': 'application/json'});
+
+  test('a retried Add sends no photo twice and keeps its ids (M2)', () async {
+    rpcReplies = [failed, _ok];
+    final d = inlineDraft();
+    await expectLater(
+        repo.registerDog(d, registeredBy: 'me'), throwsA(isA<sb.PostgrestException>()));
+    final first = puts();
+    expect(first, hasLength(2));
+
+    expect(await repo.registerDog(d, registeredBy: 'me'), 'dog1');
+    expect(puts(), first, reason: 'nothing sent again');
+    expect(photoIdsOf(rpcs()[1]), first);
+  });
+
+  test('a photo marked sent that the server lacks goes again, same id, and '
+      'the bar never goes back (M2, L1)', () async {
+    rpcReplies = [failed, (r) => _notUploaded('x', r), _ok];
+    final d = inlineDraft();
+    await expectLater(
+        repo.registerDog(d, registeredBy: 'me'), throwsA(isA<sb.PostgrestException>()));
+    final first = puts();
+
+    final bar = <int>[];
+    expect(
+        await repo.registerDog(d,
+            registeredBy: 'me', onPhotoSaved: (n, _) => bar.add(n)),
+        'dog1');
+    expect(puts(), [...first, ...first]);
+    expect(photoIdsOf(rpcs()[2]), first);
+    for (var i = 1; i < bar.length; i++) {
+      expect(bar[i], greaterThanOrEqualTo(bar[i - 1]), reason: '$bar');
+    }
+  });
+
+  test('a photo sent this time and gone by Register goes again, same id, once',
+      () async {
+    rpcReplies = [(r) => _notUploaded('x', r), _ok];
+    final d = inlineDraft();
+    expect(await repo.registerDog(d, registeredBy: 'me'), 'dog1');
+    final sent = puts();
+    expect(sent, hasLength(4));
+    expect(sent.sublist(2), sent.sublist(0, 2));
+    expect(photoIdsOf(rpcs()[1]), sent.sublist(0, 2));
+  });
+
+  test('a 23503 that is not a missing photo is not retried', () async {
+    rpcReplies = [
+      (r) => http.Response(
+          jsonEncode({'code': '23503', 'details': null, 'hint': null, 'message': 'no such dog'}),
+          409,
+          request: r,
+          headers: {'content-type': 'application/json'}),
+    ];
+    await expectLater(repo.registerDog(inlineDraft(), registeredBy: 'me'),
+        throwsA(isA<sb.PostgrestException>()));
+    expect(rpcs(), hasLength(1));
+    expect(puts(), hasLength(2));
+  });
+
   test('a second "not uploaded" is not retried again: Add stays the retry',
       () async {
     rpcReplies = [(r) => _notUploaded('early1', r), (r) => _notUploaded('x', r)];

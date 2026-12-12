@@ -62,11 +62,11 @@ class OwnerDogMenu extends ConsumerWidget {
           case _OwnerAction.edit:
             await showEditDogSheet(context, ref, dog);
           case _OwnerAction.restore:
-            await restoreArchivedDog(context, ref, dog);
+            await restoreArchivedDog(context, dog);
           case _OwnerAction.archive:
-            gone = await confirmAndArchiveDog(context, ref, dog);
+            gone = await confirmAndArchiveDog(context, dog);
           case _OwnerAction.delete:
-            gone = await confirmAndDeleteDog(context, ref, dog);
+            gone = await confirmAndDeleteDog(context, dog);
         }
         if (gone && leaveOnRemove && context.mounted) {
           final nav = Navigator.of(context);
@@ -105,15 +105,17 @@ class OwnerDogMenu extends ConsumerWidget {
 /// Asks first, then archives. Returns true when the dog was archived. The
 /// snackbar offers Undo, which restores at once.
 Future<bool> confirmAndArchiveDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
+    BuildContext context, Dog dog) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => ArchiveDogDialog(dog: dog),
   );
   if (ok != true || !context.mounted) return false;
 
-  // Read before the await: the page may close (and dispose `ref`) right after.
-  final repo = ref.read(dogRepositoryProvider);
+  // Read before the await: the page may close (and dispose `ref`) while it
+  // runs, so everything after it goes through the app's container.
+  final app = ProviderScope.containerOf(context, listen: false);
+  final repo = app.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await whileBusy(context, () => repo.archiveDog(dog.id));
@@ -123,16 +125,19 @@ Future<bool> confirmAndArchiveDog(
     ));
     return false;
   }
-  ref.invalidate(dogByIdProvider(dog.id));
+  app.invalidate(dogByIdProvider(dog.id));
   // The map's copy of the pin goes too. Held here: Undo can come after this
   // screen has gone.
-  final pins = ref.read(pinCacheProvider)..forget(dog.id);
+  final pins = app.read(pinCacheProvider)..forget(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} was archived.'),
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () =>
-          repo.restoreDog(dog.id).then((_) => pins.remember(dog.id), onError: (_) {
+          repo.restoreDog(dog.id).then((_) {
+        pins.remember(dog.id);
+        app.invalidate(dogByIdProvider(dog.id));
+      }, onError: (_) {
         messenger.showSnackBar(SnackBar(
           content: Text('Couldn’t undo. Restore ${dog.name} from My Dogs.'),
         ));
@@ -145,8 +150,9 @@ Future<bool> confirmAndArchiveDog(
 /// Brings an archived dog back. Its map pin isn't recreated (where it was seen
 /// lived only in the pin), and the snackbar says so.
 Future<bool> restoreArchivedDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
-  final repo = ref.read(dogRepositoryProvider);
+    BuildContext context, Dog dog) async {
+  final app = ProviderScope.containerOf(context, listen: false);
+  final repo = app.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await whileBusy(context, () => repo.restoreDog(dog.id));
@@ -156,8 +162,8 @@ Future<bool> restoreArchivedDog(
     ));
     return false;
   }
-  ref.invalidate(dogByIdProvider(dog.id));
-  ref.read(pinCacheProvider).remember(dog.id);
+  app.invalidate(dogByIdProvider(dog.id));
+  app.read(pinCacheProvider).remember(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} is back. Put them on the map again from their page.'),
   ));
@@ -167,14 +173,15 @@ Future<bool> restoreArchivedDog(
 /// Asks the owner to type the dog's name, then deletes it for good. Returns
 /// true when the dog was deleted. There is no Undo.
 Future<bool> confirmAndDeleteDog(
-    BuildContext context, WidgetRef ref, Dog dog) async {
+    BuildContext context, Dog dog) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => DeleteDogDialog(dog: dog),
   );
   if (ok != true || !context.mounted) return false;
 
-  final repo = ref.read(dogRepositoryProvider);
+  final app = ProviderScope.containerOf(context, listen: false);
+  final repo = app.read(dogRepositoryProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await whileBusy(context, () => repo.deleteDog(dog.id));
@@ -185,9 +192,9 @@ Future<bool> confirmAndDeleteDog(
     return false;
   }
   // The service deletes the pin too; this takes it off this phone's map now.
-  ref.read(pinCacheProvider).forget(dog.id);
-  ref.invalidate(dogByIdProvider(dog.id));
-  refreshMyDogs(ref);
+  app.read(pinCacheProvider).forget(dog.id);
+  app.invalidate(dogByIdProvider(dog.id));
+  refreshMyDogs(app);
   messenger?.showSnackBar(SnackBar(content: Text('${dog.name} was deleted.')));
   return true;
 }
@@ -282,8 +289,7 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
   }
 
   bool get _matches =>
-      _typed.text.trim().toLowerCase() ==
-      DeleteDogDialog.phraseFor(widget.dog).toLowerCase();
+      sameTyped(_typed.text, DeleteDogDialog.phraseFor(widget.dog));
 
   @override
   Widget build(BuildContext context) {
@@ -305,6 +311,8 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
             TextField(
               controller: _typed,
               autocorrect: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               textCapitalization: TextCapitalization.none,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
@@ -325,4 +333,18 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
       ],
     );
   }
+}
+
+/// Whether [typed] is [phrase] as a person types it: case, outer spaces,
+/// runs of spaces and the phone's curly quotes and dashes don't count (L11:
+/// iOS turns "Ollie's" into "Ollie’s").
+bool sameTyped(String typed, String phrase) {
+  String plain(String v) => v
+      .replaceAll(RegExp('[‘’‚‛′`]'), "'")
+      .replaceAll(RegExp('[“”„‟″]'), '"')
+      .replaceAll(RegExp('[‐‑‒–—―]'), '-')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim()
+      .toLowerCase();
+  return plain(typed) == plain(phrase);
 }

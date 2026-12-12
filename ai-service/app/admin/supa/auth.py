@@ -11,7 +11,19 @@ from typing import Any
 def _jwks(url: str) -> Any:  # noqa: ANN401 — jwt.PyJWKClient
     import jwt
 
-    return jwt.PyJWKClient(f"{url.rstrip('/')}/auth/v1/.well-known/jwks.json", lifespan=3600)
+    # timeout: a slow JWKS fetch must not hold a request (and a threadpool
+    # thread) for PyJWT's default 30 s (security review L5).
+    return jwt.PyJWKClient(
+        f"{url.rstrip('/')}/auth/v1/.well-known/jwks.json",
+        cache_keys=True,
+        lifespan=3600,
+        timeout=5,
+    )
+
+
+# A phone or berry clock a little off must not turn a fresh token into a 401
+# ("not yet valid" iat/nbf, or one just past exp) (Duet L33).
+LEEWAY_SECONDS = 30
 
 
 def verify(token: str, supabase_url: str) -> str:
@@ -26,6 +38,7 @@ def verify(token: str, supabase_url: str) -> str:
         audience="authenticated",
         issuer=f"{supabase_url.rstrip('/')}/auth/v1",
         options={"require": ["exp", "sub", "aud", "iss"]},
+        leeway=LEEWAY_SECONDS,
     )
     # A guest is an anonymous user with role "authenticated", as a Firebase guest's
     # token passes verify_id_token; "anon" is the bare publishable key, nobody.

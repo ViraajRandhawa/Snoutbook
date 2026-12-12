@@ -42,6 +42,7 @@ That totality is not cosmetic. `AI_BASE_URL` used to be *required*, on the reaso
 | `BAND_HIGH` / `BAND_MID` / `MARGIN_MIN` / `W_BREED` / `W_GEO` | [band policy + soft weights](../03-ai/confidence-and-matching.md) | changes require decision-log line |
 | `GATE_*` | quality-gate thresholds | ditto |
 | `RATE_LIMIT_PER_UID` | per-user analyze calls/min | abuse valve ([Security](../02-architecture/security.md#abuse-cases-considered-v1-answers)) |
+| `HEALTH_DETAIL_KEY` | **secret** (berry `.env`, never compose or git). With `AUTH_ENABLED=true`, `GET /v1/healthz` shows its details only to `X-Health-Key: <this>` | empty = only `{"status":"ok"}` or the 503 for everyone (security review M10) |
 | `INDEX_TTL_SECONDS` | how stale one instance's FAISS index may be before a scan re-reads it from Firestore (default 120; 0 = never) | [BUG-010](../07-tracking/bugs.md) mitigation. Bounds staleness, does **not** make a process-local index correct under autoscaling — pair it with `--max-instances 1` |
 
 `config.py` reads env with sane dev defaults; **prod values live in the Cloud Run service definition** (set at deploy — [Deployment](../06-operations/deployment.md)), so prod config is inspectable via `gcloud`, not scattered.

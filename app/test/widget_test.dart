@@ -31,6 +31,8 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/features/auth/application/signed_out.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
+import 'package:pawid/features/welcome/application/intro_seen.dart';
+import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_board_repository.dart';
@@ -86,7 +88,7 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async => 0;
+      {required String uploadedBy, List<String>? photoIds}) async => 0;
   @override
   Future<void> deletePhoto(String dogId, String photoId) async {}
 
@@ -147,9 +149,11 @@ ProviderScope _app(
   String? policyDate,
   MapLocation? location,
   bool browsing = false,
+  bool introSeen = true,
 }) {
   return ProviderScope(
     overrides: [
+      introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
       authRepositoryProvider.overrideWithValue(auth),
       dogRepositoryProvider.overrideWithValue(
         dogs ?? _FakeDogRepository(const []),
@@ -169,6 +173,8 @@ ProviderScope _app(
       if (location != null) ...[
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
+        // MapLibre's platform view isn't there in a widget test.
+        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
       ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider
@@ -206,6 +212,64 @@ void main() {
     await tester.pumpWidget(app);
     await settle(tester);
   }
+
+  group('first-run intro (sb40)', () {
+    Future<void> launch(WidgetTester tester, {AppUser? user}) async {
+      // As main() does: the stored flag decides.
+      final seen = await readIntroSeen();
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: user),
+            browsing: true, location: _NoMapLocation(), introSeen: seen),
+      );
+    }
+
+    Future<bool?> stored() async =>
+        (await SharedPreferences.getInstance()).getBool(kIntroSeenKey);
+
+    testWidgets('shows at the first launch; Skip ends it for good',
+        (tester) async {
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.text(kIntroPages.first.title), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('intro-skip')));
+      await settle(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(await stored(), isTrue);
+
+      // The next launch goes straight to the map.
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
+
+    testWidgets('Next walks every page; the last one ends it', (tester) async {
+      await launch(tester);
+      for (final page in kIntroPages) {
+        expect(find.text(page.title), findsOneWidget);
+        await tester.tap(find.byKey(const Key('intro-next')));
+        await settle(tester);
+      }
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(await stored(), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+    });
+
+    testWidgets('a signed-in launch never shows it', (tester) async {
+      await launch(tester,
+          user: const AppUser(uid: 'u1', displayName: 'Meera'));
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(ScanScreen), findsOneWidget);
+      expect(await stored(), isNull);
+    });
+  });
 
   group('signed out, looking around (ADR-0051)', () {
     Future<void> browse(WidgetTester tester, FakeAuthRepository auth,
@@ -790,6 +854,42 @@ void main() {
     // Still on the sign-in screen, retryable, and the spinner is gone.
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('create account: a refusal stays on the form, text kept (L17)', (
+    tester,
+  ) async {
+    final auth = FakeAuthRepository()
+      ..accounts['asha@example.com'] = ('correct-horse', 'Asha');
+    await pumpApp(tester, _app(auth));
+
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(find.textContaining('already an account'), findsNothing,
+        reason: 'no error before anything was sent');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Asha');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'asha@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'correct-horse',
+    );
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Create account'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await settle(tester);
+
+    expect(find.byType(CreateAccountScreen), findsOneWidget);
+    expect(find.textContaining('already an account'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Asha'), findsOneWidget);
   });
 
   testWidgets('create account: short password blocks, valid form signs in', (

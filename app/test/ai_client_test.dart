@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -61,6 +62,29 @@ void main() {
   _packBoardTests();
   _confirmationTests();
   _pickTests();
+
+  group('a round-7 scan the service turns down (M14)', () {
+    AiClient answering(int status, String body) => AiClient(
+          MockClient((_) async => http.Response(body, status)),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+          _StubAuthRepository(),
+        );
+
+    test('no dog is a PhotoRejected, not a missing ticket', () async {
+      final ai = answering(422, '{"error":{"code":"NO_DOG_DETECTED","message":"x"}}');
+      await expectLater(
+        ai.labelTicket(photo: Uint8List(1)),
+        throwsA(isA<PhotoRejected>()
+            .having((e) => e.reason, 'reason', RejectionReason.noDog)),
+      );
+    });
+
+    test('any other refusal is still just no ticket', () async {
+      final ai = answering(422, '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"x"}}');
+      expect(await ai.labelTicket(photo: Uint8List(1)), isNull);
+      expect(await answering(500, 'oops').labelTicket(photo: Uint8List(1)), isNull);
+    });
+  });
 
   test('index calls go one at a time, and a 429 waits and tries again (M10)',
       () async {
@@ -375,6 +399,38 @@ void main() {
     });
   });
 
+  test('an expired token gets one retry with a fresh one, on every call (M18)',
+      () async {
+    final auth = _RefreshingAuthRepository();
+    final seen = <String>[];
+    final ai = AiClient(
+      MockClient((req) async {
+        final token = req.headers['Authorization'];
+        seen.add('${req.method} ${req.url.path} $token');
+        return token == 'Bearer fresh'
+            ? http.Response('{"removed":true}', 200)
+            : http.Response('{}', 401);
+      }),
+      const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+      auth,
+    );
+    await ai.deletePhoto('d1', 'p1');
+    expect(seen, [
+      'DELETE /v1/dogs/d1/photos/p1 Bearer old',
+      'DELETE /v1/dogs/d1/photos/p1 Bearer fresh',
+    ]);
+    expect(auth.refreshes, 1);
+
+    // A second 401 is the answer: no loop.
+    seen.clear();
+    auth.refreshes = 0;
+    auth.freshToken = 'still-bad';
+    await expectLater(
+        ai.deletePhoto('d1', 'p1'), throwsA(isA<AiClientException>()));
+    expect(seen, hasLength(2));
+    expect(auth.refreshes, 1);
+  });
+
   group('deletePhoto (sb26)', () {
     AiClient client(http.Response Function(http.Request) reply,
             {List<http.Request>? seen}) =>
@@ -501,6 +557,47 @@ void _packBoardTests() {
       expect(meet?.points, 5);
     });
 
+    test('a meet names its scan, and one dropped request is sent again (M12)',
+        () async {
+      final bodies = <Object?>[];
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        if (calls == 1) throw const SocketException('connection reset');
+        bodies.add(jsonDecode(r.body));
+        return http.Response(jsonEncode({
+          'meet': {'dogId': 'a', 'points': 5, 'first': false},
+          'dog': null,
+        }), 200);
+      });
+      final answer = await ai(client).confirmPick('a', 'scan-1');
+      expect(calls, 2);
+      expect(bodies, [
+        {'dogId': 'a', 'scanId': 'scan-1'},
+      ]);
+      expect(answer.meet?.points, 5);
+
+      // Sent twice at most: a second drop is thrown.
+      var dropped = 0;
+      final gone = MockClient((_) async {
+        dropped++;
+        throw const SocketException('offline');
+      });
+      await expectLater(ai(gone).confirmPick('a', 'scan-1'),
+          throwsA(isA<AiClientException>().having((e) => e.network, 'network', isTrue)));
+      expect(dropped, 2);
+
+      // A refusal is not sent again.
+      var refused = 0;
+      final no = MockClient((_) async {
+        refused++;
+        return http.Response('', 500);
+      });
+      await expectLater(
+          ai(no).confirmMeet('a', 'scan-1'), throwsA(isA<AiClientException>()));
+      expect(refused, 1);
+    });
+
     test('nothing earned is null, a failure throws', () async {
       final none = MockClient(
           (_) async => http.Response(jsonEncode({'meet': null}), 200));
@@ -604,6 +701,22 @@ void _packBoardTests() {
 class _StubAuthRepository implements AuthRepository {
   @override
   Future<String?> idToken({bool forceRefresh = false}) async => 'test-token';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
+}
+
+class _RefreshingAuthRepository implements AuthRepository {
+  int refreshes = 0;
+  String freshToken = 'fresh';
+
+  @override
+  Future<String?> idToken({bool forceRefresh = false}) async {
+    if (!forceRefresh) return 'old';
+    refreshes++;
+    return freshToken;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
