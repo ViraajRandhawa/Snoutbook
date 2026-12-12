@@ -41,7 +41,7 @@ Known, accepted gaps are listed in [Known Limitations](../07-tracking/known-limi
 
 ## Building for iPhone (owner, on a Mac)
 
-The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `app/lib/firebase_options.dart` (`iosBundleId: com.snoutbook.app` — no `GoogleService-Info.plist` needed), camera/photo permission strings are in `Info.plist`, and the deployment target is iOS 13.0. What the Mac adds is Xcode, signing, and the cable.
+The repo is already iOS-ready: the Firebase iOS app is registered Dart-only in `app/lib/firebase_options.dart` (`iosBundleId: com.snoutbook.app` — no `GoogleService-Info.plist` needed), camera/photo permission strings are in `Info.plist`, and the deployment target is iOS 15.0 ([ADR-0025](../02-architecture/decisions/ADR-0025-on-device-dog-check.md)). What the Mac adds is Xcode, signing, and the cable.
 
 ### One-time Mac setup (~45 min, mostly downloads)
 
