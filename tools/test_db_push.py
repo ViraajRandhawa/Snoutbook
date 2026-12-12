@@ -31,6 +31,9 @@ def test_alias_counts_as_applied(tmp_path):
     local = files(tmp_path, "20261210000100_map_pins_cell_collation")
     pending, unknown, _ = db_push.plan(local, [("20261210022920", "map_pins_cell_c_collation")])
     assert pending == [] and unknown == []
+    # the local stack records the file's own name
+    pending, unknown, _ = db_push.plan(local, [("20261210000100", "map_pins_cell_collation")])
+    assert pending == [] and unknown == []
 
 
 def test_live_name_missing_here_is_reported(tmp_path):

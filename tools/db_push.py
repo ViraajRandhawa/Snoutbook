@@ -60,14 +60,17 @@ def plan(local: list[tuple[str, str, Path]], live: list[tuple[str, str]]):
     live_names = {name for _, name in live}
     known = set()
     pending = []
+    applied_versions = []
     for version, name, path in local:
-        live_name = ALIASES.get(name, name)
-        if live_name in live_names:
-            known.add(live_name)
+        # A file is live under its own name or its alias (the local stack
+        # records the file name; production recorded the alias).
+        hits = {name, ALIASES.get(name, name)} & live_names
+        if hits:
+            known |= hits
+            applied_versions.append(version)
         else:
             pending.append((version, name, path))
     unknown_live = sorted(live_names - known)
-    applied_versions = [v for v, n, _ in local if ALIASES.get(n, n) in live_names]
     newest = max(applied_versions, default="")
     out_of_order = [p for p in pending if p[0] < newest]
     return pending, unknown_live, out_of_order
