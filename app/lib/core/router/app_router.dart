@@ -25,6 +25,8 @@ import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/shell/presentation/main_shell.dart';
 import '../widgets/notebook/notebook_paper.dart';
 import '../../features/auth/application/signed_out.dart';
+import '../../features/welcome/application/intro_seen.dart';
+import '../../features/welcome/presentation/welcome_screen.dart';
 
 /// Whether the signed-in person has confirmed their age; null signed out.
 final _routerAgeProvider = Provider<AsyncValue<bool>?>((ref) {
@@ -98,6 +100,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (auth.hasError && (at == '/' || !browsing)) {
           return at == '/signin' ? null : '/signin';
         }
+        // The first-run intro, once per install, at a signed-out launch (sb40).
+        final intro = !ref.read(introSeenProvider);
+        if (at == '/' && intro) return '/welcome';
+        if (at == '/welcome') return intro ? null : '/';
         if (!browsing) return atAuthScreen ? null : '/signin';
         if (at == '/' || at == '/confirm-age' || at == '/home') return '/map';
         return _needsAccount(at) ? '/signin' : null;
@@ -112,6 +118,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (atAuthScreen ||
           at == '/' ||
           at == '/confirm-age' ||
+          at == '/welcome' ||
           at == '/home') {
         // The scanner is the first screen, at launch and after sign-in.
         return '/scan';
@@ -121,6 +128,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/signin', builder: (context, state) => const SignInScreen()),
+      GoRoute(
+          path: '/welcome', builder: (context, state) => const WelcomeScreen()),
       GoRoute(
         path: '/signup',
         builder: (context, state) => const CreateAccountScreen(),
