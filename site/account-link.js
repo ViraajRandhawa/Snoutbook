@@ -20,6 +20,9 @@
   // A recovery, sign-in or invitation link ends with a new password.
   var reset = type !== "signup" && !change;
   var session = null;
+  // Typed twice: whatever is typed here becomes the password (see below), so a typo
+  // must not lock the owner out.
+  var again = el("again");
 
   el("title").textContent = reset ? "Choose a new password" : "Confirm your email";
   status.textContent = reset ? "" : "Type your password to finish creating your account.";
@@ -28,7 +31,7 @@
   // the first sign-up with an address, which need not be its owner's. What the
   // owner of the mailbox types here is the password from now on.
   el("password-label").textContent = reset ? "New password (at least 8 characters)" : "Your password";
-  password.autocomplete = reset ? "new-password" : "current-password";
+  password.autocomplete = "new-password";
   if (change) {
     el("title").textContent = "Confirm your new email";
     status.textContent = "";
@@ -37,6 +40,9 @@
     password.hidden = true;
     password.required = false;
     password.disabled = true;
+    el("again-row").hidden = true;
+    again.required = false;
+    again.disabled = true;
   }
   form.hidden = false;
 
@@ -59,6 +65,10 @@
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
+    if (!change && again.value !== password.value) {
+      status.textContent = "The two passwords don't match.";
+      return;
+    }
     button.disabled = true;
     if (change) {
       call("POST", "/verify", { type: type, token_hash: tokenHash })
