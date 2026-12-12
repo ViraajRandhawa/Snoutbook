@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
+import '../errors/crash_reporter.dart';
 
 /// No dead buttons: anything that waits shows it at once and takes no second
 /// tap. [AsyncButton] for a button, [whileBusy] for work started from a menu,
@@ -80,7 +81,7 @@ class _AsyncButtonState extends State<AsyncButton> {
     try {
       await action();
     } on Object catch (e) {
-      debugPrint('action failed: $e');
+      reportFailure('action failed', e);
       messenger?.showSnackBar(const SnackBar(content: Text(kActionFailed)));
     } finally {
       if (mounted) setState(() => _running = false);
