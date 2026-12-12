@@ -856,6 +856,42 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('create account: a refusal stays on the form, text kept (L17)', (
+    tester,
+  ) async {
+    final auth = FakeAuthRepository()
+      ..accounts['asha@example.com'] = ('correct-horse', 'Asha');
+    await pumpApp(tester, _app(auth));
+
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(find.textContaining('already an account'), findsNothing,
+        reason: 'no error before anything was sent');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Asha');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'asha@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'correct-horse',
+    );
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Create account'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await settle(tester);
+
+    expect(find.byType(CreateAccountScreen), findsOneWidget);
+    expect(find.textContaining('already an account'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Asha'), findsOneWidget);
+  });
+
   testWidgets('create account: short password blocks, valid form signs in', (
     tester,
   ) async {

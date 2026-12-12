@@ -5,6 +5,7 @@ import '../../../core/format/text_limits.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
+import '../../../data/auth/auth_repository.dart' show AuthFailure, AuthFailureKind;
 import 'sign_in_screen.dart' show AuthErrorCard;
 import '../../../core/widgets/busy.dart';
 
@@ -33,8 +34,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
     super.dispose();
   }
 
+  /// An error from before this screen opened (a sign-in attempt) is not
+  /// this screen's to show (L17).
+  bool _tried = false;
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    setState(() => _tried = true);
     await ref.read(authControllerProvider.notifier).createAccount(
           displayName: _name.text.trim(),
           email: _email.text,
@@ -44,10 +50,16 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // A failure, "check your email" included, is told on the sign-in screen.
+    // "Check your email" is told on the sign-in screen. Other failures stay
+    // here, with what was typed, so it can be fixed and sent again (L17).
     ref.listen(authControllerProvider, (_, next) {
       final navigator = Navigator.of(context);
-      if (next.hasError && navigator.canPop()) navigator.pop();
+      final e = next.error;
+      if (e is AuthFailure &&
+          e.kind == AuthFailureKind.confirmEmail &&
+          navigator.canPop()) {
+        navigator.pop();
+      }
     });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
@@ -72,7 +84,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                         ?.copyWith(color: context.snout.inkMuted, height: 1.4),
                   ),
                   const SizedBox(height: AppSpace.l),
-                  if (auth.hasError) ...[
+                  if (_tried && auth.hasError) ...[
                     AuthErrorCard(error: auth.error),
                     const SizedBox(height: AppSpace.m),
                   ],

@@ -12,7 +12,7 @@ import '../../../data/users/age_confirmation_repository.dart';
 import '../application/auth_controller.dart';
 import '../application/signed_out.dart';
 import 'age_gate_screen.dart';
-import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote;
+import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote, resetAnswer;
 
 /// Before anything that needs an account: true when the person may go on.
 /// Signed out, a sheet over the page offers Apple, Google or email (and the
@@ -106,14 +106,16 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       setState(() => _note = 'Enter your email first.');
       return;
     }
+    Object? failed;
     try {
       await ref.read(authControllerProvider.notifier).sendPasswordReset(email);
-    } catch (_) {
-      // The same answer either way: it must not say who has an account.
+    } catch (e) {
+      // The same answer with or without an account: it must not say who has
+      // one.
+      failed = e;
     }
     if (!mounted) return;
-    setState(() =>
-        _note = 'If that address has an account, a reset email is on its way.');
+    setState(() => _note = resetAnswer(failed));
   }
 
   @override

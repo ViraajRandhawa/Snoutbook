@@ -77,6 +77,13 @@ class _PickViewState extends ConsumerState<_PickView> {
   bool _sendingNone = false;
   bool _quotaUsed = false;
 
+  /// The name sheet is up for a pick.
+  bool _naming = false;
+
+  /// Counts picks and undos, so a late meet answer is only taken by the
+  /// pick that asked for it.
+  int _pickCount = 0;
+
   /// The pick was made but could not be kept: no receipt to keep it under,
   /// or the server's view of the area didn't have the dog yet.
   bool _notSaved = false;
@@ -98,11 +105,20 @@ class _PickViewState extends ConsumerState<_PickView> {
     if (_busy) return;
     ref.read(scanControllerProvider.notifier).answered();
     final dog = _options[index];
-    if (ref.read(currentUserProvider) != null &&
-        !await ensureDisplayName(context, ref)) {
-      return;
+    // One name sheet, one pick: a second tap while the sheet is up sent a
+    // second pick once the name was saved (L5).
+    if (_naming) return;
+    if (ref.read(currentUserProvider) != null) {
+      _naming = true;
+      final bool named;
+      try {
+        named = await ensureDisplayName(context, ref);
+      } finally {
+        _naming = false;
+      }
+      if (!named) return;
     }
-    if (!mounted) return;
+    if (!mounted || _busy) return;
     Haptics.medium();
     final me = ref.read(currentUserProvider);
     setState(() {
@@ -225,14 +241,18 @@ class _PickViewState extends ConsumerState<_PickView> {
       _met = true;
     }
 
+    final pick = ++_pickCount;
     try {
       final answer = confirm(dogId, _scanId);
       try {
         take(await answer.timeout(kMeetTimeout));
       } on TimeoutException {
         answer.then((a) {
-          // Only while this pick is still the one shown.
-          if (mounted && _scanId != null) setState(() => take(a));
+          // Only while this pick is still the one shown: after "Not {name}?"
+          // and a new pick, a late answer belongs to the old one (L6).
+          if (mounted && _scanId != null && pick == _pickCount) {
+            setState(() => take(a));
+          }
         }).ignore();
       }
     } on Object {
@@ -257,6 +277,7 @@ class _PickViewState extends ConsumerState<_PickView> {
         return;
       }
       Haptics.light();
+      _pickCount++;
       _answer = null;
       _recorded = false;
       _scanId = null;
@@ -550,11 +571,13 @@ class _PickViewState extends ConsumerState<_PickView> {
                   ),
                 )
               else if (counted)
-                const Align(
+                Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: PointsPop(
-                    key: Key('pick-points'),
-                    label: 'Already counted',
+                    key: const Key('pick-points'),
+                    // The day's picks are used up: nothing was counted
+                    // before, so "Already counted" was wrong (L7).
+                    label: _quotaUsed ? 'No more points today' : 'Already counted',
                     haptic: false,
                   ),
                 ),

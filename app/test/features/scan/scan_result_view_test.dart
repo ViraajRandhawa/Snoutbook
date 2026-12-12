@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/features/scan/application/area_round.dart' show kAiMatching;
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pawid/core/theme/app_theme.dart';
@@ -391,17 +392,27 @@ void main() {
 
       // One line at a time (S6): what is on screen is the newest one only.
       await tester.pump(const Duration(seconds: 1));
-      await at(2, 'Reading their face and coat…');
-      expect(find.text('Looking for the dog…'), findsNothing);
-      await tester.pump(const Duration(seconds: 1));
-      // Not before 4 s: a warm scan is back by then.
-      expect(find.text(ScanWaitView.coldLine), findsNothing);
-      await at(4, ScanWaitView.coldLine);
-      await tester.pump(const Duration(seconds: 5));
-      await at(10, 'Comparing with dogs we know…');
-      await tester.pump(const Duration(seconds: 5));
-      await at(16, 'Still checking…');
-      await tester.pump(const Duration(seconds: 8));
+      if (kAiMatching) {
+        await at(2, 'Reading their face and coat…');
+        expect(find.text('Looking for the dog…'), findsNothing);
+        await tester.pump(const Duration(seconds: 1));
+        // Not before 4 s: a warm scan is back by then.
+        expect(find.text(ScanWaitView.coldLine), findsNothing);
+        await at(4, ScanWaitView.coldLine);
+        await tester.pump(const Duration(seconds: 5));
+        await at(10, 'Comparing with dogs we know…');
+        await tester.pump(const Duration(seconds: 5));
+        await at(16, 'Still checking…');
+        await tester.pump(const Duration(seconds: 8));
+      } else {
+        // Round 7 matches nothing, so no line says it does (L8).
+        await at(2, 'Finding the dogs around here…');
+        expect(find.text('Looking for the dog…'), findsNothing);
+        await tester.pump(const Duration(seconds: 7));
+        await at(10, 'Still checking…');
+        expect(find.text(ScanWaitView.coldLine), findsNothing);
+        await tester.pump(const Duration(seconds: 14));
+      }
       await at(25, ScanWaitView.slowLine);
       expect(find.text('Still checking…'), findsNothing);
 
@@ -421,7 +432,11 @@ void main() {
       expect(find.text('Looking for the dog…'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
-      expect(find.text('Reading their face and coat…'), findsOneWidget);
+      expect(
+          find.text(kAiMatching
+              ? 'Reading their face and coat…'
+              : 'Finding the dogs around here…'),
+          findsOneWidget);
       expect(find.text('Looking for the dog…'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });

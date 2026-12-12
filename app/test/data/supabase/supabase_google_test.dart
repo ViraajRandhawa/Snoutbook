@@ -126,6 +126,15 @@ void main() {
     expect(googleFailure(GoogleSignInExceptionCode.canceled), AuthFailureKind.cancelled);
     expect(googleFailure(GoogleSignInExceptionCode.clientConfigurationError),
         AuthFailureKind.unknown);
+    // L15: offline says so.
+    expect(
+        googleFailure(GoogleSignInExceptionCode.unknownError,
+            'A network error occurred'),
+        AuthFailureKind.network);
+    expect(
+        googleFailure(GoogleSignInExceptionCode.unknownError,
+            'The Internet connection appears to be offline.'),
+        AuthFailureKind.network);
   });
 
   test('a nonce is 32 URL-safe characters, new each time', () {
