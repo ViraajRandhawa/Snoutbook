@@ -9,7 +9,12 @@ import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/board_repository.dart';
+import '../../../data/users/user_repository.dart';
+import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../username/application/usernames.dart';
+import '../../username/presentation/username_field.dart';
+import '../../username/presentation/username_sheet.dart';
 import '../application/display_name.dart';
 
 const kNameSheetTitle = 'What should people call you?';
@@ -46,7 +51,7 @@ Future<bool> ensureDisplayNameIn(
   // server would hold them (M29). The next check asks.
   if (status == NameStatus.unknown) return true;
   if (!context.mounted) return false;
-  return showNameSheet(context, uid: user.uid);
+  return showNameSheet(context, uid: user.uid, askUsername: true);
 }
 
 /// The medium sheet that asks for a name. No skip: the only way out is Save
@@ -56,6 +61,7 @@ Future<bool> showNameSheet(
   required String uid,
   String prefill = '',
   String? note,
+  bool askUsername = false,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -68,18 +74,28 @@ Future<bool> showNameSheet(
     backgroundColor: Colors.transparent,
     builder: (_) => NotebookPaper(
       radius: sheetRadius,
-      child: NameSheet(uid: uid, prefill: prefill, note: note),
+      child: NameSheet(uid: uid, prefill: prefill, note: note, askUsername: askUsername),
     ),
   );
   return saved ?? false;
 }
 
 class NameSheet extends ConsumerStatefulWidget {
-  const NameSheet({super.key, required this.uid, this.prefill = '', this.note});
+  const NameSheet({
+    super.key,
+    required this.uid,
+    this.prefill = '',
+    this.note,
+    this.askUsername = false,
+  });
 
   final String uid;
   final String prefill;
   final String? note;
+
+  /// A new person picks their username here too, in the same step (sb39),
+  /// when they have none yet.
+  final bool askUsername;
 
   @override
   ConsumerState<NameSheet> createState() => _NameSheetState();
@@ -90,32 +106,86 @@ class _NameSheetState extends ConsumerState<NameSheet> {
   bool _saving = false;
   String? _error;
 
+  /// Shown once the server says they have no username yet.
+  bool _withUsername = false;
+  late final _username = TextEditingController(text: suggestUsername(widget.prefill));
+  final _usernameKey = GlobalKey<UsernameFieldState>();
+  bool _usernameEdited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.askUsername) _lookUpUsername();
+  }
+
+  Future<void> _lookUpUsername() async {
+    final repo = ref.read(usernameRepositoryProvider);
+    if (!repo.supported) return;
+    try {
+      final mine = await repo.mine(widget.uid);
+      if (mounted && mine.username == null) setState(() => _withUsername = true);
+    } on Object catch (e) {
+      debugPrint('name sheet: username unread: $e'); // the gate asks later
+    }
+  }
+
   @override
   void dispose() {
     _field.dispose();
+    _username.dispose();
     super.dispose();
   }
+
+  // The username never holds up the name: left empty, or unchecked offline,
+  // the name saves alone and the gate or You asks for a username later.
+  bool get _canSave => _name != null && !_saving;
 
   String? get _name => realName(_field.text);
 
   Future<void> _save() async {
     final name = _name;
-    if (name == null || _saving) return;
+    if (name == null || !_canSave) return;
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
+      final wanted = _username.text.trim().toLowerCase();
+      if (_withUsername && wanted.isNotEmpty) {
+        UsernameStatus s;
+        try {
+          s = await claimUsername(ref, widget.uid, wanted);
+        } on Object catch (e) {
+          debugPrint('name sheet: username not claimed: $e');
+          s = UsernameStatus.unknown;
+        }
+        if (s == UsernameStatus.taken ||
+            s == UsernameStatus.reserved ||
+            s == UsernameStatus.invalid) {
+          Haptics.warning();
+          if (!mounted) return;
+          setState(() => _saving = false);
+          _usernameKey.currentState?.showStatus(s); // e.g. taken meanwhile
+          return;
+        }
+        // Theirs now. If the name save below fails, the next Save mustn't claim
+        // again: an edited name would move the username and get "too soon".
+        // Anything else (offline, too many tries): the name saves now, and the
+        // gate or You asks for the username later.
+        if (s == UsernameStatus.ok && mounted) setState(() => _withUsername = false);
+      }
       await ref.read(displayNamesProvider).save(widget.uid, name);
       Haptics.success();
       ref.invalidate(authControllerProvider);
       if (mounted) Navigator.of(context).pop(true);
-    } on Object {
+    } on Object catch (e) {
       Haptics.warning();
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = "Couldn't save. Check your connection and try again.";
+          _error = e is ReservedNameException
+              ? ReservedNameException.message
+              : "Couldn't save. Check your connection and try again.";
         });
       }
     }
@@ -156,7 +226,11 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.name],
-              onChanged: (_) => setState(() => _error = null),
+              onChanged: (v) => setState(() {
+                _error = null;
+                // The username follows the name until they type their own.
+                if (_withUsername && !_usernameEdited) _username.text = suggestUsername(v);
+              }),
               onSubmitted: (_) => _save(),
               decoration: InputDecoration(
                 hintText: 'e.g. Priya',
@@ -164,12 +238,23 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 errorText: _error ?? hint,
               ),
             ),
+            if (_withUsername) ...[
+              const SizedBox(height: 4),
+              UsernameField(
+                key: _usernameKey,
+                controller: _username,
+                enabled: !_saving,
+                onEdited: () => _usernameEdited = true,
+                onReady: (_) {},
+                onSubmitted: _save,
+              ),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               height: 50,
               child: FilledButton(
                 key: const Key('name-sheet-save'),
-                onPressed: _name != null && !_saving ? _save : null,
+                onPressed: _canSave ? _save : null,
                 child: _saving
                     ? SizedBox.square(
                         dimension: 20,
@@ -233,7 +318,7 @@ class _NameGateState extends ConsumerState<NameGate> {
     if (status == NameStatus.named && user.name == null) {
       ref.invalidate(authControllerProvider); // the name came from users/{uid}
     }
-    if (status == NameStatus.missing) await _ask(user.uid);
+    if (status == NameStatus.missing) await _ask(user.uid, askUsername: true);
   }
 
   Future<void> _tellShown(String uid) async {
@@ -249,11 +334,11 @@ class _NameGateState extends ConsumerState<NameGate> {
     await _ask(uid, prefill: name, note: kNameSheetShownNote);
   }
 
-  Future<void> _ask(String uid, {String prefill = '', String? note}) async {
+  Future<void> _ask(String uid, {String prefill = '', String? note, bool askUsername = false}) async {
     if (_asking || !mounted) return;
     _asking = true;
     try {
-      await showNameSheet(context, uid: uid, prefill: prefill, note: note);
+      await showNameSheet(context, uid: uid, prefill: prefill, note: note, askUsername: askUsername);
     } finally {
       _asking = false;
     }

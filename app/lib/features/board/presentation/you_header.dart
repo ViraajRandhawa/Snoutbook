@@ -7,6 +7,7 @@ import '../../../core/widgets/notebook/tape.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/pack_board.dart';
 import '../../shell/presentation/name_edit.dart';
+import '../../username/presentation/my_username_line.dart';
 import 'board_widgets.dart';
 import '../../avatar/presentation/user_avatar.dart';
 
@@ -107,6 +108,8 @@ class _YouHeaderState extends State<YouHeader> {
                           ),
                         ),
                       ),
+                    if (user != null)
+                      MyUsernameLine(uid: user.uid, displayName: name),
                     const SizedBox(height: 6),
                     Text(
                       '${level.name.toUpperCase()} · $points PTS',

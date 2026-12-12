@@ -186,12 +186,17 @@ class Ledger extends StatelessWidget {
 }
 
 /// A dated journal line for a comment: a mono stamp line (`14 NOV · 09:12 ·
-/// RIYA`), then the body, with a hairline below.
+/// RIYA · @riya_k`), then the body, with a hairline below.
 class JournalLine extends StatelessWidget {
-  const JournalLine({required this.stamp, required this.child, super.key});
+  const JournalLine(
+      {required this.stamp, required this.child, this.handle, super.key});
 
   final String stamp;
   final Widget child;
+
+  /// The author's username, after the stamp and never upper-cased: a
+  /// username is lowercase, and `@RIYA_K` is not one (sb39).
+  final String? handle;
 
   @override
   Widget build(BuildContext context) {
@@ -206,7 +211,7 @@ class JournalLine extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              stamp.toUpperCase(),
+              stamp.toUpperCase() + (handle == null ? '' : ' · @$handle'),
               style: Theme.of(context)
                   .textTheme
                   .labelSmall

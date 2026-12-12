@@ -62,7 +62,7 @@ jobs:
         working-directory: ai-service
         env:
           SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: python -m pytest -q -rs tests/test_supabase_pg.py tests/test_supabase_migrate.py tests/test_supabase_claim.py tests/test_supabase_welcome.py tests/test_apple_revoke.py
+        run: python -m pytest -q -rs tests/test_supabase_pg.py tests/test_supabase_migrate.py tests/test_supabase_claim.py tests/test_supabase_welcome.py tests/test_apple_revoke.py tests/test_supabase_usernames.py
       # The account-merge script's SQL, against the same database (ADR-0050).
       - run: python -m pytest -q -p no:cacheprovider --noconftest -c /dev/null --rootdir . tests/test_supabase_merge.py
         working-directory: ai-service

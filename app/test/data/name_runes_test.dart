@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/format/text_limits.dart';
+import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/supabase/supabase_auth_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -13,6 +14,11 @@ final _long = 'नमस्ते' * 9 + 'राम';
 
 class _Auth implements AuthRepository {
   final names = <String>[];
+
+  /// save() reads the old name so it can put it back if the new one is
+  /// refused (sb39); no one is signed in here.
+  @override
+  Future<AppUser?> currentUser() async => null;
 
   @override
   Future<void> updateDisplayName(String displayName) async =>

@@ -45,13 +45,27 @@ class DisplayNames {
 
   /// Saves [name] as [uid]'s name: the Auth profile, `users/{uid}`, then the
   /// board. Throws when either profile write fails; a board copy that fails
-  /// is retried at the next launch ([check]).
+  /// is retried at the next launch ([check]). A name the server refuses
+  /// ([ReservedNameException]) is taken off the Auth profile again; if that
+  /// fails, [check] finds it at the next launch and asks for another.
   Future<void> save(String uid, String name) async {
     final real = realName(name);
     if (real == null) throw ArgumentError.value(name, 'name', 'not a name');
     final clean = clampRunes(real, kMaxNameLength);
+    final before = (await _auth.currentUser())?.name;
     await _auth.updateDisplayName(clean);
-    await _users.updateDisplayName(uid, clean);
+    try {
+      await _users.updateDisplayName(uid, clean);
+    } on ReservedNameException {
+      if (before != null && before != clean) {
+        try {
+          await _auth.updateDisplayName(before);
+        } on Object catch (e) {
+          reportFailure('name: refused name left on Auth', e);
+        }
+      }
+      rethrow;
+    }
     await syncBoard(uid, force: true);
   }
 
@@ -72,6 +86,9 @@ class DisplayNames {
         try {
           await _users.updateDisplayName(uid, auth);
           await syncBoard(uid, force: true);
+        } on ReservedNameException {
+          // An Apple or Google name like "Snoutbook Team": ask for another.
+          return NameStatus.missing;
         } on Object catch (e) {
           reportFailure('name check: profile not updated', e);
         }

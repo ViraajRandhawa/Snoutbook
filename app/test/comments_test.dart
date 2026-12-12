@@ -11,6 +11,7 @@ import 'package:pawid/data/comments/dog_comment.dart';
 import 'package:pawid/data/comments/report.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/comments/application/comment_filter.dart';
 import 'package:pawid/features/comments/application/comments_controller.dart';
@@ -19,6 +20,7 @@ import 'package:pawid/features/comments/presentation/dog_comments_section.dart';
 import 'package:pawid/features/comments/presentation/report_sheet.dart';
 
 import 'fakes/fake_comments_repository.dart';
+import 'fakes/fake_username_repository.dart';
 
 Dog _dog({String? notes, String? areaLabel, String name = 'Bruno'}) => Dog(
       id: 'd1',
@@ -87,9 +89,12 @@ Widget _app(
   CommentRulesStore? rules,
   DateTime Function()? clock,
   bool browsing = false,
+  FakeUsernameRepository? usernames,
 }) =>
     ProviderScope(
       overrides: [
+        if (usernames != null)
+          usernameRepositoryProvider.overrideWithValue(usernames),
         authRepositoryProvider
             .overrideWithValue(FakeAuthRepository(initialUser: user)),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
@@ -354,6 +359,25 @@ void main() {
       expect(find.text('He likes biscuits'), findsOneWidget);
       expect(find.text('Blocked'), findsNothing);
       expect(find.text('Comment deleted.'), findsOneWidget);
+    });
+
+    testWidgets('the stamp adds @username to the name; nothing for someone '
+        'who has none, or a deleted comment (sb39)', (tester) async {
+      final repo = FakeCommentsRepository(comments: [
+        _comment('c1', authorName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ', body: 'One'),
+        _comment('c2', authorId: 'asha2', authorName: 'Asha', body: 'Two'),
+        _comment('c3', authorId: 'asha1', authorName: 'Asha', body: 'Three'),
+        _comment('c4', authorId: 'asha1', authorName: 'Asha', deleted: true),
+      ]);
+      await tester.pumpWidget(_app(repo, _section(),
+          usernames: FakeUsernameRepository(
+              names: {'alice': 'gurpreet', 'asha1': 'asha_k'})));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('· ਗੁਰਪ੍ਰੀਤ ਕੌਰ · @gurpreet'), findsOneWidget);
+      // Two Ashas: one with a username, one without.
+      // The stamp is upper-case; the username never is.
+      expect(find.textContaining('· ASHA · @asha_k'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'· ASHA$')), findsNWidgets(2));
     });
 
     testWidgets('signed out: comments show, no box to write in',

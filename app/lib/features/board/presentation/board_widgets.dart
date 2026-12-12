@@ -23,11 +23,15 @@ class DialEntry {
     this.dogId,
     this.uid,
     this.onTap,
+    this.handle,
   });
 
   final int rank;
   final String name;
   final int value;
+
+  /// Their username, without the "@", once loaded (people board only).
+  final String? handle;
 
   /// Set on the people board: the dial shows their profile photo, if any.
   final String? uid;
@@ -133,6 +137,7 @@ class _Dial extends StatelessWidget {
     return Semantics(
       button: entry.onTap != null,
       label: 'Number $rank${first ? ', Top Dog' : ''}, ${entry.name}, '
+          '${entry.handle == null ? '' : 'at ${entry.handle}, '}'
           '${entry.value} ${entry.unit == 'PTS' ? 'points' : 'scans'}',
       excludeSemantics: true,
       child: GestureDetector(
@@ -190,6 +195,14 @@ class _Dial extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: name,
             ),
+            if (entry.handle case final h?)
+              Text(
+                '@$h',
+                key: ValueKey('dial-handle-$rank'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.labelSmall?.copyWith(color: t.inkMuted),
+              ),
             const SizedBox(height: 4),
             CountUp(
               value: entry.value,

@@ -14,6 +14,7 @@ import '../application/policy_notice.dart';
 import 'name_sheet.dart';
 import '../../avatar/presentation/avatar_sheet.dart';
 import 'shell_menu.dart';
+import '../../username/presentation/username_sheet.dart';
 import '../../auth/presentation/account_sheet.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
@@ -96,7 +97,7 @@ class MainShell extends ConsumerWidget {
       index: index,
       // This build sits under the root shell route, not a tab's own route.
       cover: ModalRoute.of(context)?.secondaryAnimation,
-      child: AvatarGate(child: NameGate(
+      child: AvatarGate(child: NameGate(child: UsernameGate(
         child: Scaffold(
           body: navigationShell,
           bottomNavigationBar: ShellMenu(
@@ -117,7 +118,7 @@ class MainShell extends ConsumerWidget {
             },
           ),
         ),
-      )),
+      ))),
     );
   }
 }
