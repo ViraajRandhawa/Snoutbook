@@ -41,7 +41,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
 from app.cpu_policy import _read_viewers
-from app.errors import PipelineError
+from app.errors import PipelineError, RateLimited
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,25 @@ def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     return 0.0
 
 
+# One account's heavy calls beyond the one running. The guard's default is
+# none. The app sends a new dog's index calls all at once and unawaited, one per
+# photo (kMaxDogPhotos = 5, supabase_dog_repository.dart), so those wait their
+# turn. The app's own calls also wait behind them: the Edit sheet uploads the
+# next photo while the last one's index call still runs (addBodyPhotos fires it
+# unawaited), and a scan or an Add can follow a new dog straight away. A 429
+# there would refuse the person's own next step, so those routes pass
+# OWN_CALLS_WAITING. Waiting calls hold no place in the guard, only a turn.
+PER_UID_WAITING = 0
+INDEX_PER_UID_WAITING = 5
+OWN_CALLS_WAITING = INDEX_PER_UID_WAITING
+
+
+class _Turn:
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.users = 0
+
+
 class LoadGuard:
     def __init__(
         self,
@@ -96,6 +115,7 @@ class LoadGuard:
         self.queued = 0
         self.shed: dict[str, int] = {}
         self._marked = -BUSY_MARK_EVERY
+        self._turns: dict[str, _Turn] = {}  # event-loop only: no lock needed
 
     def busy_reason(self) -> str | None:
         """Why a new heavy request should be refused right now, or None."""
@@ -125,7 +145,39 @@ class LoadGuard:
         except OSError as exc:
             logger.warning("busy marker not written", extra={"error": str(exc)})
 
-    async def run(self, fn: Callable[..., T], *args: object) -> T:
+    async def run(
+        self,
+        fn: Callable[..., T],
+        *args: object,
+        uid: str | None = None,
+        may_wait: int = PER_UID_WAITING,
+    ) -> T:
+        """``fn(*args)`` in the thread pool, or ServerBusy.
+
+        With ``uid``, one account has one heavy call in the guard at a time, so
+        it holds at most one place and everyone else still gets the other
+        (security review H7). A second call while one runs is a 429, not a
+        503 (the app must not send that on to Modal), unless fewer than
+        ``may_wait`` of that account's calls are already waiting: those take
+        their turn one after another.
+        """
+        if uid is None:
+            return await self._run(fn, *args)
+        turn = self._turns.get(uid)
+        if turn is None:
+            turn = self._turns[uid] = _Turn()
+        if turn.users > may_wait:
+            raise RateLimited("You're scanning very fast — give it a moment.")
+        turn.users += 1
+        try:
+            async with turn.lock:
+                return await self._run(fn, *args)
+        finally:
+            turn.users -= 1
+            if turn.users == 0:
+                del self._turns[uid]
+
+    async def _run(self, fn: Callable[..., T], *args: object) -> T:
         self._mark_busy()
         reason = self.busy_reason()
         if reason is not None:

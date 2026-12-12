@@ -23,6 +23,7 @@ from app.api.analyze import MAX_SCAN_IMAGE_BYTES
 from app.api.schemas import BreedResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep, SettingsDep
 from app.errors import InvalidImage
+from app.load_guard import OWN_CALLS_WAITING
 
 router = APIRouter(tags=["breed"])
 
@@ -52,4 +53,6 @@ async def breed(
             raise InvalidImage("One of the photos is too large. Please retake and try again.")
         payloads.append(data)
 
-    return await guard.run(pipeline.breed_from_photos, payloads)
+    return await guard.run(
+        pipeline.breed_from_photos, payloads, uid=_uid, may_wait=OWN_CALLS_WAITING
+    )
