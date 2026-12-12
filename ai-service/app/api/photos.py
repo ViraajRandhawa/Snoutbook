@@ -211,9 +211,6 @@ async def check_images(
         with timer("decode"):
             await run_in_threadpool(decode)  # off the event loop (H17)
 
-        with timer("decode"):
-            await run_in_threadpool(decode)  # off the event loop (H17)
-
         def score() -> list[float]:
             with timer("model"):
                 return nsfw.scores(images)
