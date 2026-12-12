@@ -35,6 +35,7 @@ import '../../../core/widgets/spring_sheet.dart';
 import '../../register/application/register_wizard_controller.dart';
 import '../../shell/presentation/name_sheet.dart';
 import '../application/area_round.dart';
+import '../application/scan_controller.dart';
 import '../application/pick_ranking.dart';
 import '../application/training_choice.dart';
 import 'confirm_prompt.dart';
@@ -72,7 +73,7 @@ class ScanResultView extends StatelessWidget {
   final ScanResult result;
 
   /// A saved pick, counted (round 7). Null for a gallery photo.
-  final Future<PickAnswer> Function(String dogId)? onConfirmPick;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
 
   /// Scan again at a spot put on the map.
   final VoidCallback? onChoosePlace;
@@ -81,7 +82,7 @@ class ScanResultView extends StatelessWidget {
 
   /// "Yes, it's them" on a "Could this be…?" result (ADR-0031). Null hides
   /// the button: a gallery photo can't be a meet, so its scan doesn't ask.
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +270,7 @@ class _DogRevealView extends StatelessWidget {
   final bool confident;
   final VoidCallback onReset;
   final MeetSlip? meet;
-  final Future<MeetSlip?> Function(String dogId)? onConfirmMeet;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
   final ConfirmationTicket? ticket;
 
   @override
@@ -1197,7 +1198,7 @@ class _ConfirmMeet extends StatefulWidget {
   const _ConfirmMeet({required this.dog, required this.onConfirm});
 
   final Dog dog;
-  final Future<MeetSlip?> Function(String dogId) onConfirm;
+  final Future<MeetSlip?> Function(String dogId, String? scanId) onConfirm;
 
   @override
   State<_ConfirmMeet> createState() => _ConfirmMeetState();
@@ -1215,7 +1216,8 @@ class _ConfirmMeetState extends State<_ConfirmMeet> {
       _failed = false;
     });
     try {
-      final meet = await widget.onConfirm(widget.dog.id);
+      // No receipt, so no scan id to name.
+      final meet = await widget.onConfirm(widget.dog.id, null);
       if (!mounted) return;
       setState(() {
         _meet = meet;

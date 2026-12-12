@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
@@ -38,6 +40,11 @@ void main() {
 
     test('stays generic for an exception with no message worth showing', () {
       expect(failureSubtitle(StateError('bad state')), 'Try again.');
+    });
+
+    test('says a slow answer and an unreadable photo apart (M13)', () {
+      expect(failureSubtitle(TimeoutException('slow')), contains('took too long'));
+      expect(failureSubtitle(const FormatException('bad')), contains('couldn’t be read'));
     });
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -61,6 +62,29 @@ void main() {
   _packBoardTests();
   _confirmationTests();
   _pickTests();
+
+  group('a round-7 scan the service turns down (M14)', () {
+    AiClient answering(int status, String body) => AiClient(
+          MockClient((_) async => http.Response(body, status)),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
+          _StubAuthRepository(),
+        );
+
+    test('no dog is a PhotoRejected, not a missing ticket', () async {
+      final ai = answering(422, '{"error":{"code":"NO_DOG_DETECTED","message":"x"}}');
+      await expectLater(
+        ai.labelTicket(photo: Uint8List(1)),
+        throwsA(isA<PhotoRejected>()
+            .having((e) => e.reason, 'reason', RejectionReason.noDog)),
+      );
+    });
+
+    test('any other refusal is still just no ticket', () async {
+      final ai = answering(422, '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"x"}}');
+      expect(await ai.labelTicket(photo: Uint8List(1)), isNull);
+      expect(await answering(500, 'oops').labelTicket(photo: Uint8List(1)), isNull);
+    });
+  });
 
   test('index calls go one at a time, and a 429 waits and tries again (M10)',
       () async {
@@ -531,6 +555,47 @@ void _packBoardTests() {
       expect(sent.headers['Authorization'], 'Bearer test-token');
       expect(jsonDecode(sent.body), {'dogId': 'a'});
       expect(meet?.points, 5);
+    });
+
+    test('a meet names its scan, and one dropped request is sent again (M12)',
+        () async {
+      final bodies = <Object?>[];
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        if (calls == 1) throw const SocketException('connection reset');
+        bodies.add(jsonDecode(r.body));
+        return http.Response(jsonEncode({
+          'meet': {'dogId': 'a', 'points': 5, 'first': false},
+          'dog': null,
+        }), 200);
+      });
+      final answer = await ai(client).confirmPick('a', 'scan-1');
+      expect(calls, 2);
+      expect(bodies, [
+        {'dogId': 'a', 'scanId': 'scan-1'},
+      ]);
+      expect(answer.meet?.points, 5);
+
+      // Sent twice at most: a second drop is thrown.
+      var dropped = 0;
+      final gone = MockClient((_) async {
+        dropped++;
+        throw const SocketException('offline');
+      });
+      await expectLater(ai(gone).confirmPick('a', 'scan-1'),
+          throwsA(isA<AiClientException>().having((e) => e.network, 'network', isTrue)));
+      expect(dropped, 2);
+
+      // A refusal is not sent again.
+      var refused = 0;
+      final no = MockClient((_) async {
+        refused++;
+        return http.Response('', 500);
+      });
+      await expectLater(
+          ai(no).confirmMeet('a', 'scan-1'), throwsA(isA<AiClientException>()));
+      expect(refused, 1);
     });
 
     test('nothing earned is null, a failure throws', () async {

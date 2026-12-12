@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/errors/crash_reporter.dart';
 import '../../core/format/text_limits.dart';
 import '../auth/app_user.dart';
 import '../auth/auth_repository.dart';
@@ -176,7 +177,13 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<AppUser> signInWithApple() => _run(() async {
         final raw = _nonce();
         final cred = await SignInWithApple.getAppleIDCredential(
-          scopes: [AppleIDAuthorizationScopes.fullName],
+          // The email too: one account per email (ADR-0050) needs it to
+          // match a Google or email sign-in (M25). Apple gives both only on
+          // the first sign-in.
+          scopes: [
+            AppleIDAuthorizationScopes.email,
+            AppleIDAuthorizationScopes.fullName,
+          ],
           nonce: sha256.convert(utf8.encode(raw)).toString(),
         );
         final token = cred.identityToken;
@@ -191,8 +198,24 @@ class SupabaseAuthRepository implements AuthRepository {
             [cred.givenName, cred.familyName].whereType<String>().join(' ').trim(),
             kMaxNameLength);
         if (name.isNotEmpty && (map(r.user)?.displayName ?? '').isEmpty) {
-          await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
-          return _signedIn(AppUser(uid: r.user!.id, displayName: name));
+          // Apple never sends it again: a blip here must not lose it, nor
+          // fail a sign-in that already worked (M26). Three tries; after
+          // that the name sheet asks.
+          // Only the save is retried: afterSignIn's own refusal must reach
+          // the screen.
+          for (var attempt = 0; attempt < 3; attempt++) {
+            try {
+              await _auth.updateUser(sb.UserAttributes(data: {'display_name': name}));
+            } on sb.AuthException catch (e, st) {
+              if (attempt == 2) {
+                reportFailure('apple name not saved', e, st);
+                break;
+              }
+              await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+              continue;
+            }
+            return _signedIn(AppUser(uid: r.user!.id, displayName: name));
+          }
         }
         return _signedIn(map(r.user)!);
       });

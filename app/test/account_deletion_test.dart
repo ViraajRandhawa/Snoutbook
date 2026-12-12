@@ -98,6 +98,8 @@ ProviderContainer _container(
     ],
   );
   addTearDown(container.dispose);
+  // The deletion state is autoDispose (M28): held here as the screen holds it.
+  container.listen(accountDeletionControllerProvider, (_, _) {});
   return container;
 }
 

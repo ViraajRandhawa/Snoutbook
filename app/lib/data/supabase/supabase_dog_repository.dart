@@ -17,6 +17,7 @@ import '../dogs/draft_photos.dart';
 import '../map/map_pin.dart';
 import '../map/map_pin_repository.dart' show mapThumbFromHero;
 import 'rows.dart';
+import '../../core/errors/crash_reporter.dart';
 
 const _bucket = 'dog-photos';
 
@@ -239,7 +240,7 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
     if (draft.strayDraftIds.isNotEmpty) {
       unawaited(_photos
           .remove([for (final id in draft.strayDraftIds) objectName(dogId, id)])
-          .then((_) {}, onError: (Object e) => debugPrint('stray drafts: $e')));
+          .then((_) {}, onError: (Object e) => reportFailure('stray drafts', e)));
     }
     for (final id in ids) {
       unawaited(_aiClient.indexPhoto(dogId, id, _canonicalPath(dogId, id)));
@@ -298,6 +299,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
         ],
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'dog_id', value: dogId),
+        deleteKey: 'id',
+        shownKeys: (photos) => photos.map((p) => p.id),
       );
 
   Future<Map<String, dynamic>?> _pin(String dogId) =>
@@ -381,6 +384,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
             .toList(),
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+        deleteKey: 'id',
+        shownKeys: (dogs) => dogs.map((d) => d.id),
       );
 
   @override
@@ -397,6 +402,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
             .toList(),
         filter: sb.PostgresChangeFilter(
             type: sb.PostgresChangeFilterType.eq, column: 'registered_by', value: uid),
+        deleteKey: 'id',
+        shownKeys: (dogs) => dogs.map((d) => d.id),
       );
 
   @override

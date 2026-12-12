@@ -88,7 +88,7 @@ Widget _view(
   ScanResult result, {
   VoidCallback? onReset,
   Widget? extra,
-  Future<MeetSlip?> Function(String dogId)? onConfirmMeet,
+  Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet,
 }) =>
     ScanResultView(
       photo: _photo,
@@ -461,7 +461,7 @@ void main() {
       _phone(tester);
       await tester.pumpWidget(_app(_view(
         _result(ScanOutcome.match, dog: _fofo, score: 0.82),
-        onConfirmMeet: (_) async => null,
+        onConfirmMeet: (_, _) async => null,
       )));
       await tester.pumpAndSettle();
       expect(find.textContaining('+'), findsNothing);
@@ -474,7 +474,7 @@ void main() {
       final asked = <String>[];
       await tester.pumpWidget(_app(_view(
         _result(ScanOutcome.uncertain, dog: _fofo, score: 0.6),
-        onConfirmMeet: (id) async {
+        onConfirmMeet: (id, _) async {
           asked.add(id);
           return MeetSlip(dogId: id, points: 5, first: false);
         },
@@ -492,7 +492,7 @@ void main() {
       _phone(tester);
       await tester.pumpWidget(_app(_view(
         _result(ScanOutcome.uncertain, dog: _fofo, score: 0.6),
-        onConfirmMeet: (_) async => null,
+        onConfirmMeet: (_, _) async => null,
       )));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Yes, it’s Fofo'));
@@ -549,7 +549,7 @@ void main() {
         _view(
           _result(ScanOutcome.uncertain,
               dog: _fofo, score: 0.7, scanId: 'yes-1'),
-          onConfirmMeet: (id) async {
+          onConfirmMeet: (id, _) async {
             met.add(id);
             return null;
           },

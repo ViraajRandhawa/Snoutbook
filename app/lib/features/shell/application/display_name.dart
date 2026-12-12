@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +6,7 @@ import '../../../data/ai_client/ai_client.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
+import '../../../core/errors/crash_reporter.dart';
 
 /// Set while the board still has an old name of [uid]'s: the next launch
 /// copies it again.
@@ -63,7 +63,7 @@ class DisplayNames {
     try {
       doc = realName(await _users.displayNameOf(uid));
     } on Object catch (e) {
-      debugPrint('name check: profile unread: $e'); // no user id in logs (L3)
+      reportFailure('name check: profile unread', e); // no user id in logs (L3)
       return user.name == null ? NameStatus.unknown : NameStatus.named;
     }
     final auth = user.name;
@@ -73,7 +73,7 @@ class DisplayNames {
           await _users.updateDisplayName(uid, auth);
           await syncBoard(uid, force: true);
         } on Object catch (e) {
-          debugPrint('name check: profile not updated: $e');
+          reportFailure('name check: profile not updated', e);
         }
       } else {
         await syncBoard(uid);
@@ -84,7 +84,7 @@ class DisplayNames {
     try {
       await _auth.updateDisplayName(doc);
     } on Object catch (e) {
-      debugPrint('name check: auth name not set: $e');
+      reportFailure('name check: auth name not set', e);
     }
     await syncBoard(uid);
     return NameStatus.named;
@@ -107,7 +107,7 @@ class DisplayNames {
       await prefs?.remove(key);
       return true;
     } on Object catch (e) {
-      debugPrint('board name copy failed, retried next launch: $e');
+      reportFailure('board name copy failed', e); // retried next launch
       return false;
     }
   }

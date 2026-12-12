@@ -19,7 +19,8 @@ abstract class UserRepository {
 
   /// The display name behind "Registered by …" attribution, or null when the
   /// profile doc doesn't exist (or the reader isn't signed in — `users` reads
-  /// require auth, unlike the dog itself).
+  /// require auth, unlike the dog itself). Throws when it can't be read
+  /// (offline), so that is never taken for "no name".
   Future<String?> displayNameOf(String uid);
 
   /// Renames the profile (S-11). Attribution reads this doc, so the new name

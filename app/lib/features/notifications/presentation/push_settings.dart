@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,15 +60,35 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
 
   Future<void> _set(String uid, PushKinds next) async {
     setState(() => _busy = true);
+    bool? saved;
     try {
-      await ref.read(pushServiceProvider).choose(uid, next);
+      saved = await ref.read(pushServiceProvider).choose(uid, next);
     } on Object {
       // The switch shows what was saved.
     }
     ref.invalidate(pushKindsProvider(uid));
     ref.invalidate(pushAskedProvider(uid));
     ref.invalidate(pushAllowedProvider);
-    if (mounted) setState(() => _busy = false);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    // A switch that snaps back says why, and where to change it (L18).
+    final messenger = ScaffoldMessenger.of(context);
+    if (saved == false) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+        content: const Text(kPushRefused),
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () => unawaited(ref.read(openNotificationSettingsProvider)()),
+        ),
+      ));
+    } else if (saved == null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Couldn’t save that. Try again.')));
+    }
   }
 
   Future<void> _allow(String uid) async {

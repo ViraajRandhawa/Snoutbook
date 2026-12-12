@@ -19,9 +19,13 @@ typedef DogLookup = Future<Dog?> Function(String dogId);
 /// auth, unconfigured endpoint) — distinct from a well-formed low-confidence
 /// result, which is a normal [ScanResult], never an exception.
 class AiClientException implements Exception {
-  const AiClientException(this.message);
+  const AiClientException(this.message, {this.network = false});
 
   final String message;
+
+  /// The request never got an answer: offline, a dropped connection, or a
+  /// token that couldn't be renewed for want of one.
+  final bool network;
 
   @override
   String toString() => 'AiClientException($message)';
@@ -45,6 +49,18 @@ class PhotoKeptException extends AiClientException {
 
   @override
   String toString() => 'PhotoKeptException(${reason.name})';
+}
+
+/// A round-7 scan's photo failed the service's quality gate (no dog, too
+/// small, too blurry): what the phone's own check would have said, from the
+/// server. Android has no on-device check, so this is its only one (M14).
+class PhotoRejected implements Exception {
+  const PhotoRejected(this.reason);
+
+  final RejectionReason reason;
+
+  @override
+  String toString() => 'PhotoRejected(${reason.name})';
 }
 
 /// The explicit-photo filter refused a photo (ADR-0052, `PHOTO_NOT_ALLOWED`),
@@ -103,6 +119,7 @@ class AiClient {
       if (e.kind != AuthFailureKind.network) rethrow;
       throw const AiClientException(
         'Sorry, we couldn’t connect. Check your connection and try again.',
+        network: true,
       );
     }
   }
@@ -131,7 +148,7 @@ class AiClient {
     try {
       return await http.Response.fromStream(await _httpClient.send(request));
     } on Exception catch (e) {
-      throw AiClientException('Network error: $e');
+      throw AiClientException('Network error: $e', network: true);
     }
   }
 
@@ -178,6 +195,9 @@ class AiClient {
     Duration(seconds: 5),
     Duration(seconds: 8),
   ];
+
+  /// Before a meet that got no answer is sent again.
+  static const _meetRetryDelay = Duration(seconds: 1);
 
   /// [candidates] is the device's list of dogs, used first to show a ranked
   /// dog. [lookup] fetches a ranked dog that list doesn't hold: the list is
@@ -255,6 +275,7 @@ class AiClient {
       throw AiClientException(
         'Sorry, we couldn’t connect. Check your connection and try again. '
         '(${e.runtimeType})',
+        network: true,
       );
     }
     final response = await http.Response.fromStream(streamed);
@@ -324,8 +345,11 @@ class AiClient {
   /// The label-only scan of round 7 (`pick=2`): no ranking, no scores, no
   /// guess. The service keeps the crop under a receipt so a pick can teach
   /// Snoutbook later; the person never sees anything it computes. Returns the
-  /// ticket, or null when the service wrote none (refused the photo, is down,
-  /// or is too slow). Never throws: a pick without a ticket is still a pick.
+  /// ticket, or null when the service wrote none (is down, too slow, or
+  /// refused the photo for another reason). Throws [PhotoRejected] only when
+  /// the gate finds no dog or too poor a photo (422 NO_DOG_DETECTED,
+  /// LOW_QUALITY); nothing else throws: a pick without a ticket is still a
+  /// pick.
   Future<ConfirmationTicket?> labelTicket({
     required Uint8List photo,
     String? geohash,
@@ -358,6 +382,12 @@ class AiClient {
         final body = jsonDecode(response.body);
         return body is Map<String, dynamic> ? _ticket(body) : null;
       }
+      if (response.statusCode == 422) {
+        final error = _tryParseError(response.body);
+        if (error?.code == 'NO_DOG_DETECTED' || error?.code == 'LOW_QUALITY') {
+          throw PhotoRejected(_mapRejectionReason(error));
+        }
+      }
       if (response.statusCode == 503 &&
           warmupAttempt < _warmupBackoffs.length) {
         await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
@@ -381,6 +411,8 @@ class AiClient {
         );
       }
       return null;
+    } on PhotoRejected {
+      rethrow;
     } on Object {
       return null;
     }
@@ -700,15 +732,19 @@ class AiClient {
   /// `POST /v1/meets`). Returns the meet it earned, or null when it earned
   /// nothing (met before, your own dog, or the scan is over ten minutes old).
   /// Throws [AiClientException] when the service can't be reached.
-  Future<MeetSlip?> confirmMeet(String dogId, {int warmupAttempt = 0}) async {
-    final response = await _sendJson(
-      'POST',
-      '/v1/meets',
-      {'dogId': dogId},
-    );
+  ///
+  /// [scanId] is the scan's `confirmation.scanId`. Once the service reads it
+  /// (sb38's #157), the meet answers that scan's offer, so a second scan
+  /// can't take the first one's points (M12); until then it is ignored.
+  Future<MeetSlip?> confirmMeet(String dogId, [String? scanId]) =>
+      _confirmMeet(dogId, scanId, 0);
+
+  Future<MeetSlip?> _confirmMeet(
+      String dogId, String? scanId, int warmupAttempt) async {
+    final response = await _sendMeet(dogId, scanId);
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return confirmMeet(dogId, warmupAttempt: warmupAttempt + 1);
+      return _confirmMeet(dogId, scanId, warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Meet failed (${response.statusCode})');
@@ -720,11 +756,16 @@ class AiClient {
   /// A saved pick of round 7 (`POST /v1/meets`): its meet, if any, and how
   /// many other people picked the dog this week. Throws [AiClientException]
   /// when the service can't be reached.
-  Future<PickAnswer> confirmPick(String dogId, {int warmupAttempt = 0}) async {
-    final response = await _sendJson('POST', '/v1/meets', {'dogId': dogId});
+  /// [scanId] as for [confirmMeet].
+  Future<PickAnswer> confirmPick(String dogId, [String? scanId]) =>
+      _confirmPick(dogId, scanId, 0);
+
+  Future<PickAnswer> _confirmPick(
+      String dogId, String? scanId, int warmupAttempt) async {
+    final response = await _sendMeet(dogId, scanId);
     if (response.statusCode == 503 && warmupAttempt < _warmupBackoffs.length) {
       await Future<void>.delayed(_warmupBackoffs[warmupAttempt]);
-      return confirmPick(dogId, warmupAttempt: warmupAttempt + 1);
+      return _confirmPick(dogId, scanId, warmupAttempt + 1);
     }
     if (response.statusCode != 200) {
       throw AiClientException('Pick failed (${response.statusCode})');
@@ -734,6 +775,23 @@ class AiClient {
       meet: MeetSlip.fromJson(body['meet']),
       dog: DogWeek.fromJson(body['dog']),
     );
+  }
+
+  /// `POST /v1/meets`, sent again once when it got no answer: the pick is
+  /// already saved, and one dropped request must not cost its points (M12).
+  /// It can't count twice: a meet is recorded once per person and dog, and
+  /// the offer closes with the first. If only the answer was lost, the second
+  /// send says "nothing earned", which is what the person would have seen
+  /// without it; the points are kept on the server either way.
+  Future<http.Response> _sendMeet(String dogId, String? scanId) async {
+    final body = {'dogId': dogId, 'scanId': ?scanId};
+    try {
+      return await _sendJson('POST', '/v1/meets', body);
+    } on AiClientException catch (e) {
+      if (!e.network) rethrow;
+      await Future<void>.delayed(_meetRetryDelay);
+      return _sendJson('POST', '/v1/meets', body);
+    }
   }
 
   /// "Not {name}?" (round 8, `POST /v1/meets/undo`): takes back the caller's
