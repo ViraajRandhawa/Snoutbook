@@ -19,6 +19,8 @@ on:
       - "ai-service/app/api/account.py"
       - "ai-service/tests/test_apple_revoke.py"
       - "ai-service/tests/test_supabase_*.py"
+      - "tools/db_push.py"
+      - "tools/test_db_push.py"
       - ".github/workflows/db.yml"
   push:
     branches: [main]
@@ -30,6 +32,8 @@ on:
       - "ai-service/app/api/account.py"
       - "ai-service/tests/test_apple_revoke.py"
       - "ai-service/tests/test_supabase_*.py"
+      - "tools/db_push.py"
+      - "tools/test_db_push.py"
       - ".github/workflows/db.yml"
 
 permissions:
@@ -69,3 +73,13 @@ jobs:
         env:
           PYTHONPATH: .
           SB_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      # tools/db_push.py (db-push.yml): this branch's files all count as live
+      # on the local stack, and an apply run against a scratch database.
+      - name: db_push against the local stack
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          DB_PUSH_TEST_URL: postgresql://postgres:postgres@127.0.0.1:54322/db_push_test
+        run: |
+          python3 tools/db_push.py
+          psql "$SUPABASE_DB_URL" -X -qc "create database db_push_test"
+          python -m pytest -q -rs tools/test_db_push.py
