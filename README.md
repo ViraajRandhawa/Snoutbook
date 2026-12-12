@@ -15,9 +15,9 @@
 Snoutbook gives dogs, especially India's community dogs, a page of their own. Point your phone at a dog to find its page, or start one if nobody has met it yet. People who look out for the same dogs can then find them again, see where they've been met, and talk about them.
 
 <p align="center">
-  <img src="site/img/shots/mydogs.webp" width="240" alt="My dogs screen">
-  <img src="site/img/shots/map.webp" width="240" alt="Map of dogs nearby">
-  <img src="site/img/shots/board.webp" width="240" alt="The board and your rank">
+  <img src=".github/readme/mydogs.webp" width="240" alt="My dogs screen">
+  <img src=".github/readme/map.webp" width="240" alt="Map of dogs nearby">
+  <img src=".github/readme/board.webp" width="240" alt="The board and your rank">
 </p>
 
 ## What the app does
