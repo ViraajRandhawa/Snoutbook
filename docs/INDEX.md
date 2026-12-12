@@ -48,7 +48,7 @@
 | [data-model.md](02-architecture/data-model.md) | **Authoritative** schemas: users, dogs, photos, scans, breeds, storage |
 | [api-spec.md](02-architecture/api-spec.md) | **Authoritative** app↔AI contract: endpoints, errors, versioning |
 | [security.md](02-architecture/security.md) | AuthN/Z, rules, trust boundary, privacy commitments, deletion |
-| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **19 ADRs**, the *why* behind everything above |
+| [decisions/README.md](02-architecture/decisions/README.md) | ADR index — **21 ADRs**, the *why* behind everything above |
 
 ## 03-ai — the intelligence
 
@@ -83,7 +83,7 @@
 | [README.md](05-planning/README.md) | The planning system: hierarchy, statuses, estimation, cadence |
 | [roadmap.md](05-planning/roadmap.md) | M0→M5 sequence + current position + sequencing logic |
 | milestones/ — [M0](05-planning/milestones/M0-foundation.md) · [M1](05-planning/milestones/M1-registration.md) · [M2](05-planning/milestones/M2-ai-core.md) · [M3](05-planning/milestones/M3-scan-and-identify.md) · [M4](05-planning/milestones/M4-knowledge-and-history.md) · [M5](05-planning/milestones/M5-hardening-and-beta.md) | Each: goal, phases, features, exit criteria |
-| [features/README.md](05-planning/features/README.md) | Feature index — **F-001…F-015** with milestone/priority/status |
+| [features/README.md](05-planning/features/README.md) | Feature index — **F-001…F-016** with milestone/priority/status |
 
 ## 06-operations — shipping and running
 
@@ -91,8 +91,9 @@
 |---|---|
 | [deployment.md](06-operations/deployment.md) | Ship paths per component + rollback |
 | [release-checklist.md](06-operations/release-checklist.md) | The V1 gate, executed into a devlog entry |
-| [store-submission/](06-operations/store-submission/README.md) | The submission pack: [Play runbook](06-operations/store-submission/play-store-runbook.md), [iOS runbook](06-operations/store-submission/app-store-runbook.md), [TestFlight CI](06-operations/store-submission/testflight-ci.md), [owner tasks](06-operations/store-submission/owner-tasks.md), [prod setup](06-operations/store-submission/prod-setup.md), [public site](06-operations/store-submission/site/README.md), listing copy, privacy policy, console declarations, signing |
+| [store-submission/](06-operations/store-submission/README.md) | The submission pack: [Play runbook](06-operations/store-submission/play-store-runbook.md), [iOS runbook](06-operations/store-submission/app-store-runbook.md), [App Store 1.0 sheet](06-operations/store-submission/app-store-1.0.md), [TestFlight CI](06-operations/store-submission/testflight-ci.md), [owner tasks](06-operations/store-submission/owner-tasks.md), [Supabase legal drafts](06-operations/store-submission/supabase-legal-drafts.md), [prod setup](06-operations/store-submission/prod-setup.md), [public site](06-operations/store-submission/site/README.md), listing copy, privacy policy, console declarations, signing |
 | [beta-testing.md](06-operations/beta-testing.md) | Tester-facing guide: install, what to test, what's real vs. demo, reporting |
+| [supabase-cutover.md](06-operations/supabase-cutover.md) | The move to Supabase: dry run, the window, rollback (ADR-0049) |
 | [costs.md](06-operations/costs.md) | Cost model, budget ($15/mo), alarms, cost smells |
 
 ## 07-tracking — the living state

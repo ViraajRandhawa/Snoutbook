@@ -18,6 +18,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/auth/firebase_auth_repository.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/firebase_options.dart';
 import 'package:pawid/main.dart';
 
@@ -32,7 +33,11 @@ void main() {
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     if (FirebaseAuth.instance.currentUser == null) {
-      await FirebaseAuth.instance.signInAnonymously();
+      // No guests (ADR-0050): a confirmed test account, given at run time.
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: const String.fromEnvironment('TEST_EMAIL'),
+        password: const String.fromEnvironment('TEST_PASSWORD'),
+      );
     }
     debugPrint('REG: signed in as ${FirebaseAuth.instance.currentUser?.uid}');
   });
@@ -54,6 +59,8 @@ void main() {
     final container = ProviderContainer(overrides: [
       authRepositoryProvider
           .overrideWithValue(FirebaseAuthRepository(FirebaseAuth.instance)),
+      ageConfirmationRepositoryProvider
+          .overrideWithValue(const PreconfirmedAgeConfirmationRepository()),
       imageCaptureProvider
           .overrideWithValue((ImageSource _) async => photo),
     ]);
@@ -72,7 +79,7 @@ void main() {
       if (settle) await tester.pumpAndSettle(const Duration(seconds: 2));
     }
 
-    await tapText('Introduce a friend');
+    await tapText('Add dog');
     dump('step-photos');
 
     // Add two body photos through the injected capture provider.
@@ -83,7 +90,7 @@ void main() {
     await tapText('Next');
     dump('step-nose');
 
-    await tapText('They aren’t up for it — skip');
+    await tapText('Skip nose print');
     // Skipping opens a confirmation dialog before it takes effect.
     await tapText('Skip for now');
     dump('step-nose-after-skip');
@@ -99,7 +106,7 @@ void main() {
     await tapText('Next');
     dump('step-confirm');
 
-    await tapText('Introduce them', settle: false);
+    await tapText('Register', settle: false);
     // Registration = upload + batch commit + per-photo index calls (cold start
     // can take a while); pump generously rather than settling.
     for (var i = 0; i < 90; i++) {

@@ -1,0 +1,997 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/format/text_limits.dart';
+import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/location/geohash.dart';
+import '../../../core/location/place_trust.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
+import '../../../data/map/map_pin.dart';
+import '../data/area_geocoder.dart';
+import '../data/map_location.dart';
+import '../data/place_namer.dart';
+import 'map_attribution.dart';
+import 'picker_map_view.dart';
+
+/// Where the picker stands.
+enum PickStatus {
+  /// No place yet.
+  empty,
+
+  /// Looking a typed place up.
+  searching,
+
+  /// A typed place was found; the pin is there.
+  found,
+
+  /// A typed place couldn't be found and there is no pin.
+  notFound,
+
+  /// The pin was put by hand, is the person's own position, or is the place
+  /// saved before (Edit dog).
+  placed,
+}
+
+/// What a place picker reports. Only [cell] (and [areaGeohash], its prefix)
+/// may be stored; the exact point never leaves the phone (ADR-0026).
+@immutable
+class PickedLocation {
+  const PickedLocation({
+    required this.areaLabel,
+    required this.status,
+    this.city = '',
+    this.cell,
+    this.source,
+    this.placeSource,
+  });
+
+  /// The area or street, as the row shows it; '' if nothing.
+  final String areaLabel;
+
+  /// The town or city; '' if nothing.
+  final String city;
+
+  final PickStatus status;
+
+  /// The pin's cell: geohash-8 (~38 × 19 m) for both kinds
+  /// (`DogKind.pinPrecision`, ADR-0033), or null while there is no pin.
+  final String? cell;
+
+  /// The older `homeSource` for the place (`HomeSource`), or null while there
+  /// is none or it is still the place saved before.
+  final String? source;
+
+  /// How sure the place is (ADR-0047); null as for [source].
+  final PlaceSource? placeSource;
+
+  /// The dog's ~5 km area (`approxLocation.geohash`): the cell's first five
+  /// characters.
+  String? get areaGeohash => cell?.substring(0, kGeohashPrecision);
+
+  /// The place couldn't be found and there is no pin.
+  bool get pinRequired => status == PickStatus.notFound;
+
+  /// The person put the pin themselves.
+  bool get placedByHand => status == PickStatus.placed;
+
+  /// A lookup is running.
+  bool get busy => status == PickStatus.searching;
+
+  /// A place that can be saved.
+  bool get ready => cell != null && !busy;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PickedLocation &&
+      other.areaLabel == areaLabel &&
+      other.city == city &&
+      other.status == status &&
+      other.cell == cell &&
+      other.source == source &&
+      other.placeSource == placeSource;
+
+  @override
+  int get hashCode =>
+      Object.hash(areaLabel, city, status, cell, source, placeSource);
+
+  @override
+  String toString() => 'PickedLocation($status, ${placeSource?.name})';
+}
+
+/// Tests put a stand-in for the MapLibre view here, so a screen that opens
+/// the map sheet can be pumped without a map.
+final pickerMapBuilderProvider =
+    Provider<Widget Function(PickerMapProps props)?>((ref) => null);
+
+/// How a dog's place reads in a sentence or a ledger: "Indiranagar,
+/// Bengaluru", or "Pinned on the map" for a pin with no words to it.
+String placeText(String? area, String? city) {
+  final parts = [
+    for (final p in [area?.trim() ?? '', city?.trim() ?? ''])
+      if (p.isNotEmpty) p,
+  ];
+  return parts.isEmpty ? 'Pinned on the map' : parts.join(', ');
+}
+
+String _nameOr(String? name) {
+  final n = name?.trim() ?? '';
+  return n.isEmpty ? 'the dog' : n;
+}
+
+// --- The row ------------------------------------------------------------------
+
+/// The trust chip (spec §3.5): `HERE NOW` and `FROM PHOTO` in mint, `PINNED`
+/// and `TYPED` in yellow, `CHECK` in tomato.
+class TrustChip extends StatelessWidget {
+  const TrustChip(this.source, {super.key});
+
+  final PlaceSource source;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final fill = switch (source.tone) {
+      TrustTone.sure => t.mint,
+      TrustTone.fair => t.highlighter,
+      TrustTone.check => t.tomato,
+    };
+    return Semantics(
+      label: 'Place: ${source.chip.toLowerCase()}',
+      excludeSemantics: true,
+      child: AnimatedContainer(
+        key: Key('trust-${source.name}'),
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          source.chip,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontSize: 11, height: 1, color: t.onHighlighter),
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the dog lives, as one line of the form: a pin glyph's worth of
+/// map, the place's name and how sure it is. Tapping it opens the map sheet
+/// ([showPlaceSheet]). No live map here: a map inside a scrolling form takes
+/// the swipes meant for the form (round 8, R9).
+class LocationRow extends StatelessWidget {
+  const LocationRow({
+    super.key,
+    required this.onTap,
+    this.dogName,
+    this.verb = 'lives',
+    this.areaLabel = '',
+    this.city = '',
+    this.cell,
+    this.source,
+    this.busy = false,
+  });
+
+  final VoidCallback? onTap;
+  final String? dogName;
+  final String verb;
+  final String areaLabel;
+  final String city;
+
+  /// The place's cell; null when there is none yet.
+  final String? cell;
+
+  /// The trust chip's source; none without a place.
+  final PlaceSource? source;
+
+  /// Still finding out where the phone is.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final hasPlace = cell != null;
+    final words = hasPlace
+        ? placeText(areaLabel, city)
+        : busy
+            ? 'Finding where you are…'
+            : verb == 'lives'
+                ? 'Where does ${_nameOr(dogName)} live?'
+                : 'Where $verb ${_nameOr(dogName)}?';
+    return Semantics(
+      button: true,
+      label: hasPlace ? 'Where ${_nameOr(dogName)} $verb: $words' : words,
+      excludeSemantics: true,
+      // A pencil outline on the grid paper (R9-10), no fill of its own.
+      child: PencilBorder(
+        seed: 'location-row',
+        shape: PencilShape.rect,
+        radius: 14,
+        width: 1.4,
+        child: Material(
+          type: MaterialType.transparency,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('location-row'),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  PlaceSnapshot(cell: cell, size: 64),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          words,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: hasPlace ? t.ink : t.inkMuted,
+                          ),
+                        ),
+                        if (hasPlace && source != null) ...[
+                          const SizedBox(height: 6),
+                          TrustChip(source!),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Icon(PhosphorIcons.caretRight(), size: 16, color: t.inkMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A drawn thumbnail of a place: a few streets, the 100 m circle and the
+/// pin, the streets laid out from the cell so two places look different. No
+/// tiles are fetched: the form stays light and works offline.
+class PlaceSnapshot extends StatelessWidget {
+  const PlaceSnapshot({super.key, this.cell, this.size = 64});
+
+  final String? cell;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    // Outlined in pencil (R9-10): drawn over the thumbnail's edge, so the
+    // streets inside are untouched.
+    return CustomPaint(
+      foregroundPainter: PencilPainter(
+        seed: 'place-snapshot-${cell ?? ''}',
+        color: t.inkMuted,
+        shape: PencilShape.rect,
+        radius: 9,
+        width: 1.2,
+        passes: 1,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: SizedBox.square(
+          dimension: size,
+          child: CustomPaint(
+            key: const Key('place-snapshot'),
+            painter: _SnapshotPainter(
+              cell: cell,
+              land: Color.alphaBlend(t.rule.withValues(alpha: 0.35), t.paper),
+              road: t.raised,
+              circle: t.highlighter,
+              pin: t.ink,
+              halo: t.paper,
+              muted: t.inkMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SnapshotPainter extends CustomPainter {
+  _SnapshotPainter({
+    required this.cell,
+    required this.land,
+    required this.road,
+    required this.circle,
+    required this.pin,
+    required this.halo,
+    required this.muted,
+  });
+
+  final String? cell;
+  final Color land, road, circle, pin, halo, muted;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    canvas.drawRect(Offset.zero & size, Paint()..color = land);
+    final c = Offset(w / 2, h / 2);
+    final cell = this.cell;
+    if (cell == null) {
+      canvas.drawCircle(c, w * 0.12, Paint()..color = muted.withValues(alpha: 0.5));
+      return;
+    }
+    // Three streets from the cell's last characters: the same place always
+    // draws the same.
+    final seed = cell.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
+    final rnd = math.Random(seed);
+    final roads = Paint()
+      ..color = road
+      ..strokeWidth = w * 0.08
+      ..style = PaintingStyle.stroke;
+    for (var i = 0; i < 3; i++) {
+      final angle = rnd.nextDouble() * math.pi;
+      final off = (rnd.nextDouble() - 0.5) * w * 0.7;
+      final dir = Offset(math.cos(angle), math.sin(angle));
+      final normal = Offset(-dir.dy, dir.dx) * off;
+      canvas.drawLine(c + normal - dir * w, c + normal + dir * w, roads);
+    }
+    final r = w * 0.2;
+    canvas.drawCircle(c, r, Paint()..color = circle.withValues(alpha: 0.25));
+    canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..color = circle
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    canvas.drawCircle(c, w * 0.055 + 1.5, Paint()..color = halo);
+    canvas.drawCircle(c, w * 0.055, Paint()..color = pin);
+  }
+
+  @override
+  bool shouldRepaint(_SnapshotPainter old) =>
+      old.cell != cell || old.land != land || old.pin != pin;
+}
+
+/// The one question a conflict asks, under the location row, never as a
+/// dialog (spec §3.5): "Photo taken in Havelock Island. Does Tim live
+/// there?" [Havelock Island] [Delhi]. One tap answers it.
+class PlaceQuestion extends StatelessWidget {
+  const PlaceQuestion({
+    super.key,
+    required this.photoPlace,
+    required this.otherPlace,
+    required this.dogName,
+    required this.onAnswer,
+  });
+
+  /// The name of the place the photo was taken in (the one asked about).
+  final String photoPlace;
+
+  /// The name of the place shown in the row.
+  final String otherPlace;
+  final String? dogName;
+
+  /// True: the dog lives at [photoPlace].
+  final ValueChanged<bool> onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    Widget button(String label, bool photo) {
+      final style = photo
+          ? OutlinedButton.styleFrom(
+              foregroundColor: t.ink,
+              side: BorderSide(color: t.ink, width: 1.5),
+            )
+          : OutlinedButton.styleFrom(
+              backgroundColor: t.highlighter,
+              foregroundColor: t.onHighlighter,
+              side: BorderSide(color: t.highlighter, width: 1.5),
+            );
+      return Expanded(
+        child: OutlinedButton(
+          key: Key(photo ? 'place-answer-photo' : 'place-answer-other'),
+          style: style.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+            shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10))),
+          ),
+          onPressed: () {
+            Haptics.selection();
+            onAnswer(photo);
+          },
+          child: Text(label,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('place-question'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.raised,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.tomato, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(
+            TextSpan(children: [
+              const TextSpan(text: 'Photo taken in '),
+              TextSpan(
+                  text: photoPlace,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              TextSpan(text: '. Does ${_nameOr(dogName)} live there?'),
+            ]),
+            style: text.bodyLarge?.copyWith(height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            button(photoPlace, true),
+            const SizedBox(width: 8),
+            button(otherPlace, false),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+// --- The map sheet --------------------------------------------------------------
+
+/// Opens the full-screen map sheet on its own route (spec §3.5) and returns
+/// the place chosen there, or null on Cancel. It starts on [startCell] when
+/// there is one; [startSource] is what that place's chip says until the
+/// person moves it.
+Future<PickedLocation?> showPlaceSheet(
+  BuildContext context, {
+  required DogKind kind,
+  String? dogName,
+  String verb = 'lives',
+  String? startCell,
+  PlaceSource? startSource,
+  String startArea = '',
+  String startCity = '',
+  Widget Function(PickerMapProps props)? mapBuilder,
+}) =>
+    Navigator.of(context, rootNavigator: true).push<PickedLocation>(
+      CupertinoPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => NotebookPaper(
+          child: PlaceSheet(
+            kind: kind,
+            dogName: dogName,
+            verb: verb,
+            startCell: startCell,
+            startSource: startSource,
+            startArea: startArea,
+            startCity: startCity,
+            mapBuilder: mapBuilder,
+          ),
+        ),
+      ),
+    );
+
+/// The map sheet: a search field (`Area or street`), the map with every
+/// gesture, a fixed centre pin the map moves under, the 100 m circle, `Use my
+/// location`, and `Cancel` / `Done`. The trust chip follows what the person
+/// does: a pin moved by hand is `PINNED`, a place only searched is `TYPED`,
+/// their own sharp position is `HERE NOW`.
+class PlaceSheet extends ConsumerStatefulWidget {
+  const PlaceSheet({
+    super.key,
+    required this.kind,
+    this.dogName,
+    this.verb = 'lives',
+    this.startCell,
+    this.startSource,
+    this.startArea = '',
+    this.startCity = '',
+    this.mapBuilder,
+  });
+
+  final DogKind kind;
+  final String? dogName;
+  final String verb;
+  final String? startCell;
+  final PlaceSource? startSource;
+  final String startArea;
+  final String startCity;
+
+  @visibleForTesting
+  final Widget Function(PickerMapProps props)? mapBuilder;
+
+  @override
+  ConsumerState<PlaceSheet> createState() => _PlaceSheetState();
+}
+
+class _PlaceSheetState extends ConsumerState<PlaceSheet> {
+  /// From this zoom in the centre pin counts.
+  static const minPinZoom = 13.0;
+  static const _india = (lat: 22.5, lon: 79.0);
+
+  final _search = TextEditingController();
+  int _seq = 0;
+  int _lookup = 0;
+  int _naming = 0;
+
+  LatLon? _point;
+  PlaceSource? _source;
+  String _area = '';
+  String _city = '';
+  bool _searching = false;
+  bool _locating = false;
+  String? _problem;
+
+  late LatLon _start;
+  late double _startZoom;
+  late double _zoom;
+  PickerGoTo? _goTo;
+
+  double get _pinZoom => widget.kind == DogKind.street ? 16 : 14;
+
+  @override
+  void initState() {
+    super.initState();
+    _area = widget.startArea.trim();
+    _city = widget.startCity.trim();
+    final cell = widget.startCell;
+    if (cell != null && cell.length >= kGeohashPrecision) {
+      final c = decodeGeohash(cell);
+      _point = (lat: c.centreLatitude, lon: c.centreLongitude);
+      _source = widget.startSource;
+      _start = _point!;
+      _startZoom = _zoom = _pinZoom;
+    } else {
+      _start = _india;
+      _startZoom = _zoom = 4;
+      final words = [_area, _city].where((w) => w.isNotEmpty).join(', ');
+      if (_city.isNotEmpty) {
+        // A place named before but never pinned: look it up, for the person
+        // to keep or move.
+        _search.text = words;
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => unawaited(_find(words)));
+      } else {
+        unawaited(_findNearby());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Never asks for permission and never places a pin: only where the map
+  /// starts looking.
+  Future<void> _findNearby() async {
+    final location = ref.read(mapLocationProvider);
+    if (await location.access(ask: false) != MapAccess.granted) return;
+    final p = await location.roughPosition();
+    if (p == null || !mounted || _point != null || _goTo != null) return;
+    _move(p, 12);
+  }
+
+  void _move(LatLon to, double zoom) =>
+      setState(() => _goTo = (at: to, zoom: zoom, seq: ++_seq));
+
+  /// The pin's cell. [_point] is only set by a search, the person's own
+  /// position or a move at [minPinZoom] or closer.
+  String? get _cell => _point == null
+      ? null
+      : encodeGeohash(_point!.lat, _point!.lon,
+          precision: widget.kind.pinPrecision);
+
+  Future<void> _find(String query) async {
+    final q = query.trim();
+    if (q.length < 2) return;
+    final token = ++_lookup;
+    setState(() {
+      _searching = true;
+      _problem = null;
+    });
+    final hit = await ref.read(areaGeocoderProvider).find(q);
+    if (!mounted || token != _lookup) return;
+    if (hit == null) {
+      Haptics.error();
+      setState(() {
+        _searching = false;
+        _problem = 'Couldn’t find that place.';
+      });
+      return;
+    }
+    final comma = q.indexOf(',');
+    setState(() {
+      _searching = false;
+      _point = hit;
+      _source = PlaceSource.typed;
+      _area = (comma < 0 ? q : q.substring(0, comma)).trim();
+      _city = comma < 0 ? '' : q.substring(comma + 1).trim();
+    });
+    _move(hit, _pinZoom);
+  }
+
+  Future<void> _useMyLocation() async {
+    setState(() {
+      _locating = true;
+      _problem = null;
+    });
+    final fix = await ref.read(mapLocationProvider).pinCell(widget.kind);
+    if (!mounted) return;
+    setState(() => _locating = false);
+    final cell = fix.cell;
+    if (cell == null) {
+      Haptics.error();
+      setState(() => _problem = pinProblemText(fix.problem!));
+      return;
+    }
+    final c = decodeGeohash(cell);
+    final at = (lat: c.centreLatitude, lon: c.centreLongitude);
+    _lookup++;
+    setState(() {
+      _point = at;
+      // A street dog's fix is only given within 100 m (MapLocation.pinCell);
+      // a pet's may be rougher, and the person vouches for it instead.
+      _source = widget.kind == DogKind.street
+          ? PlaceSource.here
+          : PlaceSource.pinned;
+    });
+    _move(at, _pinZoom);
+    unawaited(_name(at));
+  }
+
+  void _onIdle(LatLon centre, double zoom) {
+    if (!mounted) return;
+    setState(() => _zoom = zoom);
+    final p = _point;
+    // The camera arriving where the sheet sent it is not a move by hand.
+    if (p != null &&
+        (p.lat - centre.lat).abs() < 1e-4 &&
+        (p.lon - centre.lon).abs() < 1e-4) {
+      return;
+    }
+    if (zoom < minPinZoom) return;
+    final before = _cell;
+    _point = centre;
+    // Nudging the map inside the same ~20 m cell changes nothing.
+    if (before != null && _cell == before) return;
+    if (_source != PlaceSource.pinned) Haptics.selection();
+    setState(() {
+      _source = PlaceSource.pinned;
+      _problem = null;
+    });
+    unawaited(_name(centre));
+  }
+
+  /// Names the pin's place on the phone, for the row's words.
+  Future<void> _name(LatLon at) async {
+    final token = ++_naming;
+    final name = await ref.read(placeNamerProvider).nameOf(at.lat, at.lon);
+    if (!mounted || token != _naming || name == null) return;
+    setState(() {
+      _area = name.area;
+      _city = name.city;
+    });
+  }
+
+  void _done() {
+    final cell = _cell;
+    if (cell == null) return;
+    Haptics.light();
+    final source = _source;
+    Navigator.of(context).pop(PickedLocation(
+      areaLabel: clampRunes(_area, kMaxPlaceLength),
+      city: clampRunes(_city, kMaxPlaceLength),
+      status: source == PlaceSource.typed ? PickStatus.found : PickStatus.placed,
+      cell: cell,
+      source: source?.legacyHomeSource,
+      placeSource: source,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final name = _nameOr(widget.dogName);
+    final canDone = _cell != null && !_searching;
+    final props = PickerMapProps(
+      start: _start,
+      startZoom: _startZoom,
+      goTo: _goTo,
+      centre: _cell == null ? null : _point,
+      onIdle: _onIdle,
+    );
+    final map = (widget.mapBuilder ?? ref.read(pickerMapBuilderProvider))
+            ?.call(props) ??
+        PickerMapView(props);
+    return Scaffold(
+      backgroundColor: t.paper,
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Semantics(
+              label: 'Map. Move it to put the pin where $name ${widget.verb}.',
+              child: map,
+            ),
+          ),
+          if (_zoom >= minPinZoom || _point != null)
+            IgnorePointer(
+              child: Center(
+                // The pin's tip sits on the centre.
+                child: Transform.translate(
+                  offset: const Offset(0, -20),
+                  child: Icon(PhosphorIcons.mapPin(),
+                      key: const Key('picker-pin'), size: 40, color: t.ink),
+                ),
+              ),
+            ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.7, 1],
+                  colors: [t.paper, t.paper.withValues(alpha: 0)],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 44,
+                        child: Row(
+                          children: [
+                            CupertinoButton(
+                              key: const Key('place-cancel'),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              onPressed: () => Navigator.of(context).pop(),
+                              child: Text('Cancel',
+                                  style: text.bodyLarge?.copyWith(color: t.ink)),
+                            ),
+                            const Spacer(),
+                            if (_source != null && _point != null)
+                              TrustChip(_source!),
+                            const Spacer(),
+                            CupertinoButton(
+                              key: const Key('place-done'),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              onPressed: canDone ? _done : null,
+                              child: Text('Done',
+                                  style: text.bodyLarge?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: canDone ? t.ink : t.inkMuted)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+                        child: TextField(
+                          key: const Key('place-search'),
+                          controller: _search,
+                          textInputAction: TextInputAction.search,
+                          textCapitalization: TextCapitalization.words,
+                          maxLength: 80,
+                          decoration: InputDecoration(
+                            hintText: 'Area or street',
+                            counterText: '',
+                            filled: true,
+                            fillColor: t.raised,
+                            prefixIcon:
+                                Icon(PhosphorIcons.magnifyingGlass(), size: 18),
+                            suffixIcon: _searching
+                                ? const Padding(
+                                    padding: EdgeInsets.all(13),
+                                    child: SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  )
+                                : null,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: t.rule),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: t.rule),
+                            ),
+                          ),
+                          onSubmitted: _find,
+                        ),
+                      ),
+                      if (_problem != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                          child: Text(_problem!,
+                              key: const Key('place-problem'),
+                              style: text.bodyMedium
+                                  ?.copyWith(color: t.tomatoInk)),
+                        )
+                      else if (_point == null && _zoom < minPinZoom)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                          child: Text(
+                              'Zoom in to where $name ${widget.verb}.',
+                              style:
+                                  text.bodyMedium?.copyWith(color: t.inkMuted)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 14,
+            bottom: 24 + MediaQuery.paddingOf(context).bottom,
+            child: Material(
+              color: t.raised,
+              elevation: 3,
+              shape: const StadiumBorder(),
+              child: InkWell(
+                key: const Key('place-use-my-location'),
+                customBorder: const StadiumBorder(),
+                onTap: _locating ? null : _useMyLocation,
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(PhosphorIcons.crosshair(),
+                            size: 18, color: t.ink),
+                        const SizedBox(width: 8),
+                        Text(_locating ? 'Finding you…' : 'Use my location',
+                            style: text.bodyLarge?.copyWith(
+                                fontWeight: FontWeight.w600, color: t.ink)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 8,
+            bottom: 4 + MediaQuery.paddingOf(context).bottom,
+            child: const MapAttribution(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- The picker (Edit dog, Check home) --------------------------------------------
+
+/// Where a dog lives, for screens outside Add dog (Edit dog, Check home, the
+/// map pin): a [LocationRow] over its own place that opens the map sheet and
+/// reports what the person chose there.
+class LocationPicker extends ConsumerStatefulWidget {
+  const LocationPicker({
+    super.key,
+    required this.kind,
+    required this.onChanged,
+    this.dogName,
+    this.verb = 'lives',
+    this.initialAreaLabel = '',
+    this.initialCity = '',
+    this.initialCell,
+    this.initialSource,
+    this.mapBuilder,
+  });
+
+  /// Decides the stored precision. When it changes, [onChanged] reports the
+  /// pin again at the new precision.
+  final DogKind kind;
+
+  final ValueChanged<PickedLocation> onChanged;
+
+  /// For the words ("Where does Fofo live?"); "the dog" if null or empty.
+  final String? dogName;
+
+  /// What the dog does at the place: "where Fofo [verb]".
+  final String verb;
+
+  final String initialAreaLabel;
+  final String initialCity;
+
+  /// A cell saved before (Edit dog): the row shows it and the sheet starts
+  /// there.
+  final String? initialCell;
+
+  /// How sure that saved place is, for its chip.
+  final PlaceSource? initialSource;
+
+  @visibleForTesting
+  final Widget Function(PickerMapProps props)? mapBuilder;
+
+  @override
+  ConsumerState<LocationPicker> createState() => _LocationPickerState();
+}
+
+class _LocationPickerState extends ConsumerState<LocationPicker> {
+  late String _area = widget.initialAreaLabel.trim();
+  late String _city = widget.initialCity.trim();
+  late String? _cell = widget.initialCell;
+  late PlaceSource? _source = widget.initialSource;
+  PickedLocation? _picked;
+
+  @override
+  void didUpdateWidget(LocationPicker old) {
+    super.didUpdateWidget(old);
+    final picked = _picked;
+    if (old.kind != widget.kind && picked != null) {
+      // After the frame: the parent is mid-build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onChanged(picked);
+      });
+    }
+  }
+
+  Future<void> _open() async {
+    final picked = await showPlaceSheet(
+      context,
+      kind: widget.kind,
+      dogName: widget.dogName,
+      verb: widget.verb,
+      startCell: _cell,
+      startSource: _source,
+      startArea: _area,
+      startCity: _city,
+      mapBuilder: widget.mapBuilder,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _picked = picked;
+      _area = picked.areaLabel;
+      _city = picked.city;
+      _cell = picked.cell;
+      _source = picked.placeSource;
+    });
+    widget.onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => LocationRow(
+        onTap: _open,
+        dogName: widget.dogName,
+        verb: widget.verb,
+        areaLabel: clampRunes(_area, kMaxPlaceLength),
+        city: clampRunes(_city, kMaxPlaceLength),
+        cell: _cell,
+        source: _cell == null ? null : _source,
+      );
+}

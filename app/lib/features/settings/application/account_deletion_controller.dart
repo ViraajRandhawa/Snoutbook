@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/account/account_deletion_repository.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../notifications/application/push_service.dart';
 
 /// Where a deletion attempt currently stands (F014-T2).
 sealed class DeletionState {
@@ -47,29 +48,48 @@ class AccountDeletionController extends Notifier<DeletionState> {
   /// Runs the sequence. Call again after [DeletionNeedsReauth] is cleared by
   /// [reauthenticate]; the completed steps repeat harmlessly.
   Future<void> deleteAccount() async {
+    // The state lives while a deletion runs, even off the screen; after that
+    // it goes with the screen, so the next visit starts fresh (M28).
+    final alive = ref.keepAlive();
+    try {
+      await _delete();
+    } finally {
+      alive.close();
+    }
+  }
+
+  Future<void> _delete() async {
     final user = ref.read(authControllerProvider).value;
     if (user == null) {
-      state = const DeletionFailed('You are not signed in.');
+      state = const DeletionFailed('You’re not signed in.');
       return;
     }
+    final auth = ref.read(authControllerProvider.notifier)..endingSession = true;
     try {
       await ref.read(accountDeletionRepositoryProvider).deleteAccount(
             uid: user.uid,
             onProgress: (step) => state = DeletionRunning(step),
           );
       state = const DeletionDone();
+      // `pushTokens/{uid}` went with the data; the phone's topics and token
+      // go now.
+      try {
+        await ref.read(pushServiceProvider).forget();
+      } on Object {
+        // Push is best effort.
+      }
       // Drop the auth state so the router's redirect returns to sign-in.
       await ref.read(authControllerProvider.notifier).signOut();
     } on AuthFailure catch (e) {
       state = switch (e.kind) {
         AuthFailureKind.requiresRecentLogin => const DeletionNeedsReauth(),
         AuthFailureKind.network => const DeletionFailed(
-            "Couldn't reach the server. Your account has not been deleted — "
-            'check your connection and try again.',
+            'Sorry, we couldn’t connect. Your account hasn’t been deleted. Check your '
+            'connection and try again.',
           ),
         _ => const DeletionFailed(
-            "Something went wrong and your account was not fully deleted. "
-            'Please try again.',
+            'Sorry, something went wrong. Your account isn’t fully deleted yet. Try '
+            'again.',
           ),
       };
     } catch (_) {
@@ -77,30 +97,41 @@ class AccountDeletionController extends Notifier<DeletionState> {
       // the honest phrasing: some steps may have succeeded, and retrying is
       // both safe and the right move.
       state = const DeletionFailed(
-        "Something went wrong and your account was not fully deleted. "
-        'Please try again — it will pick up where it stopped.',
+        'Sorry, something went wrong. Your account isn’t fully deleted yet. Try '
+        'again and it will continue where it stopped.',
       );
+    } finally {
+      auth.endingSession = false;
     }
   }
 
   /// Proves identity, then resumes. [password] is needed only for accounts that
   /// sign in with one; Google re-prompts natively.
   Future<void> reauthenticate({String? password}) async {
+    final alive = ref.keepAlive();
+    try {
+      await _reauthenticate(password);
+    } finally {
+      alive.close();
+    }
+  }
+
+  Future<void> _reauthenticate(String? password) async {
     try {
       await ref.read(authRepositoryProvider).reauthenticate(password: password);
     } on AuthFailure {
       state = const DeletionFailed(
-        "That didn't match. Your account has not been deleted.",
+        'That didn’t match. Your account hasn’t been deleted.',
       );
       return;
     }
-    await deleteAccount();
+    await _delete();
   }
 
   void reset() => state = const DeletionIdle();
 }
 
 final accountDeletionControllerProvider =
-    NotifierProvider<AccountDeletionController, DeletionState>(
+    NotifierProvider.autoDispose<AccountDeletionController, DeletionState>(
   AccountDeletionController.new,
 );

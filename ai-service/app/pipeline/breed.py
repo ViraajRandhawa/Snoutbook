@@ -22,6 +22,7 @@ from app.pipeline.breed_labels import (
     DOG_CLASS_INDICES,
     INDIE_LABEL,
     INDIE_TRIGGER_INDICES,
+    MIXED_LABEL,
     RAW_TO_DISPLAY,
 )
 
@@ -65,14 +66,40 @@ class TimmImagenetBreed:
         probs = self._torch.softmax(dog_logits, dim=0).cpu().tolist()
         return dict(zip(self._dog_indices, probs, strict=True))
 
+    def probs_with_dog_mass(self, crop: Image) -> tuple[dict[int, float], float]:
+        """``raw_probs`` plus the share of the *full* 1000-class softmax that
+        lands on dog classes, from the same single forward pass (ADR-0025). It is
+        how the service checks a box the phone drew without running its own
+        detector: a crop of a cat, a wall or a person puts little mass on dogs."""
+        tensor = self._transform(crop.convert("RGB")).unsqueeze(0)
+        with self._torch.inference_mode():
+            logits = self._model(tensor)[0]
+        full = self._torch.softmax(logits, dim=0)
+        dog_mass = float(full[self._dog_indices].sum().item())
+        probs = self._torch.softmax(logits[self._dog_indices], dim=0).cpu().tolist()
+        return dict(zip(self._dog_indices, probs, strict=True)), dog_mass
+
+
+def probs_with_dog_mass(
+    classifier: BreedClassifier, crop: Image
+) -> tuple[dict[int, float], float | None]:
+    """Dog-class probs and dog mass; mass is None for a classifier that can't
+    tell (the caller then trusts its own detector instead)."""
+    method = getattr(classifier, "probs_with_dog_mass", None)
+    if method is None:
+        return classifier.raw_probs(crop), None
+    probs, mass = method(crop)
+    return probs, float(mass)
+
 
 def estimate_breed(raw_probs: dict[int, float], settings: Settings, model_id: str) -> Breed:
     """Map raw dog-class probs -> display top-3 + ``indieOrMix`` (pure).
 
-    Indie promoted to top when ANY holds (docs/03-ai/breed-classification.md):
-      - dingo/basenji-family mass >= threshold, or
-      - flat distribution (top-1 < threshold), or
-      - top-3 spans >= N breed groups.
+    "indie" is promoted to top when the dingo/basenji-family mass is at least the
+    threshold. "mixed" (shown as "Mixed / unsure") is promoted when there is no
+    such mass but the distribution is flat (top-1 < threshold) or the top-3 spans
+    >= N breed groups: the model not knowing is not a finding of Indie
+    (docs/03-ai/breed-classification.md). Either sets ``indieOrMix``.
     """
     display: dict[str, float] = defaultdict(float)
     for idx, prob in raw_probs.items():
@@ -89,17 +116,22 @@ def estimate_breed(raw_probs: dict[int, float], settings: Settings, model_id: st
         top1_conf < settings.breed_dominant_top1_threshold
         and len(top3_groups) >= settings.breed_group_spread_min
     )
-    indie_or_mix = indie_mass >= settings.breed_indie_mass_threshold or is_flat or is_spread
+    is_indie = indie_mass >= settings.breed_indie_mass_threshold
+    indie_or_mix = is_indie or is_flat or is_spread
 
     top: list[BreedLabel] = []
     if indie_or_mix:
         # Confidence for the promoted label: the trigger mass, or how *un*confident
-        # the top single breed is — whichever says "indie" louder.
-        indie_conf = min(1.0, max(indie_mass, 1.0 - top1_conf))
-        top.append(BreedLabel(label=INDIE_LABEL, confidence=round(indie_conf, 4)))
+        # the top single breed is — whichever says it louder.
+        open_conf = min(1.0, max(indie_mass, 1.0 - top1_conf) if is_indie else 1.0 - top1_conf)
+        top.append(
+            BreedLabel(
+                label=INDIE_LABEL if is_indie else MIXED_LABEL, confidence=round(open_conf, 4)
+            )
+        )
 
     for label, conf in ranked:
-        if label == INDIE_LABEL:  # already promoted; never list twice
+        if is_indie and label == INDIE_LABEL:  # already promoted; never list twice
             continue
         top.append(BreedLabel(label=label, confidence=round(conf, 4)))
         if len(top) >= settings.breed_top_k:

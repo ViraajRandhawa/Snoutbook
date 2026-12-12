@@ -1,15 +1,128 @@
 {
   "indexes": [
     {
+      "collectionGroup": "scores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "weekKey", "order": "ASCENDING" },
+        { "fieldPath": "weekPoints", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "weekKey", "order": "ASCENDING" },
+        { "fieldPath": "weekMet", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "weekKey", "order": "ASCENDING" },
+        { "fieldPath": "weekAdded", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dogScores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "weekKey", "order": "ASCENDING" },
+        { "fieldPath": "weekScans", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "dogs",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "dogs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "archivedAt", "order": "ASCENDING" }
+      ]
+    }
+ ,
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "dogId", "order": "ASCENDING" },
+        { "fieldPath": "confirmerUid", "order": "ASCENDING" },
+        { "fieldPath": "answer", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "answer", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "scanConfirmations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "confirmerUid", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "meets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uid", "order": "ASCENDING" },
+        { "fieldPath": "at", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
+    {
+      "_comment": "The area of a pick scan (ADR-0038): up to 200 dogs with two numbers each. Nothing queries it, so it gets no index entries.",
+      "collectionGroup": "scanReceipts",
+      "fieldPath": "area",
+      "indexes": []
+    },
+    {
+      "_comment": "Street-dog map pins expire 28 days after they were placed (ADR-0023). TTL deletes the document some time after expireAt; the app hides it from expireAt on. No index on the field: nothing queries it.",
+      "collectionGroup": "mapPins",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "_comment": "Scan receipts (ADR-0036) are deleted by TTL some time after expireAt (24 h after the scan); a confirmation must be made before expireAt. Until TTL can be enabled (billing), the daily expire_confirmations job deletes them with a range query on expireAt, so the field keeps its ascending index.",
+      "collectionGroup": "scanReceipts",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" }
+      ]
+    },
     {
       "collectionGroup": "photos",
       "fieldPath": "embeddingModelId",
@@ -25,8 +138,16 @@
       ]
     },
     {
-      "_comment": "Account deletion (F-014) de-attributes a leaving user's chat messages, which live in a per-room subcollection — finding them all needs a collection-group query on authorId. Without this override the query fails with FailedPrecondition at the exact moment a user is trying to leave, which is the worst possible time to discover a missing index (BUG-001 was the same shape).",
-      "collectionGroup": "messages",
+      "_comment": "Early upload (ADR-0045): the upkeep job (deploy/modal/draft_photos.py) finds draft photos left behind with a collection-group query on draft == true. Only drafts carry the field.",
+      "collectionGroup": "photos",
+      "fieldPath": "draft",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "_comment": "Account deletion (F-014) blanks and de-attributes a leaving user's comments, which live under each dog (dogs/{dogId}/comments). Finding them all needs a collection-group query on authorId. Without this override the query fails with FailedPrecondition at the exact moment a user is trying to leave (BUG-001 was the same shape). It also needs the matching /{path=**}/comments read rule in firestore.rules.",
+      "collectionGroup": "comments",
       "fieldPath": "authorId",
       "indexes": [
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }

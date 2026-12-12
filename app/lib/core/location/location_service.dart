@@ -1,13 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
-import 'geohash.dart';
+import 'scan_place.dart';
 
-/// Coarse-location capability (F-011 / [ADR-0008]).
+/// Where the phone is, for a scan (F-011 / [ADR-0008], ADR-0038).
 ///
-/// Two callers, one shape: registration records roughly where a dog lives, and a
-/// scan says roughly where the scanner is standing. The service compares the two
-/// to help split visually similar dogs across neighbourhoods.
+/// The service only ever gets the ~4.9 km cell. The position itself stays on
+/// the phone, where it ranks the dogs to pick from.
 ///
 /// **Every path through this class can return null, and null is normal.**
 /// Permission denied, location services off, a device that never gets a fix, a
@@ -16,8 +16,8 @@ import 'geohash.dart';
 /// person standing in a basement with location off must still be able to register
 /// the dog in front of them.
 abstract class LocationService {
-  /// The caller's approximate location as a precision-5 geohash, or null.
-  Future<String?> currentGeohash();
+  /// Where the phone is now, as well as it can tell in a few seconds, or null.
+  Future<ScanPlace?> currentPlace();
 }
 
 class GeolocatorLocationService implements LocationService {
@@ -28,8 +28,14 @@ class GeolocatorLocationService implements LocationService {
   /// button is not.
   static const _timeout = Duration(seconds: 6);
 
+  /// A fix from before the dog came into view is still about here.
+  static const _recent = Duration(minutes: 2);
+
+  /// iOS shows its precise-location prompt each time it is asked: once a run.
+  static bool _askedPrecise = false;
+
   @override
-  Future<String?> currentGeohash() async {
+  Future<ScanPlace?> currentPlace() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) return null;
 
@@ -42,17 +48,47 @@ class GeolocatorLocationService implements LocationService {
         return null;
       }
 
-      // `low` accuracy on purpose: the result is rounded to a ~4.9 km cell
-      // anyway, so asking the OS for a precise fix would spend battery and
-      // acquire a precision we are contractually about to throw away.
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: _timeout,
-        ),
-      ).timeout(_timeout);
+      // iOS with Precise Location off gives a fix kilometres wide, so every
+      // scan asked for the spot on a map (M16). Ask iOS, once a run, for
+      // precise location this time (Info.plist `ScanPlace`); a no stands.
+      if (defaultTargetPlatform == TargetPlatform.iOS && !_askedPrecise) {
+        _askedPrecise = true; // before any wait: two scans ask once
+        try {
+          if (await Geolocator.getLocationAccuracy() ==
+              LocationAccuracyStatus.reduced) {
+            await Geolocator.requestTemporaryFullAccuracy(
+                purposeKey: 'ScanPlace');
+          }
+        } catch (_) {
+          // Optional, like everything here.
+        }
+      }
 
-      return encodeGeohash(position.latitude, position.longitude);
+      // `high`: the dogs are ranked by how near their pins are, street by
+      // street. Indoors that may not come in time; a recent fix is the next
+      // best thing.
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: _timeout,
+          ),
+        ).timeout(_timeout);
+      } catch (_) {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null &&
+            DateTime.now().difference(last.timestamp) <= _recent) {
+          position = last;
+        }
+      }
+      if (position == null) return null;
+      return ScanPlace(
+        lat: position.latitude,
+        lon: position.longitude,
+        accuracyMetres: position.accuracy,
+        fromPhone: true,
+      );
     } catch (_) {
       // Plugin errors, platform exceptions, timeouts — location is optional, so
       // every failure degrades to "no signal" rather than surfacing to the user.

@@ -20,6 +20,13 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // The dog-level read rule (ADR-0030) for a dog's photos and comments: one
+    // extra document read per request.
+    function dogVisible(dogId) {
+      let dog = get(/databases/$(database)/documents/dogs/$(dogId)).data;
+      return dog.status == 'active' || isUser(dog.get('registeredBy', null));
+    }
+
     // An optional field either is absent or passes the given check. Rules have
     // no generics, so each optional field gets its own line at the call site;
     // these helpers keep the vocab in one place.
@@ -36,6 +43,27 @@ service cloud.firestore {
       // Shape checks shared by create and update — validates the doc as it will
       // exist AFTER the write (request.resource.data is the merged result).
       // Rules validate shape, not truth (security.md).
+      // A fraction of the key photo (keyPhotoCrop / keyPhotoFocus).
+      function frac(v) {
+        return v is number && v >= 0 && v <= 1;
+      }
+      // How the key photo is framed (data-model.md § dogs). Shape only: a
+      // frame that is wrong is a display problem, not a security one.
+      function validKeyFrame(d) {
+        return (!('keyPhotoCrop' in d)
+                || (d.keyPhotoCrop is map
+                    && d.keyPhotoCrop.keys().hasOnly(['x', 'y', 'w', 'h'])
+                    && d.keyPhotoCrop.keys().hasAll(['x', 'y', 'w', 'h'])
+                    && frac(d.keyPhotoCrop.x) && frac(d.keyPhotoCrop.y)
+                    && frac(d.keyPhotoCrop.w) && frac(d.keyPhotoCrop.h)
+                    && d.keyPhotoCrop.w > 0 && d.keyPhotoCrop.h > 0))
+               && (!('keyPhotoFocus' in d)
+                   || (d.keyPhotoFocus is map
+                       && d.keyPhotoFocus.keys().hasOnly(['x', 'y'])
+                       && d.keyPhotoFocus.keys().hasAll(['x', 'y'])
+                       && frac(d.keyPhotoFocus.x) && frac(d.keyPhotoFocus.y)));
+      }
+
       function validDogShape(d) {
         return d.name is string
                && d.name.size() >= 1
@@ -50,8 +78,37 @@ service cloud.firestore {
                        && d.temperamentTags.hasOnly(
                             ['friendly', 'shy', 'playful', 'food-loving',
                              'keeps-distance', 'avoid'])))
+               // Street dog or pet (ADR-0023). Optional: dogs registered
+               // before the map have none, and get no map pin until they do.
+               && (!('kind' in d) || d.kind in ['street', 'pet'])
                && optStr(d, 'notes', 280)
                && optStr(d, 'areaLabel', 60)
+               // Where the dog lives, in words and how it was set (round 3,
+               // data-model.md § dogs). A dog without homeSource was placed where
+               // the phone was; the app offers its owner a one-time fix-up.
+               && optStr(d, 'city', 60)
+               && (!('homeSource' in d)
+                   || d.homeSource in ['area', 'pin', 'here', 'checked'])
+               // How far the place can be trusted (round 8, ADR-0047): its
+               // source, and the confidence that source always has, together
+               // or not at all. The evidence is the other side of a conflict:
+               // a source and a geohash-5 cell, never finer.
+               && ('placeSource' in d) == ('placeConfidence' in d)
+               && (!('placeSource' in d)
+                   || (d.placeSource in ['here', 'photo', 'pinned', 'typed',
+                                         'upload', 'conflict']
+                       && d.placeConfidence
+                            == {'here': 'high', 'photo': 'high',
+                                'pinned': 'high', 'typed': 'medium',
+                                'upload': 'low', 'conflict': 'low'}[d.placeSource]))
+               && (!('placeEvidence' in d)
+                   || (d.placeEvidence is map
+                       && d.placeEvidence.keys().hasOnly(['source', 'geohash'])
+                       && d.placeEvidence.keys().hasAll(['source', 'geohash'])
+                       && d.placeEvidence.source in ['here', 'photo', 'pinned',
+                                                     'typed', 'upload']
+                       && d.placeEvidence.geohash is string
+                       && d.placeEvidence.geohash.size() == 5))
                // The registrant's own breed answer (F-009). Shape only — rules
                // can't hold the display vocabulary (it lives in the app and the
                // AI service), and a stale client sending a label a newer build
@@ -76,10 +133,58 @@ service cloud.firestore {
                && optStr(d, 'photoBase64', 900000)
                && (!('nosePrintStatus' in d)
                    || d.nosePrintStatus in ['captured', 'skipped'])
-               && optStr(d, 'primaryPhotoId', 128);
+               && optStr(d, 'primaryPhotoId', 128)
+               && validKeyFrame(d);
       }
 
-      allow read: if true;
+      // The dog's map pin, if any (mapPins/{dogId}, ADR-0023). A pin copies
+      // the dog's kind and name and exists only for an active dog, so every
+      // dog write checks the pin as it will be after the same batch: a dog
+      // cannot be archived, change kind or rename while its pin is left
+      // behind or out of step. The pin rules check the other direction.
+      function pinPath() {
+        return /databases/$(database)/documents/mapPins/$(dogId);
+      }
+      function pinInStep(d) {
+        return !existsAfter(pinPath())
+               || (d.status == 'active'
+                   && getAfter(pinPath()).data.kind == d.get('kind', null)
+                   && getAfter(pinPath()).data.name == d.name);
+      }
+
+      // Archive (ADR-0030, superseding ADR-0027's 30-day clock). Archiving
+      // stamps archivedAt; the dog stays in its owner's Archive until they
+      // restore it (any time, which clears the stamp) or delete it for good
+      // through the AI service. An archived dog's stamp can't move.
+      function archiveStampOk(before, after) {
+        return after.status == 'active'
+                 ? !('archivedAt' in after)
+                 : (before.status == 'active'
+                      ? after.archivedAt == request.time
+                      : after.get('archivedAt', null) == before.get('archivedAt', null));
+      }
+
+      // A conflict's evidence is about the place it was weighed against
+      // (ADR-0047). When the place moves, the old evidence goes: an update
+      // that moves approxLocation may not carry placeEvidence over unchanged.
+      // Answering a conflict that moves the place stores the other side,
+      // which is new evidence, so it still passes.
+      function evidenceFollowsPlace(before, after) {
+        return !('placeEvidence' in after)
+               || after.get('approxLocation', null) == before.get('approxLocation', null)
+               || after.placeEvidence != before.get('placeEvidence', null);
+      }
+
+      // Who may see a dog (ADR-0030, superseding ADR-0012's "dogs are public"
+      // for dogs that aren't active): an active dog, anyone; an archived dog,
+      // only its registrant. A deleted dog's tombstone (status 'deleted',
+      // written only by the Admin SDK) has no registeredBy, so nobody. A get
+      // of a missing dog stays allowed, so the app can say "not found" rather
+      // than "denied". The owner clause doesn't test the status so that a
+      // query on registeredBy alone (account deletion) can be proven safe.
+      allow read: if resource == null
+                     || resource.data.status == 'active'
+                     || isUser(resource.data.get('registeredBy', null));
 
       // A dog is attributed to its registrant or it isn't created. breedEstimate
       // is deliberately NOT in the allowlist: only the AI service writes it
@@ -89,12 +194,16 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation', 'breedLabel',
+                          'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
+                          'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt'])
                     && request.resource.data.status == 'active'
                     && request.resource.data.createdAt == request.time
-                    && validDogShape(request.resource.data);
+                    && validDogShape(request.resource.data)
+                    && pinInStep(request.resource.data);
 
       // Registrant-only edits. Attribution and history are immutable; archiving
       // is the only status change (no hard deletes of identities in V1 —
@@ -114,11 +223,17 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly(
                          ['name', 'status', 'sex', 'ageBand', 'earNotch',
                           'collar', 'temperamentTags', 'notes', 'areaLabel',
-                          'approxLocation', 'breedLabel',
+                          'city', 'homeSource',
+                          'placeSource', 'placeConfidence', 'placeEvidence',
+                          'approxLocation', 'breedLabel', 'kind',
                           'photoBase64', 'nosePrintStatus', 'primaryPhotoId',
+                          'keyPhotoCrop', 'keyPhotoFocus',
                           'registeredBy', 'createdAt', 'updatedAt',
-                          'breedEstimate'])
-                    && validDogShape(request.resource.data);
+                          'breedEstimate', 'archivedAt'])
+                    && archiveStampOk(resource.data, request.resource.data)
+                    && evidenceFollowsPlace(resource.data, request.resource.data)
+                    && validDogShape(request.resource.data)
+                    && pinInStep(request.resource.data);
 
       // Account deletion (F-014): a leaving registrant de-attributes their own
       // dogs. This is a SEPARATE allow — rules OR their allow statements, so the
@@ -139,7 +254,10 @@ service cloud.firestore {
         return before.registeredBy == request.auth.uid
                && after.registeredBy == ''
                // Nothing else may move under cover of leaving.
-               && after.diff(before).affectedKeys().hasOnly(['registeredBy']);
+               && after.diff(before).affectedKeys().hasOnly(['registeredBy'])
+               // The dog's map pin goes first (same batch): once nobody owns
+               // the dog, nobody could ever take its pin down (ADR-0023).
+               && !existsAfter(pinPath());
       }
       allow update: if signedIn() && validDeattribution();
 
@@ -149,7 +267,20 @@ service cloud.firestore {
       // Public read like the dog itself — nose photos included: they are dog
       // biometrics, not user data (data-model.md).
       match /photos/{photoId} {
-        allow read: if true;
+        allow read: if dogVisible(dogId);
+
+        // How this photo is framed (round 5: every photo can be framed, the
+        // key photo's frame is also copied to the dog's keyPhotoCrop). Same
+        // shape as keyPhotoCrop: fractions of the photo, top-left origin.
+        function validPhotoCrop(d) {
+          return !('crop' in d)
+                 || (d.crop is map
+                     && d.crop.keys().hasOnly(['x', 'y', 'w', 'h'])
+                     && d.crop.keys().hasAll(['x', 'y', 'w', 'h'])
+                     && frac(d.crop.x) && frac(d.crop.y)
+                     && frac(d.crop.w) && frac(d.crop.h)
+                     && d.crop.w > 0 && d.crop.h > 0);
+        }
 
         // Only the dog's registrant adds photos. getAfter(), not get(): the
         // registration wizard commits the dog doc and its photo docs in ONE
@@ -163,7 +294,8 @@ service cloud.firestore {
                            .data.registeredBy == request.auth.uid
                       && request.resource.data.keys().hasOnly(
                            ['type', 'uploadedBy', 'createdAt', 'inlineData',
-                            'storagePath'])
+                            'storagePath', 'crop'])
+                      && validPhotoCrop(request.resource.data)
                       && request.resource.data.type in ['body', 'face', 'nose']
                       && request.resource.data.uploadedBy == request.auth.uid
                       && request.resource.data.createdAt == request.time
@@ -174,13 +306,165 @@ service cloud.firestore {
                       && optStr(request.resource.data, 'inlineData', 900000)
                       && optStr(request.resource.data, 'storagePath', 256);
 
-        // Photos are immutable to clients: embeddings/quality land via Admin.
-        allow update: if false;
+        // Photos are immutable to clients except for their frame: the
+        // registrant may re-frame a photo. Embeddings/quality land via Admin.
+        allow update: if signedIn()
+                      && get(/databases/$(database)/documents/dogs/$(dogId))
+                           .data.registeredBy == request.auth.uid
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['crop'])
+                      && 'crop' in request.resource.data
+                      && validPhotoCrop(request.resource.data);
+
+        // Account deletion (ADR-0043): whoever uploaded a photo may take
+        // their own id off it, and nothing else. No rule reads uploadedBy
+        // to grant anything, so an empty one grants nobody anything.
+        allow update: if signedIn()
+                      && resource.data.uploadedBy == request.auth.uid
+                      && request.resource.data.uploadedBy == ''
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['uploadedBy']);
 
         // Registrant may remove a photo (retake from the profile's edit mode).
         allow delete: if signedIn()
                       && get(/databases/$(database)/documents/dogs/$(dogId))
                            .data.registeredBy == request.auth.uid;
+
+        // --- Early upload (ADR-0045) ---------------------------------------
+        // The wizard sends each photo as it is picked, as a draft under the
+        // dog id it made itself, before the dog exists. Nobody can read a
+        // draft: the read rule above needs the dog (dogVisible). The AI
+        // service never indexes one, and the upkeep job deletes any left
+        // after a day (deploy/modal/draft_photos.py).
+        function dogDoc() {
+          return /databases/$(database)/documents/dogs/$(dogId);
+        }
+
+        function isOwnDraft() {
+          return resource.data.get('draft', false) == true
+                 && resource.data.uploadedBy == request.auth.uid;
+        }
+
+        // Exactly the fields Register would write, plus the mark. Body photos
+        // only, inline only (TD-BETA-PHOTO), the same 900,000-char cap.
+        function validDraft(d) {
+          return d.keys().hasOnly(
+                   ['type', 'uploadedBy', 'createdAt', 'inlineData', 'draft'])
+                 && d.keys().hasAll(
+                   ['type', 'uploadedBy', 'createdAt', 'inlineData', 'draft'])
+                 && d.type == 'body'
+                 && d.draft == true
+                 && d.uploadedBy == request.auth.uid
+                 && d.createdAt == request.time
+                 && d.inlineData is string
+                 && d.inlineData.size() > 0
+                 && d.inlineData.size() <= 900000;
+        }
+
+        // A draft, only while there is no dog with this id: never into a
+        // dog that exists, so never into someone else's.
+        allow create: if signedIn()
+                      && !exists(dogDoc())
+                      && validDraft(request.resource.data);
+
+        // The same draft sent again (a retry), by the one who sent it.
+        allow update: if signedIn()
+                      && !exists(dogDoc())
+                      && isOwnDraft()
+                      && validDraft(request.resource.data);
+
+        // Register: in the dog's own batch its registrant makes their drafts
+        // the dog's photos. Only the mark goes and a frame may be set; the
+        // photo itself can't change.
+        allow update: if signedIn()
+                      && isOwnDraft()
+                      && getAfter(dogDoc()).data.registeredBy == request.auth.uid
+                      && request.resource.data.diff(resource.data)
+                           .affectedKeys().hasOnly(['draft', 'crop'])
+                      && !('draft' in request.resource.data)
+                      && validPhotoCrop(request.resource.data);
+
+        // A photo removed in the wizard, or a wizard left: the sender deletes
+        // their own draft. A photo no longer a draft is not touched by this.
+        allow delete: if signedIn() && isOwnDraft();
+
+        // Register also deletes the drafts of photos removed or replaced
+        // whose own delete may not have landed (bad Wi-Fi), so none is left
+        // under the dog once it is public. One that did land is nothing to
+        // delete: allowed, only for the dog's own registrant, so the batch
+        // does not fail on it.
+        allow delete: if signedIn()
+                      && resource == null
+                      && getAfter(dogDoc()).data.registeredBy == request.auth.uid;
+      }
+
+      // --- Comments (dogs/{dogId}/comments/{commentId}, F-016, ADR-0021) -
+      // Comments on a dog's profile replaced Paw Pack Chats. They are a
+      // person's words, not a community identity, so unlike the dog they are
+      // NOT public: signed-in read only (security.md).
+      match /comments/{commentId} {
+        function validNewComment() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['body', 'authorId', 'authorName', 'createdAt'])
+                 && d.body is string
+                 && d.body.trim().size() >= 1        // no blank comments
+                 && d.body.size() <= 500
+                 && d.authorId == request.auth.uid   // no posting as anyone else
+                 && d.authorName is string
+                 && d.authorName.size() >= 1
+                 && d.authorName.size() <= 60
+                 && d.createdAt == request.time      // no backdating
+                 // No comments hanging off a dog that was never registered,
+                 // and none on an archived one: the owner took it down
+                 // (round 2 delete), so its comments are kept but closed.
+                 && get(/databases/$(database)/documents/dogs/$(dogId))
+                      .data.status == 'active';
+        }
+
+        // A tombstone is the ONLY update an author may make: body cleared,
+        // deletedAt stamped, everything else byte-identical. Comments are
+        // otherwise immutable: an editable comment defeats the report trail,
+        // since an author could rewrite the evidence after being reported.
+        function validTombstone() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return before.authorId == request.auth.uid
+                 && !('deletedAt' in before)          // can't re-delete
+                 && after.deletedAt == request.time
+                 && after.body == ''
+                 && after.diff(before).affectedKeys()
+                      .hasOnly(['body', 'deletedAt']);
+        }
+
+        // Account deletion (F-014, as changed by F-016): a leaving author's
+        // comments lose BOTH the text and the name. (Chat kept the text so
+        // other people's conversations had no holes; a comment under a dog has
+        // no such neighbours, so it goes.) Applies to comments the author had
+        // already tombstoned too, so no name survives anywhere: those keep
+        // their original deletedAt, live ones get stamped now.
+        //
+        // One-way by construction: afterwards `authorId` is '' and matches no
+        // uid, so neither this rule nor validTombstone can fire again.
+        function validCommentDeattribution() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return before.authorId == request.auth.uid
+                 && after.body == ''
+                 && after.authorId == ''
+                 && after.authorName == 'a neighbor'
+                 && ('deletedAt' in before
+                       ? after.deletedAt == before.deletedAt
+                       : after.deletedAt == request.time)
+                 && after.diff(before).affectedKeys()
+                      .hasOnly(['body', 'authorId', 'authorName', 'deletedAt']);
+        }
+
+        allow read: if signedIn() && dogVisible(dogId);
+        allow create: if signedIn() && validNewComment();
+        allow update: if signedIn() && validTombstone();
+        allow update: if signedIn() && validCommentDeattribution();
+        // Hard deletes would let a reported author destroy the evidence.
+        allow delete: if false;
       }
     }
 
@@ -197,6 +481,74 @@ service cloud.firestore {
       allow update: if signedIn()
                     && resource.data.scannedBy == request.auth.uid
                     && request.resource.data.scannedBy == resource.data.scannedBy;
+    }
+
+    // --- Map pins (mapPins/{dogId}, ADR-0023) ---------------------------
+    // What the dog map shows and nothing else. The cell IS the position: the
+    // spot the person chose, as a geohash-8 cell (~38 x 19 m) for both kinds
+    // (ADR-0033), a pet only by its owner's opt-in; the app draws a 100 m
+    // circle around it. Older builds wrote geohash-7 (street) and geohash-6
+    // (pet), still accepted so they keep working. The length check is where
+    // the precision is enforced: a longer cell is a finer position and is
+    // rejected. Exact coordinates never arrive here.
+    match /mapPins/{dogId} {
+      function dogPath() {
+        return /databases/$(database)/documents/dogs/$(dogId);
+      }
+
+      // The pin as it will exist after the write, against the dog as it will
+      // exist after the same batch (getAfter: registration writes the dog and
+      // its pin together). Only the dog's registrant, only an active dog with
+      // a kind, and kind and name copied exactly.
+      function validPin(p) {
+        let dog = getAfter(dogPath()).data;
+        return p.keys().hasOnly(['cell', 'kind', 'name', 'thumb', 'seenAt', 'expireAt'])
+               && dog.registeredBy == request.auth.uid
+               && dog.status == 'active'
+               && p.kind in ['street', 'pet']
+               && p.kind == dog.get('kind', null)
+               && p.name == dog.name
+               && p.cell is string
+               && p.cell.matches('[0-9b-hjkmnp-z]+')
+               && (p.cell.size() == 8
+                   || p.cell.size() == (p.kind == 'street' ? 7 : 6))
+               && optStr(p, 'thumb', 12000)
+               && p.seenAt is timestamp
+               // Round 3: a pin is where the dog lives (from its profile's
+               // area or a dropped pin), not a sighting, so it doesn't expire.
+               // Street pins written by older builds carried a 28-day expiry
+               // (TTL on expireAt); one is still accepted, within a day either
+               // way for the phone's clock, never longer. Pets never expire.
+               && (p.kind == 'street'
+                     ? (!('expireAt' in p)
+                        || (p.expireAt is timestamp
+                            && p.expireAt > p.seenAt + duration.value(27, 'd')
+                            && p.expireAt < p.seenAt + duration.value(29, 'd')))
+                     : !('expireAt' in p));
+      }
+
+      // Signed-in only (dogs are public; where they are is not for scrapers),
+      // and a list must be bounded: the map asks for the visible area.
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 200;
+
+      allow create: if signedIn()
+                    && validPin(request.resource.data)
+                    && request.resource.data.seenAt == request.time;
+
+      // Moving the pin (the owner fixed where the dog lives) is stamped now.
+      // A name or thumbnail edit keeps the cell and its time.
+      allow update: if signedIn()
+                    && validPin(request.resource.data)
+                    && (request.resource.data.seenAt == request.time
+                        || (request.resource.data.seenAt == resource.data.seenAt
+                            && request.resource.data.cell == resource.data.cell));
+
+      // Opt-out, archive and account deletion. get(), not getAfter(): account
+      // deletion de-attributes the dog in the same batch, and the pin must be
+      // removable by the person who is leaving.
+      allow delete: if signedIn()
+                    && get(dogPath()).data.registeredBy == request.auth.uid;
     }
 
     // --- Breeds ----------------------------------------------------------
@@ -227,125 +579,422 @@ service cloud.firestore {
       // Account deletion (F-014) removes the profile doc client-side.
       allow delete: if isUser(userId);
 
-      // Block list: a private, client-side mute (ADR-0018 invariant 3). Nobody
+      // Block list: a private, client-side mute (ADR-0018 invariant 3, kept
+      // for comments by ADR-0021). Nobody
       // but the owner may read it — a blocked person must never be able to
       // learn they were blocked.
       match /blocks/{blockedUserId} {
         allow read, write: if isUser(userId);
       }
-    }
 
-    // --- Paw Pack Chats (ADR-0018) ---------------------------------------
-    // Rooms are seeded via the Admin SDK; clients never write them (invariant 6:
-    // the room set is a curated constant, not user-created space).
-    match /chatRooms/{roomId} {
-      allow read: if signedIn();
-      allow write: if false;
-
-      match /messages/{messageId} {
-        function validNewMessage() {
-          let d = request.resource.data;
-          return d.keys().hasOnly(['body', 'authorId', 'authorName', 'createdAt'])
-                 && d.body is string
-                 && d.body.size() >= 1
-                 && d.body.size() <= 1000
-                 && d.authorId == request.auth.uid   // no posting as anyone else
-                 && d.authorName is string
-                 && d.authorName.size() >= 1
-                 && d.authorName.size() <= 60
-                 && d.createdAt == request.time      // no backdating
-                 // Rooms are a curated constant — no posting into ghost rooms.
-                 && exists(/databases/$(database)/documents/chatRooms/$(roomId));
-        }
-
-        // A tombstone is the ONLY permitted update: body cleared, deletedAt
-        // stamped, everything else byte-identical. Messages are otherwise
-        // immutable — an editable message defeats the report trail, since an
-        // author could rewrite the evidence after being reported.
-        function validTombstone() {
-          let before = resource.data;
-          let after = request.resource.data;
-          return before.authorId == request.auth.uid
-                 && !('deletedAt' in before)          // can't re-delete
-                 && after.deletedAt == request.time
-                 && after.body == ''
-                 && after.authorId == before.authorId
-                 && after.authorName == before.authorName
-                 && after.createdAt == before.createdAt
-                 && after.keys().hasOnly(
-                      ['body', 'authorId', 'authorName', 'createdAt', 'deletedAt']);
-        }
-
-        // Not public, unlike dogs: a dog is a community identity, a person's
-        // sentence is not (security.md).
-        // Account deletion (F-014): the author strips their own name off a
-        // message they are leaving behind. Body and timestamp survive
-        // de-attributed — hard-deleting them would tear holes in other people's
-        // conversations and destroy the report trail (security.md § data
-        // deletion states this compromise plainly, and so does the in-app copy).
-        //
-        // One-way by construction: after this, `authorId` matches no uid, so
-        // neither this rule nor `validTombstone` can ever fire on the message
-        // again. Someone who wants specific words gone must delete them
-        // *before* deleting their account.
-        function validDeattribution() {
-          let before = resource.data;
-          let after = request.resource.data;
-          return before.authorId == request.auth.uid
-                 && after.authorId == ''
-                 && after.authorName == 'a neighbor'
-                 && after.diff(before).affectedKeys()
-                      .hasOnly(['authorId', 'authorName']);
-        }
-
-        allow read: if signedIn();
-        allow create: if signedIn() && validNewMessage();
-        allow update: if signedIn() && validTombstone();
-        allow update: if signedIn() && validDeattribution();
-        // Hard deletes would let a reported author destroy the evidence.
-        allow delete: if false;
+      // Private records only the owner sees. Today just `consent`: when the
+      // person confirmed they are 18 or older (launch-compliance row 21).
+      // Set once, never changed; removed with the account.
+      match /private/{docId} {
+        allow read, delete: if isUser(userId);
+        allow create: if isUser(userId)
+                      && docId == 'consent'
+                      && request.resource.data.keys().hasOnly(['adultConfirmedAt'])
+                      && request.resource.data.adultConfirmedAt == request.time;
+        allow update: if false;
       }
     }
 
-    // Collection-group read for `messages` — required by account deletion.
+    // Collection-group read for `comments`, required by account deletion.
     //
-    // The nested `/chatRooms/{roomId}/messages/{messageId}` rules above do NOT
-    // govern `collectionGroup('messages')` queries. Firestore evaluates a
-    // collection-group read only against a `/{path=**}/` match, so without this
-    // rule `_deattributeMessages` (F-014 step 3) is denied for EVERY user —
-    // including a guest with no messages at all, because the denial lands on the
-    // query itself, not on its results. The symptom is account deletion failing
-    // at "Removing your name from your messages…" with PERMISSION_DENIED, which
-    // the UI reports as "not fully deleted". The `messages.authorId` index
-    // override in `firestore.indexes.json` was in place; the matching rule was
-    // the missing half, and an index without a rule still denies.
+    // The nested `/dogs/{dogId}/comments/{commentId}` rules do NOT govern
+    // `collectionGroup('comments')` queries: Firestore evaluates those only
+    // against a `/{path=**}/` match. Without this rule account deletion's
+    // comments step is denied for EVERY user, even one with no comments,
+    // because the denial lands on the query itself (this exact bug shipped
+    // once for chat `messages`). It also needs the `comments.authorId` field
+    // override in firestore.indexes.json; an index without a rule still denies.
     //
-    // Read-only and no broader than the nested rule it mirrors (`signedIn()`).
-    // The de-attribution *writes* need nothing here: they address each message
-    // by document path, which the nested `validDeattribution` update covers.
-    match /{path=**}/messages/{messageId} {
-      allow read: if signedIn();
+    // Read-only and no broader than the nested rule (`signedIn()`). The
+    // de-attribution writes address each comment by path, which the nested
+    // validCommentDeattribution covers.
+    match /{path=**}/comments/{commentId} {
+      // Only your own comments (ADR-0030): the nested rule hides an archived
+      // or deleted dog's comments, and a collection-group read must not be
+      // a way round that. The one query (account deletion) asks for exactly
+      // authorId == the caller.
+      allow read: if signedIn() && resource.data.authorId == request.auth.uid;
     }
 
     // --- Reports ---------------------------------------------------------
     // A write-only drop box. NO read rule exists at any uid — not for the
     // reporter, not for the reported. Maintainer triages via the Admin SDK.
+    //
+    // Two targets (F-016): a comment, or a dog profile itself (guideline 1.2
+    // asks for reporting on all user content, and a profile's name, notes and
+    // photo are user content). `bodySnapshot` is the evidence, copied at
+    // report time because an author can tombstone a comment the moment they
+    // are reported. `authorId` is the comment's author or the dog's
+    // registrant, and is absent once that person has deleted their account.
     match /reports/{reportId} {
       function validReport() {
         let d = request.resource.data;
         return d.reporterId == request.auth.uid
-               && d.roomId is string
-               && d.messageId is string
+               && d.targetType in ['comment', 'dog']
+               && d.dogId is string
+               && exists(/databases/$(database)/documents/dogs/$(d.dogId))
                && d.bodySnapshot is string
                && d.bodySnapshot.size() <= 1000
+               && optStr(d, 'authorId', 128)
                && d.reason in ['spam', 'harassment', 'hate', 'unsafe-advice',
                                'personal-info', 'other']
-               && d.createdAt == request.time;
+               && d.createdAt == request.time
+               // Deleted by a TTL policy on expireAt (privacy policy: reports
+               // are kept up to 1 year). The phone sets it, so allow a week of
+               // clock error but never more than a year (report.dart).
+               && d.expireAt is timestamp
+               && d.expireAt > request.time + duration.value(351, 'd')
+               && d.expireAt <= request.time + duration.value(365, 'd')
+               && (d.targetType == 'comment'
+                     ? (d.keys().hasOnly(['targetType', 'dogId', 'commentId',
+                                          'authorId', 'bodySnapshot', 'reason',
+                                          'reporterId', 'createdAt',
+                                          'expireAt'])
+                        && d.commentId is string
+                        && d.commentId.size() <= 128)
+                     : d.keys().hasOnly(['targetType', 'dogId', 'authorId',
+                                         'bodySnapshot', 'reason',
+                                         'reporterId', 'createdAt',
+                                         'expireAt']));
       }
 
       allow read: if false;
       allow create: if signedIn() && validReport();
       allow update, delete: if false;
+    }
+
+    // --- The pack board (ADR-0031) -----------------------------------------
+    // Only the AI service writes points (Admin SDK, outside these rules): a
+    // client that could write a score could write any score. Scores are the
+    // board, so any signed-in person reads them; every score carries its
+    // person's name (ADR-0044; a pseudonym until they set one). Meets and adds
+    // are a person's own record. Each person may delete their own, which account deletion does
+    // (F-014); the nightly recount then drops what no longer counts.
+    match /scores/{uid} {
+      allow read: if signedIn();
+      allow delete: if isUser(uid);
+      allow create, update: if false;
+    }
+    match /meets/{meetId} {
+      allow read, delete: if signedIn()
+                          && resource.data.uid == request.auth.uid;
+      allow create, update: if false;
+    }
+    match /adds/{dogId} {
+      allow read, delete: if signedIn()
+                          && resource.data.uid == request.auth.uid;
+      allow create, update: if false;
+    }
+    // "Could this be…?" offers: the service's own memory, nobody reads them.
+    // Account deletion (F-014) clears the person's own.
+    match /pendingMeets/{uid} {
+      allow read, create, update: if false;
+      allow delete: if signedIn() && uid == request.auth.uid;
+    }
+
+    // --- The dog board and pushes (ADR-0044) ---------------------------
+    // How many people picked each dog, all time and this week: the service
+    // counts (Admin SDK), any signed-in person reads.
+    match /dogScores/{dogId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // Who picked which dog on which day (one count per person per dog per day),
+    // and the day a limited push last went out: the service's own memory.
+    // Account deletion's leftovers job removes a person's scan days.
+    match /dogScanDays/{id} {
+      allow read, write: if false;
+    }
+    match /pushLimits/{key} {
+      allow read, write: if false;
+    }
+    // A person's own devices and their "someone met my dog" switch. Only they
+    // write it; the service reads it and drops tokens FCM says are dead. The
+    // token map is capped, so it cannot be used as free storage.
+    match /pushTokens/{uid} {
+      allow read, delete: if isUser(uid);
+      allow create, update: if isUser(uid) && validPushTokens(request.resource.data);
+    }
+    function validPushTokens(d) {
+      return d.keys().hasOnly(['tokens', 'dogScanned', 'updatedAt'])
+             && d.keys().hasAll(['tokens', 'dogScanned', 'updatedAt'])
+             && d.tokens is map
+             && d.tokens.size() <= 10
+             && d.dogScanned is bool
+             && d.updatedAt == request.time;
+    }
+
+    // --- Scan confirmations (ADR-0036) ---------------------------------
+    // "Is this Fofo? Yes / No" after a scan. Every confirmation is checked
+    // against the receipt the AI service wrote for that scan (Admin SDK, below):
+    // it may only name a dog the scan returned, with the numbers it returned,
+    // within 24 h, once per scan (the doc id IS the scanId). The owner's "yes"
+    // counts at once; anyone else's waits, pending, for the admin (ADR-0037:
+    // admin-only review), at most 20 a day. A "no" is calibration data: no
+    // crop, no review. Only the sender and the admin read a confirmation; the
+    // dog's owner never sees who confirmed it. Clients never write `learned`.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function confirmationDay() {
+      return math.floor(request.time.toMillis() / 86400000);
+    }
+
+    // The service's record of what a scan returned. Nobody else reads or writes it.
+    match /scanReceipts/{scanId} {
+      allow read, write: if false;
+    }
+
+    match /scanConfirmations/{confId} {
+      function receiptPath() {
+        return /databases/$(database)/documents/scanReceipts/$(confId);
+      }
+      function dogPath(dogId) {
+        return /databases/$(database)/documents/dogs/$(dogId);
+      }
+      function quotaPath() {
+        return /databases/$(database)/documents/confirmQuota/$(request.auth.uid);
+      }
+
+      // A pending create takes one of today's 20: the same batch writes
+      // confirmQuota/{uid} naming this confirmation (checked there too).
+      function quotaTaken() {
+        return existsAfter(quotaPath())
+               && getAfter(quotaPath()).data.last == confId
+               && getAfter(quotaPath()).data.day == confirmationDay()
+               && getAfter(quotaPath()).data.count <= 20;
+      }
+
+      function scanMatchesReceipt(d, r) {
+        let row = r.rows[d.dogId];
+        return d.scan is map
+               && d.scan.keys().hasOnly(['scanId', 'score', 'rank', 'breedAgreement',
+                                         'breedTop3', 'pipelineVersion'])
+               && d.scan.keys().hasAll(['scanId', 'score', 'rank', 'breedAgreement',
+                                        'breedTop3', 'pipelineVersion'])
+               && d.scan.scanId == confId
+               && d.scan.score == row.score
+               && d.scan.rank == row.rank
+               && d.scan.breedAgreement == row.breedAgreement
+               && d.scan.breedTop3 == r.breedTop3
+               && d.scan.pipelineVersion == r.pipelineVersion;
+      }
+
+      function validConfirmation(d, r, owner) {
+        return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
+                                 'crop', 'scan', 'createdAt'])
+               && d.confirmerUid == request.auth.uid
+               && r.uid == request.auth.uid
+               && request.time < r.expireAt
+               // A pick scan (ADR-0038) is answered with a pick, not with this.
+               && !('area' in r)
+               && d.dogId in r.rows
+               && owner is string && owner.size() > 0
+               && d.ownerUid == owner
+               && d.createdAt == request.time
+               && scanMatchesReceipt(d, r)
+               && (d.answer == 'no'
+                     ? d.status == 'approved' && !('crop' in d)
+                     : d.answer == 'yes'
+                       && d.crop is bytes
+                       && d.crop.size() <= 150000
+                       && (d.confirmerUid == d.ownerUid
+                             ? d.status == 'approved'
+                             : d.status == 'pending' && quotaTaken()));
+      }
+
+      // A pick (ADR-0038): the answer to a pick=1 scan, which the service gave a
+      // receipt with the area's dogs (`area`), its own guess and its model. Counts
+      // only: which dogs were shown is never stored, it would place the person.
+      function pickKeys(answer) {
+        return answer == 'yes'
+          ? ['shownCount', 'pickedIndex', 'topShown', 'topDogId', 'topScore',
+             'modelId', 'appVersion']
+          : ['shownCount', 'topDogId', 'topScore', 'modelId', 'appVersion'];
+      }
+      function validPick(p, answer, r) {
+        return p is map
+               && p.keys().hasOnly(pickKeys(answer))
+               && p.keys().hasAll(pickKeys(answer))
+               && p.shownCount is int
+               && p.shownCount >= 0 && p.shownCount <= 7
+               && p.topDogId == r.topDogId
+               && p.topScore == r.topScore
+               && p.modelId == r.modelId
+               && p.appVersion is string && p.appVersion.size() <= 32;
+      }
+      // The scan block with the row's numbers; for a none they are null.
+      function pickScanOk(d, r, row) {
+        return d.scan is map
+               && d.scan.keys().hasOnly(['scanId', 'score', 'rank', 'breedAgreement',
+                                         'breedTop3', 'pipelineVersion'])
+               && d.scan.keys().hasAll(['scanId', 'score', 'rank', 'breedAgreement',
+                                        'breedTop3', 'pipelineVersion'])
+               && d.scan.scanId == confId
+               && d.scan.score == row.get('score', null)
+               && d.scan.rank == row.get('rank', null)
+               && d.scan.breedAgreement == row.get('breedAgreement', null)
+               && d.scan.breedTop3 == r.breedTop3
+               && d.scan.pipelineVersion == r.pipelineVersion;
+      }
+      function pickReceiptOk(d, r) {
+        return d.confirmerUid == request.auth.uid
+               && r.uid == request.auth.uid
+               && request.time < r.expireAt
+               && 'area' in r
+               && d.createdAt == request.time;
+      }
+      // A pick=2 scan (ADR-0044) lists the area by distance, plus the person's
+      // own dogs and the dogs they have met wherever those are. Those two need
+      // no place: they are theirs, or they already have a meet. No AI numbers.
+      function ownOrMet(d, r, owner) {
+        return r.get('mode', '') == 'area'
+               && d.dogId is string
+               && (owner == request.auth.uid
+                   || exists(/databases/$(database)/documents/meets/$(request.auth.uid + '_' + d.dogId)));
+      }
+      function pickRow(d, r) {
+        return d.dogId in r.rows ? r.rows[d.dogId]
+               : (d.dogId in r.area ? r.area[d.dogId] : {});
+      }
+      // Every picked dog waits for the admin, the person's own dog too.
+      function validYesPick(d, r, owner) {
+        return d.keys().hasOnly(['dogId', 'confirmerUid', 'ownerUid', 'answer', 'status',
+                                 'crop', 'scan', 'pick', 'trainingOk', 'createdAt'])
+               // ADR-0039: the person's own opt-in to teaching, true or absent.
+               && (!('trainingOk' in d) || d.trainingOk == true)
+               && pickReceiptOk(d, r)
+               && (d.dogId in r.rows || d.dogId in r.area || ownOrMet(d, r, owner))
+               && owner is string && owner.size() > 0
+               && d.ownerUid == owner
+               && validPick(d.pick, 'yes', r)
+               && d.pick.shownCount >= 1
+               && d.pick.pickedIndex is int
+               && d.pick.pickedIndex >= 0
+               && d.pick.pickedIndex < d.pick.shownCount
+               && d.pick.topShown is bool
+               && pickScanOk(d, r, pickRow(d, r))
+               && d.crop is bytes
+               && d.crop.size() <= 150000
+               // The photo of this scan. Checked now: the receipt is gone within a
+               // day or so, and the review can come later.
+               && hashing.sha256(d.crop).toHexString().lower() == r.cropSha256
+               && d.status == 'pending'
+               && quotaTaken();
+      }
+      // "None of these" names no dog and carries no photo; nobody reviews it.
+      function validNonePick(d, r) {
+        return d.keys().hasOnly(['confirmerUid', 'answer', 'status', 'scan', 'pick',
+                                 'createdAt'])
+               && pickReceiptOk(d, r)
+               && validPick(d.pick, 'none', r)
+               && pickScanOk(d, r, {})
+               && d.status == 'approved';
+      }
+      // After a none the person may register the dog: their own none is linked to
+      // their own new dog once, within a day.
+      function validNewDog() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.answer == 'none'
+               && before.confirmerUid == request.auth.uid
+               && !('newDogId' in before)
+               && after.diff(before).affectedKeys().hasOnly(['newDogId'])
+               && request.time < before.createdAt + duration.value(24, 'h')
+               && after.newDogId is string
+               && after.newDogId.size() > 0 && after.newDogId.size() <= 128
+               && exists(dogPath(after.newDogId))
+               && get(dogPath(after.newDogId)).data.get('registeredBy', '')
+                    == request.auth.uid;
+      }
+
+      // pending -> approved | rejected, nothing else. A rejection removes the
+      // crop in the same write, and so does the approval of any answer without
+      // the opt-in (ADR-0039, ADR-0040: its crop was kept only to be checked).
+      // With the opt-in an approval keeps it as it was.
+      function validReview() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.status == 'pending'
+               && after.status in ['approved', 'rejected']
+               && isAdmin()
+               && after.reviewedBy == request.auth.uid
+               && after.reviewedAt == request.time
+               && after.diff(before).affectedKeys()
+                    .hasOnly(['status', 'reviewedBy', 'reviewedAt', 'crop'])
+               && (after.status == 'rejected' || before.get('trainingOk', false) != true
+                     ? !('crop' in after)
+                     : after.get('crop', null) == before.get('crop', null));
+      }
+
+      allow read: if signedIn()
+                  && (resource.data.confirmerUid == request.auth.uid || isAdmin());
+      allow create: if signedIn()
+                    && request.resource.data.get('answer', '') == 'none'
+                    && exists(receiptPath())
+                    && validNonePick(request.resource.data, get(receiptPath()).data);
+      allow create: if signedIn()
+                    && 'pick' in request.resource.data
+                    && request.resource.data.get('answer', '') == 'yes'
+                    && request.resource.data.dogId is string
+                    && request.resource.data.dogId.size() <= 128
+                    && exists(receiptPath())
+                    && exists(dogPath(request.resource.data.dogId))
+                    && validYesPick(
+                         request.resource.data,
+                         get(receiptPath()).data,
+                         get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
+      allow create: if signedIn()
+                    && !('pick' in request.resource.data)
+                    && request.resource.data.dogId is string
+                    && request.resource.data.dogId.size() <= 128
+                    && exists(receiptPath())
+                    && exists(dogPath(request.resource.data.dogId))
+                    && validConfirmation(
+                         request.resource.data,
+                         get(receiptPath()).data,
+                         get(dogPath(request.resource.data.dogId)).data.get('registeredBy', ''));
+      allow update: if signedIn() && (validReview() || validNewDog());
+      // The confirmer (an owner removes their own learned photos) or the admin.
+      allow delete: if signedIn()
+                    && (resource.data.confirmerUid == request.auth.uid || isAdmin());
+    }
+
+    // Today's count of pending confirmations a person has sent (ADR-0036).
+    // Written only in the batch that creates the pending confirmation it names
+    // (`last`): one more on the same day, 1 on a new day, never above 20.
+    // Its owner may delete it (account deletion, ADR-0036). That resets the
+    // count, which costs little: every confirmation still needs its own fresh
+    // receipt, i.e. a real scan through the rate-limited service.
+    match /confirmQuota/{uid} {
+      function confPath(id) {
+        return /databases/$(database)/documents/scanConfirmations/$(id);
+      }
+      function validQuota() {
+        let d = request.resource.data;
+        let next = resource == null || resource.data.day != confirmationDay()
+                     ? 1 : resource.data.count + 1;
+        return isUser(uid)
+               && d.keys().hasOnly(['day', 'count', 'last'])
+               && d.day == confirmationDay()
+               && d.count == next
+               && d.count <= 20
+               && d.last is string
+               && d.last.size() <= 128
+               && !exists(confPath(d.last))
+               && existsAfter(confPath(d.last))
+               && getAfter(confPath(d.last)).data.confirmerUid == uid
+               && getAfter(confPath(d.last)).data.status == 'pending';
+      }
+
+      allow read, delete: if isUser(uid);
+      allow create, update: if validQuota();
     }
 
     // Everything else is closed until its schema + rules are designed.

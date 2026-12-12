@@ -96,6 +96,32 @@ def decode_center(geohash: str) -> tuple[float, float] | None:
     return (lat_range[0] + lat_range[1]) / 2, (lon_range[0] + lon_range[1]) / 2
 
 
+def neighbourhood(geohash: str | None, precision: int = 5) -> list[str] | None:
+    """The ``precision`` cell ``geohash`` lies in, then its neighbours (8, fewer
+    at a pole). Anything finer than ``precision`` is dropped, anything coarser or
+    malformed is None."""
+    if not geohash or len(geohash) < precision:
+        return None
+    own = geohash[:precision].lower()
+    center = decode_center(own)
+    if center is None:
+        return None
+    lat, lon = center
+    bits = 5 * precision
+    dlat, dlon = 180.0 / 2 ** (bits // 2), 360.0 / 2 ** (bits - bits // 2)
+    cells = [own]
+    for row in (-1, 0, 1):
+        for col in (-1, 0, 1):
+            north = lat + row * dlat
+            if not -90.0 < north < 90.0:
+                continue
+            east = (lon + col * dlon + 180.0) % 360.0 - 180.0
+            cell = encode(north, east, precision)
+            if cell not in cells:
+                cells.append(cell)
+    return cells
+
+
 def distance_km(a: str | None, b: str | None) -> float | None:
     """Great-circle distance between two geohash cell centres, or None if either
     is missing or unparseable.

@@ -5,6 +5,8 @@ can leak to a client."""
 
 from __future__ import annotations
 
+import pytest
+
 from app.config import Settings
 from app.pipeline.breed import estimate_breed
 from app.pipeline.breed_labels import (
@@ -35,18 +37,20 @@ def test_indie_promoted_by_trigger_mass() -> None:
     assert breed.top[0].label == "indie"
 
 
-def test_indie_promoted_by_flat_distribution() -> None:
-    # All one group, no trigger mass, but top-1 < 0.35 -> flat -> indie.
+def test_flat_distribution_reads_mixed_not_indie() -> None:
+    # All one group, no trigger mass, but top-1 < 0.35 -> flat -> unsure.
     breed = estimate_breed(probs(**{"208": 0.34, "207": 0.33, "205": 0.33}), SETTINGS, MODEL_ID)
     assert breed.indie_or_mix is True
-    assert breed.top[0].label == "indie"
+    assert breed.top[0].label == "mixed"
+    assert breed.top[0].confidence == pytest.approx(0.66)
+    assert [label.label for label in breed.top].count("indie") == 0
 
 
-def test_indie_promoted_by_group_spread() -> None:
-    # top-1 >= 0.35, no trigger mass, but top-3 span three groups -> indie/mix.
+def test_group_spread_reads_mixed_not_indie() -> None:
+    # top-1 >= 0.35, no trigger mass, but top-3 span three groups -> unsure.
     breed = estimate_breed(probs(**{"208": 0.40, "151": 0.35, "231": 0.25}), SETTINGS, MODEL_ID)
     assert breed.indie_or_mix is True
-    assert breed.top[0].label == "indie"
+    assert breed.top[0].label == "mixed"
 
 
 def test_breed_output_is_capped_and_never_lists_indie_twice() -> None:

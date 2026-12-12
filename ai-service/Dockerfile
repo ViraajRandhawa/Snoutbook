@@ -1,4 +1,5 @@
-# Snoutbook AI service image (F007-T5). CPU-only, Cloud Run target (ADR-0013).
+# Snoutbook AI service image (F007-T5). CPU-only. Built and run on berry (ADR-0032);
+# Modal builds its own image from deploy/modal/snoutbook_ai.py.
 # Layers are ordered cheapest-changing first so rebuilds hit the cache: torch,
 # then deps, then app code, then the model-weights bake. Weights are pulled at
 # build time and baked in (Model Registry) so cold start loads them from disk.
@@ -21,6 +22,9 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu \
 
 # 2) The rest of the runtime deps (torch-free + ML).
 COPY requirements.txt requirements-ml.txt ./
+# berry's uplink stalls now and then; pip's 15 s read timeout failed a build.
+ARG PIP_DEFAULT_TIMEOUT=120
+ARG PIP_RETRIES=10
 RUN pip install -r requirements.txt -r requirements-ml.txt
 
 # 3) Application code.
@@ -28,16 +32,23 @@ COPY app ./app
 COPY scripts ./scripts
 
 # 4) Bake the active model weights into the image (no cold-start download).
-#    ACTIVE_* here select what to prefetch; override at deploy after the bake-off.
-ENV ACTIVE_DETECTOR=cascade-ssdlite-frcnn-v1 \
-    ACTIVE_EMBEDDER=dinov2-s-v2 \
-    ACTIVE_BREED=breed-imagenet-dogclasses-v1
+#    The ACTIVE_* values come from models.env, the file Modal reads too
+#    (ADR-0032). The caches live outside any home directory so the runtime
+#    user (uid 1000, below) reads them, and HF_HUB_OFFLINE stops any download.
+COPY models.env ./
+ENV TORCH_HOME=/opt/models/torch \
+    HF_HOME=/opt/models/hf
+# The explicit-photo filter (ADR-0052; ACTIVE_NSFW in deploy/berry/compose.yaml,
+# Modal bakes it too, ADR-0053); its loader checks the pinned sha256.
 # The active detector IS both models (cascade), so both sets of weights are
 # required rather than merely prudent — and having both baked also makes a
 # single-detector rollback a config change instead of a rebuild.
-RUN python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
+RUN set -a && . ./models.env && set +a \
+    && python -c "from app.pipeline.registry import build_detector, build_embedder, build_breed; \
 build_detector('ssdlite-mnv3-v1'); build_detector('fasterrcnn-mnv3-v1'); \
-build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
+build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')" \
+    && python -c "from app.pipeline.nsfw import MarqoNsfw384; MarqoNsfw384()" \
+    && chmod -R a+rX /opt/models
 
 # 5) Runtime configuration. STUB_PIPELINE=false loads real models; AUTH_ENABLED
 #    verifies Firebase tokens. PIPELINE_VERSION bumps when any ACTIVE_* changes.
@@ -63,12 +74,19 @@ build_embedder('${ACTIVE_EMBEDDER}'); build_breed('${ACTIVE_BREED}')"
 #    FasterRCNN when SSDLite finds nothing. Measured on the same 126-photo set:
 #    103 of 124 photos clear the gate, against 74 (SSDLite) and 99 (FasterRCNN).
 #    Same re-embed obligation as above — and this time with --refresh-breed.
+#    The ACTIVE_* and PIPELINE_VERSION values themselves now live in models.env;
+#    berry's compose passes that file as env_file.
 ENV ENV=prod \
     STUB_PIPELINE=false \
     AUTH_ENABLED=true \
-    PIPELINE_VERSION=2026-07-e \
+    HF_HUB_OFFLINE=1 \
     PORT=8080
 
+# Non-root, and uid 1000 on purpose: the Firebase key on berry is owned by
+# uid 1000, mode 600, and is never made wider (ADR-0032).
+RUN useradd --uid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin snoutbook
+USER 1000
+
 EXPOSE 8080
-# Cloud Run injects $PORT; single worker (one model set per instance, ADR-0013).
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
+# Single worker (one model set per process, ADR-0013).
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --limit-concurrency 32"]

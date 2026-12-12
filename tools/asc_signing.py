@@ -6,7 +6,8 @@ script does the same three things Xcode did, from any machine with Python:
 
   check   Prove the API key works; show the bundle ID, distribution
           certificates, App Store profiles and the app record that exist.
-  setup   Register com.snoutbook.app if missing, create an Apple Distribution
+  setup   Register com.snoutbook.app if missing, turn on Sign in with Apple
+          for it, create an Apple Distribution
           certificate from a key generated HERE, create an App Store
           provisioning profile, and write everything the CI workflow needs
           into OUT_DIR (default ~/.config/pawid-signing, chmod 700).
@@ -93,6 +94,28 @@ def find_bundle_id() -> dict | None:
     return next((b for b in data if b["attributes"]["identifier"] == BUNDLE_ID), None)
 
 
+# Runner.entitlements asks for Sign in with Apple (App Review 4.8). An App
+# Store profile only carries that entitlement when the App ID has the
+# capability, and the IPA check in ios-testflight.yml fails the run without it.
+SIWA = "APPLE_ID_AUTH"
+
+
+def capabilities(bundle: dict) -> list[str]:
+    data = call("GET", f"/bundleIds/{bundle['id']}/bundleIdCapabilities")["data"]
+    return [c["attributes"]["capabilityType"] for c in data]
+
+
+def ensure_siwa(bundle: dict) -> None:
+    if SIWA in capabilities(bundle):
+        print("Sign in with Apple: already enabled on the App ID")
+        return
+    call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
+        "attributes": {"capabilityType": SIWA, "settings": [{
+            "key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}]},
+        "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle["id"]}}}}})
+    print("Sign in with Apple: enabled on the App ID (the profile below includes it)")
+
+
 def dist_certs() -> list[dict]:
     return call("GET", "/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=50")["data"]
 
@@ -108,6 +131,8 @@ def cmd_check(_: argparse.Namespace) -> None:
     print(f"API key OK (issuer {env('ASC_ISSUER_ID')[:8]}…)")
     b = find_bundle_id()
     print(f"bundle ID {BUNDLE_ID}: {'registered (' + b['id'] + ')' if b else 'NOT registered'}")
+    if b:
+        print(f"Sign in with Apple on the App ID: {'yes' if SIWA in capabilities(b) else 'NO - run setup'}")
     print(f"app record: {apps[0]['attributes']['name'] + ' (' + apps[0]['id'] + ')' if apps else 'NONE - create it in App Store Connect (Apps → +)'}")
     certs = dist_certs()
     print(f"distribution certificates: {len(certs)}")
@@ -138,6 +163,9 @@ def cmd_setup(args: argparse.Namespace) -> None:
         print(f"registered bundle ID {BUNDLE_ID} ({b['id']})")
     else:
         print(f"bundle ID {BUNDLE_ID} already registered ({b['id']})")
+    # Before the profile: a profile only picks up capabilities the App ID has
+    # when it is created.
+    ensure_siwa(b)
 
     if reuse:
         cert = call("GET", f"/certificates/{(out / 'certificate-id').read_text().strip()}")["data"]

@@ -167,7 +167,7 @@ def test_indie_heuristic_runs_on_the_average_not_per_photo() -> None:
 
     assert result.breed is not None
     assert result.breed.indie_or_mix is True
-    assert result.breed.top[0].label == "indie"
+    assert result.breed.top[0].label == "mixed"
 
 
 def test_a_dog_that_reads_the_same_from_every_angle_stays_a_purebred() -> None:

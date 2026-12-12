@@ -1,0 +1,140 @@
+"""What each email says. Supabase Auth's six (rendered into
+``supabase/templates`` by ``build``) and the welcome, which berry sends itself
+(``app.admin.supa.welcome``)."""
+
+from __future__ import annotations
+
+from app.mail.layout import SITE, Button, Code, Email, Note, Para, SignOff, Steps
+
+_TO_YOU = "Sent to {{ .Email }} because of a request on your Snoutbook account."
+# mailer_otp_exp is 3600 s on the project.
+_ONCE = "The link works once and expires in an hour."
+
+
+def _link(kind: str) -> str:
+    # The token sits in the fragment, so no server log sees it (site/account-link.js).
+    return "{{ .SiteURL }}/account-link#token_hash={{ .TokenHash }}&type=" + kind
+
+
+AUTH: dict[str, Email] = {
+    "confirmation": Email(
+        subject="Confirm your email for Snoutbook",
+        preheader="One tap and your account is ready. The link expires in an hour.",
+        label="New account",
+        title="Confirm your email.",
+        blocks=(
+            Para(
+                "You're one step from your Snoutbook account. Open the page below and type your "
+                "password to finish."
+            ),
+            Button("Confirm email address", _link("signup"), fallback=True),
+            Para(_ONCE),
+        ),
+        footnote=(
+            "Didn't create a Snoutbook account? Ignore this email. The address stays unconfirmed."
+        ),
+        why="Sent to {{ .Email }} because this address was used to sign up for Snoutbook.",
+    ),
+    "recovery": Email(
+        subject="Reset your Snoutbook password",
+        preheader="Choose a new password. The link expires in an hour.",
+        label="Your account",
+        title="Choose a new password.",
+        blocks=(
+            Para("Someone, hopefully you, asked to reset the password for this account."),
+            Button("Set a new password", _link("recovery"), fallback=True),
+            Para(_ONCE + " Then go back to the app and sign in."),
+        ),
+        footnote="Didn't ask for this? Ignore this email. Your password stays as it is.",
+        why=_TO_YOU,
+    ),
+    "magic_link": Email(
+        subject="Your Snoutbook sign-in link",
+        preheader="Get back into your account. The link expires in an hour.",
+        label="Your account",
+        title="Back into your account.",
+        blocks=(
+            Para("Open the page below, set a password, then sign in on the app with it."),
+            Button("Open my account", _link("magiclink"), fallback=True),
+            Para(_ONCE),
+        ),
+        footnote="Didn't ask for this? Ignore this email. Nobody gets in without the link.",
+        why=_TO_YOU,
+    ),
+    "email_change": Email(
+        subject="Confirm your new email for Snoutbook",
+        preheader="Confirm the change of address on your account.",
+        label="Your account",
+        title="Confirm your new email.",
+        blocks=(
+            Para(
+                "A change of address was asked for on your account, from {{ .Email }} to {{ "
+                ".NewEmail }}."
+            ),
+            Button("Confirm the change", _link("email_change"), fallback=True),
+            Para(_ONCE + " If both addresses got this email, open the link in each."),
+        ),
+        footnote="Didn't ask for this? Don't open the link, change your password, and tell us.",
+        why="Sent because of a change of email address on a Snoutbook account.",
+    ),
+    "invite": Email(
+        subject="You're invited to Snoutbook",
+        preheader="A notebook for the dogs on your street. Set a password to join.",
+        label="Invitation",
+        title="Come meet the dogs.",
+        blocks=(
+            Para(
+                "You've been invited to Snoutbook, where every dog on the street gets a page and "
+                "the neighbours keep it."
+            ),
+            Button("Accept the invitation", _link("invite"), fallback=True),
+            Para(_ONCE),
+        ),
+        footnote="Not expecting this? Ignore this email.",
+        why="Sent to {{ .Email }} because someone at Snoutbook invited this address.",
+    ),
+    "reauthentication": Email(
+        subject="{{ .Token }} is your Snoutbook code",
+        preheader="Your verification code. It expires in an hour.",
+        label="Verification",
+        title="Your code.",
+        blocks=(
+            Para("Type this in Snoutbook to confirm it's you."),
+            Code("{{ .Token }}"),
+            Para("It expires in an hour. We will never ask you to send it to anyone."),
+        ),
+        footnote="Didn't ask for a code? Change your password.",
+        why=_TO_YOU,
+    ),
+}
+
+
+def welcome(to: str) -> Email:
+    return Email(
+        subject="Welcome to Snoutbook",
+        preheader="Point your phone at a street dog to find their page. Here's how to start.",
+        label="Welcome",
+        title="You're in the book.",
+        blocks=(
+            Para(
+                "Snoutbook is a notebook for the dogs on your street. A dog gets a page, and "
+                "anyone who meets them can find it. Your account is ready."
+            ),
+            Steps(
+                "How it works",
+                (
+                    ("Point", "Open the camera on a dog. It spots them for you."),
+                    ("Pick", "See the dogs that live nearby and tap the one you met."),
+                    ("New dog?", "Two photos and a name, and they're in the book."),
+                ),
+            ),
+            Note(
+                "Kind to the dogs",
+                "Street dogs show on the map inside a 100\u00a0m circle, never on an exact spot. "
+                "Give them room, and don't follow or corner one for a photo.",
+            ),
+            Button("See how it works", f"{SITE}/#how"),
+            SignOff("See you on the street."),
+        ),
+        why=f"Sent once to {to} because you made a Snoutbook account.",
+    )

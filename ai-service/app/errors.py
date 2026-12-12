@@ -53,6 +53,12 @@ class NotFound(PipelineError):
     code, status = "NOT_FOUND", 404
 
 
+class Conflict(PipelineError):
+    """The request is fine but the state forbids it (``detail.reason`` says why)."""
+
+    code, status = "CONFLICT", 409
+
+
 class NoDogDetected(PipelineError):
     code, status = "NO_DOG_DETECTED", 422
 
@@ -64,6 +70,19 @@ class LowQuality(PipelineError):
         # reason ∈ {too_small, too_blurry} — drives the app's targeted retake tip.
         super().__init__(message or f"Image unusable: {reason}", detail={"reason": reason})
         self.reason = reason
+
+
+class PhotoNotAllowed(PipelineError):
+    """The explicit-photo filter refused it (ADR-0052). The app shows its own copy."""
+
+    code, status = "PHOTO_NOT_ALLOWED", 422
+
+
+class UploadsUnavailable(PipelineError):
+    """Photo uploads are off: no filter loaded here, or the storage cap is reached
+    (``detail.reason``: ``no_filter`` | ``storage_cap``)."""
+
+    code, status = "UPLOADS_UNAVAILABLE", 503
 
 
 class RateLimited(PipelineError):
@@ -85,9 +104,17 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _pipeline_error(request: Request, exc: PipelineError) -> JSONResponse:
         # 4xx client-fault errors log at INFO (expected traffic, not incidents);
         # 5xx carry a traceback (below via the catch-all, but a raised 500 too).
-        level = logging.ERROR if exc.status >= 500 else logging.INFO
+        # A deliberate 503 (shedding, draining) sets its own level: it is the
+        # Pi protecting the game server, not an incident.
+        level = getattr(exc, "log_level", None) or (
+            logging.ERROR if exc.status >= 500 else logging.INFO
+        )
         logger.log(level, "%s: %s", exc.code, exc.message, extra=_log_context(request))
-        return JSONResponse(status_code=exc.status, content=exc.envelope())
+        return JSONResponse(
+            status_code=exc.status,
+            content=exc.envelope(),
+            headers=getattr(exc, "headers", None),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

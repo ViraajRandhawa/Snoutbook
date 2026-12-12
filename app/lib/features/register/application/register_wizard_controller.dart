@@ -3,28 +3,35 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/camera/camera_shot.dart';
+import '../../../core/images/dog_vision.dart';
+import '../../../core/images/key_frame.dart';
+import '../../../core/images/lost_photo.dart';
+import '../../../core/location/geohash.dart';
+import '../../../core/location/location_service.dart';
+import '../../../core/location/place_trust.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/breeds/breed_labels.dart';
+import '../../../data/dogs/dog.dart' show HomeSource;
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../map/data/place_namer.dart';
+import 'photo_upload_queue.dart';
+import '../../../core/format/text_limits.dart';
 
 /// F003-T6: the duplicate-guard hook point. Inert until M3, when F-011 wires
-/// the real `/v1/analyze` call behind it — the wizard already has the call
-/// point (first body photo added) and the UI slot (photos step banner).
+/// the real `/v1/analyze` call behind it.
 const bool kDuplicateGuardEnabled = false;
 
-/// The wizard's steps, in order (S-07a–d).
-enum WizardStep { photos, nose, details, confirm }
-
-/// Everything the wizard holds before confirm. Immutable; lives only in memory
-/// — abandoning the wizard (back out, kill the app) discards it and leaves
-/// zero public artifacts (F-003 AC2), because nothing is written until the
-/// confirm step's single atomic batch.
+/// Everything Add dog holds before Add (round 8: album or camera, then one
+/// Details form). Immutable; lives only in memory. Abandoning it (Cancel,
+/// swipe down, kill the app) discards it and leaves zero public artifacts
+/// (F-003 AC2). Its photos are sent early, as drafts no one else can read
+/// (ADR-0045); they become the dog's only in Add's single atomic batch.
 class WizardState {
   const WizardState({
-    this.step = WizardStep.photos,
-    this.bodyPhotos = const [],
-    this.nosePhotos = const [],
-    this.noseSkipped = false,
+    this.shots = const [],
     this.name = '',
     this.sex = 'unknown',
     this.ageBand = 'adult',
@@ -33,19 +40,76 @@ class WizardState {
     this.temperamentTags = const [],
     this.notes = '',
     this.areaLabel = '',
+    this.city = '',
+    this.place,
+    this.question,
+    this.questionName,
+    this.evidence,
+    this.placeTouched = false,
+    this.locating = false,
     this.breedLabel,
     this.breedSuggestion,
     this.breedSuggestionLoading = false,
     this.breedChosenByUser = false,
+    this.kind = DogKind.street,
+    this.showOnMap,
+    this.draftId = '',
+    this.photoChecks = const [],
+    this.frames = const [],
   });
 
-  final WizardStep step;
-  final List<Uint8List> bodyPhotos;
-  final List<Uint8List> nosePhotos;
+  /// The id this dog will be saved under ([newDogId]), fixed for the life of
+  /// the draft so adding it twice can only ever write one dog.
+  final String draftId;
 
-  /// True when the person explicitly chose to skip the nose step (F-005 T4);
-  /// distinct from "hasn't captured yet".
-  final bool noseSkipped;
+  /// The photos in display order. `shots[0]` is the KEY photo, the one people
+  /// see first (the camera's and album's convention, [makeKey]). Each keeps
+  /// what it knew about place and time, on the phone only.
+  final List<CameraShot> shots;
+
+  List<Uint8List> get bodyPhotos => [for (final s in shots) s.bytes];
+
+  /// What each shot says about where the dog is ([judgePlace]).
+  List<PhotoClue> get clues => [
+        for (final s in shots)
+          PhotoClue(
+            fromCamera: s.source == ShotSource.camera,
+            takenAt: s.takenAt,
+            gps: s.photoPlace == null
+                ? null
+                : (lat: s.photoPlace!.lat, lon: s.photoPlace!.lon),
+          ),
+      ];
+
+  /// The phone's own look at each shot (ADR-0025), same order; null while it
+  /// is still looking.
+  final List<DogCheck?> photoChecks;
+
+  /// The frame the person set on each shot, same order; null where they
+  /// haven't framed it.
+  final List<KeyFrame?> frames;
+
+  DogCheck? checkOf(int i) => i < photoChecks.length ? photoChecks[i] : null;
+
+  /// The frame the person set on photo [i]; null until they do.
+  KeyFrame? setFrameOf(int i) => i < frames.length ? frames[i] : null;
+
+  /// Photo [i]'s frame: the person's, or else [defaultFrameOf].
+  KeyFrame? frameOf(int i) => setFrameOf(i) ?? defaultFrameOf(i);
+
+  /// The largest frame of photo [i]'s orientation centred on the dog's face
+  /// (or the middle when the phone found none). What "Reset" goes back to.
+  KeyFrame? defaultFrameOf(int i) {
+    if (i < 0 || i >= shots.length) return null;
+    final size = jpegSize(shots[i].bytes);
+    if (size == null) return null;
+    final face = checkOf(i)?.face;
+    return KeyFrame.around(size.width, size.height,
+        focusX: face?.x ?? 0.5, focusY: face?.y ?? 0.5);
+  }
+
+  /// The key photo's frame.
+  KeyFrame? get effectiveKeyFrame => frameOf(0);
 
   final String name;
   final String sex;
@@ -54,73 +118,122 @@ class WizardState {
   final String collar;
   final List<String> temperamentTags;
   final String notes;
-  final String areaLabel;
 
-  /// The breed the registrant is going with — a slug from
-  /// [kBreedDisplayNames], or null while nothing has been chosen or suggested.
-  /// This is the field that gets written; [breedSuggestion] only ever
-  /// *proposes* a value into it.
+  /// [place]'s name, as the location row shows it.
+  final String areaLabel;
+  final String city;
+
+  /// Where the dog lives and where that came from (ADR-0047). While a
+  /// conflict is open this is the side kept unless the person picks
+  /// [question].
+  final PlaceCandidate? place;
+
+  /// An open conflict's other place, asked about under the location row.
+  final PlaceCandidate? question;
+
+  /// [question]'s name, for the question and its button.
+  final PlaceName? questionName;
+
+  /// The side the person did not pick when they answered a conflict, kept
+  /// as the dog's `placeEvidence` (its ~5 km cell only).
+  final PlaceCandidate? evidence;
+
+  /// The person set the place themselves (the map sheet or the conflict's
+  /// answer): new photos no longer move it.
+  final bool placeTouched;
+
+  /// Still asking the phone where it is.
+  final bool locating;
+
+  /// The source shown in the trust chip and stored: [PlaceSource.conflict]
+  /// while [question] is open.
+  PlaceSource? get placeSource =>
+      place == null ? null : (question != null ? PlaceSource.conflict : place!.source);
+
+  /// [place] as a geohash-8 cell: the map pin, and its first five
+  /// characters the ~5 km area.
+  String? get homeCell => place == null
+      ? null
+      : encodeGeohash(place!.point.lat, place!.point.lon,
+          precision: kPinPrecision);
+
+  /// The breed the person is going with: a slug from [kBreedDisplayNames], or
+  /// null while nothing has been chosen or suggested. [breedSuggestion] only
+  /// ever *proposes* a value into it.
   final String? breedLabel;
 
-  /// The AI's read of [bodyPhotos], kept alongside the chosen label so the UI
-  /// can say where the pre-filled value came from and show what it was.
-  /// Null means no suggestion — never "no breed".
+  /// The AI's read of the photos, kept alongside the chosen label so the form
+  /// can mark the field `GUESS`. Null means no suggestion, never "no breed".
   final BreedSuggestion? breedSuggestion;
   final bool breedSuggestionLoading;
 
-  /// True once the registrant has picked a breed themselves. Distinct from
-  /// "there is a value in the field": a label a person actively chose must
-  /// survive a later, better suggestion, and one that merely arrived from the
-  /// model should be replaced by a fresher read of more photos.
+  /// True once the person has picked a breed themselves: a label they chose
+  /// survives a later suggestion; one that merely arrived is replaced.
   final bool breedChosenByUser;
 
-  static const int maxBodyPhotos = 5;
-  static const int maxNosePhotos = 3;
+  /// Street dog or pet (ADR-0023). Street dog unless the person says pet
+  /// (round 8, Vortex's pick).
+  final DogKind? kind;
 
-  /// Gate for the Next button, per step. Kept here (not in the widget) so the
-  /// state machine is unit-testable without pumping a single widget.
-  bool get canProceed => switch (step) {
-        // At least one photo: a profile the scanner can't recognize anyone
-        // from isn't an identity. 2–5 recommended in UI copy.
-        WizardStep.photos => bodyPhotos.isNotEmpty,
-        // Leaving the nose step requires a decision: shots or an explicit skip.
-        WizardStep.nose => nosePhotos.isNotEmpty || noseSkipped,
-        WizardStep.details => nameValid && notesValid,
-        WizardStep.confirm => true,
-      };
+  /// The person's own answer to "Show on map"; null until they touch it,
+  /// when the kind's default applies.
+  final bool? showOnMap;
+
+  /// Whether the dog goes on the map when added.
+  bool get onMap => kind != null && (showOnMap ?? kind!.onMapByDefault);
+
+  static const int maxBodyPhotos = kMaxDogPhotos;
+
+  /// Add lights up with two photos, a name, a kind and a place (spec §3.4).
+  bool get canAdd =>
+      shots.length >= kMinDogPhotos &&
+      nameValid &&
+      notesValid &&
+      kind != null &&
+      place != null;
 
   bool get nameValid {
     final trimmed = name.trim();
-    return trimmed.isNotEmpty && trimmed.length <= 40;
+    return trimmed.isNotEmpty && runeLength(trimmed) <= kMaxNameLength;
   }
 
-  bool get notesValid => notes.trim().length <= 280;
+  bool get notesValid => runeLength(notes.trim()) <= kMaxNotesLength;
 
-  DogDraft toDraft() => DogDraft(
-        details: DogDetails(
-          name: name.trim(),
-          sex: sex,
-          ageBand: ageBand,
-          earNotch: earNotch,
-          collar: collar,
-          temperamentTags: temperamentTags,
-          notes: notes.trim().isEmpty ? null : notes.trim(),
-          areaLabel: areaLabel.trim().isEmpty ? null : areaLabel.trim(),
-          // Only a label this build recognises is persisted — the write path
-          // must never be the thing that puts an unjoinable breed on a dog.
-          breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
-        ),
-        bodyPhotos: bodyPhotos,
-        // An explicit skip discards nothing — there is nothing to discard; the
-        // draft's nosePrintStatus derives from the list being empty.
-        nosePhotos: nosePhotos,
-      );
+  /// The draft to register. The place is the map pin (if the dog goes on
+  /// the map), and its first five characters the dog's ~5 km area.
+  DogDraft toDraft() {
+    final cell = homeCell;
+    final other = question ?? evidence;
+    return DogDraft(
+      details: DogDetails(
+        name: name.trim(),
+        sex: sex,
+        ageBand: ageBand,
+        earNotch: earNotch,
+        collar: collar,
+        temperamentTags: temperamentTags,
+        notes: notes.trim().isEmpty ? null : notes.trim(),
+        areaLabel: areaLabel.trim().isEmpty ? null : areaLabel.trim(),
+        city: city.trim().isEmpty ? null : city.trim(),
+        // Only a label this build recognises is persisted: the write path
+        // must never be the thing that puts an unjoinable breed on a dog.
+        breedLabel: isKnownBreedLabel(breedLabel) ? breedLabel : null,
+        kind: kind,
+      ),
+      // The key photo is first: it commits with the dog (registerDog).
+      bodyPhotos: bodyPhotos,
+      keyFrame: effectiveKeyFrame,
+      photoFrames: [for (var i = 0; i < shots.length; i++) frameOf(i)],
+      pinCell: onMap && cell != null ? cell.substring(0, kind!.pinPrecision) : null,
+      geohash: cell?.substring(0, kGeohashPrecision),
+      placeSource: placeSource,
+      placeEvidence: cell == null || other == null ? null : PlaceEvidence.of(other),
+      dogId: draftId.isEmpty ? null : draftId,
+    );
+  }
 
   WizardState copyWith({
-    WizardStep? step,
-    List<Uint8List>? bodyPhotos,
-    List<Uint8List>? nosePhotos,
-    bool? noseSkipped,
+    List<CameraShot>? shots,
     String? name,
     String? sex,
     String? ageBand,
@@ -129,16 +242,26 @@ class WizardState {
     List<String>? temperamentTags,
     String? notes,
     String? areaLabel,
+    String? city,
+    bool resetPlace = false,
+    PlaceCandidate? place,
+    PlaceCandidate? question,
+    PlaceName? questionName,
+    PlaceCandidate? evidence,
+    bool? placeTouched,
+    bool? locating,
     String? breedLabel,
     BreedSuggestion? breedSuggestion,
     bool? breedSuggestionLoading,
     bool? breedChosenByUser,
+    DogKind? kind,
+    bool? showOnMap,
+    bool resetShowOnMap = false,
+    List<DogCheck?>? photoChecks,
+    List<KeyFrame?>? frames,
   }) =>
       WizardState(
-        step: step ?? this.step,
-        bodyPhotos: bodyPhotos ?? this.bodyPhotos,
-        nosePhotos: nosePhotos ?? this.nosePhotos,
-        noseSkipped: noseSkipped ?? this.noseSkipped,
+        shots: shots ?? this.shots,
         name: name ?? this.name,
         sex: sex ?? this.sex,
         ageBand: ageBand ?? this.ageBand,
@@ -147,54 +270,321 @@ class WizardState {
         temperamentTags: temperamentTags ?? this.temperamentTags,
         notes: notes ?? this.notes,
         areaLabel: areaLabel ?? this.areaLabel,
+        city: city ?? this.city,
+        // A new place replaces place, question and both names together.
+        place: resetPlace ? place : (place ?? this.place),
+        question: resetPlace ? question : (question ?? this.question),
+        questionName:
+            resetPlace ? questionName : (questionName ?? this.questionName),
+        evidence: resetPlace ? evidence : (evidence ?? this.evidence),
+        placeTouched: placeTouched ?? this.placeTouched,
+        locating: locating ?? this.locating,
         breedLabel: breedLabel ?? this.breedLabel,
         breedSuggestion: breedSuggestion ?? this.breedSuggestion,
         breedSuggestionLoading:
             breedSuggestionLoading ?? this.breedSuggestionLoading,
         breedChosenByUser: breedChosenByUser ?? this.breedChosenByUser,
+        kind: kind ?? this.kind,
+        showOnMap: resetShowOnMap ? null : (showOnMap ?? this.showOnMap),
+        draftId: draftId,
+        photoChecks: photoChecks ?? this.photoChecks,
+        frames: frames ?? this.frames,
       );
 }
 
-/// The wizard state machine (F003-T1). autoDispose = leaving the wizard route
-/// discards the draft — abandonment is the *default*, publishing is the
-/// exception that takes an explicit confirm.
+/// The Add dog state machine. autoDispose: closing Add dog discards the
+/// draft; abandonment is the *default*, publishing the exception that takes
+/// an explicit Add. [RegisterController] also resets it after an Add.
 class RegisterWizardController extends Notifier<WizardState> {
-  @override
-  WizardState build() => const WizardState();
+  /// What the phone said about where it is, once asked.
+  PhoneClue? _phone;
+  bool _asked = false;
 
-  void next() {
-    if (!state.canProceed) return;
-    final steps = WizardStep.values;
-    final i = steps.indexOf(state.step);
-    if (i < steps.length - 1) state = state.copyWith(step: steps[i + 1]);
-    // The details step is where the breed field is, so that is where the guess
-    // has to be ready. Asking as the person leaves the photos step means the
-    // round-trip overlaps the nose step instead of making anyone wait on it.
-    if (state.step == WizardStep.nose) unawaited(suggestBreed());
+  /// A scan's place carried over (spec §3.2: "here now" from the scan).
+  PlaceCandidate? _seed;
+
+  @override
+  WizardState build() {
+    _phone = null;
+    _asked = false;
+    _detailsOpen = false;
+    _seed = null;
+    // A photo Android took away by stopping the app comes back here, whether
+    // it arrives before or after Add dog opens.
+    void takeLost() {
+      final lost = ref.read(lostPhotoProvider.notifier).take();
+      if (lost != null) addBodyPhoto(lost);
+    }
+
+    ref.listen(lostPhotoProvider, (_, photo) {
+      if (photo != null) takeLost();
+    });
+    if (ref.read(lostPhotoProvider) != null) {
+      Future.microtask(() {
+        if (ref.mounted) takeLost();
+      });
+    }
+
+    final prefill = ref.watch(addDogPrefillProvider);
+    // Every photo of this draft is sent as it is picked (ADR-0045). Leaving
+    // the draft without adding it (Cancel, a new prefill, sign-out) deletes
+    // them; an Add tells the queue first, so this is a no-op then.
+    final uploads = ref.read(photoUploadQueueProvider);
+    final draftId = newDogId();
+    ref.onDispose(() => unawaited(uploads.discardDraft(draftId)));
+    if (prefill == null) return WizardState(draftId: draftId);
+
+    final shot = CameraShot(
+        bytes: prefill.photo,
+        source: ShotSource.camera,
+        takenAt: DateTime.now());
+    final cell = prefill.cell;
+    if (cell != null) {
+      final c = decodeGeohash(cell);
+      _seed = PlaceCandidate((lat: c.centreLatitude, lon: c.centreLongitude),
+          prefillSource(prefill.source));
+    }
+    Future.microtask(() {
+      if (!ref.mounted) return;
+      _upload(shot.bytes);
+      unawaited(_check(shot.bytes));
+      if (_seed != null) unawaited(_name());
+    });
+    return WizardState(
+      draftId: draftId,
+      shots: [shot],
+      photoChecks: const [null],
+      frames: const [null],
+      place: _seed,
+    );
   }
 
-  /// Asks the AI service what the captured photos look like and pre-fills the
-  /// breed field with the answer.
-  ///
-  /// Never surfaces a failure: [AiClient.suggestBreed] returns null on every
-  /// error path, and a null suggestion simply leaves the field for the person
-  /// to fill in. A registration must never be blocked, slowed, or made to look
-  /// broken by a description the registrant can supply themselves.
-  ///
-  /// A suggestion never overwrites a breed the registrant already chose — the
-  /// person outranks the model on their own dog.
-  Future<void> suggestBreed() async {
+  // --- Photos ---------------------------------------------------------------
+
+  /// The album's or camera's list, in display order (`[0]` = KEY). New shots
+  /// start uploading and being checked; shots no longer there are taken back
+  /// from the upload queue. What each shot was told (check, frame) moves with
+  /// it.
+  void setShots(List<CameraShot> shots) {
+    final old = state.shots;
+    final kept = shots.take(WizardState.maxBodyPhotos).toList();
+    int oldIndex(CameraShot s) =>
+        old.indexWhere((o) => identical(o.bytes, s.bytes));
+    final checks = <DogCheck?>[];
+    final frames = <KeyFrame?>[];
+    final fresh = <CameraShot>[];
+    for (final s in kept) {
+      final i = oldIndex(s);
+      checks.add(i < 0 ? null : state.checkOf(i));
+      frames.add(i < 0 ? null : state.setFrameOf(i));
+      if (i < 0) fresh.add(s);
+    }
+    final queue = ref.read(photoUploadQueueProvider);
+    for (final o in old) {
+      if (!kept.any((s) => identical(s.bytes, o.bytes))) {
+        queue.remove(state.draftId, o.bytes);
+      }
+    }
+    state = state.copyWith(shots: kept, photoChecks: checks, frames: frames);
+    for (final s in fresh) {
+      _upload(s.bytes);
+      unawaited(_check(s.bytes));
+    }
+    _judge();
+    if (fresh.isNotEmpty && _detailsOpen) unawaited(suggestBreed(again: true));
+  }
+
+  /// Adds one photo the phone has no place or time for (a lost Android
+  /// photo; tests).
+  void addBodyPhoto(Uint8List bytes) {
+    if (state.shots.length >= WizardState.maxBodyPhotos) return;
+    setShots([
+      ...state.shots,
+      CameraShot(bytes: bytes, source: ShotSource.library),
+    ]);
+  }
+
+  void removeBodyPhoto(int index) {
+    if (index < 0 || index >= state.shots.length) return;
+    setShots([...state.shots]..removeAt(index));
+  }
+
+  /// "Make key": photo [index] moves to the front. Every frame stays.
+  void setKeyPhoto(int index) {
+    if (index <= 0 || index >= state.shots.length) return;
+    setShots(makeKey(state.shots, index));
+  }
+
+  /// Frames photo [index].
+  void setFrame(int index, KeyFrame frame) {
+    if (index < 0 || index >= state.shots.length) return;
+    final frames =
+        List<KeyFrame?>.generate(state.shots.length, state.setFrameOf);
+    frames[index] = frame;
+    state = state.copyWith(frames: frames);
+  }
+
+  /// Asks the phone whether [bytes] shows a dog (never throws, ~0.5 s), and
+  /// files the answer against that photo wherever it has moved to since.
+  Future<void> _check(Uint8List bytes) async {
+    final check = await ref.read(dogVisionProvider).check(bytes);
+    if (!ref.mounted) return;
+    final i = state.shots.indexWhere((s) => identical(s.bytes, bytes));
+    if (i < 0) return;
+    final checks =
+        List<DogCheck?>.generate(state.shots.length, state.checkOf);
+    checks[i] = check;
+    state = state.copyWith(photoChecks: checks);
+  }
+
+  /// Starts sending [bytes] to the server, if someone is signed in.
+  void _upload(Uint8List bytes) {
+    final uid = ref.read(authControllerProvider).value?.uid;
+    if (uid == null) return;
+    ref
+        .read(photoUploadQueueProvider)
+        .start(state.draftId, bytes, uploadedBy: uid);
+  }
+
+  // --- The Details form ------------------------------------------------------
+
+  bool _detailsOpen = false;
+
+  /// The Details form is on screen: ask the phone where it is (once) and
+  /// what the photos look like.
+  void openDetails() {
+    _detailsOpen = true;
+    unawaited(locate());
+    unawaited(suggestBreed());
+  }
+
+  /// Asks the location service once; a fix taken now, within two minutes of
+  /// a camera shot, is "here now" (ADR-0047). Null is normal: no permission,
+  /// no fix, or a scan already said where.
+  Future<void> locate() async {
+    if (_asked || _seed != null) return;
+    _asked = true;
+    state = state.copyWith(locating: true);
+    final fix = await ref.read(locationServiceProvider).currentPlace();
+    if (!ref.mounted) return;
+    if (fix != null && fix.isExact) {
+      _phone = PhoneClue(
+          point: (lat: fix.lat, lon: fix.lon),
+          accuracyMetres: fix.accuracyMetres,
+          at: DateTime.now());
+    }
+    state = state.copyWith(locating: false);
+    _judge();
+  }
+
+  /// Weighs the photos and the phone again, unless the person already set
+  /// the place, and names what it found.
+  void _judge() {
+    if (state.placeTouched) return;
+    final seed = _seed;
+    final j = seed != null
+        ? judgeHeld(seed, photos: state.clues)
+        : judgePlace(photos: state.clues, phone: _phone);
+    if (j.place == state.place && j.question == state.question) return;
+    state = state.copyWith(
+      resetPlace: true,
+      place: j.place,
+      question: j.question,
+      areaLabel: j.place == state.place ? state.areaLabel : '',
+      city: j.place == state.place ? state.city : '',
+    );
+    unawaited(_name());
+  }
+
+  /// Names [WizardState.place] and the question on the phone's geocoder,
+  /// and files the names if the place hasn't moved since.
+  Future<void> _name() async {
+    final namer = ref.read(placeNamerProvider);
+    final place = state.place, question = state.question;
+    final names = await Future.wait<PlaceName?>([
+      if (place != null && state.areaLabel.isEmpty)
+        namer.nameOf(place.point.lat, place.point.lon)
+      else
+        Future.value(null),
+      if (question != null)
+        namer.nameOf(question.point.lat, question.point.lon)
+      else
+        Future.value(null),
+    ]);
+    if (!ref.mounted) return;
+    if (state.place == place && names[0] != null) {
+      state = state.copyWith(areaLabel: names[0]!.area, city: names[0]!.city);
+    }
+    if (question != null && state.question == question && names[1] != null) {
+      state = state.copyWith(questionName: names[1]);
+    }
+  }
+
+  /// The map sheet's Done: the place the person chose there. A typed place
+  /// is still held against the photos (Tim's case); a pin they moved, or
+  /// their own position, is theirs.
+  void setPlace({
+    required String areaLabel,
+    required String city,
+    required String cell,
+    required PlaceSource source,
+  }) {
+    final c = decodeGeohash(cell);
+    final picked = PlaceCandidate(
+        (lat: c.centreLatitude, lon: c.centreLongitude), source);
+    final j = source == PlaceSource.typed
+        ? judgeHeld(picked, photos: state.clues)
+        : judgeHeld(picked, photos: const []);
+    state = state.copyWith(
+      resetPlace: true,
+      place: j.place,
+      question: j.question,
+      areaLabel: areaLabel,
+      city: city,
+      placeTouched: true,
+    );
+    if (j.question != null) unawaited(_name());
+  }
+
+  /// The conflict's answer: [pickQuestion] true takes the place asked about
+  /// ("Havelock Island"), false keeps the one shown. The other is kept as
+  /// evidence ([PlaceEvidence]).
+  void answerConflict({required bool pickQuestion}) {
+    final place = state.place, question = state.question;
+    if (place == null || question == null) return;
+    final picked = pickQuestion ? question : place;
+    final other = pickQuestion ? place : question;
+    final name = state.questionName;
+    state = state.copyWith(
+      resetPlace: true,
+      place: PlaceCandidate(picked.point, answeredSource(picked)),
+      evidence: other,
+      areaLabel: pickQuestion ? (name?.area ?? '') : state.areaLabel,
+      city: pickQuestion ? (name?.city ?? '') : state.city,
+      placeTouched: true,
+    );
+    if (pickQuestion && name == null) unawaited(_name());
+  }
+
+  // --- Fields ------------------------------------------------------------------
+
+  /// Asks the AI service what the photos look like and pre-fills the breed
+  /// field (`GUESS`). Never surfaces a failure: a null suggestion leaves the
+  /// field for the person. [again]: photos changed, ask once more unless the
+  /// person chose a breed.
+  Future<void> suggestBreed({bool again = false}) async {
     final photos = state.bodyPhotos;
     if (photos.isEmpty || state.breedSuggestionLoading) return;
+    if (again && state.breedChosenByUser) return;
+    if (!again && state.breedSuggestion != null) return;
 
     state = state.copyWith(breedSuggestionLoading: true);
     final suggestion = await ref.read(aiClientProvider).suggestBreed(photos);
-    // The wizard is autoDispose: backing out mid-request disposes this
-    // notifier, and writing to a disposed notifier throws.
+    // Closing Add dog mid-request disposes this notifier.
     if (!ref.mounted) return;
 
     state = state.copyWith(
-      // A breed the registrant picked themselves is never overwritten.
+      // A breed the person picked themselves is never overwritten.
       breedLabel: state.breedChosenByUser
           ? state.breedLabel
           : (suggestion?.label ?? state.breedLabel),
@@ -206,49 +596,21 @@ class RegisterWizardController extends Notifier<WizardState> {
   void setBreedLabel(String label) =>
       state = state.copyWith(breedLabel: label, breedChosenByUser: true);
 
-  void back() {
-    final steps = WizardStep.values;
-    final i = steps.indexOf(state.step);
-    if (i > 0) state = state.copyWith(step: steps[i - 1]);
-  }
-
-  void addBodyPhoto(Uint8List bytes) {
-    if (state.bodyPhotos.length >= WizardState.maxBodyPhotos) return;
-    state = state.copyWith(bodyPhotos: [...state.bodyPhotos, bytes]);
-    if (kDuplicateGuardEnabled && state.bodyPhotos.length == 1) {
-      // F003-T6 call point: M3 posts the first photo to /v1/analyze here and
-      // surfaces "this dog might already be registered" in the photos step.
-    }
-  }
-
-  void removeBodyPhoto(int index) {
-    final photos = [...state.bodyPhotos]..removeAt(index);
-    state = state.copyWith(bodyPhotos: photos);
-  }
-
-  void addNosePhoto(Uint8List bytes) {
-    if (state.nosePhotos.length >= WizardState.maxNosePhotos) return;
-    state = state.copyWith(
-      nosePhotos: [...state.nosePhotos, bytes],
-      noseSkipped: false,
-    );
-  }
-
-  void removeNosePhoto(int index) {
-    final photos = [...state.nosePhotos]..removeAt(index);
-    state = state.copyWith(nosePhotos: photos);
-  }
-
-  void skipNose() =>
-      state = state.copyWith(noseSkipped: true, nosePhotos: const []);
-
   void setName(String v) => state = state.copyWith(name: v);
   void setSex(String v) => state = state.copyWith(sex: v);
   void setAgeBand(String v) => state = state.copyWith(ageBand: v);
   void setEarNotch(String v) => state = state.copyWith(earNotch: v);
   void setCollar(String v) => state = state.copyWith(collar: v);
   void setNotes(String v) => state = state.copyWith(notes: v);
-  void setAreaLabel(String v) => state = state.copyWith(areaLabel: v);
+
+  /// A new kind brings back that kind's map default: a pet never inherits a
+  /// "show" that was meant for a street dog.
+  void setKind(DogKind v) {
+    if (v == state.kind) return;
+    state = state.copyWith(kind: v, resetShowOnMap: true);
+  }
+
+  void setShowOnMap(bool v) => state = state.copyWith(showOnMap: v);
 
   void toggleTemperamentTag(String tag) {
     final tags = [...state.temperamentTags];
@@ -260,3 +622,62 @@ class RegisterWizardController extends Notifier<WizardState> {
 final registerWizardProvider =
     NotifierProvider.autoDispose<RegisterWizardController, WizardState>(
         RegisterWizardController.new);
+
+/// The trust a scan's place carries into Add dog: the phone's fix at the
+/// scan is "here now"; a spot from a photo or put on the map is a place the
+/// person gave.
+PlaceSource prefillSource(String? homeSource) => switch (homeSource) {
+      HomeSource.here => PlaceSource.here,
+      HomeSource.area => PlaceSource.typed,
+      _ => PlaceSource.pinned,
+    };
+
+/// What a scan that was none of the dogs on file starts Add dog with: its
+/// photo, where the dog was seen, and the scan to link to the new dog
+/// (ADR-0038). Setting it starts a fresh draft, also when nothing in it
+/// differs from the last one: each is only equal to itself.
+class AddDogPrefill {
+  const AddDogPrefill({
+    required this.photo,
+    this.cell,
+    this.source,
+    this.scanId,
+  });
+
+  final Uint8List photo;
+  final String? cell;
+  final String? source;
+  final String? scanId;
+}
+
+class AddDogPrefillNotifier extends Notifier<AddDogPrefill?> {
+  String? _uid;
+  AddDogPrefill? _value;
+
+  /// Belongs to the person who scanned: gone when they sign out, and never
+  /// the next person's.
+  @override
+  AddDogPrefill? build() {
+    final (loading, uid) = ref.watch(
+        authControllerProvider.select((a) => (a.isLoading, a.value?.uid)));
+    // While signing in or out nobody has left yet.
+    if (!loading) {
+      if (_uid != null && uid != _uid) _value = null;
+      _uid = uid;
+    }
+    return _value;
+  }
+
+  void set(AddDogPrefill? value) => state = _value = value;
+}
+
+final addDogPrefillProvider =
+    NotifierProvider<AddDogPrefillNotifier, AddDogPrefill?>(
+        AddDogPrefillNotifier.new);
+
+/// Starts Add dog over: no prefill, empty, with a new draft id. The same
+/// reset [RegisterController] does after an Add.
+void resetAddDog(WidgetRef ref) {
+  ref.read(addDogPrefillProvider.notifier).set(null);
+  ref.invalidate(registerWizardProvider);
+}

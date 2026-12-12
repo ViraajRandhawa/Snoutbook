@@ -1,15 +1,43 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/core/legal/legal_links.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/auth/presentation/create_account_screen.dart';
+import 'package:pawid/features/map/application/my_position.dart';
+import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
+import 'package:pawid/features/register/presentation/register_screen.dart';
+import 'package:pawid/features/scan/presentation/scan_screen.dart';
+import 'package:pawid/features/board/presentation/you_screen.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
+import 'package:pawid/features/shell/presentation/policy_notice_card.dart'
+    show kPolicyNoticeTitle;
+import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:pawid/core/router/app_router.dart';
+import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/features/auth/application/signed_out.dart';
+import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
+import 'package:pawid/features/welcome/application/intro_seen.dart';
+import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fakes/fake_board_repository.dart';
+import 'fakes/fake_comments_repository.dart';
+import 'fakes/fake_confirmation_repository.dart';
 
 // ADR-0016 confirmation evidence, extended through F-002: the whole app is
 // driven through providers, so overriding the auth + dog + user repositories
@@ -26,9 +54,14 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<Dog>> watchDogs() => Stream.value(_dogs);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      Stream.value(_dogs.where((d) => d.registeredBy == uid).toList());
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
     registered.add(draft);
     return 'new-id';
@@ -46,15 +79,35 @@ class _FakeDogRepository implements DogRepository {
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) async {}
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {}
 
   @override
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {}
 
   @override
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy, List<String>? photoIds}) async => 0;
+  @override
+  Future<void> deletePhoto(String dogId, String photoId) async {}
+
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {}
+  @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {}
+  @override
+  Future<void> archiveDog(String dogId) async {}
+  @override
+  Future<void> restoreDog(String dogId) async {}
+  @override
+  Future<bool> deleteDog(String dogId) async => false;
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
 }
 
 /// Records `ensureProfile` calls so tests can assert the `users/{uid}`
@@ -72,13 +125,35 @@ class _RecordingUserRepository implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
+/// The 18+ record (launch-compliance row 21). Everyone is confirmed unless a
+/// test says otherwise, so the other tests start past the gate.
+class _FakeAgeRepository implements AgeConfirmationRepository {
+  _FakeAgeRepository({this.confirmedByDefault = true});
+  final bool confirmedByDefault;
+  final Set<String> confirmed = {};
+
+  @override
+  Future<bool> hasConfirmed(String uid) async =>
+      confirmedByDefault || confirmed.contains(uid);
+
+  @override
+  Future<void> confirm(String uid) async => confirmed.add(uid);
+}
+
 ProviderScope _app(
   AuthRepository auth, {
   DogRepository? dogs,
   UserRepository? users,
+  AgeConfirmationRepository? age,
+  LinkOpener? opener,
+  String? policyDate,
+  MapLocation? location,
+  bool browsing = false,
+  bool introSeen = true,
 }) {
   return ProviderScope(
     overrides: [
+      introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
       authRepositoryProvider.overrideWithValue(auth),
       dogRepositoryProvider.overrideWithValue(
         dogs ?? _FakeDogRepository(const []),
@@ -86,14 +161,44 @@ ProviderScope _app(
       userRepositoryProvider.overrideWithValue(
         users ?? _RecordingUserRepository(),
       ),
+      ageConfirmationRepositoryProvider.overrideWithValue(
+        age ?? _FakeAgeRepository(),
+      ),
+      if (browsing) ...[
+        signedOutBrowsingProvider.overrideWithValue(true),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+      ],
+      if (opener != null) linkOpenerProvider.overrideWithValue(opener),
+      if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
+      if (location != null) ...[
+        mapLocationProvider.overrideWithValue(location),
+        myPositionProvider.overrideWith((ref) async => null),
+        // MapLibre's platform view isn't there in a widget test.
+        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
+      ],
+      boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+      confirmationRepositoryProvider
+          .overrideWithValue(FakeConfirmationRepository()),
     ],
     child: const PawIdApp(),
   );
 }
 
+class _NoMapLocation implements MapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.denied;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 void main() {
   setUp(() {
-    // HOME's first-run hint reads local flags on build (F002-T4).
+    // Some screens read local flags from shared_preferences.
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -105,44 +210,596 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app);
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
+
+  group('first-run intro (sb40)', () {
+    Future<void> launch(WidgetTester tester, {AppUser? user}) async {
+      // As main() does: the stored flag decides.
+      final seen = await readIntroSeen();
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: user),
+            browsing: true, location: _NoMapLocation(), introSeen: seen),
+      );
+    }
+
+    Future<bool?> stored() async =>
+        (await SharedPreferences.getInstance()).getBool(kIntroSeenKey);
+
+    testWidgets('shows at the first launch; Skip ends it for good',
+        (tester) async {
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.text(kIntroPages.first.title), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('intro-skip')));
+      await settle(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(await stored(), isTrue);
+
+      // The next launch goes straight to the map.
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
+
+    testWidgets('Next walks every page; the last one ends it', (tester) async {
+      await launch(tester);
+      for (final page in kIntroPages) {
+        expect(find.text(page.title), findsOneWidget);
+        await tester.tap(find.byKey(const Key('intro-next')));
+        await settle(tester);
+      }
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(await stored(), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+    });
+
+    testWidgets('a signed-in launch never shows it', (tester) async {
+      await launch(tester,
+          user: const AppUser(uid: 'u1', displayName: 'Meera'));
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(ScanScreen), findsOneWidget);
+      expect(await stored(), isNull);
+    });
+  });
+
+  group('signed out, looking around (ADR-0051)', () {
+    Future<void> browse(WidgetTester tester, FakeAuthRepository auth,
+        {AgeConfirmationRepository? age}) async {
+      await pumpApp(
+        tester,
+        _app(auth, age: age, browsing: true, location: _NoMapLocation()),
+      );
+    }
+
+    String where(WidgetTester tester) => ProviderScope.containerOf(
+          tester.element(find.byType(ShellMenu, skipOffstage: false).first),
+        ).read(routerProvider).routerDelegate.currentConfiguration.uri.path;
+
+    final title = find.byKey(const Key('account-sheet-title'));
+
+    testWidgets('opens on the map with the menu, no sign-in wall',
+        (tester) async {
+      await browse(tester, FakeAuthRepository());
+
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(find.byType(ShellMenu), findsOneWidget);
+      expect(find.text('Continue with Google'), findsNothing);
+      expect(title, findsNothing);
+    });
+
+    testWidgets('signing up from the sheet asks the age and stays put',
+        (tester) async {
+      final auth = FakeAuthRepository();
+      final age = _FakeAgeRepository(confirmedByDefault: false);
+      await browse(tester, auth, age: age);
+      ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+          .read(routerProvider)
+          .go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+      expect(find.text('Create an account to keep your dogs'), findsOneWidget);
+
+      await tester.tap(find.text('Continue with Google'));
+      await settle(tester);
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      expect(age.confirmed, {'google-uid'});
+      expect(where(tester), '/my-dogs');
+      expect(find.text('No dogs yet'), findsOneWidget);
+    });
+
+    testWidgets('a closed sheet leaves the person where they were',
+        (tester) async {
+      await browse(tester, FakeAuthRepository());
+      ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+          .read(routerProvider)
+          .go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+
+      // The strip of page above the sheet.
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      expect(where(tester), '/my-dogs');
+      expect(find.byKey(const Key('my-dogs-sign-up')), findsOneWidget);
+    });
+
+    testWidgets('Add dog offers an account, then carries on', (tester) async {
+      await browse(tester, FakeAuthRepository());
+
+      await tester.tap(find.text('ADD DOG'));
+      await settle(tester);
+      expect(find.text('Create an account to add a dog'), findsOneWidget);
+
+      await tester.tap(find.text('Continue with Google'));
+      await settle(tester);
+
+      expect(title, findsNothing);
+      // Pushed over the map, so the router's own path stays /map.
+      expect(find.byType(RegisterScreen), findsOneWidget);
+    });
+
+    testWidgets('pages that write send a visitor to sign in', (tester) async {
+      await browse(tester, FakeAuthRepository());
+      final router =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+              .read(routerProvider);
+
+      router.go('/register');
+      await settle(tester);
+
+      expect(find.text('Continue with Google'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('look-around')));
+      await settle(tester);
+      expect(find.byType(MapScreen), findsOneWidget);
+    });
+
+    testWidgets('signing out ends on the sign-in screen', (tester) async {
+      await browse(
+        tester,
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera'),
+        ),
+      );
+      final router =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+              .read(routerProvider);
+      router.go('/you');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
+
+      await tester.tap(find.text('Sign out'));
+      await settle(tester);
+
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.byKey(const Key('look-around')), findsOneWidget);
+    });
+  });
 
   testWidgets('signed-out user lands on the welcome screen', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository()));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('signed-in user lands on home', (tester) async {
+  testWidgets('signed-in user lands on the scanner, with the menu', (
+    tester,
+  ) async {
     await pumpApp(
       tester,
       _app(
         FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
-    expect(find.text('Who’s this?'), findsOneWidget);
+    expect(find.byType(ScanScreen), findsOneWidget);
+    expect(find.byType(MapScreen), findsNothing);
+    expect(find.byType(NearYouScreen), findsNothing);
+    expect(find.text('NEAR YOU'), findsOneWidget);
+    expect(find.text('SCAN'), findsOneWidget);
+    expect(find.text('MY DOGS'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
+    expect(find.text('YOU'), findsOneWidget);
   });
 
-  testWidgets('guest sign-in navigates from welcome to home', (tester) async {
+  // sb31: the round-7 build broke on return from Google's browser page. A
+  // link that opens the app (the sign-in callback, or anything else) must
+  // land on a real page, signed in or not, and never throw.
+  Future<void> openLink(WidgetTester tester, String url) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/navigation',
+      const JSONMethodCodec().encodeMethodCall(MethodCall(
+          'pushRouteInformation', <String, Object?>{'location': url, 'state': null})),
+      (_) {},
+    );
+    await settle(tester);
+  }
+
+  for (final url in [
+    'com.snoutbook.app://login-callback?code=abc123',
+    'com.snoutbook.app://login-callback#access_token=x&refresh_token=y',
+    'com.snoutbook.app://somewhere/else',
+  ]) {
+    testWidgets('a link back into the app is harmless: $url', (tester) async {
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'))),
+      );
+      await openLink(tester, url);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ScanScreen), findsOneWidget);
+    });
+  }
+
+  testWidgets('signed out, the sign-in callback lands on sign-in', (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository()));
+    await openLink(tester, 'com.snoutbook.app://login-callback?code=abc123');
+    expect(tester.takeException(), isNull);
+    expect(find.text('Continue with Google'), findsOneWidget);
+  });
+
+  testWidgets('the Near you tab opens on the map; the list is one tap away', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      _app(
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
+        ),
+        // Location off: the map screen without a platform map view.
+        location: _NoMapLocation(),
+      ),
+    );
+    await settle(tester);
+
+    await tester.tap(find.text('NEAR YOU'));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+    expect(find.byType(NearYouScreen), findsNothing);
+
+    await tester.tap(find.byKey(const Key('map-open-list')));
+    await settle(tester);
+    expect(find.byType(NearYouScreen), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('near-open-map')));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+
+    // Tapping the tab again from the list goes back to the map.
+    await tester.tap(find.byKey(const Key('map-open-list')));
+    await settle(tester);
+    await tester.tap(find.text('NEAR YOU'));
+    await settle(tester);
+    expect(find.byType(MapScreen), findsOneWidget);
+    expect(find.byType(NearYouScreen), findsNothing);
+  });
+
+  group('18+ gate', () {
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
+
+    testWidgets('an account that has not confirmed is asked first', (
+      tester,
+    ) async {
+      final age = _FakeAgeRepository(confirmedByDefault: false);
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: me), age: age),
+      );
+
+      expect(find.text('Confirm your age'), findsOneWidget);
+      expect(find.text('ADD DOG'), findsNothing);
+
+      // Continue does nothing until the box is ticked.
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+      expect(age.confirmed, isEmpty);
+      expect(find.text('Confirm your age'), findsOneWidget);
+
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(age.confirmed, {'u1'});
+      expect(find.text('ADD DOG'), findsOneWidget);
+    });
+
+    testWidgets('someone who accepts at the gate is not told of a change', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+          policyDate: '2026-12-05',
+        ),
+      );
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pump();
+      await tester.tap(find.text('Continue'));
+      await settle(tester);
+
+      expect(find.text('ADD DOG'), findsOneWidget);
+      expect(find.byKey(const Key('menu-badge-You')), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(policySeenKey('u1')), '2026-12-05');
+    });
+
+    testWidgets('an account from before is told once, in Settings', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(initialUser: me), policyDate: '2026-12-05'),
+      );
+      // G4: no banner over the app, a dot on You and on the gear.
+      expect(find.text(kPolicyNoticeTitle), findsNothing);
+      expect(find.byKey(const Key('menu-badge-You')), findsOneWidget);
+
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      expect(find.byType(YouScreen), findsOneWidget);
+      expect(find.byKey(const Key('settings-badge')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text(kPolicyNoticeTitle), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      expect(find.text(kPolicyNoticeTitle), findsNothing);
+      expect(find.byKey(const Key('menu-badge-You')), findsNothing);
+    });
+
+    testWidgets('the gate links the terms and the privacy policy', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Terms of Service'));
+      await tester.tap(find.text('Privacy Policy'));
+      await settle(tester);
+      expect(opened, [kTermsUrl, kPrivacyPolicyUrl]);
+    });
+
+    testWidgets('signing out from the gate goes back to the welcome screen', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          age: _FakeAgeRepository(confirmedByDefault: false),
+        ),
+      );
+
+      await tester.tap(find.text('Sign out'));
+      await settle(tester);
+      expect(find.text('Continue with Google'), findsOneWidget);
+    });
+  });
+
+  group('Settings: rules and complaints', () {
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
+
+    Future<void> openSettings(WidgetTester tester) async {
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
+      await tester.dragUntilVisible(
+        find.text('Grievance contact'),
+        find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+        const Offset(0, -200),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('teaching is said to be off for one account on one phone', (
+      tester,
+    ) async {
+      await pumpApp(tester, _app(FakeAuthRepository(initialUser: me)));
+      await openSettings(tester);
+      await tester.tap(find.byKey(const Key('about-photos')));
+      await settle(tester);
+      expect(
+        find.textContaining(
+          'stays to teach Snoutbook unless you turn that off in Settings, '
+          'under Scans, for this account on this phone (Privacy Policy, '
+          'sections 5 and 7).',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('each row opens its page or mail', (tester) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+      await openSettings(tester);
+
+      expect(find.text(kGrievanceEmail), findsOneWidget);
+      await tester.tap(find.text('Privacy Policy'));
+      await tester.tap(find.text('Terms of Service'));
+      await tester.tap(find.text('Grievance contact'));
+      await settle(tester);
+
+      expect(opened, [kPrivacyPolicyUrl, kTermsUrl, kGrievanceMailUri]);
+      expect(kGrievanceMailUri.scheme, 'mailto');
+      expect(kGrievanceMailUri.path, kGrievanceEmail);
+    });
+
+    testWidgets('the last row mails support', (tester) async {
+      final opened = <Uri>[];
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      );
+      await tester.tap(find.text('YOU'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('you-settings')));
+      await settle(tester);
+      await tester.dragUntilVisible(
+        find.text('Contact support'),
+        find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+        const Offset(0, -200),
+      );
+      await tester.pump();
+
+      expect(find.text(kSupportEmail), findsOneWidget);
+      await tester.tap(find.text('Contact support'));
+      await settle(tester);
+      expect(opened, [kSupportMailUri]);
+      expect(kSupportMailUri.toString(), 'mailto:support@snoutbook.in');
+    });
+
+    testWidgets('when no mail app opens, the address is shown instead', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(initialUser: me),
+          opener: (uri) async => false,
+        ),
+      );
+      await openSettings(tester);
+
+      await tester.tap(find.text('Grievance contact'));
+      await settle(tester);
+      expect(find.text('Write to $kGrievanceEmail'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the menu switches tabs and stays put', (tester) async {
+    await pumpApp(
+      tester,
+      _app(
+        FakeAuthRepository(
+          initialUser: const AppUser(uid: 'u1', displayName: 'Meera Iyer'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('MY DOGS'));
+    await settle(tester);
+
+    expect(find.text('No dogs yet'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
+  });
+
+  testWidgets('there is no way in without an account', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository()));
 
     await tester.scrollUntilVisible(
-      find.text('Continue without an account'),
+      find.text('Create account'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('without an account'), findsNothing);
+    expect(find.textContaining('guest'), findsNothing);
+  });
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+  testWidgets('a new account is told to confirm its email, and can resend', (
+    tester,
+  ) async {
+    final auth = FakeAuthRepository()..confirmEmails = true;
+    await pumpApp(tester, _app(auth));
+
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Asha');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'asha@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'correct-horse',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await settle(tester);
+
+    // Back on sign-in, not signed in, the address filled in.
+    expect(find.byType(CreateAccountScreen), findsNothing);
+    expect(find.byKey(const Key('confirm-email-note')), findsOneWidget);
+    expect(find.textContaining('asha@example.com'), findsWidgets);
+    expect(find.text('ADD DOG'), findsNothing);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller
+          .text,
+      'asha@example.com',
+    );
+
+    await tester.ensureVisible(find.text('Send it again'));
+    await tester.tap(find.text('Send it again'));
+    await settle(tester);
+    expect(auth.resentEmails, ['asha@example.com']);
+    expect(find.text('Sent. Check your email.'), findsOneWidget);
   });
 
   testWidgets('email sign-in works and ensures the users/{uid} profile', (
@@ -153,7 +810,7 @@ void main() {
     final users = _RecordingUserRepository();
 
     await pumpApp(tester, _app(auth, users: users));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -165,9 +822,9 @@ void main() {
     );
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
     // F002-T2: first sign-in created (or repaired) the profile doc.
     expect(users.ensured.map((u) => u.displayName), contains('Viraaj'));
   });
@@ -179,7 +836,7 @@ void main() {
       ..accounts['viraaj@example.com'] = ('correct-horse', 'Viraaj');
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -191,12 +848,48 @@ void main() {
     );
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.textContaining('don’t match'), findsOneWidget);
     // Still on the sign-in screen, retryable, and the spinner is gone.
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('create account: a refusal stays on the form, text kept (L17)', (
+    tester,
+  ) async {
+    final auth = FakeAuthRepository()
+      ..accounts['asha@example.com'] = ('correct-horse', 'Asha');
+    await pumpApp(tester, _app(auth));
+
+    await tester.scrollUntilVisible(
+      find.text('Create account'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Create account'));
+    await settle(tester);
+    expect(find.textContaining('already an account'), findsNothing,
+        reason: 'no error before anything was sent');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Asha');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'asha@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'correct-horse',
+    );
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Create account'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    await settle(tester);
+
+    expect(find.byType(CreateAccountScreen), findsOneWidget);
+    expect(find.textContaining('already an account'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Asha'), findsOneWidget);
   });
 
   testWidgets('create account: short password blocks, valid form signs in', (
@@ -205,7 +898,7 @@ void main() {
     final auth = FakeAuthRepository();
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.scrollUntilVisible(
       find.text('Create account'),
@@ -213,7 +906,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Your name'),
@@ -231,7 +924,7 @@ void main() {
       find.widgetWithText(FilledButton, 'Create account'),
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     // 8-char minimum (security.md) enforced inline before any network call.
     expect(find.text('Passwords need at least 8 characters'), findsOneWidget);
@@ -244,9 +937,9 @@ void main() {
       find.widgetWithText(FilledButton, 'Create account'),
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
-    expect(find.text('Introduce a friend'), findsOneWidget);
+    expect(find.text('ADD DOG'), findsOneWidget);
     expect(auth.accounts.containsKey('viraaj@example.com'), isTrue);
   });
 
@@ -254,7 +947,7 @@ void main() {
     final auth = FakeAuthRepository();
 
     await pumpApp(tester, _app(auth));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
@@ -266,33 +959,11 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Forgot password?'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(auth.resetEmails, ['viraaj@example.com']);
     // Same copy whether or not the account exists (no enumeration).
     expect(find.textContaining('reset email is on its way'), findsOneWidget);
-  });
-
-  testWidgets('first-run hint shows once and dismisses for good', (
-    tester,
-  ) async {
-    await pumpApp(
-      tester,
-      _app(
-        FakeAuthRepository(
-          initialUser: const AppUser(uid: 'u1', displayName: 'Sunny Neighbour'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('New here?'), findsOneWidget);
-    await tester.tap(find.byTooltip('Got it'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('New here?'), findsNothing);
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('hintSeen.home'), isTrue);
   });
 
   // Regression: with a never-failing fake, a sign-in error was invisible — the
@@ -305,18 +976,12 @@ void main() {
       tester,
       _app(_FailingAuthRepository(AuthFailureKind.signInDisabled)),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
 
-    await tester.scrollUntilVisible(
-      find.text('Continue without an account'),
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Continue without an account'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with Google'));
+    await settle(tester);
 
-    expect(find.textContaining('Anonymous'), findsOneWidget);
-    expect(find.text('Try again as a guest'), findsOneWidget);
+    expect(find.textContaining('isn’t available'), findsOneWidget);
     // The spinner must be gone: a stuck user with no message never reports it.
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
@@ -332,9 +997,120 @@ void main() {
         _FailingAuthRepository(AuthFailureKind.network, failOnStartup: true),
       ),
     );
+    // Ends on sign-in, which has no shimmer, so this one can settle normally.
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Couldn’t reach Snoutbook'), findsOneWidget);
+    expect(find.textContaining('couldn’t reach Snoutbook'), findsOneWidget);
+  });
+
+  // R9-1: the grid paper on every screen, in light and dark. Each route is
+  // drawn for real and the grid's own colour counted in the middle of the
+  // screen: a screen that paints its own page colour (as LargeTitleScaffold
+  // did) hides it and counts 0.
+  group('the grid paper (R9-1)', () {
+    const me = AppUser(uid: 'u1', displayName: 'Meera Iyer');
+    const shot = Key('grid-shot');
+
+    /// Pixels in [band] that are the grid's colour.
+    Future<int> gridPixels(WidgetTester tester, Color grid, Rect band) async {
+      final boundary =
+          tester.renderObject(find.byKey(shot)) as RenderRepaintBoundary;
+      final captured = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData();
+        final width = image.width;
+        image.dispose();
+        return (bytes!, width);
+      });
+      final (bytes, width) = captured!;
+      final argb = grid.toARGB32();
+      final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+      var n = 0;
+      for (var y = band.top.toInt(); y < band.bottom.toInt(); y++) {
+        for (var x = band.left.toInt(); x < band.right.toInt(); x++) {
+          final i = (y * width + x) * 4;
+          if ((bytes.getUint8(i) - r).abs() <= 3 &&
+              (bytes.getUint8(i + 1) - g).abs() <= 3 &&
+              (bytes.getUint8(i + 2) - b).abs() <= 3) {
+            n++;
+          }
+        }
+      }
+      return n;
+    }
+
+    for (final brightness in Brightness.values) {
+      final tokens = SnoutTokens.of(brightness);
+
+      testWidgets('signed in, every main screen shows it (${brightness.name})',
+          (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await pumpApp(
+          tester,
+          RepaintBoundary(
+            key: shot,
+            child: _app(
+              FakeAuthRepository(initialUser: me),
+              location: _NoMapLocation(),
+            ),
+          ),
+        );
+        final router =
+            ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
+                .read(routerProvider);
+        const middle = Rect.fromLTRB(0, 400, 810, 1400);
+        for (final path in [
+          '/near',
+          '/my-dogs',
+          '/you',
+          '/settings',
+          '/settings/about/safety',
+          '/settings/delete-account',
+          '/settings/review',
+        ]) {
+          router.go(path);
+          await settle(tester);
+          expect(
+            await gridPixels(tester, tokens.grid, middle),
+            greaterThan(1500),
+            reason: '$path shows no grid paper',
+          );
+          if (path == '/you') {
+            // The tab menu sits on the grid too, not on a fill of its own.
+            final menu = tester.getRect(find.byType(ShellMenu));
+            expect(
+              await gridPixels(tester, tokens.grid, menu),
+              greaterThan(200),
+              reason: 'the tab menu shows no grid paper',
+            );
+          }
+        }
+      });
+
+      testWidgets('signed out, sign-in and sign-up show it (${brightness.name})',
+          (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await pumpApp(
+          tester,
+          RepaintBoundary(key: shot, child: _app(FakeAuthRepository())),
+        );
+        final router =
+            ProviderScope.containerOf(tester.element(find.byType(PawIdApp)))
+                .read(routerProvider);
+        for (final path in ['/signin', '/signup']) {
+          router.go(path);
+          await settle(tester);
+          expect(
+            await gridPixels(
+                tester, tokens.grid, const Rect.fromLTRB(0, 0, 810, 1800)),
+            greaterThan(1500),
+            reason: '$path shows no grid paper',
+          );
+        }
+      });
+    }
   });
 }
 
@@ -368,7 +1144,10 @@ class _FailingAuthRepository implements AuthRepository {
   Future<AppUser> signInWithGoogle() => throw AuthFailure(kind);
 
   @override
-  Future<AppUser> signInAsGuest() => throw AuthFailure(kind);
+  Future<AppUser> signInWithApple() => throw AuthFailure(kind);
+
+  @override
+  Future<void> resendConfirmation(String email) => throw AuthFailure(kind);
 
   @override
   Future<void> sendPasswordReset(String email) => throw AuthFailure(kind);
@@ -384,4 +1163,13 @@ class _FailingAuthRepository implements AuthRepository {
 
   @override
   Future<void> reauthenticate({String? password}) => throw AuthFailure(kind);
+}
+
+/// The scanner's skeleton shimmers until the camera answers. In tests it never
+/// does, so pumpAndSettle would never return; a timed pump covers the route
+/// changes and chained fake futures these tests wait on.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }

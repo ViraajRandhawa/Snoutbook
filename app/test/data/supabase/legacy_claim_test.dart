@@ -1,0 +1,162 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/supabase/legacy_claim.dart';
+import 'package:pawid/features/auth/presentation/sign_in_screen.dart';
+
+class FakeSession implements ClaimSession {
+  FakeSession({this.signedIn = false});
+
+  @override
+  bool signedIn;
+  int refreshes = 0;
+  int signOuts = 0;
+
+  @override
+  Future<String?> accessToken() async => signedIn ? 'supabase-token' : null;
+
+  @override
+  Future<void> refresh() async => refreshes++;
+
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    signedIn = false;
+  }
+}
+
+class MemoryStore implements ClaimStore {
+  bool done = false;
+
+  @override
+  Future<bool> isDone() async => done;
+
+  @override
+  Future<void> markDone() async => done = true;
+}
+
+const guest = LegacyAccount(anonymous: true, providers: [], idToken: _token);
+const apple = LegacyAccount(anonymous: false, providers: ['apple.com'], idToken: _token);
+
+Future<String?> _token() async => 'firebase-token';
+
+void main() {
+  late FakeSession session;
+  late MemoryStore store;
+  late List<http.Request> calls;
+
+  LegacyClaim claim(LegacyAccount? old, {int status = 200, Object? body}) => LegacyClaim(
+        readLegacy: () async => old,
+        session: session,
+        aiBaseUrl: 'https://ai.test',
+        store: store,
+        client: MockClient((req) async {
+          calls.add(req);
+          return http.Response(jsonEncode(body ?? {'claimed': 7}), status);
+        }),
+      );
+
+  setUp(() {
+    session = FakeSession();
+    store = MemoryStore();
+    calls = [];
+  });
+
+  test('an account is claimed once', () async {
+    session.signedIn = true;
+    final c = claim(apple);
+    final r = await c.run();
+    expect(r.outcome, ClaimOutcome.claimed);
+    expect(r.moved, 7);
+    expect(session.refreshes, 1);
+    expect(store.done, isTrue);
+    expect(calls.single.url.toString(), 'https://ai.test/v1/migrate/claim');
+    expect(calls.single.headers['Authorization'], 'Bearer supabase-token');
+    expect(jsonDecode(calls.single.body), {'firebaseIdToken': 'firebase-token'});
+    expect(c.last.value, r);
+
+    expect((await c.run()).outcome, ClaimOutcome.nothing);
+    expect(calls, hasLength(1));
+  });
+
+  test('no Firebase account: nothing to do, and never asked again', () async {
+    final r = await claim(null).run();
+    expect(r.outcome, ClaimOutcome.nothing);
+    expect(store.done, isTrue);
+    expect(calls, isEmpty);
+  });
+
+  test('an old guest is left signed out, with nothing to claim', () async {
+    final r = await claim(guest).run();
+    expect(r.outcome, ClaimOutcome.nothing);
+    expect(session.signedIn, isFalse);
+    expect(store.done, isTrue);
+    expect(calls, isEmpty);
+  });
+
+  test('an Apple account waits for the person to sign in', () async {
+    final c = claim(apple);
+    final r = await c.run();
+    expect(r.outcome, ClaimOutcome.needsSignIn);
+    expect(r.providers, ['apple.com']);
+    expect(calls, isEmpty);
+    expect(store.done, isFalse);
+
+    session.signedIn = true; // they signed in with Apple
+    await c.afterSignIn();
+    expect(store.done, isTrue);
+    expect(calls, hasLength(1));
+  });
+
+  test('409: the sign-in is refused and signed out, and it stays pending', () async {
+    session.signedIn = true;
+    final c = claim(apple, status: 409, body: {'error': {'code': 'SIGN_IN_INSTEAD'}});
+    await expectLater(
+      c.afterSignIn(),
+      throwsA(isA<AuthFailure>()
+          .having((e) => e.kind, 'kind', AuthFailureKind.useEarlierSignIn)
+          .having((e) => e.providers, 'providers', ['apple.com'])),
+    );
+    expect(session.signOuts, 1);
+    expect(store.done, isFalse);
+  });
+
+  test('a server error or no network is tried again next launch', () async {
+    session.signedIn = true;
+    expect((await claim(apple, status: 503).run()).outcome, ClaimOutcome.later);
+    final offline = LegacyClaim(
+      readLegacy: () async => apple,
+      session: session,
+      aiBaseUrl: 'https://ai.test',
+      store: store,
+      client: MockClient((_) async => throw http.ClientException('offline')),
+    );
+    expect((await offline.run()).outcome, ClaimOutcome.later);
+    await offline.afterSignIn(); // does not throw
+    expect(store.done, isFalse);
+  });
+
+  test('earlierSignInLabel', () {
+    expect(earlierSignInLabel(['apple.com']), 'Apple');
+    expect(earlierSignInLabel(['google.com', 'password']), 'Google or your email');
+    expect(earlierSignInLabel(['phone']), isNull);
+    expect(earlierSignInLabel([]), isNull);
+  });
+
+  testWidgets('the sign-in error names the earlier sign-in', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: const Scaffold(
+        body: AuthErrorCard(
+          error: AuthFailure(AuthFailureKind.useEarlierSignIn, providers: ['google.com']),
+        ),
+      ),
+    ));
+    expect(find.textContaining('used Google'), findsOneWidget);
+  });
+}

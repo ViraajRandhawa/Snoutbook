@@ -3,7 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../icons/phosphor_icons.dart';
+
 import '../../data/dogs/dog.dart';
+import '../theme/snout_tokens.dart';
 
 /// Renders a dog's photo from the beta's inline base64 (see TD-BETA-PHOTO), with
 /// a friendly placeholder when there is no photo. Reusable across the list,
@@ -17,18 +20,23 @@ class DogPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(borderRadius ?? 16);
+    final t = context.snout;
+    // Photos are 2 pt squares (DESIGN-notebook.md, Shape).
+    final radius = BorderRadius.circular(borderRadius ?? 2);
 
     Widget child;
     final encoded = dog.photoBase64;
     if (encoded != null && encoded.isNotEmpty) {
       final Uint8List bytes = base64Decode(encoded);
-      child = Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+      // Decoded at the size it shows, not the photo's full size (spec G13).
+      final px = ((size ?? 400) * MediaQuery.devicePixelRatioOf(context)).round();
+      child = Image.memory(bytes,
+          fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: px);
     } else {
       child = ColoredBox(
-        color: scheme.surfaceContainerHighest,
-        child: Icon(Icons.pets, size: (size ?? 96) * 0.5, color: scheme.outline),
+        color: t.skeleton,
+        child: Icon(PhosphorIcons.dog(),
+            size: (size ?? 96) * 0.5, color: t.inkMuted),
       );
     }
 

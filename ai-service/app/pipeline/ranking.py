@@ -16,12 +16,16 @@ stand out from the crowd this photo was compared against?
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from statistics import median
 
+import numpy as np
+
 from app.api.schemas import Candidate, Match
 from app.config import Settings
-from app.pipeline.geo import distance_km
+from app.pipeline.breed_labels import INDIE_LABEL, LABEL_SPACE, MIXED_LABEL
+from app.pipeline.geo import decode_center, distance_km
 from app.search.index import Neighbor
 
 
@@ -33,10 +37,117 @@ class BreedGuess:
 
 @dataclass
 class DogMeta:
-    """Stored per-dog signals used for soft re-ranking (all optional)."""
+    """Stored per-dog signals used for soft re-ranking (all optional).
+
+    ``active`` is false for an archived dog (``status != "active"``): such a dog
+    is never a scan match (round 3, Vortex: "never a scan match ... for anyone").
+    A dog with no ``status`` field at all predates the field and counts as active.
+    """
 
     breed_top: list[BreedGuess] = field(default_factory=list)
     geohash: str | None = None
+    active: bool = True
+    indie_or_mix: bool = False
+    # ``street`` | ``pet`` | None, and who registered it (ADR-0038): a pet whose
+    # pin is off is offered by place to its own registrant only.
+    kind: str | None = None
+    registrant: str | None = None
+
+
+def area_dogs(
+    dog_meta: dict[str, DogMeta],
+    cells: list[str],
+    *,
+    uid: str | None,
+    pinned_pets: set[str] | None,
+    cap: int,
+    salt: str,
+) -> tuple[list[str], bool]:
+    """The active dogs a scan in ``cells`` may offer (ADR-0038), and whether
+    ``cap`` cut any.
+
+    A dog whose kind isn't ``street`` counts only with its pin on, or for the
+    person who registered it. ``pinned_pets`` None means the pins aren't known
+    right now: everyone else's pets are left out (fail closed).
+
+    The service can't tell who is nearest, so the cut is the scan's own cell
+    first, then an order unrelated to the visual score (a hash of this scan's
+    ``salt`` and the dog): cutting by score would bias the picks it collects.
+    """
+    nearby = set(cells)
+    own = cells[0]
+    found: list[tuple[bool, bytes, str]] = []
+    for dog_id, meta in dog_meta.items():
+        # No registrant (they deleted their account): the rules take no pick of it.
+        if not meta.active or not meta.geohash or not meta.registrant:
+            continue
+        cell = meta.geohash[: len(own)].lower()
+        if cell not in nearby:
+            continue
+        mine = uid is not None and meta.registrant == uid
+        shown = meta.kind == "street" or (pinned_pets is not None and dog_id in pinned_pets)
+        if not (mine or shown):
+            continue
+        order = hashlib.sha256(f"{salt}:{dog_id}".encode()).digest()
+        found.append((cell != own, order, dog_id))
+    found.sort()
+    return [dog_id for _far, _order, dog_id in found[:cap]], len(found) > cap
+
+
+# Labels that say "no single breed": a dog carrying one is compatible with any
+# scan, and a scan carrying one is compatible with any dog (the Indie problem,
+# docs/03-ai/breed-classification.md). Breed may narrow, never wrongly exclude.
+_OPEN_LABELS = frozenset({INDIE_LABEL, MIXED_LABEL})
+
+
+def breed_compatible(scan: list[BreedGuess], scan_indie_or_mix: bool, meta: DogMeta) -> bool:
+    """Whether a dog could be the breed this scan estimated (ADR-0029).
+
+    True unless both sides name pure breeds and their top-3 lists share none.
+    Unknown on either side, or Indie/mixed on either side, is compatible: an
+    Indie that the classifier calls a "basenji" must still be found.
+    """
+    if not scan or not meta.breed_top:
+        return True
+    if scan_indie_or_mix or meta.indie_or_mix:
+        return True
+    scan_labels = {g.label for g in scan}
+    stored = {g.label for g in meta.breed_top}
+    if scan_labels & _OPEN_LABELS or stored & _OPEN_LABELS:
+        return True
+    return bool(scan_labels & stored)
+
+
+def in_area(scan_geohash: str | None, meta: DogMeta, settings: Settings) -> bool:
+    """The dog's coarse home cell is within ``geo_near_km`` of the scan's."""
+    return geo_proximity(scan_geohash, meta.geohash, settings) > 0.0
+
+
+def prior_dogs(
+    dog_meta: dict[str, DogMeta],
+    settings: Settings,
+    *,
+    scan_breed: list[BreedGuess],
+    scan_indie_or_mix: bool,
+    scan_geohash: str | None,
+) -> frozenset[str] | None:
+    """The dogs a scan checks first: in the scan's area **and** of a compatible
+    breed (ADR-0029). None when the scan carries neither signal.
+
+    Each signal narrows only when the scan has it: no location → breed alone,
+    no breed → area alone. A dog with no stored location can't be *in* the area,
+    so with a scan location it is left to the whole-index fallback.
+    """
+    has_geo = scan_geohash is not None and decode_center(scan_geohash) is not None
+    if not has_geo and not scan_breed:
+        return None
+    return frozenset(
+        dog_id
+        for dog_id, meta in dog_meta.items()
+        if meta.active
+        and (not has_geo or in_area(scan_geohash, meta, settings))
+        and breed_compatible(scan_breed, scan_indie_or_mix, meta)
+    )
 
 
 def breed_agreement(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
@@ -48,8 +159,18 @@ def breed_agreement(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
     """
     if not scan or not stored:
         return 0.0
-    stored_conf = {g.label: g.confidence for g in stored}
-    total = sum(min(g.confidence, stored_conf[g.label]) for g in scan if g.label in stored_conf)
+
+    def merged(guesses: list[BreedGuess]) -> dict[str, float]:
+        # "indie" and "mixed" both say "no single breed". A dog stored as Indie
+        # before "mixed" could be promoted must still agree with a scan of it.
+        out: dict[str, float] = {}
+        for g in guesses:
+            key = INDIE_LABEL if g.label in _OPEN_LABELS else g.label
+            out[key] = max(out.get(key, 0.0), g.confidence)
+        return out
+
+    stored_conf = merged(stored)
+    total = sum(min(c, stored_conf[k]) for k, c in merged(scan).items() if k in stored_conf)
     return max(0.0, min(1.0, total))
 
 
@@ -75,6 +196,7 @@ def _adjusted(
     scan_breed: list[BreedGuess],
     scan_geohash: str | None,
     meta: DogMeta,
+    in_prior: bool = False,
 ) -> float:
     """Cosine plus the bounded soft bonuses, clamped back into [0, 1].
 
@@ -90,6 +212,7 @@ def _adjusted(
         neighbor.score
         + settings.w_breed * breed_agreement(scan_breed, meta.breed_top)
         + settings.w_geo * geo_proximity(scan_geohash, meta.geohash, settings)
+        + (settings.w_prior if in_prior and neighbor.score >= settings.prior_floor else 0.0)
     )
 
 
@@ -100,6 +223,7 @@ def aggregate(
     scan_breed: list[BreedGuess] | None = None,
     scan_geohash: str | None = None,
     dog_meta: dict[str, DogMeta] | None = None,
+    prior: frozenset[str] | None = None,
 ) -> list[Candidate]:
     """Per-dog aggregation: **order** by the adjusted score, **report** the raw cosine.
 
@@ -124,6 +248,14 @@ def aggregate(
     move a candidate across a band boundary**, because the band never sees them.
     What the weights still do — and all they were ever justified in doing under
     [ADR-0008] — is decide which of two similar dogs is shown first.
+
+    ``prior`` (ADR-0029) is the set of dogs in the scan's area and of a
+    compatible breed. One of them that already looks like the photo (raw cosine
+    at least ``prior_floor``) is shown before dogs from elsewhere, unless an
+    outsider leads it by more than ``w_prior``; below the floor nothing is
+    preferred and the whole index decides, so a dog seen far from home is still
+    found. Like the soft weights, it only orders: bands read the raw cosine.
+    Dogs whose meta says they are archived never appear at all.
     """
     scan_breed = scan_breed or []
     dog_meta = dog_meta or {}
@@ -131,7 +263,10 @@ def aggregate(
     best: dict[str, tuple[float, float]] = {}
     for neighbor in neighbors:
         meta = dog_meta.get(neighbor.dog_id, DogMeta())
-        adjusted = _adjusted(neighbor, settings, scan_breed, scan_geohash, meta)
+        if not meta.active:
+            continue
+        in_prior = prior is not None and neighbor.dog_id in prior
+        adjusted = _adjusted(neighbor, settings, scan_breed, scan_geohash, meta, in_prior)
         current = best.get(neighbor.dog_id)
         if current is None or adjusted > current[0]:
             best[neighbor.dog_id] = (adjusted, neighbor.score)
@@ -243,4 +378,135 @@ def build_match(candidates: list[Candidate], settings: Settings) -> Match:
     Candidates come back empty only when there genuinely are none (empty index / no
     neighbors) — the one case where there is no dog to show.
     """
-    return Match(band=band_for(candidates, settings), candidates=candidates[:3])
+    shown = [c for c in candidates[:3] if c.score >= settings.show_floor]
+    return Match(band=band_for(candidates, settings), candidates=shown)
+
+
+@dataclass(frozen=True)
+class GateRemoval:
+    """One candidate the breed gate took out, with what it was decided on (logged)."""
+
+    dog_id: str
+    scan_breed: str
+    scan_confidence: float
+    dog_breed: str
+    dog_confidence: float
+    overlap: float
+    score: float
+
+
+def _by_label(guesses: list[BreedGuess]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for g in guesses:
+        out[g.label] = max(out.get(g.label, 0.0), g.confidence)
+    return out
+
+
+def breed_overlap(scan: list[BreedGuess], stored: list[BreedGuess]) -> float:
+    """How much of the two breed lists agrees: sum of min(p_scan, p_dog) over
+    the labels they share. 0 when nothing is shared, at most 1."""
+    a, b = _by_label(scan), _by_label(stored)
+    return min(1.0, sum(min(p, b[label]) for label, p in a.items() if label in b))
+
+
+def _confident_pure_top(guesses: list[BreedGuess], settings: Settings) -> BreedGuess | None:
+    """The top guess when the list names one known pure breed confidently, else
+    None. Any open label (indie, mixed) or an unknown slug means no gate."""
+    if not guesses or any(g.label in _OPEN_LABELS for g in guesses):
+        return None
+    top = max(guesses, key=lambda g: g.confidence)
+    if top.label not in LABEL_SPACE or top.confidence < settings.breed_gate_min_confidence:
+        return None
+    return top
+
+
+def breed_gate(
+    candidates: list[Candidate],
+    settings: Settings,
+    *,
+    scan_breed: list[BreedGuess],
+    scan_indie_or_mix: bool,
+    dog_meta: dict[str, DogMeta],
+) -> tuple[list[Candidate], list[GateRemoval]]:
+    """Take out the dogs that are plainly another breed (ADR-0035).
+
+    The dog side is the dog's own breed (the registrant's ``breedLabel``, else
+    the estimate averaged over its registration photos), never the one photo
+    that matched, so one odd photo cannot exclude a dog. Indie, mixed or
+    unknown on either side keeps the dog, so community dogs stay findable, and
+    a cosine of at least ``breed_gate_cosine_override`` keeps it whatever the
+    breeds say. Removed dogs are gone from the band too: a beagle is no twin
+    of a Labrador, so it must not cost the Labrador its margin.
+    """
+    if not settings.breed_gate or scan_indie_or_mix:
+        return candidates, []
+    scan_top = _confident_pure_top(scan_breed, settings)
+    if scan_top is None:
+        return candidates, []
+    kept: list[Candidate] = []
+    removed: list[GateRemoval] = []
+    for candidate in candidates:
+        meta = dog_meta.get(candidate.dog_id)
+        dog_top = None
+        if meta is not None and not meta.indie_or_mix:
+            dog_top = _confident_pure_top(meta.breed_top, settings)
+        if (
+            meta is None
+            or dog_top is None
+            or candidate.score >= settings.breed_gate_cosine_override
+        ):
+            kept.append(candidate)
+            continue
+        overlap = breed_overlap(scan_breed, meta.breed_top)
+        if overlap >= settings.breed_gate_max_overlap:
+            kept.append(candidate)
+            continue
+        removed.append(
+            GateRemoval(
+                dog_id=candidate.dog_id,
+                scan_breed=scan_top.label,
+                scan_confidence=round(scan_top.confidence, 3),
+                dog_breed=dog_top.label,
+                dog_confidence=round(dog_top.confidence, 3),
+                overlap=round(overlap, 3),
+                score=candidate.score,
+            )
+        )
+    return kept, removed
+
+
+def collapse_duplicates(
+    candidates: list[Candidate],
+    dog_photos: dict[str, list[list[float]]],
+    settings: Settings,
+) -> tuple[list[Candidate], list[tuple[str, str]]]:
+    """One row per dog, even when the dog was registered twice (ADR-0035).
+
+    A candidate with a photo at least ``duplicate_photo_cosine`` from a photo of
+    a better-ranked candidate is the same dog again: it is dropped, and the band
+    is read without it, so a dog's own duplicate can't eat its margin. Returns
+    the kept candidates and (dropped, kept-as) pairs.
+    """
+    kept: list[Candidate] = []
+    kept_vecs: list[np.ndarray | None] = []
+    merged: list[tuple[str, str]] = []
+    for candidate in candidates:
+        raw = dog_photos.get(candidate.dog_id)
+        vecs = None
+        if raw:
+            vecs = np.asarray(raw, dtype="float32")
+            vecs /= np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-12)
+        twin = None
+        if vecs is not None:
+            for other, other_vecs in zip(kept, kept_vecs, strict=True):
+                if other_vecs is None:
+                    continue
+                if float((vecs @ other_vecs.T).max()) >= settings.duplicate_photo_cosine:
+                    twin = other.dog_id
+                    break
+        if twin is not None:
+            merged.append((candidate.dog_id, twin))
+            continue
+        kept.append(candidate)
+        kept_vecs.append(vecs)
+    return kept, merged

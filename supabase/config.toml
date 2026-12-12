@@ -1,0 +1,74 @@
+# Local stack for CI and tests only (`supabase db start`, `supabase test db`).
+# The hosted project (snoutbook, ap-south-1, Free plan) is configured in its dashboard;
+# nothing here is pushed to it automatically. Plan: ~/agent-teams/teams/Snoutbook/review/supabase-plan.md
+project_id = "snoutbook"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+# PostgREST never returns more rows than this from one request.
+max_rows = 500
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+enabled = false
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = true
+file_size_limit = "1MiB"
+
+[auth]
+enabled = true
+site_url = "https://snoutbook.in"
+# Google sign-in returns to the app here (SupabaseAuthRepository.redirect; URL scheme in Info.plist).
+additional_redirect_urls = ["com.snoutbook.app://login-callback"]
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# The emails' links open site/account-link (ADR-0050). Hosted gets them by PATCH.
+[auth.email.template.confirmation]
+subject = "Confirm your email for Snoutbook"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Snoutbook password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Your Snoutbook sign-in link"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your new email for Snoutbook"
+content_path = "./supabase/templates/email_change.html"
+
+[auth.email.template.invite]
+subject = "You're invited to Snoutbook"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.reauthentication]
+subject = "{{ .Token }} is your Snoutbook code"
+content_path = "./supabase/templates/reauthentication.html"
+
+[auth.external.apple]
+enabled = true
+client_id = "com.snoutbook.app"  # the iOS bundle id: aud of native Apple ID tokens
+secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

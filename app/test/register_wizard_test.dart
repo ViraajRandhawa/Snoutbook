@@ -1,24 +1,50 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
-import 'package:image_picker/image_picker.dart';
+import 'package:pawid/core/camera/camera_shot.dart';
+import 'package:pawid/core/camera/dog_album_page.dart';
+import 'package:pawid/core/camera/dog_library.dart';
+import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/env/app_env.dart';
-import 'package:pawid/core/images/image_pipeline.dart';
+import 'package:pawid/core/images/dog_vision.dart';
+import 'package:pawid/core/images/key_frame.dart';
+import 'package:pawid/core/images/lost_photo.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:pawid/core/location/geohash.dart';
+import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/location/location_service.dart';
+import 'package:pawid/core/location/place_trust.dart';
+import 'package:pawid/core/location/scan_place.dart';
+import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/board/board_repository.dart';
+import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/dogs/draft_photos.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/area_geocoder.dart';
+import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/place_namer.dart';
+import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
+
+import 'fakes/fake_board_repository.dart';
+import 'fakes/fake_confirmation_repository.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -29,53 +55,226 @@ Uint8List _fakePhoto([int seed = 0]) {
   return Uint8List.fromList(img.encodeJpg(image));
 }
 
+/// A phone with a good fix: the cell is the right precision for the kind.
+class _PinHere implements MapLocation {
+  final asked = <DogKind>[];
+
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async => null;
+
+  @override
+  Future<PinFix> pinCell(DogKind kind) async {
+    asked.add(kind);
+    return PinFix.cell(kind == DogKind.street ? 'tdr1v9qp' : 'tdr1v9pb');
+  }
+}
+
+const _indiranagar = (lat: 12.9719, lon: 77.6412);
+
+/// The phone's geocoder: knows Indiranagar, nothing else.
+class _Geocoder implements AreaGeocoder {
+  const _Geocoder();
+
+  @override
+  Future<({double lat, double lon})?> find(String area) async =>
+      area.toLowerCase().startsWith('indiranagar') ? _indiranagar : null;
+}
+
+const _lajpat = (lat: 28.5677, lon: 77.2433);
+const _havelock = (lat: 11.9761, lon: 92.9876);
+
+/// The phone's position, or none until a test sets it.
+class _FixedLocation implements LocationService {
+  ScanPlace? place;
+
+  @override
+  Future<ScanPlace?> currentPlace() async => place;
+}
+
+/// The phone's reverse geocoder: an island south of 20°N, Delhi above it.
+class _Namer implements PlaceNamer {
+  const _Namer();
+
+  @override
+  Future<PlaceName?> nameOf(double lat, double lon) async => lat < 20
+      ? (area: 'Havelock Island', city: '')
+      : (area: 'Lajpat Nagar', city: 'Delhi');
+}
+
 /// A device that will not give a location — the common real case (permission
 /// refused, location services off) and the only one available in a VM test.
+/// A repository that also takes photos early, as Firestore's does (ADR-0045).
+class _UploadingDogRepository extends _FakeDogRepository
+    implements DraftPhotoStore {
+  /// `dogId/photoId` of every draft that reached "the server".
+  final List<String> sent = [];
+  final List<String> deleted = [];
+
+  /// While set, every draft write waits for it.
+  Completer<void>? hold;
+
+  /// Bad Wi-Fi: every draft delete fails and the draft stays.
+  bool loseDeletes = false;
+
+  /// "Firestore": `dogId/photoId` -> photo doc, drafts and photos alike.
+  final Map<String, Map<String, dynamic>> photoDocs = {};
+  var _n = 0;
+
+  /// What the dog's profile lists, through the app's own filter.
+  List<String> profilePhotos(String dogId) => [
+        for (final e in photoDocs.entries)
+          if (e.key.startsWith('$dogId/') && isDogPhoto(e.value))
+            e.key.substring(dogId.length + 1),
+      ];
+
+  @override
+  Future<String> registerDog(DogDraft draft,
+      {required String registeredBy, PhotoSaved? onPhotoSaved}) async {
+    final id = await super.registerDog(draft,
+        registeredBy: registeredBy, onPhotoSaved: onPhotoSaved);
+    // The batch: drafts made the dog's photos, strays deleted.
+    for (final p in draft.uploadedPhotoIds.whereType<String>()) {
+      photoDocs['$id/$p']?.remove('draft');
+    }
+    for (final p in draft.strayDraftIds) {
+      photoDocs.remove('$id/$p');
+    }
+    return id;
+  }
+
+  @override
+  String newDraftPhotoId(String dogId) => 'draft-${++_n}';
+
+  @override
+  Future<void> uploadDraftPhoto(String dogId, String photoId, Uint8List bytes,
+      {required String uploadedBy}) async {
+    if (hold != null) await hold!.future;
+    sent.add('$dogId/$photoId');
+    photoDocs['$dogId/$photoId'] = {'type': 'body', 'draft': true};
+  }
+
+  @override
+  Future<void> deleteDraftPhoto(String dogId, String photoId) async {
+    if (loseDeletes) throw Exception('unavailable');
+    deleted.add('$dogId/$photoId');
+    photoDocs.remove('$dogId/$photoId');
+  }
+
+  @override
+  Future<bool> dogExists(String dogId) async => saved.contains(dogId);
+}
+
 class _NoLocation implements LocationService {
   const _NoLocation();
 
   @override
-  Future<String?> currentGeohash() async => null;
+  Future<ScanPlace?> currentPlace() async => null;
 }
 
 class _FakeDogRepository implements DogRepository {
-  _FakeDogRepository({this.failFirstRegister = false});
+  /// The first Register fails as if offline (AC6).
+  bool failFirstRegister = false;
 
-  bool failFirstRegister;
+  /// What the next registerDog throws, once (a refusal from the server).
+  Object? registerFailsWith;
   final List<DogDraft> registered = [];
+
+  /// Photos after this many are "lost" (a later write failed).
+  int? savedOnly;
+
+  /// Awaited before photo `n` (1-based) is reported saved.
+  Future<void> Function(int n)? photoGate;
 
   @override
   Stream<List<Dog>> watchDogs() => Stream.value(const []);
 
   @override
+  Stream<List<Dog>> watchMyDogs(String uid) => Stream.value(const []);
+
+  @override
   Future<String> registerDog(
     DogDraft draft, {
     required String registeredBy,
+    PhotoSaved? onPhotoSaved,
   }) async {
+    final failWith = registerFailsWith;
+    if (failWith != null) {
+      registerFailsWith = null;
+      throw failWith;
+    }
+    final total = draft.bodyPhotos.length;
+    for (var i = 1; i <= total; i++) {
+      // A test can hold each photo's "server confirmation" open.
+      if (photoGate != null) await photoGate!(i);
+      if (failFirstRegister) break;
+      if (savedOnly != null && i > savedOnly!) break;
+      onPhotoSaved?.call(i, total);
+    }
     if (failFirstRegister) {
       failFirstRegister = false;
       throw Exception('offline');
     }
-    registered.add(draft);
-    return 'new-id';
+    // Like Firestore: the same id writes the same document.
+    final id = draft.dogId ?? 'new-id-${registered.length}';
+    if (!saved.contains(id)) registered.add(draft);
+    saved.add(id);
+    return id;
   }
 
+  /// Ids that exist in "Firestore".
+  final Set<String> saved = {};
+
   @override
-  Future<Dog?> getDog(String id) async => null;
+  Future<Dog?> getDog(String id) async => saved.contains(id)
+      ? Dog(
+          id: id,
+          name: 'x',
+          status: 'active',
+          sex: 'unknown',
+          ageBand: 'adult',
+          earNotch: 'unsure',
+          collar: 'unsure',
+          temperamentTags: const [],
+          registeredBy: 'me',
+        )
+      : null;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
 
   @override
-  Future<void> updateDetails(String dogId, DogDetails details) async {}
+  Future<void> updateDetails(String dogId, DogDetails details,
+      {HomePlace? place}) async {}
 
   @override
-  Future<void> addBodyPhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+  Future<void> fixHome(String dogId, HomePlace? place,
+      {String? areaLabel, String? city}) async {}
 
   @override
-  Future<void> addNosePhotos(String dogId, List<Uint8List> photos,
-      {required String uploadedBy}) async {}
+  Future<int> addBodyPhotos(String dogId, List<Uint8List> photos,
+      {required String uploadedBy, List<String>? photoIds}) async => 0;
+  @override
+  Future<void> deletePhoto(String dogId, String photoId) async {}
+
+  @override
+  Future<void> setKeyPhoto(String dogId,
+      {required String photoId,
+      required Uint8List photo,
+      required KeyFrame frame}) async {}
+  @override
+  Future<void> setPhotoFrame(String dogId,
+      {required String photoId, required KeyFrame frame}) async {}
+  @override
+  Future<void> archiveDog(String dogId) async {}
+  @override
+  Future<void> restoreDog(String dogId) async {}
+  @override
+  Future<bool> deleteDog(String dogId) async => false;
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or
@@ -104,6 +303,80 @@ class _NoopUserRepository implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
+/// Add dog's first page in tests: the real album, and a stand-in camera with
+/// a shutter (adds a fixture photo), Next and Cancel.
+Widget _testOpener({
+  required bool camera,
+  required List<CameraShot> initial,
+  required ValueChanged<List<CameraShot>> onNext,
+  required VoidCallback onCancel,
+  required ValueChanged<List<CameraShot>> onChanged,
+  Key? key,
+}) =>
+    camera
+        ? _FakeCamera(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged)
+        : DogAlbumPage(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged);
+
+class _FakeCamera extends StatefulWidget {
+  const _FakeCamera({
+    super.key,
+    required this.initial,
+    required this.onNext,
+    required this.onCancel,
+    required this.onChanged,
+  });
+
+  final List<CameraShot> initial;
+  final ValueChanged<List<CameraShot>> onNext;
+  final VoidCallback onCancel;
+  final ValueChanged<List<CameraShot>> onChanged;
+
+  @override
+  State<_FakeCamera> createState() => _FakeCameraState();
+}
+
+class _FakeCameraState extends State<_FakeCamera> {
+  late final _shots = [...widget.initial];
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(children: [
+          Text('shots: ${_shots.length}'),
+          TextButton(
+            key: const Key('fake-shutter'),
+            onPressed: () {
+              setState(() => _shots.add(CameraShot(
+                  bytes: _fakePhoto(_shots.length + 5),
+                  source: ShotSource.camera,
+                  takenAt: DateTime.now())));
+              widget.onChanged([..._shots]);
+            },
+            child: const Text('Shutter'),
+          ),
+          TextButton(
+            key: const Key('fake-next'),
+            onPressed: () => widget.onNext([..._shots]),
+            child: const Text('Next'),
+          ),
+          TextButton(
+            key: const Key('fake-cancel'),
+            onPressed: widget.onCancel,
+            child: const Text('Cancel'),
+          ),
+        ]),
+      );
+}
+
 void main() {
   group('wizard state machine', () {
     late ProviderContainer container;
@@ -121,21 +394,41 @@ void main() {
       );
       addTearDown(container.dispose);
       // Keep the autoDispose provider alive for the test's duration.
-      container.listen(registerWizardProvider, (_, _) {});
+      container.listen(registerWizardProvider, (prev, next) {});
       wizard = container.read(registerWizardProvider.notifier);
     });
 
     WizardState state() => container.read(registerWizardProvider);
 
-    test('photos step blocks Next until a photo exists', () {
-      expect(state().canProceed, isFalse);
-      wizard.next();
-      expect(state().step, WizardStep.photos, reason: 'must not advance');
+    void typed(String cell) => wizard.setPlace(
+        areaLabel: 'Indiranagar',
+        city: 'Bengaluru',
+        cell: cell,
+        source: PlaceSource.typed);
 
-      wizard.addBodyPhoto(_fakePhoto());
-      expect(state().canProceed, isTrue);
-      wizard.next();
-      expect(state().step, WizardStep.nose);
+    test('Add needs two photos, a name, a kind and a place', () {
+      expect(state().canAdd, isFalse);
+      wizard.addBodyPhoto(_fakePhoto(1));
+      wizard.setName('Laddu');
+      typed('tdr1v9qp');
+      expect(state().canAdd, isFalse, reason: 'one photo is not an identity');
+      wizard.addBodyPhoto(_fakePhoto(2));
+      expect(state().canAdd, isTrue);
+
+      wizard.setName('  ');
+      expect(state().canAdd, isFalse, reason: 'name is required');
+      wizard.setName('Laddu');
+      wizard.setNotes('x' * 281);
+      expect(state().canAdd, isFalse, reason: 'notes cap is 280');
+      wizard.setNotes('Lives by the tea stall');
+      expect(state().canAdd, isTrue);
+    });
+
+    test('a new dog is a street dog unless someone says pet', () {
+      expect(state().kind, DogKind.street);
+      expect(state().onMap, isTrue);
+      wizard.setKind(DogKind.pet);
+      expect(state().onMap, isFalse, reason: 'pets start off the map');
     });
 
     test('photo count is capped at 5', () {
@@ -145,61 +438,10 @@ void main() {
       expect(state().bodyPhotos.length, WizardState.maxBodyPhotos);
     });
 
-    test('nose step requires shots OR an explicit skip', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      expect(state().step, WizardStep.nose);
-      expect(state().canProceed, isFalse, reason: 'no decision made yet');
-
-      wizard.skipNose();
-      expect(state().canProceed, isTrue);
-      expect(state().toDraft().nosePrintStatus, 'skipped');
-
-      // Capturing a shot after a skip un-skips.
-      wizard.addNosePhoto(_fakePhoto());
-      expect(state().noseSkipped, isFalse);
-      expect(state().toDraft().nosePrintStatus, 'captured');
-    });
-
-    test('details step blocks on empty name and over-long notes', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      wizard.skipNose();
-      wizard.next();
-      expect(state().step, WizardStep.details);
-      expect(state().canProceed, isFalse, reason: 'name is required');
-
-      wizard.setName('Laddu');
-      expect(state().canProceed, isTrue);
-
-      wizard.setNotes('x' * 281);
-      expect(state().canProceed, isFalse, reason: 'notes cap is 280');
-      wizard.setNotes('Lives by the tea stall');
-      expect(state().canProceed, isTrue);
-    });
-
-    test('back walks steps in reverse without losing the draft', () {
-      wizard.addBodyPhoto(_fakePhoto());
-      wizard.next();
-      wizard.skipNose();
-      wizard.next();
-      wizard.setName('Laddu');
-      wizard.next();
-      expect(state().step, WizardStep.confirm);
-
-      wizard.back();
-      wizard.back();
-      wizard.back();
-      expect(state().step, WizardStep.photos);
-      expect(state().bodyPhotos, hasLength(1));
-      expect(state().name, 'Laddu');
-    });
-
-    test('toDraft carries everything the steps captured', () {
+    test('toDraft carries everything the form captured', () {
       wizard
         ..addBodyPhoto(_fakePhoto(1))
         ..addBodyPhoto(_fakePhoto(2))
-        ..addNosePhoto(_fakePhoto(3))
         ..setName('  Laddu  ')
         ..setSex('female')
         ..setAgeBand('puppy')
@@ -208,15 +450,46 @@ void main() {
         ..toggleTemperamentTag('friendly')
         ..toggleTemperamentTag('avoid')
         ..setNotes('Sweet but startles easily')
-        ..setAreaLabel('Koramangala');
+        ..setPlace(
+            areaLabel: 'Koramangala',
+            city: ' Bengaluru ',
+            cell: 'tdr1v9qp',
+            source: PlaceSource.typed);
 
       final draft = wizard.state.toDraft();
       expect(draft.details.name, 'Laddu');
+      expect(draft.details.areaLabel, 'Koramangala');
+      expect(draft.details.city, 'Bengaluru');
+      expect(draft.placeSource, PlaceSource.typed);
+      expect(draft.homeSource, HomeSource.area,
+          reason: 'older builds still read homeSource');
+      expect(draft.placeEvidence, isNull);
       expect(draft.details.sex, 'female');
       expect(draft.details.temperamentTags, ['friendly', 'avoid']);
       expect(draft.bodyPhotos, hasLength(2));
-      expect(draft.nosePhotos, hasLength(1));
-      expect(draft.nosePrintStatus, 'captured');
+    });
+
+    test('map: a street dog defaults on, a pet off, and one place serves both',
+        () {
+      expect(state().onMap, isTrue);
+      typed('tdr1v9qp');
+      var draft = state().toDraft();
+      expect(draft.details.kind, DogKind.street);
+      expect(draft.pinCell, 'tdr1v9qp');
+      expect(draft.geohash, 'tdr1v', reason: 'the ~5 km area from the same fix');
+
+      wizard.setShowOnMap(false);
+      draft = state().toDraft();
+      expect(draft.pinCell, isNull);
+      expect(draft.geohash, 'tdr1v');
+
+      // Changing kind starts again from that kind's default.
+      wizard.setKind(DogKind.pet);
+      expect(state().onMap, isFalse);
+      typed('tdr1v9pb');
+      expect(state().toDraft().pinCell, isNull);
+      wizard.setShowOnMap(true);
+      expect(state().toDraft().pinCell, 'tdr1v9pb');
     });
 
     test('abandoning the wizard (provider disposal) discards the draft', () async {
@@ -231,127 +504,954 @@ void main() {
     });
   });
 
-  group('wizard flow (widget)', () {
-    Widget app(DogRepository dogs) {
-      return ProviderScope(
-        overrides: [
-          authRepositoryProvider.overrideWithValue(
-            FakeAuthRepository(
-              initialUser:
-                  const AppUser(uid: 'me', displayName: 'Sunny Neighbour'),
-            ),
-          ),
-          dogRepositoryProvider.overrideWithValue(dogs),
-          userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
-          // No platform camera in tests: "capture" returns a fixture JPEG.
-          imageCaptureProvider
-              .overrideWithValue((ImageSource source) async => _fakePhoto()),
-          // No platform GPS either. Standing in with "no location available"
-          // also pins the contract that matters most: registration must
-          // complete normally when location is unavailable or refused.
-          locationServiceProvider.overrideWithValue(const _NoLocation()),
-        ],
-        // The real app's router watches auth state before any screen builds;
-        // stand in for that here so the submit's "who am I" read is resolved.
-        child: MaterialApp(
-          home: Consumer(
-            builder: (context, ref, child) {
-              ref.watch(authControllerProvider);
-              return child!;
-            },
-            child: const RegisterScreen(),
-          ),
-        ),
-      );
+  // Round 8 (ADR-0047): where the dog lives is worked out from the photos and
+  // the phone, shown with how sure it is, and asked about when they disagree.
+  group('where the dog lives', () {
+    late ProviderContainer container;
+    late _FixedLocation phone;
+
+    setUp(() {
+      phone = _FixedLocation();
+      container = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        locationServiceProvider.overrideWith((_) => phone),
+        placeNamerProvider.overrideWithValue(const _Namer()),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(registerWizardProvider, (prev, next) {});
+    });
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+    WizardState state() => container.read(registerWizardProvider);
+
+    CameraShot camera(int seed) => CameraShot(
+        bytes: _fakePhoto(seed),
+        source: ShotSource.camera,
+        takenAt: DateTime.now());
+    CameraShot gallery(int seed, ({double lat, double lon}) at) => CameraShot(
+        bytes: _fakePhoto(seed),
+        source: ShotSource.library,
+        photoPlace: ScanPlace(lat: at.lat, lon: at.lon));
+
+    test('camera shots and a sharp fix: HERE NOW, named on the phone',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 30, fromPhone: true);
+      wizard().setShots([camera(1), camera(2)]);
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.here);
+      expect(state().placeSource!.chip, 'HERE NOW');
+      expect(state().areaLabel, 'Lajpat Nagar');
+      expect(state().city, 'Delhi');
+      expect(state().locating, isFalse);
+      final draft = state().toDraft();
+      expect(draft.placeSource, PlaceSource.here);
+      expect(draft.homeSource, HomeSource.here);
+      expect(draft.geohash, encodeGeohash(_lajpat.lat, _lajpat.lon));
+    });
+
+    test('no location and no photo GPS: no place, Add stays off', () async {
+      wizard().setShots([camera(1), camera(2)]);
+      wizard().setName('Tim');
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().place, isNull);
+      expect(state().canAdd, isFalse);
+    });
+
+    test('Tim: photos from Havelock, phone in Delhi, asked under the row',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 300, fromPhone: true);
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      wizard().setName('Tim');
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.conflict);
+      expect(state().placeSource!.chip, 'CHECK');
+      expect(state().areaLabel, 'Lajpat Nagar', reason: 'the phone is kept');
+      expect(state().questionName?.area, 'Havelock Island');
+      expect(state().canAdd, isTrue,
+          reason: 'an open question never blocks Add; it is stored as low');
+      var draft = state().toDraft();
+      expect(draft.placeSource, PlaceSource.conflict);
+      expect(draft.placeEvidence,
+          PlaceEvidence(source: PlaceSource.photo,
+              geohash: encodeGeohash(_havelock.lat, _havelock.lon)));
+
+      wizard().answerConflict(pickQuestion: true);
+      expect(state().placeSource, PlaceSource.photo);
+      expect(state().question, isNull);
+      expect(state().areaLabel, 'Havelock Island');
+      draft = state().toDraft();
+      expect(draft.geohash, encodeGeohash(_havelock.lat, _havelock.lon));
+      expect(draft.placeEvidence?.source, PlaceSource.upload,
+          reason: 'the phone place it lost to is kept as evidence');
+      expect(draft.homeSource, HomeSource.pin);
+    });
+
+    test('keeping the phone place vouches for it: PINNED', () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 300, fromPhone: true);
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      wizard().openDetails();
+      await pumpEventQueue();
+      wizard().answerConflict(pickQuestion: false);
+      expect(state().placeSource, PlaceSource.pinned);
+      expect(state().toDraft().placeEvidence?.source, PlaceSource.photo);
+    });
+
+    test('a typed place far from the photos is asked about too', () async {
+      wizard().setShots([gallery(1, _havelock), gallery(2, _havelock)]);
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.photo);
+      wizard().setPlace(
+          areaLabel: 'Lajpat Nagar',
+          city: 'Delhi',
+          cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+          source: PlaceSource.typed);
+      expect(state().placeSource, PlaceSource.conflict);
+      expect(state().place!.source, PlaceSource.typed);
+    });
+
+    test('a place set by hand is not moved by photos added later', () async {
+      wizard().setShots([camera(1)]);
+      wizard().setPlace(
+          areaLabel: 'Lajpat Nagar',
+          city: 'Delhi',
+          cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+          source: PlaceSource.pinned);
+      wizard().setShots([...state().shots, gallery(2, _havelock)]);
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.pinned);
+      expect(state().areaLabel, 'Lajpat Nagar');
+    });
+
+    test('"Make key" moves a photo to the front with its frame', () {
+      wizard().setShots([camera(1), camera(2), camera(3)]);
+      const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
+      wizard().setFrame(2, framed);
+      wizard().setKeyPhoto(2);
+      expect(state().bodyPhotos.first, _fakePhoto(3));
+      expect(state().setFrameOf(0), framed);
+      expect(state().toDraft().keyFrame, framed);
+    });
+  });
+
+  // The duplicate Fofo (Vortex, build 481): Add dog is a shell tab, so the
+  // wizard was never disposed; after registering, the form still held the dog
+  // on its confirm step, and tapping Register again saved a second one.
+  group('registering twice', () {
+    late ProviderContainer container;
+    late _FakeDogRepository repo;
+    late FakeConfirmationRepository confirmations;
+
+    setUp(() async {
+      repo = _FakeDogRepository();
+      confirmations = FakeConfirmationRepository();
+      container = ProviderContainer(overrides: [
+        confirmationRepositoryProvider.overrideWithValue(confirmations),
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+      ]);
+      // The kept-alive tab: something always listens to the wizard.
+      container.listen(registerWizardProvider, (prev, next) {});
+      container.listen(authControllerProvider, (prev, next) {});
+      await container.read(authControllerProvider.future);
+    });
+    tearDown(() => container.dispose());
+
+    WizardState fofo() {
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto())
+        ..addBodyPhoto(_fakePhoto(1))
+        ..setName('Fofo')
+        ..setKind(DogKind.pet)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9qp',
+            source: PlaceSource.typed);
+      return container.read(registerWizardProvider);
     }
 
-    Future<void> pump(WidgetTester tester, Widget w) async {
+    test('a registered draft is cleared even though the tab keeps it alive',
+        () async {
+      final before = fofo();
+      expect(before.canAdd, isTrue);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(before.toDraft());
+
+      final after = container.read(registerWizardProvider);
+      expect(after.name, '');
+      expect(after.bodyPhotos, isEmpty);
+      expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('a scan that was none of them starts the form and is linked once',
+        () async {
+      final photo = _fakePhoto(3);
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: photo,
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      final started = container.read(registerWizardProvider);
+      expect(started.bodyPhotos.single, same(photo));
+      expect(started.homeCell, 'tdr1v9qp');
+      expect(started.placeSource, PlaceSource.here,
+          reason: "the scan's own fix is here now");
+
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto(4))
+        ..setName('Fofo');
+      final id = await container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+      expect(confirmations.linked, [('scan1', id)]);
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      // The next dog has nothing to do with that scan.
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, hasLength(1));
+    });
+
+    test('a scan belongs to the person who made it', () async {
+      final auth = container.read(authControllerProvider.notifier);
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      await auth.signOut();
+      expect(container.read(addDogPrefillProvider), isNull);
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+      expect(container.read(registerWizardProvider).homeCell, isNull);
+    });
+
+    test('the same scan again still starts a fresh form', () async {
+      final photo = _fakePhoto(3);
+      AddDogPrefill prefill() => AddDogPrefill(photo: photo, scanId: 'scan1');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      container.read(registerWizardProvider.notifier).setName('Fofo');
+      expect(container.read(registerWizardProvider).name, 'Fofo');
+      container.read(addDogPrefillProvider.notifier).set(prefill());
+      final again = container.read(registerWizardProvider);
+      expect(again.name, '');
+      expect(again.bodyPhotos.single, same(photo));
+    });
+
+    test('a scan whose photo was taken out of the form is not linked',
+        () async {
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: null,
+        source: null,
+        scanId: 'scan1',
+      ));
+      container.read(registerWizardProvider.notifier).removeBodyPhoto(0);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(confirmations.linked, isEmpty);
+    });
+
+    test('the same draft saved twice is one dog', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = await register.submit(draft);
+      final second = await register.submit(draft);
+      expect(second, first);
+      expect(repo.registered, hasLength(1));
+    });
+
+    test('a second submit while the first runs is refused', () async {
+      final draft = fofo().toDraft();
+      final register = container.read(registerControllerProvider.notifier);
+      final first = register.submit(draft);
+      await expectLater(
+          register.submit(draft), throwsA(isA<RegisterInProgress>()));
+      await first;
+      expect(repo.registered, hasLength(1));
+    });
+  });
+
+  // Vortex, 2026-12-05: "it should start uploading as soon as I upload the
+  // image... It shouldn't wait till I hit register" (ADR-0045).
+  group('early upload', () {
+    late ProviderContainer container;
+    late _UploadingDogRepository repo;
+
+    setUp(() async {
+      repo = _UploadingDogRepository();
+      container = ProviderContainer(overrides: [
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+      ]);
+      container.listen(registerWizardProvider, (prev, next) {});
+      container.listen(authControllerProvider, (prev, next) {});
+      await container.read(authControllerProvider.future);
+    });
+    tearDown(() => container.dispose());
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+
+    Future<void> idle() async {
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    DogDraft fofo() {
+      wizard()
+        ..setName('Fofo')
+        ..setKind(DogKind.pet)
+        ..setPlace(
+            areaLabel: 'Indiranagar',
+            city: 'Bengaluru',
+            cell: 'tdr1v9qp',
+            source: PlaceSource.typed);
+      return container.read(registerWizardProvider).toDraft();
+    }
+
+    test('a photo is sent when picked, and Register only publishes it',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      expect(repo.sent, ['$id/draft-1']);
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+      expect(repo.sent, hasLength(1));
+      expect(repo.deleted, isEmpty);
+    });
+
+    test('Register waits only for the photo still on its way', () async {
+      repo.hold = Completer<void>();
+      wizard().addBodyPhoto(_fakePhoto());
+      final saving =
+          container.read(registerControllerProvider.notifier).submit(fofo());
+      await idle();
+      expect(repo.registered, isEmpty);
+      repo.hold!.complete();
+      await saving;
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+    });
+
+    test('removing a photo deletes what was sent', () async {
+      wizard()
+        ..addBodyPhoto(_fakePhoto(1))
+        ..addBodyPhoto(_fakePhoto(2));
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      wizard().removeBodyPhoto(0);
+      await idle();
+      expect(repo.deleted, ['$id/draft-1']);
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-2']);
+    });
+
+    test('a removed photo whose delete failed offline never shows on the '
+        'profile: Register deletes it', () async {
+      repo.loseDeletes = true;
+      wizard()
+        ..addBodyPhoto(_fakePhoto(1))
+        ..addBodyPhoto(_fakePhoto(2));
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      wizard().removeBodyPhoto(0);
+      await idle();
+      expect(repo.deleted, isEmpty);
+      expect(repo.photoDocs.keys, contains('$id/draft-1'));
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      final draft = repo.registered.single;
+      expect(draft.uploadedPhotoIds, ['draft-2']);
+      expect(draft.strayDraftIds, ['draft-1']);
+      expect(repo.photoDocs.keys, ['$id/draft-2']);
+      expect(repo.profilePhotos(id), ['draft-2']);
+    });
+
+    test('a draft left under a registered dog is never one of its photos',
+        () {
+      expect(isDogPhoto({'type': 'body', 'draft': true}), isFalse);
+      expect(isDogPhoto({'type': 'body'}), isTrue);
+      expect(isDogPhoto({'type': 'body', 'draft': false}), isTrue);
+    });
+
+    test('leaving the wizard without registering deletes its photos',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      final id = container.read(registerWizardProvider).draftId;
+      await idle();
+      container.invalidate(registerWizardProvider); // the Add dog tab reset
+      container.read(registerWizardProvider);
+      await idle();
+      expect(repo.deleted, ['$id/draft-1']);
+    });
+
+    test('a registered dog keeps its photos when the form is cleared',
+        () async {
+      wizard().addBodyPhoto(_fakePhoto());
+      await idle();
+      await container.read(registerControllerProvider.notifier).submit(fofo());
+      await idle();
+      expect(container.read(registerWizardProvider).bodyPhotos, isEmpty);
+      expect(repo.deleted, isEmpty);
+    });
+
+    test('a Register retry sends no photo and no dog twice', () async {
+      repo.failFirstRegister = true;
+      wizard().addBodyPhoto(_fakePhoto());
+      await idle();
+      final draft = fofo();
+      final register = container.read(registerControllerProvider.notifier);
+      await expectLater(register.submit(draft), throwsA(anything));
+      await register.submit(draft);
+      expect(repo.sent, hasLength(1));
+      expect(repo.registered, hasLength(1));
+      expect(repo.registered.single.uploadedPhotoIds, ['draft-1']);
+      expect(repo.deleted, isEmpty);
+    });
+  });
+
+  // Round 8 (spec §3.2-3.4): Add dog is a full-screen route over the tabs:
+  // the album (or, after a scan, the camera) -> the Details form -> the
+  // celebration. The camera is a stand-in here: no platform camera in tests.
+  group('Add dog flow (widget)', () {
+    late ProviderContainer container;
+    late _FakeDogRepository repo;
+    late FakeDogVision vision;
+    late FakeDogLibrary library;
+    var taps = 0;
+
+    setUp(() {
+      taps = 0;
+      repo = _FakeDogRepository();
+      vision = FakeDogVision();
+      library = FakeDogLibrary();
+    });
+
+    Future<void> pump(WidgetTester tester) async {
       tester.view.physicalSize = const Size(810, 1800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(w);
+      container = ProviderContainer(overrides: [
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Asha Rao'))),
+        dogRepositoryProvider.overrideWithValue(repo),
+        dogVisionProvider.overrideWithValue(vision),
+        userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+        // No platform GPS: registration must work without a location.
+        locationServiceProvider.overrideWithValue(const _NoLocation()),
+        placeNamerProvider.overrideWithValue(const _Namer()),
+        mapLocationProvider.overrideWithValue(_PinHere()),
+        areaGeocoderProvider.overrideWithValue(const _Geocoder()),
+        pickerMapBuilderProvider
+            .overrideWithValue((props) => const SizedBox(height: 200)),
+        dogLibraryProvider.overrideWithValue(library),
+        boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+        addDogOpenerProvider.overrideWithValue(_testOpener),
+      ]);
+      addTearDown(container.dispose);
+      final router = GoRouter(routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('open-add-dog'),
+                onPressed: () => context.push('/register'),
+                child: const Text('New dog'),
+              ),
+            ),
+          ),
+        ),
+        // The app's own route (app_router.dart).
+        GoRoute(
+          path: '/register',
+          pageBuilder: (context, state) => CupertinoPage<void>(
+            key: state.pageKey,
+            name: kAddDogRouteName,
+            fullscreenDialog: true,
+            child: const RegisterScreen(),
+          ),
+        ),
+        GoRoute(
+          path: '/dog/:dogId',
+          builder: (context, state) =>
+              Text('dog ${state.pathParameters['dogId']}'),
+        ),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        // The real app's router watches auth state before any screen builds.
+        child: Consumer(builder: (context, ref, _) {
+          ref.watch(authControllerProvider);
+          return MaterialApp.router(
+              theme: buildLightTheme(), routerConfig: router);
+        }),
+      ));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('full happy path: photos → nose → details → confirm → done',
+    Future<void> tap(WidgetTester tester, Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      taps++;
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> name(WidgetTester tester, String name) async {
+      await tap(tester, find.byKey(const Key('register-name')));
+      await tester.enterText(find.byKey(const Key('register-name')), name);
+      await tester.pumpAndSettle();
+    }
+
+    WizardState wizard() => container.read(registerWizardProvider);
+
+    /// What a scan that was none of the dogs on file hands Add dog.
+    void scannedInLajpatNagar() =>
+        container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+              photo: _fakePhoto(1),
+              cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+              source: HomeSource.here,
+              scanId: 'scan-1',
+            ));
+
+    /// Two dog photos in the album, both taken in Lajpat Nagar unless
+    /// [secondAt] says otherwise.
+    (CameraShot, CameraShot) albumOfTwo([({double lat, double lon})? secondAt]) {
+      final b = secondAt ?? _lajpat;
+      final a = CameraShot(
+          bytes: _fakePhoto(2),
+          source: ShotSource.library,
+          photoPlace: ScanPlace(lat: _lajpat.lat, lon: _lajpat.lon));
+      final c = CameraShot(
+          bytes: _fakePhoto(3),
+          source: ShotSource.library,
+          photoPlace: ScanPlace(lat: b.lat, lon: b.lon));
+      library
+        ..photos = [
+          LibraryPhoto(id: 'a', thumb: _fakePhoto(2), dog: true),
+          LibraryPhoto(id: 'b', thumb: _fakePhoto(3), dog: true),
+        ]
+        ..shots.addAll({'a': a, 'b': c});
+      return (a, c);
+    }
+
+    Future<void> pickTwo(WidgetTester tester) async {
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const ValueKey('library:a')));
+      await tap(tester, find.byKey(const ValueKey('library:b')));
+      await tap(tester, find.text('${CameraWords.next} (2)'));
+    }
+
+    testWidgets('none of these: a scan to an added dog in 6 taps',
         (tester) async {
-      final repo = _FakeDogRepository();
-      await pump(tester, app(repo));
+      await pump(tester);
+      scannedInLajpatNagar();
+      taps = 1; // "None of these" on the scan result (pick_view_test).
 
-      // S-07a: Next is gated until a photo is added.
-      final next = find.widgetWithText(FilledButton, 'Next');
-      expect(tester.widget<FilledButton>(next).onPressed, isNull);
-      await tester.tap(find.text('Camera'));
-      await tester.pumpAndSettle();
-      await tester.tap(next);
-      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('open-add-dog'))); // New dog
+      expect(find.text('shots: 1'), findsOneWidget,
+          reason: 'the camera opens with the scan photo in its strip');
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      expect(find.byKey(const Key('details-title')), findsWidgets);
+      expect(find.textContaining('Lajpat Nagar'), findsWidgets,
+          reason: 'where the scan was is the place');
+      await name(tester, 'Laddu');
+      expect(find.text('Add Laddu'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('register-add')));
 
-      // S-07b: capture one nose shot.
-      expect(find.text('The nose knows'), findsOneWidget);
-      await tester.tap(find.text('Camera'));
-      await tester.pumpAndSettle();
-      await tester.tap(next);
-      await tester.pumpAndSettle();
-
-      // S-07c: name + a temperament tag.
-      await tester.enterText(
-          find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
-      await tester.tap(find.text('Friendly'));
-      await tester.pumpAndSettle();
-      await tester.tap(next);
-      await tester.pumpAndSettle();
-
-      // S-07d: everything captured is on the summary.
-      expect(find.text('Meet Laddu'), findsOneWidget);
-      expect(find.textContaining('1 shot captured'), findsOneWidget);
-      await tester.tap(find.text('Introduce them'));
-      await tester.pumpAndSettle();
-
+      expect(taps, lessThanOrEqualTo(6));
       expect(repo.registered, hasLength(1));
       final draft = repo.registered.single;
       expect(draft.details.name, 'Laddu');
-      expect(draft.details.temperamentTags, ['friendly']);
-      expect(draft.bodyPhotos, hasLength(1));
-      expect(draft.nosePrintStatus, 'captured');
+      expect(draft.bodyPhotos, hasLength(2));
+      expect(draft.placeSource, PlaceSource.here);
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+      // R9-10: the stamp is a pencil box, the level bar a pencil loop.
+      final stamp = tester
+          .widget<PencilBorder>(find.byKey(const Key('celebration-stamp')));
+      expect(stamp.shape, PencilShape.rect);
+      expect(stamp.width, 2);
+      final bar = tester
+          .widget<CustomPaint>(find.byKey(const Key('celebration-level-bar')));
+      expect((bar.foregroundPainter! as PencilPainter).shape,
+          PencilShape.stadium);
+
+      await tap(tester, find.byKey(const Key('celebration-done')));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget,
+          reason: 'Done goes back to where Add dog was opened');
+      expect(find.byKey(const Key('celebration-title')), findsNothing);
+      expect(container.read(addDogPrefillProvider), isNull);
     });
 
-    testWidgets('skip path warns, and a failed submit keeps the draft (AC6)',
-        (tester) async {
-      final repo = _FakeDogRepository(failFirstRegister: true);
-      await pump(tester, app(repo));
+    testWidgets('album: Add waits for a name; the form fills the draft; '
+        'Add another starts again', (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      expect(find.text(DetailsWords.title), findsWidgets,
+          reason: 'the large title and the collapsed one');
+      expect(wizard().placeSource, PlaceSource.photo);
 
-      await tester.tap(find.text('Camera'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
-      await tester.pumpAndSettle();
+      // 2 photos, a kind (Street dog by default) and a place, but no name.
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(repo.registered, isEmpty);
 
-      // Skip the nose: warning dialog, honest copy, advances on confirm.
-      await tester.tap(find.textContaining('skip'));
-      await tester.pumpAndSettle();
-      expect(find.text('Skip the nose print?'), findsOneWidget);
-      await tester.tap(find.text('Skip for now'));
-      await tester.pumpAndSettle();
-
+      await name(tester, 'Bruno');
+      expect(find.byKey(const Key('details-title')), findsWidgets);
+      expect(find.text('Bruno'), findsWidgets, reason: 'the title is the name');
+      for (final k in [
+        'sex-female',
+        'age-puppy',
+        'ear-yes',
+        'collar-no',
+        'tag-friendly',
+        'tag-food-loving',
+      ]) {
+        await tap(tester, find.byKey(Key(k)));
+      }
       await tester.enterText(
-          find.widgetWithText(TextFormField, 'Name *'), 'Laddu');
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
-      await tester.pumpAndSettle();
+          find.byKey(const Key('register-notes')), 'White socks');
+      final firstDraft = wizard().draftId;
+      await tap(tester, find.byKey(const Key('register-add')));
 
-      expect(find.textContaining('Skipped — add later'), findsOneWidget);
+      final d = repo.registered.single;
+      expect(d.details.name, 'Bruno');
+      expect(d.details.sex, 'female');
+      expect(d.details.ageBand, 'puppy');
+      expect(d.details.earNotch, 'yes');
+      expect(d.details.collar, 'no');
+      expect(d.details.temperamentTags, ['friendly', 'food-loving']);
+      expect(d.details.notes, 'White socks');
+      expect(d.placeSource, PlaceSource.photo);
 
-      // First submit fails (offline): designed failure state, draft intact.
-      await tester.tap(find.text('Introduce them'));
+      await tap(tester, find.byKey(const Key('celebration-add-another')));
+      expect(find.byKey(const Key('celebration-title')), findsNothing);
+      expect(find.byKey(const ValueKey('library:a')), findsOneWidget,
+          reason: 'back on the album');
+      expect(wizard().shots, isEmpty);
+      expect(wizard().draftId, isNot(firstDraft));
+    });
+
+    testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',
+        (tester) async {
+      vision.result = const DogCheck(verdict: DogVerdict.noDog);
+      final (a, b) = albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      expect(find.text('NO DOG?'), findsNWidgets(2));
+      expect(find.text('KEY'), findsOneWidget);
+
+      await tester.longPress(find.byKey(const Key('strip-photo-1')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('still here'), findsOneWidget);
-      expect(find.text('Meet Laddu'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('photo-make-key')));
+      expect(wizard().shots.first, same(b));
+
+      await tester.longPress(find.byKey(const Key('strip-photo-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-make-key')), findsNothing,
+          reason: 'it is the key photo already');
+      await tap(tester, find.byKey(const Key('photo-remove')));
+      expect(wizard().shots, [same(a)]);
+
+      // One photo is too few, whatever else is filled in.
+      await name(tester, 'Bruno');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(repo.registered, isEmpty);
+    });
+
+    testWidgets('photos from two places: the form asks which is right',
+        (tester) async {
+      albumOfTwo((lat: 11.97, lon: 92.99)); // Havelock Island
+      await pump(tester);
+      await pickTwo(tester);
+      expect(find.byKey(const Key('place-question')), findsOneWidget);
+      await tap(tester, find.byKey(const Key('place-answer-photo')));
+      expect(find.byKey(const Key('place-question')), findsNothing);
+      expect(wizard().question, isNull);
+      expect(wizard().place, isNotNull);
+    });
+
+    testWidgets('a failed Add keeps the draft; Add again adds it (AC6)',
+        (tester) async {
+      repo.failFirstRegister = true;
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('Couldn’t add Laddu'), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
+      expect(wizard().name, 'Laddu');
       expect(repo.registered, isEmpty, reason: 'atomic: nothing partial');
 
-      // Retry succeeds with the same draft.
-      await tester.tap(find.text('Introduce them'));
-      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('register-add')));
       expect(repo.registered, hasLength(1));
-      expect(repo.registered.single.nosePrintStatus, 'skipped');
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+    });
+
+    testWidgets('a refused Add says why, not "check your connection" (H3)',
+        (tester) async {
+      repo.registerFailsWith = const PostgrestException(
+          message: 'daily limit reached for dogs', code: 'P0429');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('as many dogs as you can today'),
+          findsOneWidget);
+      expect(find.textContaining('Check your connection'), findsNothing);
+      expect(wizard().name, 'Laddu');
+    });
+
+    testWidgets('a key photo held for review is marked IN REVIEW (H3)',
+        (tester) async {
+      repo.registerFailsWith = const KeyPhotoInReviewException();
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('key photo is waiting for a quick review'),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('strip-photo-0')),
+              matching: find.text('IN REVIEW')),
+          findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+
+    testWidgets('a pet goes on the map only after the warning',
+        (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await tap(tester, find.byKey(const Key('kind-pet')));
+      expect(wizard().kind, DogKind.pet);
+      expect(wizard().onMap, isFalse, reason: 'a pet starts off the map');
+
+      await tap(tester, find.byKey(const Key('register-map-switch')));
+      expect(find.text('Put your pet on the map?'), findsOneWidget);
+      await tap(tester, find.text('Show the area'));
+      expect(wizard().onMap, isTrue);
+    });
+
+    testWidgets('Cancel after coming back from Details asks first (M1)',
+        (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      expect(find.text('Discard this dog?'), findsOneWidget);
+      await tap(tester, find.text('Keep adding'));
+      expect(wizard().name, 'Laddu');
+      expect(find.byKey(const Key('fake-cancel')), findsOneWidget);
+
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      await tap(tester, find.text('Discard'));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+
+    testWidgets('a double tap on Next opens Details once (L2)', (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar(); // the camera opens from a scan
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      final next = find.byKey(const Key('fake-next'));
+      await tester.tap(next);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fake-next')), findsOneWidget,
+          reason: 'one back is the camera again, not a second Details');
+    });
+
+    testWidgets('ear notch (i) explains it; Cancel on the camera closes',
+        (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await tap(tester, find.byKey(const Key('ear-notch-info')));
+      expect(
+          find.text('A small V cut in one ear: the dog has been sterilised.'),
+          findsOneWidget);
+      await tap(tester, find.byKey(const Key('ear-notch-ok')));
+      expect(find.text('Ear notch'), findsOneWidget, reason: 'the row only');
+
+      // Back to the camera (swipe back, Android's back), then Cancel.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+      expect(repo.registered, isEmpty);
+    });
+  });
+
+  group('key photo', () {
+    late ProviderContainer container;
+    late FakeDogVision vision;
+    setUp(() {
+      vision = FakeDogVision();
+      container = ProviderContainer(
+          overrides: [dogVisionProvider.overrideWithValue(vision)]);
+      container.listen(registerWizardProvider, (prev, next) {});
+    });
+    tearDown(() => container.dispose());
+
+    RegisterWizardController wizard() =>
+        container.read(registerWizardProvider.notifier);
+    WizardState state() => container.read(registerWizardProvider);
+
+    test('the frame starts on the face the phone found', () async {
+      vision.result = const DogCheck(
+        verdict: DogVerdict.dog,
+        box: DogBox(x: 0, y: 0, w: 1, h: 1, confidence: 0.9),
+        face: FacePoint(x: 0.5, y: 0.9, source: FacePointSource.nose),
+      );
+      wizard().addBodyPhoto(_fakePhoto(1));
+      await Future<void>.delayed(Duration.zero);
+      expect(state().checkOf(0)?.verdict, DogVerdict.dog);
+      // A 4:3 frame on a square photo can only slide down to the bottom.
+      expect(state().effectiveKeyFrame,
+          const KeyFrame(x: 0, y: 0.25, w: 1, h: 0.75));
+    });
+
+    test('removing photos keeps the key photo and its frame', () {
+      for (var i = 0; i < 3; i++) {
+        wizard().addBodyPhoto(_fakePhoto(i));
+      }
+      wizard().setKeyPhoto(2);
+      expect(state().bodyPhotos, [_fakePhoto(2), _fakePhoto(0), _fakePhoto(1)]);
+      const framed = KeyFrame(x: 0.1, y: 0.1, w: 0.5, h: 0.375);
+      wizard().setFrame(0, framed);
+      wizard().removeBodyPhoto(1);
+      expect(state().setFrameOf(0), framed);
+      expect(state().toDraft().bodyPhotos.first, _fakePhoto(2));
+      expect(state().toDraft().keyFrame, framed);
+
+      // Removing the key photo itself makes the next one the key, unframed.
+      wizard().removeBodyPhoto(0);
+      expect(state().bodyPhotos, [_fakePhoto(1)]);
+      expect(state().setFrameOf(0), isNull);
+      expect(state().frames, hasLength(1));
+      expect(state().photoChecks, hasLength(1));
+    });
+
+    test('choosing another key photo keeps every frame', () {
+      wizard().addBodyPhoto(_fakePhoto(1));
+      wizard().addBodyPhoto(_fakePhoto(2));
+      const framed = KeyFrame(x: 0, y: 0, w: 0.5, h: 0.375);
+      wizard().setFrame(0, framed);
+      wizard().setKeyPhoto(1);
+      expect(state().setFrameOf(1), framed);
+      final draft = state().toDraft();
+      expect(draft.bodyPhotos, [_fakePhoto(2), _fakePhoto(1)]);
+      // Frames follow their photos.
+      expect(draft.photoFrames[1], framed);
+      expect(draft.keyFrame, draft.photoFrames[0]);
+    });
+
+    test('closing Add dog empties the wizard', () {
+      wizard().addBodyPhoto(_fakePhoto(1));
+      wizard().setName('Laddu');
+      container.invalidate(registerWizardProvider);
+      expect(state().bodyPhotos, isEmpty);
+      expect(state().name, isEmpty);
+    });
+  });
+
+  // Android can stop the app while the camera is open (low-RAM phones);
+  // image_picker hands the photo back on the next start.
+  group('a camera photo Android took away', () {
+    ProviderContainer containerWith(Future<Uint8List?> Function() reader) {
+      final c = ProviderContainer(overrides: [
+        aiClientProvider.overrideWithValue(_offlineAiClient()),
+        lostPhotoReaderProvider.overrideWithValue(reader),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('comes back before the wizard opens: the wizard starts with it',
+        () async {
+      final photo = _fakePhoto(3);
+      final c = containerWith(() async => photo);
+      c.listen(lostPhotoProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(lostPhotoProvider), same(photo));
+
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+      expect(c.read(lostPhotoProvider), isNull, reason: 'taken once');
+    });
+
+    test('comes back while the wizard is open: it is added', () async {
+      final photo = _fakePhoto(4);
+      final arrives = Completer<Uint8List?>();
+      final c = containerWith(() => arrives.future);
+      c.listen(registerWizardProvider, (_, _) {});
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
+
+      arrives.complete(photo);
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, [same(photo)]);
+    });
+
+    test('nothing to recover: the wizard starts empty', () async {
+      final c = containerWith(() async => null);
+      c.listen(registerWizardProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(c.read(registerWizardProvider).bodyPhotos, isEmpty);
     });
   });
 }

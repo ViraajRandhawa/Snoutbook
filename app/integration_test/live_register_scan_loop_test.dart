@@ -45,6 +45,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/auth/firebase_auth_repository.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/firebase_options.dart';
 import 'package:pawid/main.dart';
 
@@ -52,7 +53,8 @@ const _root =
     '/private/tmp/claude-501/-Users-navneetrandhawa-PawID/fd806edd-8846-4548-9c98-75f58ddd3eeb/scratchpad/dogset';
 
 const _email = 'pawid-tester@example.com';
-const _password = 'PawIDtest2026!';
+/// Never written in the repo: pass --dart-define=TEST_PASSWORD=...
+const _password = String.fromEnvironment('TEST_PASSWORD');
 
 /// Dogs to put through the loop. Chosen to be hard on purpose: `champ` and
 /// `commander` are both German Shepherds, so a system that only encodes
@@ -84,6 +86,7 @@ void main() {
 
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    if (_password.isEmpty) fail('pass --dart-define=TEST_PASSWORD=...');
     await FirebaseAuth.instance.signOut();
     await FirebaseAuth.instance
         .signInWithEmailAndPassword(email: _email, password: _password);
@@ -103,6 +106,8 @@ void main() {
     final container = ProviderContainer(overrides: [
       authRepositoryProvider
           .overrideWithValue(FirebaseAuthRepository(FirebaseAuth.instance)),
+      ageConfirmationRepositoryProvider
+          .overrideWithValue(const PreconfirmedAgeConfirmationRepository()),
       imageCaptureProvider.overrideWithValue(
         (ImageSource _) async => queue.isEmpty ? null : queue.removeAt(0),
       ),
@@ -190,12 +195,12 @@ void main() {
         ..clear()
         ..addAll(enrol[dog]!);
 
-      await tapText('Introduce a friend');
+      await tapText('Add dog');
       for (var i = 0; i < _enrolCount; i++) {
         await tapText('Gallery');
       }
       await tapText('Next');
-      await tapText('They aren’t up for it — skip');
+      await tapText('Skip nose print');
       await tapText('Skip for now');
       await tapText('Next');
 
@@ -206,7 +211,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
       await tapText('Next');
 
-      await tapText('Introduce them', settle: false);
+      await tapText('Register', settle: false);
       // Upload + batch commit + one index call per photo; a cold start makes
       // this genuinely slow, so pump rather than settle.
       await pumpSeconds(90);
@@ -226,7 +231,7 @@ void main() {
           ..clear()
           ..add(bytes);
 
-        await tapText('Who’s this?');
+        await tapText('Scan');
         // Two routes to the picker, depending on whether a camera exists. The
         // simulator has none, so the scan screen renders its "No camera here"
         // state and the gallery affordance is a different button — which is a

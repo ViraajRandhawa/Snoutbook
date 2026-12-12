@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/icons/phosphor_icons.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../data/breeds/breed_knowledge.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
@@ -45,6 +46,10 @@ class BreedKnowledgeBlock extends ConsumerWidget {
           // street-dog advice reads as a specific claim about this dog.
           generic: !base.hasOwnEntry(breed.label),
           labelName: breedDisplayName(breed.label),
+          guessText: breed.label == kMixedBreedLabel ||
+                  !isKnownBreedLabel(breed.label)
+              ? breedGuessText(breed.label)
+              : null,
         );
       },
     );
@@ -57,12 +62,16 @@ class _Block extends StatefulWidget {
     required this.confirmed,
     required this.generic,
     required this.labelName,
+    this.guessText,
   });
 
   final BreedKnowledge entry;
   final bool confirmed;
   final bool generic;
   final String labelName;
+
+  /// The unconfirmed heading when the label is no breed to look like.
+  final String? guessText;
 
   @override
   State<_Block> createState() => _BlockState();
@@ -74,6 +83,7 @@ class _BlockState extends State<_Block> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final t = context.snout;
     final entry = widget.entry;
 
     // The heading names the breed *this dog was given*, never the entry that
@@ -81,46 +91,48 @@ class _BlockState extends State<_Block> {
     // label we have no guide for must not find their dog headed "Mixed or
     // unknown" — that would be the app overruling them in their own words.
     final name = widget.generic ? widget.labelName : entry.name;
-    final heading = widget.confirmed ? name : 'Looks mostly $name';
+    final heading = widget.confirmed
+        ? name
+        : widget.guessText ?? 'Looks mostly $name';
 
-    return Container(
-      padding: const EdgeInsets.all(16),
+    // A ledger-style section: a 1 pt ink rule on top, no fill. The dog's own
+    // facts above it are the only accent on the screen.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.honeySoft,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border(top: BorderSide(color: t.ink, width: 1)),
       ),
-      child: Column(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('🐶', style: TextStyle(fontSize: 20)),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(heading, style: theme.textTheme.titleMedium),
+                    Text(heading, style: theme.textTheme.headlineMedium),
                     // Two independent caveats, and a dog can need both: an
                     // unconfirmed *guess*, and content that is generic rather
                     // than about this breed.
                     if (widget.generic) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'We don’t have a guide for this one yet — here’s how '
-                        'to read any dog you don’t know.',
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: AppColors.mocha),
+                        'No guide for this breed yet. These tips apply to any '
+                        'dog.',
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: t.inkMuted),
                       ),
                     ],
                     if (!widget.confirmed) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Our best guess from the photos. Breed estimates are '
-                        'rough, especially for Indies.',
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: AppColors.mocha),
+                        'Guessed from the photos. Breed estimates are rough, '
+                        'especially for Indies.',
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: t.inkMuted),
                       ),
                     ],
                   ],
@@ -140,8 +152,8 @@ class _BlockState extends State<_Block> {
           if (entry.approach.isNotEmpty) ...[
             const SizedBox(height: AppSpace.m),
             _List(
-              icon: Icons.check_circle_outline,
-              color: AppColors.clover,
+              icon: PhosphorIcons.checkCircle(),
+              color: t.greenInk,
               title: 'Do',
               items: entry.approach,
             ),
@@ -149,8 +161,8 @@ class _BlockState extends State<_Block> {
           if (entry.avoid.isNotEmpty) ...[
             const SizedBox(height: AppSpace.m),
             _List(
-              icon: Icons.do_not_disturb_on_outlined,
-              color: theme.colorScheme.error,
+              icon: PhosphorIcons.prohibit(),
+              color: t.redPencil,
               title: 'Don’t',
               items: entry.avoid,
             ),
@@ -160,8 +172,8 @@ class _BlockState extends State<_Block> {
             if (entry.warningSigns.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
               _List(
-                icon: Icons.warning_amber_rounded,
-                color: theme.colorScheme.error,
+                icon: PhosphorIcons.warning(),
+                color: t.redPencil,
                 title: 'Back away if you see',
                 items: entry.warningSigns,
               ),
@@ -169,15 +181,15 @@ class _BlockState extends State<_Block> {
             if (entry.safetyNotes.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
               _List(
-                icon: Icons.health_and_safety_outlined,
-                color: AppColors.cocoa,
+                icon: PhosphorIcons.shieldCheck(),
+                color: t.ink,
                 title: 'Safety',
                 items: entry.safetyNotes,
               ),
             ],
             if (entry.traits.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('Typically', style: theme.textTheme.labelLarge),
+              Text('TRAITS', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
@@ -193,7 +205,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.indiaContext.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('In India', style: theme.textTheme.labelLarge),
+              Text('IN INDIA', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
               const SizedBox(height: 6),
               Text(
                 entry.indiaContext,
@@ -203,15 +215,15 @@ class _BlockState extends State<_Block> {
             if (entry.funFacts.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
               _List(
-                icon: Icons.auto_awesome_outlined,
-                color: AppColors.cocoa,
+                icon: PhosphorIcons.sparkle(),
+                color: t.ink,
                 title: 'Did you know',
                 items: entry.funFacts,
               ),
             ],
             if (entry.sources.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('Where this comes from', style: theme.textTheme.labelLarge),
+              Text('SOURCES', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
               const SizedBox(height: 6),
               // Shown, not just recorded: advice about behaving around an
               // animal that can hurt you should be checkable by whoever is
@@ -224,8 +236,8 @@ class _BlockState extends State<_Block> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: SelectableText(
                     '${source.title}\n${source.url}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.mocha, height: 1.35),
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: t.inkMuted, height: 1.35),
                   ),
                 ),
             ],
@@ -238,14 +250,15 @@ class _BlockState extends State<_Block> {
               onPressed: () => setState(() => _expanded = !_expanded),
               icon: Icon(
                 _expanded
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
+                    ? PhosphorIcons.caretUp()
+                    : PhosphorIcons.caretDown(),
                 size: 18,
               ),
               label: Text(_expanded ? 'Less' : 'Warning signs & safety'),
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -274,7 +287,8 @@ class _List extends StatelessWidget {
           children: [
             Icon(icon, size: 18, color: color),
             const SizedBox(width: 8),
-            Text(title, style: theme.textTheme.labelLarge?.copyWith(color: color)),
+            Text(title.toUpperCase(),
+                style: theme.textTheme.labelSmall?.copyWith(color: color)),
           ],
         ),
         const SizedBox(height: 6),

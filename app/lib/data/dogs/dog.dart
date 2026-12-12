@@ -1,5 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../stored_time.dart';
+export '../stored_time.dart' show dateOf;
+
+import '../../core/images/key_frame.dart';
+import '../../core/location/place_trust.dart';
+import '../map/map_pin.dart' show DogKind;
+
 /// The controlled temperament vocabulary (data-model.md). Vocab changes are
 /// decisions, not edits — `firestore.rules` enforces membership.
 const kTemperamentVocab = <String>[
@@ -10,6 +17,25 @@ const kTemperamentVocab = <String>[
   'keeps-distance',
   'avoid',
 ];
+
+/// How a dog's place was set: the dog document's `homeSource`
+/// (data-model.md § dogs). A dog without one was placed where the phone was,
+/// before round 3, and is what the one-time fix-up looks for.
+abstract final class HomeSource {
+  /// Looked up from the area and city.
+  static const area = 'area';
+
+  /// A pin dropped (or moved) on the map by hand.
+  static const pin = 'pin';
+
+  /// "I'm with the dog now": the phone's own position, by the person's choice.
+  static const here = 'here';
+
+  /// The owner looked at an old place and said it is right.
+  static const checked = 'checked';
+
+  static const all = [area, pin, here, checked];
+}
 
 /// A dog's public identity — the M1 subset of the `dogs/{dogId}` schema in
 /// data-model.md (breed estimate and embeddings arrive with the AI milestones).
@@ -33,12 +59,20 @@ class Dog {
     required this.registeredBy,
     this.nosePrintStatus,
     this.areaLabel,
+    this.city,
     this.approxGeohash,
+    this.homeSource,
+    this.placeSource,
+    this.placeEvidence,
+    this.kind,
     this.notes,
     this.photoBase64,
+    this.primaryPhotoId,
+    this.keyFrame,
     this.createdAt,
     this.breedLabel,
     this.breedEstimate,
+    this.archivedAt,
   });
 
   final String id;
@@ -49,8 +83,35 @@ class Dog {
   final String earNotch; // yes | no | unsure (ABC sterilization marker)
   final String collar; // yes | no | unsure
   final List<String> temperamentTags; // subset of kTemperamentVocab
-  final String? nosePrintStatus; // captured | skipped | null (pre-M1 dogs)
+  /// captured | skipped | null. Read-only now: the app stopped collecting nose
+  /// prints (ADR-0022), so new dogs leave it unset.
+  final String? nosePrintStatus;
   final String? areaLabel;
+
+  /// The town or city [areaLabel] is in (round 3). Null for older dogs.
+  final String? city;
+
+  /// How the home place was set: `area`, `pin`, `here` or `checked` (the
+  /// owner confirmed an older place). Null means the place predates round 3
+  /// and may be wherever the phone was at registration; the app offers to
+  /// fix those once (`HomeFixup`).
+  final String? homeSource;
+
+  /// Where the place came from (round 8, ADR-0047): the dog document's
+  /// `placeSource`. Null for a dog saved before round 8; [placeTrust] then
+  /// reads [homeSource].
+  final PlaceSource? placeSource;
+
+  /// A place that lost a conflict, or the open side of one: its source and
+  /// ~4.9 km cell (`placeEvidence`). Null when nothing ever disagreed.
+  final PlaceEvidence? placeEvidence;
+
+  /// How far this dog's place can be trusted, for every dog: its own
+  /// [placeSource], or the nearest one for an older dog. Null when the dog
+  /// has no place at all.
+  PlaceSource? get placeTrust =>
+      placeSource ??
+      PlaceSource.ofLegacy(homeSource, hasPlace: approxGeohash != null);
 
   /// `approxLocation.geohash` — the dog's coarse home area (precision 5, ~4.9 km),
   /// captured at registration when the device allowed it. Null for every dog
@@ -58,8 +119,19 @@ class Dog {
   /// declined. The AI service reads this field itself; the app carries it so a
   /// profile can say where a dog is usually found without a second read.
   final String? approxGeohash;
+
+  /// Street dog or pet (ADR-0023). Null for dogs registered before the map,
+  /// until their registrant says which; such a dog can't go on the map.
+  final DogKind? kind;
   final String? notes;
   final String? photoBase64;
+
+  /// The photo doc shown as the dog's key photo; null for dogs registered
+  /// before it was chosen (their first photo is the key photo).
+  final String? primaryPhotoId;
+
+  /// How the key photo is framed (`keyPhotoCrop`); null means the centre.
+  final KeyFrame? keyFrame;
 
   /// Empty when the registrant's account was deleted — render "a neighbor".
   final String registeredBy;
@@ -98,13 +170,22 @@ class Dog {
 
   bool get isArchived => status == 'archived';
 
+  /// When the owner archived the dog (ADR-0030). It stays archived until they
+  /// restore or delete it. Null for active dogs and for dogs archived before
+  /// the stamp existed.
+  final DateTime? archivedAt;
+
   /// The one temperament tag with safety semantics (S-08 caution banner).
   bool get hasAvoidTag => temperamentTags.contains('avoid');
 
-  factory Dog.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? const {};
+  factory Dog.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      Dog.fromMap(doc.id, doc.data() ?? const {});
+
+  /// [data] in the Firestore document's shape (camelCase keys); the Supabase
+  /// build maps its rows onto the same keys.
+  factory Dog.fromMap(String id, Map<String, dynamic> data) {
     return Dog(
-      id: doc.id,
+      id: id,
       name: (data['name'] as String?) ?? 'Unnamed',
       status: (data['status'] as String?) ?? 'active',
       sex: (data['sex'] as String?) ?? 'unknown',
@@ -115,15 +196,23 @@ class Dog {
           (data['temperamentTags'] as List?) ?? const <String>[]),
       nosePrintStatus: data['nosePrintStatus'] as String?,
       areaLabel: data['areaLabel'] as String?,
+      city: data['city'] as String?,
+      homeSource: data['homeSource'] as String?,
+      placeSource: PlaceSource.parse(data['placeSource']),
+      placeEvidence: PlaceEvidence.fromMap(data['placeEvidence']),
       approxGeohash:
           (data['approxLocation'] as Map<String, dynamic>?)?['geohash'] as String?,
+      kind: DogKind.parse(data['kind']),
       notes: data['notes'] as String?,
       photoBase64: data['photoBase64'] as String?,
+      primaryPhotoId: data['primaryPhotoId'] as String?,
+      keyFrame: KeyFrame.fromCrop(data['keyPhotoCrop']),
       registeredBy: (data['registeredBy'] as String?) ?? '',
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      createdAt: dateOf(data['createdAt']),
       breedLabel: data['breedLabel'] as String?,
       breedEstimate:
           BreedEstimate.fromMap(data['breedEstimate'] as Map<String, dynamic>?),
+      archivedAt: dateOf(data['archivedAt']),
     );
   }
 }
@@ -191,24 +280,32 @@ class DogPhotoDoc {
     this.inlineData,
     this.storagePath,
     this.createdAt,
+    this.frame,
   });
 
   final String id;
   final String type; // body | face | nose
+
+  /// How this photo is framed (`crop`, round 5); null until someone frames it.
+  final KeyFrame? frame;
   final String uploadedBy;
   final String? inlineData; // base64 JPEG (normalized by F-004's pipeline)
   final String? storagePath;
   final DateTime? createdAt;
 
-  factory DogPhotoDoc.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? const {};
+  factory DogPhotoDoc.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      DogPhotoDoc.fromMap(doc.id, doc.data() ?? const {});
+
+  factory DogPhotoDoc.fromMap(String id, Map<String, dynamic> data) {
     return DogPhotoDoc(
-      id: doc.id,
+      id: id,
       type: (data['type'] as String?) ?? 'body',
       uploadedBy: (data['uploadedBy'] as String?) ?? '',
       inlineData: data['inlineData'] as String?,
       storagePath: data['storagePath'] as String?,
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      createdAt: dateOf(data['createdAt']),
+      frame: KeyFrame.fromCrop(data['crop']),
     );
   }
 }
+

@@ -19,15 +19,25 @@ on:
         description: "Environment baked into the build (ENV dart-define)"
         type: choice
         options: [prod, dev]
-        default: prod
+        # prod is empty until launch: a build left on it shows no dogs.
+        default: dev
+      backend:
+        description: "Backend baked into the build (BACKEND dart-define). Supabase since 2026-12; firebase is read-only until deletion"
+        type: choice
+        options: [supabase, firebase]
+        default: supabase
       upload:
         description: "Upload to App Store Connect (off = build and sign only)"
         type: boolean
         default: true
+      shots:
+        description: "Also take the website's app pictures on an iPhone simulator (adds ~15 min)"
+        type: boolean
+        default: false
   pull_request:
-    paths: ["app/**", ".github/workflows/ios-testflight.yml"]
+    paths: ["app/**", "tools/fixtures/**", ".github/workflows/ios-testflight.yml"]
   push:
-    branches: [main]
+    branches: [main, "build/**"]
     paths: ["app/**", ".github/workflows/ios-testflight.yml"]
 
 concurrency:
@@ -43,8 +53,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           # Pinned to the version the project was built and tested on (docs:
           # "Flutter 3.44.6"). 3.47+ deprecates package:flutter/material.dart in
@@ -55,15 +65,27 @@ jobs:
           cache: true
       - run: flutter --version
       - run: flutter pub get
+      # berry has no Flutter: the lock pub resolved here is the one to commit
+      # when it differs (sb24, 2026-12-10).
+      - run: git diff --stat --exit-code -- pubspec.lock || echo "::warning::pubspec.lock is out of date; commit the pubspec-lock artifact"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pubspec-lock
+          path: app/pubspec.lock
+          retention-days: 7
       # The four source dirs, not the app root: the root also scans vendored
       # build output (dashboard 2026-08-01, "7,557 issues").
       - run: flutter analyze lib test integration_test test_driver
-      - run: flutter test
+      # A dispatched run makes a build for people: the Privacy Policy date must
+      # be set (kPolicyDate, test/features/shell/policy_date_test.dart).
+      - run: flutter test --dart-define=STORE_BUILD=${{ github.event_name == 'workflow_dispatch' }}
 
   testflight:
     name: build, sign, upload
     if: github.event_name == 'workflow_dispatch'
     needs: checks
+    # Signing certs and App Store Connect keys live in the protected "release" Environment (H10).
+    environment: release
     runs-on: macos-26
     timeout-minutes: 60
     defaults:
@@ -71,13 +93,16 @@ jobs:
         working-directory: app
     env:
       APP_ENV: ${{ inputs.env }}
+      APP_BACKEND: ${{ inputs.backend || 'supabase' }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       BUNDLE_ID: com.snoutbook.app
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       IOS_PROFILE_NAME: ${{ secrets.IOS_PROFILE_NAME }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Required secrets are present
         env:
@@ -101,7 +126,7 @@ jobs:
           # older than iOS 26 (Xcode 26).
           if [ "$major" -lt 26 ]; then echo "::error::Xcode $major is too old; need 26+"; exit 1; fi
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           # Pinned to the version the project was built and tested on (docs:
           # "Flutter 3.44.6"). 3.47+ deprecates package:flutter/material.dart in
@@ -184,8 +209,15 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           flutter config --enable-swift-package-manager
           flutter pub get
+          BACKEND_DEFINES=()
+          if [ "$APP_BACKEND" = supabase ]; then
+            if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+              echo "::error::backend=supabase needs the SUPABASE_URL variable and the SUPABASE_ANON_KEY secret"; exit 1
+            fi
+            BACKEND_DEFINES=(--dart-define=BACKEND=supabase --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY")
+          fi
           flutter build ipa --release \
-            --dart-define=ENV="$APP_ENV" \
+            --dart-define=ENV="$APP_ENV" ${BACKEND_DEFINES[@]+"${BACKEND_DEFINES[@]}"} \
             --build-number="$BUILD_NUMBER" \
             --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
           ls -la build/ios/ipa/
@@ -206,15 +238,24 @@ jobs:
           auth=$(codesign -dvv "$APP" 2>&1 | grep '^Authority=' | head -1)
           echo "$auth"
           case "$auth" in *"Apple Distribution"*) ;; *) echo "::error::not signed for distribution"; exit 1;; esac
+          # Sign in with Apple needs the entitlement in the signed binary, or the
+          # button fails at runtime and App Review rejects under 4.8.
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.developer.applesignin" \
+            || { echo "::error::Sign in with Apple entitlement missing from the signed app"; exit 1; }
+          # Push (round 7): FCM reaches iOS through APNs only with this entitlement,
+          # and the App Store profile must carry the same value.
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 "aps-environment" | grep -q "production" \
+            || { echo "::error::aps-environment=production missing from the signed app"; exit 1; }
           # Guards BUG-003: a missing Google redirect scheme is a native fatalError at sign-in.
           plutil -p "$plist" | grep -q "app-1-91690328901-ios-e8434abbe97757c6c4d42c" \
             || { echo "::error::prod Google sign-in URL scheme missing"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snoutbook-ios-${{ inputs.env }}-${{ env.BUILD_NUMBER }}
           path: app/build/ios/ipa/*.ipa
-          retention-days: 14
+          # A signed build: a day to fetch it, not two weeks (L1). TestFlight keeps the real copy.
+          retention-days: 1
 
       - name: Upload to App Store Connect (TestFlight)
         if: inputs.upload
@@ -233,3 +274,20 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -rf "$HOME/.appstoreconnect/private_keys" "$RUNNER_TEMP/ipa"
+
+      # The website's pictures of the app (site/img/shots, R16): a debug build
+      # on an iPhone simulator with fake repositories and six of the app's own
+      # dogs (integration_test/site_shots_test.dart). Runs after the signed
+      # build and its upload, and needs no signing; nothing it does reaches
+      # Firebase or App Store Connect.
+      - name: Take the website's app pictures (iPhone simulator)
+        if: inputs.shots
+        working-directory: .
+        run: ./.github/scripts/site-shots.sh "$RUNNER_TEMP/site-shots"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && inputs.shots
+        with:
+          name: snoutbook-site-shots-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/site-shots
+          retention-days: 14

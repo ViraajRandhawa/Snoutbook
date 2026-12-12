@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/breeds/breed_knowledge.dart';
+import 'package:pawid/data/breeds/breed_labels.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/features/dog_profile/presentation/breed_knowledge_block.dart';
 
@@ -85,6 +86,27 @@ void main() {
     expect(find.textContaining('Looks mostly'), findsNothing);
   });
 
+  test('an unsure guess never reads as a breed', () {
+    expect(breedGuessText('indie'), 'Looks mostly Indie (Indian Pariah)');
+    for (final label in ['mixed', null, 'from_a_newer_build']) {
+      expect(breedGuessText(label), 'Looks mixed, or hard to tell');
+    }
+  });
+
+  testWidgets('an unsure estimate heads its block plainly', (tester) async {
+    await tester.pumpWidget(_app(_dog(
+      estimate: const BreedEstimate(
+        top: [BreedGuess(label: 'mixed', confidence: 0.3)],
+        indieOrMix: true,
+        modelId: 'm',
+      ),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Looks mixed, or hard to tell'), findsOneWidget);
+    expect(find.textContaining('Looks mostly'), findsNothing);
+  });
+
   testWidgets('an AI estimate is hedged in the estimate voice', (tester) async {
     await tester.pumpWidget(_app(_dog(
       estimate: const BreedEstimate(
@@ -122,8 +144,8 @@ void main() {
     await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Do'), findsOneWidget);
-    expect(find.text('Don’t'), findsOneWidget);
+    expect(find.text('DO'), findsOneWidget);
+    expect(find.text('DON’T'), findsOneWidget);
     expect(find.text('Let the dog notice you first'), findsOneWidget);
     expect(find.text('Reaching over the head'), findsOneWidget);
   });
@@ -136,13 +158,13 @@ void main() {
 
     double y(Finder f) => tester.getTopLeft(f).dy;
 
-    expect(y(find.text('Don’t')), lessThan(y(find.text('Back away if you see'))));
+    expect(y(find.text('DON’T')), lessThan(y(find.text('BACK AWAY IF YOU SEE'))));
     expect(
-      y(find.text('Back away if you see')),
-      lessThan(y(find.text('Safety'))),
+      y(find.text('BACK AWAY IF YOU SEE')),
+      lessThan(y(find.text('SAFETY'))),
     );
     // Editorial rule 1, as a layout assertion: fun facts come last.
-    expect(y(find.text('Safety')), lessThan(y(find.text('Did you know'))));
+    expect(y(find.text('SAFETY')), lessThan(y(find.text('DID YOU KNOW'))));
   });
 
   testWidgets('universal and breed-specific warnings both render',
@@ -164,7 +186,7 @@ void main() {
     await tester.tap(find.text('Warning signs & safety'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Where this comes from'), findsOneWidget);
+    expect(find.text('SOURCES'), findsOneWidget);
     expect(find.textContaining('en.wikipedia.org'), findsOneWidget);
     expect(find.textContaining('who.int'), findsOneWidget);
   });
@@ -177,7 +199,7 @@ void main() {
     // The fallback content renders...
     expect(find.text('Let the dog come to you'), findsOneWidget);
     // ...it says out loud that it is generic...
-    expect(find.textContaining('don’t have a guide for this one'),
+    expect(find.textContaining('No guide for this breed yet'),
         findsOneWidget);
     // ...and the heading still names the breed the registrant chose, rather
     // than renaming their dog after whichever entry answered.
@@ -189,7 +211,7 @@ void main() {
     await tester.pumpWidget(_app(_dog()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Do'), findsNothing);
+    expect(find.text('DO'), findsNothing);
     expect(find.byType(Chip), findsNothing);
   });
 }

@@ -17,11 +17,14 @@ request body.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
+from starlette.concurrency import run_in_threadpool
 
+from app.api.meets import BoardDep, NotifierDep, add_after_index
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
-from app.deps import AuthedUid, PipelineDep
+from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import NotFound
+from app.load_guard import INDEX_PER_UID_WAITING
 
 router = APIRouter(tags=["index"])
 
@@ -43,19 +46,34 @@ async def index_photo(
     photo_id: str,
     body: IndexRequest,
     pipeline: PipelineDep,
+    board: BoardDep,
+    notifier: NotifierDep,
+    background: BackgroundTasks,
+    guard: GuardDep,
     uid: AuthedUid,
 ) -> IndexResponse:
-    _authorize(pipeline, dog_id, uid)
+    # Reads the dog's owner (a database call on Supabase): off the event loop (H17).
+    await run_in_threadpool(_authorize, pipeline, dog_id, uid)
     # `body` is accepted and ignored: `storagePath` stays in the schema so
     # existing app builds keep working, but the pipeline derives the path from
     # the URL now (BUG-009 — see `canonical_storage_path`). Deleting the field
     # outright is an api-spec break for a client we can't upgrade atomically.
     del body
-    return pipeline.index_photo(dog_id, photo_id)
+
+    def index() -> IndexResponse:
+        result = pipeline.index_photo(dog_id, photo_id)
+        # A dog counts as added once it has a checked photo in search (ADR-0031).
+        # The first one is also "new dog nearby" for its pin's cell (ADR-0044).
+        if result.indexed and add_after_index(board, uid, dog_id):
+            background.add_task(notifier.dog_added, dog_id)
+        return result
+
+    # A new dog's photos arrive together: they queue behind each other (H7).
+    return await guard.run(index, uid=uid, may_wait=INDEX_PER_UID_WAITING)
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)
-async def delete_photo_index(
+def delete_photo_index(
     dog_id: str,
     photo_id: str,
     pipeline: PipelineDep,
@@ -63,3 +81,17 @@ async def delete_photo_index(
 ) -> DeleteResponse:
     _authorize(pipeline, dog_id, uid)
     return pipeline.delete_photo(dog_id, photo_id)
+
+
+@router.delete("/dogs/{dog_id}/index", response_model=DeleteResponse)
+def delete_dog_index(
+    dog_id: str,
+    pipeline: PipelineDep,
+    uid: AuthedUid,
+) -> DeleteResponse:
+    """Take a whole dog out of search now (ADR-0029). The app calls it when the
+    owner archives or deletes the dog, *before* a delete removes the document
+    (the ownership check reads it). Best effort: the next index rebuild, at most
+    ``INDEX_TTL_SECONDS`` later, drops archived and deleted dogs on its own."""
+    _authorize(pipeline, dog_id, uid)
+    return pipeline.remove_dog(dog_id)

@@ -1,26 +1,43 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 
+import '../../../core/camera/camera_shot.dart';
+import '../../../core/camera/snout_camera.dart';
 import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/dog_photo.dart';
+import '../../../core/location/scan_place.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../data/ai_client/ai_client.dart';
-import '../../../data/breeds/breed_labels.dart';
+import '../../../data/supabase/refusal.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../shell/application/tab_reset.dart';
+import '../../shell/presentation/main_shell.dart';
 import '../application/scan_controller.dart';
-import 'nose_camera_view.dart';
+import 'ask_place.dart';
+import 'scan_result_view.dart';
+import 'scan_wait.dart';
+import '../../auth/presentation/account_sheet.dart';
 
-/// SCAN (S-05/S-06). Aim at a dog's nose, hold steady, and the frame freezes
-/// itself and scans — the product's reason to exist.
+/// How a scan's photo is located and where it came from (ADR-0029, ADR-0031).
+typedef _Where = ({ScanPlace? place, bool askLocation, ScanSource source});
+
+const _Where _camera =
+    (place: null, askLocation: true, source: ScanSource.camera);
+
+/// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
+/// photo is scanned — the product's reason to exist.
+///
+/// The camera sits framed on the notebook page under a "Scan" bar, round 7's
+/// look with round 8's controls (R9-7; spec 3.1 / S4); the scan's wait and result are their own page pushed over it (G2), so a
+/// swipe back is "scan again" and the camera lets go while it is covered.
 ///
 /// Two honesty notes that outrank any UI polish here:
-///  1. The freeze is triggered by **stillness**, not nose detection — nothing
-///     on-device can recognise a nose yet (F-008, M2 · TD-BETA-NOSE).
+///  1. Capture is **manual**: on iPhone the live chip says whether Apple
+///     Vision sees a dog in frame, but it never shoots by itself, and on
+///     Android there is no chip at all — the person decides when to shoot.
 ///  2. Recognition is **real** (F-011: the photo is sent to the deployed AI
 ///     service and matched against registered dogs' embeddings) but its
 ///     accuracy is **not yet validated** on the target population — thresholds
@@ -31,7 +48,8 @@ import 'nose_camera_view.dart';
 ///     asserts. Those three strings are load-bearing, not decoration: they are
 ///     what stands between this screen and a false identification
 ///     ([Principle 5](docs/01-product/product-principles.md), ADR-0019).
-///     Nose prints are captured but never matched in V1 (ADR-0009).
+///     Nose prints are no longer collected (ADR-0022).
+
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
@@ -41,11 +59,175 @@ class ScanScreen extends ConsumerStatefulWidget {
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   Uint8List? _photo;
+  bool _picking = false;
 
-  Future<void> _onCaptured(Uint8List bytes) async {
+  /// The last scan was "Check it anyway": Try again asks the service again.
+  bool _forced = false;
+
+  /// How the shown photo is located: a camera shot asks the phone, a gallery
+  /// photo brings its own EXIF place or none (ADR-0029). Kept so "Check it
+  /// anyway" re-sends the same thing.
+  _Where _where = _camera;
+  AppLifecycleListener? _lifecycle;
+
+  /// The wait/result page while it is up.
+  Route<void>? _result;
+
+  @override
+  void initState() {
+    super.initState();
+    // Wake the AI service while the person frames the photo (it sleeps when
+    // idle, ADR-0024): on arrival and whenever the app returns to this screen.
+    _warmUp();
+    _lifecycle = AppLifecycleListener(onResume: _warmUp);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  void _warmUp() {
+    if (!mounted || _photo != null) return;
+    try {
+      ref.read(aiClientProvider).warmUp();
+    } on Object {
+      // Best effort: a client that can't be built here fails the real scan
+      // with a proper message instead.
+    }
+  }
+
+  /// Scanning needs an account (ADR-0051): signed out, the shutter offers one
+  /// and then scans the picture just taken.
+  void _onCaptured(CameraShot shot) => unawaited(_scanCaptured(shot.bytes));
+
+  /// A shot taken while a scan is already showing (a second tap on the
+  /// shutter as the result page opens) is dropped: the page shows the first
+  /// photo, so it must be the one scanned (L4).
+  Future<void> _scanCaptured(Uint8List bytes) async {
+    if (_result != null) return;
+    if (!await requireAccount(context, 'scan a dog') || !mounted) return;
+    if (_result != null) return;
+    await _scan(bytes, _camera);
+  }
+
+  Future<void> _scan(
+    Uint8List bytes,
+    _Where where,
+  ) async {
     if (!mounted) return;
-    setState(() => _photo = bytes);
-    await ref.read(scanControllerProvider.notifier).analyze(bytes);
+    setState(() {
+      _photo = bytes;
+      _where = where;
+      _forced = false;
+    });
+    _showResult(bytes);
+    await ref.read(scanControllerProvider.notifier).analyze(
+          bytes,
+          place: where.place,
+          askLocation: where.askLocation,
+          askPlace: _askPlace,
+          source: where.source,
+        );
+  }
+
+  /// Pushes the wait/result page for [photo] over the camera (once).
+  void _showResult(Uint8List photo) {
+    if (_result != null) return;
+    final route = CupertinoPageRoute<void>(
+      settings: const RouteSettings(name: 'scan-result'),
+      builder: (context) => Consumer(
+        builder: (context, ref, _) => NotebookPaper(
+          child: Scaffold(
+            // Back chevron only: the page under it titles itself ("Which dog?").
+            appBar: AppBar(),
+            body: SafeArea(
+              child: _ScanBody(
+                photo: photo,
+                state: ref.watch(scanControllerProvider),
+                onReset: _closeResult,
+                onRetry: _retry,
+                onCheckAnyway: _checkAnyway,
+                // Only a camera scan can be a meet (ADR-0031).
+                onConfirmMeet: _where.source == ScanSource.camera
+                    ? ref.read(aiClientProvider).confirmMeet
+                    : null,
+                onConfirmPick: _where.source == ScanSource.camera
+                    ? ref.read(aiClientProvider).confirmPick
+                    : null,
+                onChoosePlace: _choosePlace,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    _result = route;
+    // Swiped or tapped back, or closed by "Scan again": a fresh scan.
+    unawaited(Navigator.of(context).push(route).whenComplete(() {
+      if (identical(_result, route)) _reset();
+    }));
+  }
+
+  /// Takes the result page away ("Scan again", the Scan tab tapped again).
+  void _closeResult() {
+    final route = _result;
+    if (route == null) return;
+    final navigator = route.navigator;
+    if (navigator != null && route.isActive) {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+    _reset();
+  }
+
+  /// Neither the phone nor the photo says where the dog was.
+  Future<ScanPlace?> _askPlace() async =>
+      mounted ? askScanPlace(context) : null;
+
+  /// Nobody knew where the dog was: the person puts the spot on the map and
+  /// the photo is scanned again there.
+  Future<void> _choosePlace() async {
+    final photo = _photo;
+    if (photo == null) return;
+    final place = await _askPlace();
+    if (place == null || !mounted) return;
+    await _scan(photo, (
+      place: place,
+      askLocation: false,
+      source: _where.source,
+    ));
+  }
+
+  /// The scan failed: the same photo, the same place, once more (M13). After
+  /// "Check it anyway" that is the service again, not the phone's check the
+  /// person overruled.
+  Future<void> _retry() async {
+    final photo = _photo;
+    if (photo == null) return;
+    if (_forced) return _checkAnyway();
+    await _scan(photo, _where);
+  }
+
+  /// The phone said "no dog" but the person disagrees: ask the AI service.
+  Future<void> _checkAnyway() async {
+    final photo = _photo;
+    if (photo == null) return;
+    _forced = true;
+    await ref
+        .read(scanControllerProvider.notifier)
+        .analyze(
+          photo,
+          place: _where.place,
+          askLocation: _where.askLocation,
+          askPlace: _askPlace,
+          source: _where.source,
+          forceServer: true,
+        );
   }
 
   Future<void> _pickFromGallery() async {
@@ -55,41 +237,60 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     // one with no test able to reach it. The provider still resolves to exactly
     // that function in production — every capture flow produces identical
     // processing (1280px/q80/EXIF-stripped) so a scan's embedding is comparable
-    // to how the dog was registered.
-    final bytes = await ref.read(imageCaptureProvider)(ImageSource.gallery);
-    if (bytes == null) return;
-    await _onCaptured(bytes);
+    // to how the dog was registered. The gallery pick also reads the photo's own
+    // EXIF place first and never asks where the phone is now (ADR-0029).
+    // One picker at a time: a second tap while it opens did nothing useful.
+    if (_picking) return;
+    _picking = true;
+    final ScanPhoto? picked;
+    try {
+      if (!await requireAccount(context, 'scan a dog') || !mounted) return;
+      picked = await _openGallery();
+    } finally {
+      _picking = false;
+    }
+    if (picked == null) return;
+    await _scan(
+      picked.bytes,
+      (place: picked.place, askLocation: false, source: ScanSource.gallery),
+    );
+  }
+
+  /// The picked photo, or null when none was picked or it couldn't be read.
+  Future<ScanPhoto?> _openGallery() async {
+    try {
+      return await ref.read(scanGalleryPickProvider)();
+    } catch (e) {
+      // A photo that can't be decoded (a damaged file, a format the phone
+      // won't convert) used to end the pick without a word (M15).
+      debugPrint('scan: gallery photo not read ($e)');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content: Text('That photo couldn’t be opened. Try another one, or take a photo.'),
+        ));
+      }
+      return null;
+    }
   }
 
   void _reset() {
+    _result = null;
     ref.read(scanControllerProvider.notifier).reset();
-    setState(() => _photo = null);
+    if (mounted) setState(() => _photo = null);
+    _warmUp();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(scanControllerProvider);
+    // Tapping Scan again starts a fresh scan, whatever is showing.
+    ref.onTabReset(ShellTab.scan, _closeResult);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Who’s this?')),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.l),
-          child: Column(
-            children: [
-              Expanded(
-                child: _photo == null
-                    ? NoseCameraView(
-                        onCaptured: _onCaptured,
-                        onPickGallery: _pickFromGallery,
-                      )
-                    : _ScanBody(photo: _photo!, state: state, onReset: _reset),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // The camera brings its own page: "Scan" in the bar, the viewfinder in
+    // the page margins (R9-7).
+    return SnoutCamera(
+      mode: CameraMode.scan,
+      onCaptured: _onCaptured,
+      onPickGallery: () => unawaited(_pickFromGallery()),
     );
   }
 }
@@ -99,39 +300,61 @@ class _ScanBody extends StatelessWidget {
     required this.photo,
     required this.state,
     required this.onReset,
+    required this.onRetry,
+    required this.onCheckAnyway,
+    this.onConfirmMeet,
+    this.onConfirmPick,
+    this.onChoosePlace,
   });
 
   final Uint8List photo;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
+  final VoidCallback onRetry;
+  final VoidCallback onCheckAnyway;
+  final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
+  final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
+  final VoidCallback? onChoosePlace;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          child: AspectRatio(
-            aspectRatio: 4 / 3,
-            child: Image.memory(photo, fit: BoxFit.cover),
-          ),
-        ),
-        const SizedBox(height: AppSpace.l),
-        Expanded(
-          child: state.when(
-            loading: () => const _Analyzing(),
-            error: (error, _) => _ResultMessage(
-              emoji: '😵',
-              title: 'Something went wrong',
-              subtitle: failureSubtitle(error),
+    return state.when(
+      loading: () => ScanWaitView(photo: photo),
+      error: (error, _) => ScanStampView(
+        photo: photo,
+        stamp: 'NOT CHECKED',
+        alarming: false,
+        title: 'Sorry, something went wrong',
+        subtitle: failureSubtitle(error),
+        // "Try again" scans this photo again; only the second button drops
+        // it. A photo that can't be read would fail the same way: there the
+        // one button drops it.
+        onReset: error is FormatException ? onReset : onRetry,
+        extraAction: error is FormatException
+            ? null
+            : TextButton(
+                onPressed: onReset,
+                child: const Text('Use another photo'),
+              ),
+      ),
+      data: (result) => result == null
+          ? ScanWaitView(photo: photo)
+          : ScanResultView(
+              photo: photo,
+              result: result,
               onReset: onReset,
+              onConfirmMeet: onConfirmMeet,
+              onConfirmPick: onConfirmPick,
+              onChoosePlace: onChoosePlace,
+              // The phone's own check can miss a dog the service would find
+              // (ADR-0025), so its "no" can be overruled.
+              rejectedAction: result.checkedOnDevice
+                  ? TextButton(
+                      onPressed: onCheckAnyway,
+                      child: const Text('Check it anyway'),
+                    )
+                  : null,
             ),
-            data: (result) => result == null
-                ? const _Analyzing()
-                : _ScanResultView(result: result, onReset: onReset),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -150,287 +373,10 @@ class _ScanBody extends StatelessWidget {
 /// nothing and makes a field report diagnosable; anything else stays generic,
 /// because an unrecognised exception has no message worth showing a stranger.
 @visibleForTesting
-String failureSubtitle(Object error) =>
-    error is AiClientException ? error.message : 'Give it another go?';
-
-class _Analyzing extends StatelessWidget {
-  const _Analyzing();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const Text('🐕', style: TextStyle(fontSize: 44)),
-        const SizedBox(height: 14),
-        const CircularProgressIndicator(),
-        const SizedBox(height: 14),
-        Text('Having a look…', style: Theme.of(context).textTheme.titleMedium),
-      ],
-    );
-  }
-}
-
-class _ScanResultView extends StatelessWidget {
-  const _ScanResultView({required this.result, required this.onReset});
-
-  final ScanResult result;
-  final VoidCallback onReset;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    if (result.outcome == ScanOutcome.rejected) {
-      final (emoji, title, subtitle) = switch (result.rejectionReason) {
-        RejectionReason.noDog => (
-          '🔍',
-          'No pup in frame',
-          'We couldn’t spot anyone in that photo — try getting a bit closer.',
-        ),
-        RejectionReason.tooBlurry => (
-          '📸',
-          'A little blurry',
-          'Hold the camera steady and try again.',
-        ),
-        RejectionReason.tooSmall => (
-          '🔍',
-          'A little far off',
-          'Get a bit closer so they fill more of the frame.',
-        ),
-        _ => (
-          '🤔',
-          'Couldn’t read that photo',
-          'Give it another go?',
-        ),
-      };
-      return _ResultMessage(
-        emoji: emoji,
-        title: title,
-        subtitle: subtitle,
-        onReset: onReset,
-      );
-    }
-
-    if (result.outcome == ScanOutcome.noMatch || result.matchedDog == null) {
-      // Two different situations, two different messages (BUG-016). Telling
-      // someone "nobody has been introduced around here" when the gallery is
-      // full and their phone's list is merely stale is a plain falsehood, and
-      // it pushes them toward registering a duplicate.
-      return result.serviceHadCandidates
-          ? _ResultMessage(
-              emoji: '🔄',
-              title: 'Can’t quite place them',
-              subtitle: 'We found some likely friends, but this phone doesn’t '
-                  'have their details yet. Check your connection and give it '
-                  'another go in a moment.',
-              onReset: onReset,
-            )
-          : _ResultMessage(
-              emoji: '🐾',
-              title: 'Nobody here yet',
-              subtitle: 'No one has been introduced around here. Want them to '
-                  'be the first?',
-              onReset: onReset,
-              extraAction: _registerButton(context),
-            );
-    }
-
-    final dog = result.matchedDog!;
-    final pct = (((result.score ?? 0) * 100).round()).clamp(0, 100);
-    final confident = result.outcome == ScanOutcome.match;
-    final weak = result.outcome == ScanOutcome.weak;
-
-    // ADR-0019: a scan always ends on a dog, but the copy carries the honesty.
-    // `weak` must read as a shrug, never as an identification — the whole
-    // anti-false-match protection at this band lives in these words.
-    final (emoji, heading, blurb) = switch (result.outcome) {
-      ScanOutcome.match => (
-        '🎉',
-        'We’ve met!',
-        'We think this is a friend you can say hello to again.',
-      ),
-      ScanOutcome.weak => (
-        '🤔',
-        'Closest we know',
-        'This is the nearest friend we have on file — but the likeness is '
-            'faint, so treat it as a maybe.',
-      ),
-      _ => (
-        '🤔',
-        'Could be…',
-        'This might be someone we know — have a closer look and see what '
-            'you think.',
-      ),
+String failureSubtitle(Object error) => switch (error) {
+      AiClientException(:final message) => message,
+      TimeoutException() =>
+        'Snoutbook took too long to answer. Check your connection and try again.',
+      FormatException() => 'This photo couldn’t be read. Try another one.',
+      _ => refusalOf(error)?.message ?? 'Try again.',
     };
-
-    return ListView(
-      children: [
-        Row(
-          children: [
-            Text(emoji, style: const TextStyle(fontSize: 20)),
-            const SizedBox(width: 8),
-            Text(
-              heading,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: confident ? AppColors.clover : AppColors.cocoa,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          blurb,
-          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.mocha),
-        ),
-        const SizedBox(height: AppSpace.m),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            boxShadow: kCozyShadow,
-          ),
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => context.push('/dog/${dog.id}'),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    DogPhoto(dog: dog, size: 72, borderRadius: 20),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(dog.name, style: theme.textTheme.titleLarge),
-                          const SizedBox(height: 2),
-                          Text(
-                            weak ? '$pct% similar' : '$pct% match',
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: AppColors.mocha),
-                          ),
-                          // A breed line here is what makes the card readable
-                          // as a *dog* rather than a score — and it is the
-                          // hook into the DOs and DON'Ts one tap away on the
-                          // profile. Estimate voice unless the registrant
-                          // confirmed it themselves.
-                          if (dog.breed case final breed?) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              breed.confirmed
-                                  ? breedDisplayName(breed.label)
-                                  : 'Looks mostly '
-                                      '${breedDisplayName(breed.label)}',
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: AppColors.mocha),
-                            ),
-                          ],
-                          // Shown only when the service positively confirmed
-                          // it — a null `nearby` means nobody knew, and silence
-                          // is the honest rendering of that (ADR-0008).
-                          if (result.nearby == true) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(Icons.place_rounded,
-                                    size: 14, color: AppColors.clover),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Usually seen around here',
-                                  style: theme.textTheme.bodySmall
-                                      ?.copyWith(color: AppColors.clover),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded,
-                        color: AppColors.mocha),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (weak) ...[
-          const SizedBox(height: AppSpace.m),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.blushSoft,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: Text(
-              'We may not know this dog yet. If they’re new around here, give '
-              'them a name and they’ll be recognised next time.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.cocoa,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpace.m),
-          _registerButton(context),
-        ],
-        const SizedBox(height: AppSpace.l),
-        OutlinedButton.icon(
-          onPressed: onReset,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Meet someone else'),
-        ),
-      ],
-    );
-  }
-}
-
-/// Shared CTA for both "we might not know this dog" paths (weak match and the
-/// empty-gallery case) — same destination, same wording.
-Widget _registerButton(BuildContext context) => FilledButton.icon(
-  onPressed: () => context.pushReplacement('/register'),
-  icon: const Icon(Icons.favorite_rounded),
-  label: const Text('Introduce them'),
-);
-
-class _ResultMessage extends StatelessWidget {
-  const _ResultMessage({
-    required this.emoji,
-    required this.title,
-    required this.subtitle,
-    required this.onReset,
-    this.extraAction,
-  });
-
-  final String emoji;
-  final String title;
-  final String subtitle;
-  final VoidCallback onReset;
-  final Widget? extraAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(emoji, style: const TextStyle(fontSize: 44)),
-        const SizedBox(height: 12),
-        Text(title, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.mocha),
-        ),
-        const SizedBox(height: AppSpace.l),
-        if (extraAction != null) ...[extraAction!, const SizedBox(height: 10)],
-        OutlinedButton.icon(
-          onPressed: onReset,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Try again'),
-        ),
-      ],
-    );
-  }
-}

@@ -1,0 +1,93 @@
+# Snoutbook AI service on berry (ADR-0032). Source of truth is this file in the
+# repo; deploy/berry/install.sh copies it, with ai-service/models.env, into
+# /srv/docker/snoutbook/, where `berry up snoutbook` runs it.
+#
+# Scans come first on berry, Minecraft included, except while someone is
+# streaming on Jellyfin (ADR-0034, Vortex 2026-11-21). With nobody streaming a
+# scan may use all four cores at a high CPU weight, with breed and embed side
+# by side; while someone streams it drops to two torch threads, one stage at a
+# time, and sheds when the box is loaded. Memory protection stays as ADR-0032
+# set it: a hard cap with no swap, and the first container the kernel kills
+# if the host runs out of memory.
+name: snoutbook
+
+services:
+  snoutbook-ai:
+    image: snoutbook-ai:current
+    pull_policy: never # built locally by install.sh; `berry update` must not pull it
+    container_name: snoutbook-ai
+    restart: unless-stopped
+    user: "1000:1000" # owns the Firebase key (mode 600, never wider)
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    env_file:
+      - models.env # ACTIVE_* + PIPELINE_VERSION, the same file Modal reads
+    environment:
+      ENV: dev
+      FIREBASE_PROJECT_ID: pawid-app-dev2
+      FIREBASE_STORAGE_BUCKET: pawid-app-dev2.firebasestorage.app
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-sa.json
+      INDEX_LISTEN: "true"
+      INDEX_LISTEN_TTL_SECONDS: "21600"
+      SHED_ENABLED: ${SNOUTBOOK_AI_SHED:-true} # false only for the ADR-0032 burst test
+      # The queue cap is the real guard; load sheds only while someone streams
+      # on Jellyfin, or when the box is already overloaded (ADR-0034).
+      SHED_LOAD_WITH_VIEWERS: "4.5"
+      SHED_LOAD: "6.0"
+      AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
+      # The breed gate (ADR-0035). SNOUTBOOK_AI_BREED_GATE=off in /srv/docker/.env
+      # and a recreate turn it off; no rebuild.
+      BREED_GATE: ${SNOUTBOOK_AI_BREED_GATE:-on}
+      # Learned photos from approved "yes" scan confirmations (ADR-0036).
+      # SNOUTBOOK_AI_LEARN_CONFIRMATIONS=off in /srv/docker/.env and a recreate
+      # turn it off (the kill switch); no rebuild.
+      LEARN_CONFIRMATIONS: ${SNOUTBOOK_AI_LEARN_CONFIRMATIONS:-on}
+      # Torch threads per scan: all four cores when nobody streams, two while
+      # someone does (status.json "viewers", read at most every 15 s).
+      SCAN_THREADS: "4"
+      SCAN_THREADS_STREAMING: "2"
+      SCAN_PARALLEL: "true"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_OFFLINE: "1"
+      # The explicit-photo filter (ADR-0052): every dog photo is stored after
+      # it. Modal sets the same id (ACTIVE_NSFW in deploy/modal/snoutbook_ai.py,
+      # ADR-0053); keep the two equal. +86 MB measured.
+      ACTIVE_NSFW: nsfw-marqo-vit-tiny-384-v1
+      # Touched (at most every 30 s) by each scan or photo; the host's subfix
+      # local ASR waits while it is under 2 min old (sb33).
+      BUSY_MARKER_PATH: /run/snoutbook-busy/busy
+    ports:
+      - "127.0.0.1:8095:8080" # cloudflared on the host is the only way in
+    volumes:
+      - /srv/appdata/snoutbook-ai/firebase-sa.json:/run/secrets/firebase-sa.json:ro
+      # The directory, not the file: the idle gate replaces status.json. Read
+      # for "viewers" (Jellyfin streaming); a missing file means nobody is.
+      - /run/idle-gate:/run/idle-gate:ro
+      - /srv/appdata/snoutbook-ai/busy:/run/snoutbook-busy # install.sh makes it, owned by 1000
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    # No cpus cap: all four cores. Weight 4096 (default 1024) puts a scan ahead
+    # of Minecraft and the media stack; while someone streams the app itself
+    # drops to two threads, which leaves Jellyfin two cores.
+    cpu_shares: 4096
+    mem_limit: 1100m # measured peak 834 MB (startup + burst) + 25 %, ADR-0032 § Measurements
+    memswap_limit: 1100m
+    oom_score_adj: 500
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "2"
+    healthcheck:
+      # 503 SERVER_BUSY is a healthy Pi deliberately shedding, not a dead one.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u,urllib.error as e,sys\ntry: u.urlopen('http://127.0.0.1:8080/v1/healthz',timeout=5)\nexcept e.HTTPError as x: sys.exit(0 if x.code==503 else 1)\nexcept Exception: sys.exit(1)"
+      interval: 60s
+      timeout: 10s
+      start_period: 180s
+      retries: 3

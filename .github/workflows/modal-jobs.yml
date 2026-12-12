@@ -1,0 +1,33 @@
+# Unit tests for the Modal jobs in deploy/modal (finishing deletes an open report held back, ADR-0030;
+# the pack board's points and nightly recount, ADR-0031; the report alert email, F-016;
+# the spend guard's stop rule, ADR-0024).
+# They run on an in-memory Firestore: no Firebase project, no Modal, no secrets.
+
+name: Modal jobs
+
+on:
+  pull_request:
+    paths: ["deploy/modal/**", "ai-service/app/admin/dog_purge.py", "ai-service/app/admin/scoreboard.py", ".github/workflows/modal-jobs.yml"]
+  push:
+    branches: [main, "build/**"]
+    paths: ["deploy/modal/**", "ai-service/app/admin/dog_purge.py", "ai-service/app/admin/scoreboard.py", ".github/workflows/modal-jobs.yml"]
+
+concurrency:
+  group: modal-jobs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: purge tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/modal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: pip install pytest==9.1.1
+      - run: python -m pytest -q test_purge_deleted.py test_pack_board.py test_dog_board.py test_push.py test_report_alerts.py test_expire_confirmations.py test_spend_guard.py test_check_cutoff.py test_draft_photos.py test_account_leftovers.py test_resync_names.py test_place_audit.py

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../firebase_options.dart';
 import '../../firebase_options_prod.dart';
+import 'backend.dart';
 
 /// The app's marketing version, shown on the settings screen so a tester can
 /// say *which* build they are describing.
@@ -60,10 +61,27 @@ FirebaseOptions firebaseOptionsFor(AppEnv env) {
 ///
 /// Baking these in is not a secret leak: they are public HTTPS endpoints whose
 /// every route requires a Firebase ID token (`AUTH_ENABLED=true`).
+///
+/// Dev's primary is the Pi on berry (ADR-0032), reached through the
+/// cloudflared tunnel; until that hostname exists every request falls back to
+/// Modal within one DNS failure, remembered for a minute. Prod has no Pi yet:
+/// the container holds a dev-project key only, so a prod token would get a real
+/// 401 there, which is not a reason to fall back. Prod therefore keeps a single
+/// URL until a prod Pi is accepted.
 String defaultAiBaseUrlFor(AppEnv env) {
   return switch (env) {
     AppEnv.prod => 'https://pawid-ai-91690328901.asia-south1.run.app',
-    AppEnv.dev => 'https://pawid-ai-dev-176910634345.asia-south1.run.app',
+    AppEnv.dev => 'https://ai.snoutbook.in',
+  };
+}
+
+/// Where [defaultAiBaseUrlFor] falls back to; empty means no fallback.
+String defaultAiFallbackUrlFor(AppEnv env) {
+  return switch (env) {
+    AppEnv.prod => '',
+    // Modal since 2026-11-16 (deploy/modal): the Google billing account closed
+    // and Cloud Run went with it. Same service, same Supabase backend (sb34).
+    AppEnv.dev => 'https://viraajrandhawa--snoutbook-ai.us-east.modal.run',
   };
 }
 
@@ -78,17 +96,35 @@ String defaultAiBaseUrlFor(AppEnv env) {
 /// half-switched environment is worse than an unswitched one — it works far
 /// enough to write real data before it breaks.
 class EnvConfig {
-  const EnvConfig({required this.env, required this.aiBaseUrl});
+  const EnvConfig({required this.env, required this.aiBaseUrl, this.aiFallbackUrl = ''});
 
   /// Reads configuration from the compile-time environment. Pure and
   /// side-effect-free so it is trivially testable without Firebase.
   factory EnvConfig.fromEnvironment() {
     const env = String.fromEnvironment('ENV', defaultValue: 'dev');
     const override = String.fromEnvironment('AI_BASE_URL');
-    final resolved = AppEnv.fromName(env);
+    const fallback = String.fromEnvironment('AI_FALLBACK_URL');
+    return resolve(AppEnv.fromName(env), baseOverride: override, fallbackOverride: fallback);
+  }
+
+  /// The pure part of [EnvConfig.fromEnvironment], for tests. An
+  /// `AI_BASE_URL` override with no `AI_FALLBACK_URL` means one URL and no
+  /// fallback, exactly as before ADR-0032: a laptop service on a LAN IP
+  /// should fail loudly, not quietly answer from Modal. Only [supabase] builds
+  /// get the default fallback: since sb34 Modal runs `BACKEND=supabase` like
+  /// berry (ADR-0053), so a Firebase build's token would get a 401 there.
+  static EnvConfig resolve(
+    AppEnv env, {
+    String baseOverride = '',
+    String fallbackOverride = '',
+    bool supabase = kSupabase,
+  }) {
     return EnvConfig(
-      env: resolved,
-      aiBaseUrl: override.isEmpty ? defaultAiBaseUrlFor(resolved) : override,
+      env: env,
+      aiBaseUrl: baseOverride.isEmpty ? defaultAiBaseUrlFor(env) : baseOverride,
+      aiFallbackUrl: fallbackOverride.isNotEmpty
+          ? fallbackOverride
+          : (baseOverride.isEmpty && supabase ? defaultAiFallbackUrlFor(env) : ''),
     );
   }
 
@@ -101,6 +137,12 @@ class EnvConfig {
   /// on a LAN IP, `10.0.2.2` from an Android emulator, or a candidate revision.
   /// Never empty: an empty base URL is a build that cannot scan.
   final String aiBaseUrl;
+
+  /// Where requests go when [aiBaseUrl] fails (ADR-0032 § (b)): a connection
+  /// error, a timeout or a 5xx, including the Pi's own 503 when it steps aside
+  /// for the Minecraft server. Empty means no fallback. Set per flavor by
+  /// [defaultAiFallbackUrlFor]; `--dart-define=AI_FALLBACK_URL=...` overrides.
+  final String aiFallbackUrl;
 }
 
 /// The app's resolved environment configuration. Reads compile-time defines by

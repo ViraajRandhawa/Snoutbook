@@ -44,11 +44,28 @@ dependencies:
   firebase_auth: ">=5.3.0 <6.0.0"
   cloud_firestore: ">=5.4.0 <6.0.0"
   firebase_storage: ">=12.3.0 <13.0.0"
+  # Round 7 notifications (FCM topics + pushTokens/{uid}); same generation.
+  firebase_messaging: ">=15.1.0 <16.0.0"
+  # The Supabase backend (ADR-0049), picked at build time with
+  # --dart-define=BACKEND=supabase; Firebase stays the default until cutover.
+  supabase_flutter: ^2.18.4
+  sign_in_with_apple: ^8.2.0
+  # Google's own sign-in sheet on the phone (sb31), then Supabase's
+  # signInWithIdToken: no browser, no supabase.co page. BSD-3-Clause, Flutter team.
+  google_sign_in: ^7.2.0
+  # NativeGoogle hands each sign-in a new nonce through the plugin's own init.
+  google_sign_in_platform_interface: ^3.0.0
+  # The Supabase session in the Keychain / Keystore (security L2).
+  flutter_secure_storage: ^11.2.0
+  crypto: ^3.0.6
   image_picker: ^1.2.3
   # Live viewfinder for the scan screen's nose-alignment overlay. Sanctioned in
   # docs/04-engineering/dependencies.md ("image_picker alone can't"); image_picker
   # stays for the gallery path.
   camera: ^0.11.0
+  # Opens this app's page in the system Settings, so a denied camera can be
+  # turned back on from the scan screen (MIT, free).
+  app_settings: ^9.0.1
   # Rounded, friendly type for the cozy visual identity (ADR-0018 session).
   # Apache-2.0. Fonts are fetched once at first launch and cached; a failed fetch
   # falls back to the system font (degraded, never broken).
@@ -56,6 +73,13 @@ dependencies:
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
+  # The cache folder, which phones leave out of backups: the "note seen" mark
+  # must not survive a restore (pick_note_seen.dart). BSD-3-Clause, Flutter team;
+  # already a transitive dep of google_fonts.
+  path_provider: ^2.1.0
+  # Opens the privacy policy, terms and the Grievance Officer's email from
+  # Settings and the age step (Apple 5.1.1(i), IT Rules 2021). BSD-3-Clause.
+  url_launcher: ^6.3.1
   # Pure-Dart image decode/re-encode for F-004's normalization (resize, JPEG
   # re-encode, EXIF strip). Chosen over the flutter_image_compress plugin so the
   # ADR-0014 privacy assertion is unit-testable in the VM with no device — the
@@ -72,6 +96,10 @@ dependencies:
   # and immediately reduced to a geohash-5 cell — the app never stores or
   # transmits a precise coordinate (core/location/geohash.dart).
   geolocator: ^14.0.3
+  geocoding: ^5.0.1
+  # The dog map (ADR-0023): MapLibre with OpenFreeMap vector tiles, no API key.
+  # 0.27.x because 0.28 needs a newer Flutter than CI's 3.44.6.
+  maplibre_gl: ^0.27.1
 
 dev_dependencies:
   flutter_test:
@@ -99,11 +127,23 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  fonts:
+    - family: PhosphorRegular
+      fonts:
+        - asset: assets/icons/Phosphor-Regular.ttf
+
   assets:
     # Curated breed knowledge (F-012, ADR-0011). Bundled rather than fetched:
     # the safety content has to work with no network, on a phone standing in
     # front of a dog, and every sentence in it is reviewed before it ships.
     - assets/breeds/breed_knowledge.json
+    # Field-notebook faces (DESIGN-notebook.md). Bundled, not fetched; google_fonts
+    # finds them by their original file names, runtime fetching is off.
+    - assets/google_fonts/
+    # SIL OFL texts shown on the licences page (font_licenses.dart).
+    - assets/licenses/
+    # Phosphor Regular icon font (MIT), bundled; see lib/core/icons/phosphor_icons.dart.
+    - assets/icons/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

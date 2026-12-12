@@ -34,10 +34,12 @@
 | `camera` | Viewfinder control needed for scan + nose macro (image_picker alone can't). Also supplies the frame stream the scan reticle's stillness auto-capture reads ([TD-BETA-NOSE](../07-tracking/tech-debt.md)) |
 | `image_picker` | Gallery path |
 | `google_fonts` | Rounded type (Quicksand/Nunito) for the cozy identity; Apache-2.0, Material-maintained. **Trade-off accepted:** fonts are fetched once at first launch and cached, so a cold offline start falls back to the system font — degraded, never broken. Bundling the `.ttf`s instead is the fix if that ever matters |
+| `path_provider` | The app's cache folder, for the "note seen" mark that must not survive a restored backup (`pick_note_seen.dart`); BSD-3-Clause, Flutter team, already a transitive dep of `google_fonts` |
 | `flutter_image_compress` | Native-speed resize/JPEG for [ADR-0014](../02-architecture/decisions/ADR-0014-client-side-image-compression.md); EXIF drop verified in F-004 tests |
 | `freezed` + `json_serializable` | Immutable models without hand-written boilerplate ([Coding Standards](coding-standards.md#dart--flutter-app)) |
 | `http` | F-011's AI client — multipart `POST /v1/analyze`. Dart-team maintained, MIT; was already resolving transitively via the Firebase plugins, promoted to a direct dependency once the app started calling it itself (2026-07-23) |
 | `geolocator` | The coarse-location signal ([ADR-0008](../02-architecture/decisions/ADR-0008-soft-candidate-filtering.md), added 2026-07-26). MIT, Baseflow-maintained, the de-facto Flutter geolocation plugin. **Only ever called at `LocationAccuracy.low`** and the reading is reduced to a geohash-5 cell before anything is stored or sent — the plugin can return a precise fix, and the app deliberately declines to keep one (`core/location/geohash.dart`, Android manifest requests `ACCESS_COARSE_LOCATION` only). Every failure path (permission denied, services off, timeout) returns null and the feature simply sits out; nothing it does can block a registration or a scan |
+| `url_launcher` | Opens the privacy policy and terms (in-app browser) and the Grievance Officer's email from Settings and the age step (Apple 5.1.1(i), IT Rules 2021; added 2026-11-16). BSD-3-Clause, maintained by the Flutter team. Tests replace it through `linkOpenerProvider` (`core/legal/legal_links.dart`). The Android manifest declares `https` and `mailto` queries |
 
 ### AI service
 

@@ -1,0 +1,34 @@
+# BACKEND=supabase (ADR-0049): an override, used only from cutover on:
+#   docker compose -f compose.yaml -f compose.supabase.yaml up -d snoutbook-ai
+# Every secret is a file in /srv/appdata/snoutbook-ai/supabase/ (owner 1000,
+# mode 600), mounted read-only; none is ever in this file or the environment.
+#   db-url        postgresql://postgres.<ref>:<password>@<pooler host>:5432/postgres
+#                 (session pooler: IPv4; berry has no IPv6 route)
+#   service-key   the service_role / secret key
+#   apns.p8       APNs auth key (team-wide, token auth)
+#   apple-signin.p8  Sign in with Apple key for the app id (token revoke on
+#                 account deletion, H11); may be the APNs key if that key has
+#                 "Sign in with Apple" enabled too. Absent = revoke says "not configured".
+#   resend-key    the send-only Resend key Modal has today
+services:
+  snoutbook-ai:
+    environment:
+      BACKEND: supabase
+      SUPABASE_URL: ${SNOUTBOOK_SUPABASE_URL:?set SNOUTBOOK_SUPABASE_URL in /srv/docker/.env}
+      SUPABASE_DB_URL_FILE: /run/secrets/supabase/db-url
+      SUPABASE_SERVICE_KEY_FILE: /run/secrets/supabase/service-key
+      APNS_KEY_FILE: /run/secrets/supabase/apns.p8
+      APNS_KEY_ID: ${SNOUTBOOK_APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${SNOUTBOOK_APNS_TEAM_ID:-}
+      APNS_TOPIC: com.snoutbook.app
+      APPLE_SIGNIN_KEY_FILE: /run/secrets/supabase/apple-signin.p8
+      APPLE_SIGNIN_KEY_ID: ${SNOUTBOOK_APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_TEAM_ID: ${SNOUTBOOK_APNS_TEAM_ID:-}
+      RESEND_KEY_FILE: /run/secrets/supabase/resend-key
+      MAIL_FROM: ${SNOUTBOOK_MAIL_FROM:-}
+      REPORTS_TO: ${SNOUTBOOK_REPORTS_TO:-}
+      SIGNUPS_TO: ${SNOUTBOOK_SIGNUPS_TO:-}
+      UPKEEP_LIVE: ${SNOUTBOOK_UPKEEP_LIVE:-false}
+      WELCOME_EMAILS: ${SNOUTBOOK_WELCOME_EMAILS:-false}
+    volumes:
+      - /srv/appdata/snoutbook-ai/supabase:/run/secrets/supabase:ro

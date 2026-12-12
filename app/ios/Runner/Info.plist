@@ -5,11 +5,18 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Snoutbook uses the camera to photograph a dog so it can be registered or identified.</string>
+	<string>Snoutbook uses the camera to photograph dogs you scan or add.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Snoutbook lets you choose a dog photo from your library to register or identify a dog.</string>
+	<string>Snoutbook shows your recent dog photos so you can add a dog or scan one. Photos stay on your phone until you pick them.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>ScanPlace</key>
+		<string>After a scan, Snoutbook offers the dogs that live on your street. With an approximate location it can’t tell your street, so it asks you to show the spot on a map every time.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Snoutbook notes roughly which neighbourhood a dog was seen in, so scans can tell apart look-alike dogs from different areas. Only a coarse area is ever saved — never your exact location, and never a history of where you have been.</string>
+	<string>Snoutbook shows dogs near you on the map, helps you place a dog’s pin, and offers nearby dogs after a scan. A pin is saved to within about 40 m of the spot you choose for the dog. A scan sends only a rough area of about 5 km. The area isn’t stored, but a record of the dogs the scan offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -38,6 +45,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Links that open the app (the Google sign-in callback) belong to the
+	     Supabase client (app_links), never to the router: go_router fed a
+	     com.snoutbook.app://login-callback URL is what broke the app on return
+	     from the browser in the round-7 test (sb31). -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -45,6 +58,14 @@
 			<array>
 				<string>com.googleusercontent.apps.176910634345-pedp1lrrkdrlknmd6sle4fnnh7oqe0og</string>
 				<string>com.googleusercontent.apps.91690328901-4o6cq3j1hkl03jmp5cpd9nl1j9aoa0nt</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- The Supabase build's Google sign-in returns here (ADR-0049 § 7,
+			     SupabaseAuthRepository.redirect). Inert in the Firebase build. -->
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.snoutbook.app</string>
 			</array>
 		</dict>
 		<dict>
@@ -100,7 +121,7 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
-	<!-- Portrait only on iPhone: every screen, and the nose-print camera overlay
+	<!-- Portrait only on iPhone: every screen, and the scan camera overlay
 	     in particular, is laid out for portrait and was never tested rotated. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>

@@ -4,6 +4,8 @@
 > **Class:** Living (items are checked off and dated, never deleted) · **Status:** Active
 > **Up:** [Store Submission Pack](README.md) · **Related:** [App Store Runbook](app-store-runbook.md) — the full sequence, of which this is the human subset
 
+> **For the App Store 1.0 submission, the current list is [app-store-1.0.md § Owner steps](app-store-1.0.md#owner-steps-in-order) (2026-11-27).** The items below are older and mostly done.
+
 Written 2026-08-01, when the production backend was built out as far as credentials allowed. Everything **not** on this list is either already done ([prod-setup.md](prod-setup.md)) or something a session can do on request.
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.
@@ -182,6 +184,8 @@ Published on the owner's instruction to <https://github.com/ViraajRandhawa/pawid
 > 🔴 **The operator name in the policy was wrong, and it was caught by asking rather than by reading.** Every page said **Navneet Randhawa**, inherited from the repo's git author when the placeholders were filled on 2026-08-01. The legal name on the Google Play Developer account is **Viraaj Randhawa** — Play publishes that name on the listing, so shipping it as written would have put a *different controller* in the privacy policy than on the store record. That is a compliance mismatch, not a typo, and both consoles compare the two. Corrected in `site/privacy.html` (the only page that names an operator) and in the canonical [privacy-policy.md](privacy-policy.md) before the first push, so the wrong name was never public.
 >
 > The effective date was also bumped 1 → **7 August 2026**, publication having slipped six days.
+>
+> **Since 2026-12-01** the privacy page at this address is only a link to <https://www.snoutbook.in/privacy>, the policy of 25 November 2026. The URLs to give the stores are in [listing-copy.md](listing-copy.md).
 
 **Still yours to do:** open all three on a **phone, in a private window**. `curl` proves they resolve anonymously; it does not prove they *read* well on the device a reviewer will use.
 

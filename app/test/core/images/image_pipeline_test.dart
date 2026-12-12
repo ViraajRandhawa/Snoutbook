@@ -150,6 +150,21 @@ void main() {
     }
   });
 
+  test('the map thumbnail fits a pin: ≤ 96 px and ≤ 9000 bytes', () {
+    for (final blockPx in [64, 16, 4]) {
+      final thumb =
+          makeMapThumb(normalizeImage(detailed(1600, 1200, blockPx: blockPx)));
+      expect(thumb, isNotNull, reason: 'blockPx=$blockPx');
+      final decoded = img.decodeJpg(thumb!)!;
+      expect(decoded.width, kMapThumbEdge);
+      expect(decoded.height, lessThanOrEqualTo(kMapThumbEdge));
+      expect(thumb.lengthInBytes, lessThanOrEqualTo(kMaxMapThumbBytes));
+      // firestore.rules caps mapPins.thumb at 12000 characters of base64.
+      expect(base64Encode(thumb).length, lessThanOrEqualTo(12000));
+    }
+    expect(makeMapThumb(Uint8List.fromList([1, 2, 3])), isNull);
+  });
+
   test('the thumbnail is bounded in pixels and keeps its aspect ratio', () {
     final hero = makeThumbnail(normalizeImage(_gpsTaggedPhoto()))!;
 

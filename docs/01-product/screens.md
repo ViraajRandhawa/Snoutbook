@@ -10,7 +10,7 @@ Eleven screens total. Flows between them are owned by [User Flows](user-flows.md
 
 - Navigation is a shallow stack from HOME; no bottom tab bar in V1 (three destinations don't justify one — revisit if V2 adds surface area).
 - All copy uses the humble-machine voice ([Principle 5](product-principles.md#5-honest-machine-humble-claims)): "Looks mostly Indie," never "Breed: Indie."
-- **Voice (set 2026-08-01):** warm and neighbourly, not clinical. Actions are framed as meeting someone rather than operating a database — *"Who's this?"* not "Scan a dog", *"Introduce a friend"* not "Register a dog", *"Friends I've named"* not "My dogs". Vary the noun: **friend, pup, someone, neighbour**; "dog" is fine but should not be every third word.
+- **Voice (set 2026-11-13, replaces the 2026-08-01 "warm and neighbourly" rule):** warm without being awkward: a kind neighbour who knows dogs, talking to you. Say only what the screen needs. Use "you" and contractions; call a dog "them" or by name when the screen knows it. Headlines can sound human ("We know this dog", "We don't know this one yet"). Empty states say what to do next; errors open with a short "Sorry" where it fits and never blame the user. Buttons say what they do. One term per thing: **dog, register, scan, nose print, photo**. Never claim a nose print identifies a dog (ADR-0009: stored now, matched later). No wordplay or cute names (friend/pup/pack), no emoji in text, no taglines, no em-dash tails; at most one exclamation mark (after a successful registration); sentence case. Indian/British spelling (*neighbour*, *sterilised*, *recognise*). Safety, privacy, deletion and legal text stays, said plainly. Rationale: [decision log](../07-tracking/decision-log.md) 2026-11-13.
 - **Warmth never buys certainty.** The scan's three result states must stay distinguishable — `match` may assert, `mid` asks a question, `weak` is a shrug. A cuter word that quietly upgrades a maybe into a yes is a Principle 5 violation, not a copy improvement.
 
 ## Visual identity (settled 2026-07-15)
@@ -20,7 +20,7 @@ The M1 visual-identity minimum, as shipped (decision-log 2026-07-15 "cozy/cute";
 - **Palette (warm, light-only in V1):** primary *honey* amber on *cream* ground; secondary *sage* green; tertiary *blush* terracotta; text *cocoa* on cream, *mocha* for secondary text; each accent has a `…Soft` container tint. Error pair is Material's warm red on `#FFDAD5`.
 - **Type scale:** Material 3 defaults with **Quicksand** for display/headline/title (friendly, rounded) and **Nunito** for body/label; fetched via `google_fonts` with graceful system-font fallback.
 - **Geometry:** generous radii (cards 26, fields 22, buttons 20, chips fully round); soft warm shadow (`kCozyShadow`) instead of Material grey elevation; spacing steps 6/10/16/22/30.
-- **Voice in visuals:** emoji as room/hint glyphs (no icon fonts for personality surfaces); playful but honest copy per Principle 5.
+- **Voice in visuals:** emoji as room/hint glyphs (no icon fonts for personality surfaces); copy follows the plain voice above (emoji glyphs stay until the UI redesign; no emoji inside text).
 
 ## S-01 · SPLASH-AUTH-GATE
 
@@ -44,7 +44,7 @@ The M1 visual-identity minimum, as shipped (decision-log 2026-07-15 "cozy/cute";
 ## S-04 · HOME
 
 - **Job:** Put scanning one tap away; everything else secondary.
-- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Introduce a friend"; tertiary entries Paw Pack Chats, "Friends I've named", Scan History, Settings; first-run hint overlay (once).
+- **Contents:** Dominant **Scan** button (≥ 50% of visual weight); secondary "Register a dog"; tertiary entries Paw Pack Chats, "My dogs", Scan History, Settings. No greeting and no first-run hint (removed 2026-11-13: the cards say the same thing).
 - **States:** none (static hub); offline banner if no connectivity.
 - **Nav:** → S-05 / S-08 / S-09 / S-10 / S-11 / S-12.
 - **Note:** chats sit *below* the scan hero, never above it — [Principle 3](product-principles.md#3-the-scan-is-the-product) ([ADR-0018](../02-architecture/decisions/ADR-0018-paw-pack-chats-in-v1.md)).

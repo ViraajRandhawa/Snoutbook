@@ -35,6 +35,8 @@ _EMBEDDERS: dict[str, type[Embedder]] = {
     "dinov2-s-v2": Dinov2V2Embedder,
     "dinov2-b-v2": Dinov2BaseV2Embedder,
     # Evaluation-only (CC-BY-NC-4.0) — see the class docstring before activating.
+    # CC-BY-NC-4.0 weights: offline bake-off only, never ACTIVE_EMBEDDER on a
+    # deployed service (see MegaDescriptorEmbedder).
     "megadesc-t-v1": MegaDescriptorEmbedder,
 }
 _BREEDS: dict[str, type[BreedClassifier]] = {

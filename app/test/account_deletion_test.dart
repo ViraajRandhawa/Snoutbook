@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,31 @@ class _RecordingDeletionRepository implements AccountDeletionRepository {
   }
 }
 
+/// Signs out at the end like the Supabase repository, whose sign-out fires
+/// Supabase's `signedOut` event while the deletion is still running.
+class _SigningOutDeletionRepository implements AccountDeletionRepository {
+  _SigningOutDeletionRepository(this.atEnd);
+
+  final Future<void> Function() atEnd;
+
+  @override
+  Future<void> deleteAccount({
+    required String uid,
+    void Function(DeletionStep step)? onProgress,
+  }) =>
+      atEnd();
+}
+
+/// Shows one step for as long as the test looks at it.
+class _StuckDeletion extends AccountDeletionController {
+  _StuckDeletion(this._step);
+
+  final DeletionStep _step;
+
+  @override
+  DeletionState build() => DeletionRunning(_step);
+}
+
 class _NoopUserRepository implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -58,16 +85,21 @@ class _NoopUserRepository implements UserRepository {
 
 ProviderContainer _container(
   FakeAuthRepository auth,
-  AccountDeletionRepository deletion,
-) {
+  AccountDeletionRepository deletion, {
+  Stream<void>? sessionEnded,
+}) {
   final container = ProviderContainer(
     overrides: [
       authRepositoryProvider.overrideWithValue(auth),
+      if (sessionEnded != null)
+        sessionEndedProvider.overrideWithValue(sessionEnded),
       userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
       accountDeletionRepositoryProvider.overrideWithValue(deletion),
     ],
   );
   addTearDown(container.dispose);
+  // The deletion state is autoDispose (M28): held here as the screen holds it.
+  container.listen(accountDeletionControllerProvider, (_, _) {});
   return container;
 }
 
@@ -95,12 +127,40 @@ void main() {
       );
     });
 
+    test('its own sign-out is not taken for a session the server ended (H8)',
+        () async {
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      final ended = StreamController<void>.broadcast();
+      addTearDown(ended.close);
+      late ProviderContainer container;
+      AppUser? during;
+      final repo = _SigningOutDeletionRepository(() async {
+        await auth.signOut();
+        ended.add(null);
+        await pumpEventQueue();
+        during = container.read(authControllerProvider).value;
+      });
+      container = _container(auth, repo, sessionEnded: ended.stream);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(accountDeletionControllerProvider.notifier)
+          .deleteAccount();
+
+      expect(during?.uid, 'u1', reason: 'the deletion flow ends it itself');
+      expect(container.read(accountDeletionControllerProvider),
+          isA<DeletionDone>());
+      expect(container.read(authControllerProvider).value, isNull);
+    });
+
     test('a failure mid-sequence is reported without deleting the account',
         () async {
       final auth = FakeAuthRepository(
         initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
       );
-      final repo = _RecordingDeletionRepository(auth, failAt: DeletionStep.messages);
+      final repo = _RecordingDeletionRepository(auth, failAt: DeletionStep.comments);
       final container = _container(auth, repo);
       await container.read(authControllerProvider.future);
 
@@ -176,14 +236,93 @@ void main() {
       await tester.pumpAndSettle();
 
       // AC2: dog persistence is stated up front, not discovered afterwards.
-      expect(find.textContaining('Dogs you registered stay'), findsOneWidget);
+      expect(find.textContaining('The dogs you registered stay'), findsOneWidget);
       expect(find.textContaining('Registered by a neighbor'), findsOneWidget);
-      expect(
-        find.textContaining('text of your chat messages stays'),
-        findsOneWidget,
-      );
+      // Comments go entirely (F-016), so they are listed as deleted.
+      expect(find.textContaining('Your comments.'), findsOneWidget);
       // And the irreversibility of freezing those dogs is not hidden.
-      expect(find.textContaining('no longer be edited'), findsOneWidget);
+      expect(find.textContaining('nobody can edit them'), findsOneWidget);
+    });
+
+    testWidgets('lists what the deletion really removes, and no scan history',
+        (tester) async {
+      tallSurface(tester);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      await tester.pumpWidget(wrap(auth, _RecordingDeletionRepository(auth)));
+      await tester.pumpAndSettle();
+
+      for (final part in const [
+        'Your sign-in.',
+        'display name, block list and 18+ confirmation',
+        'Your map pins.',
+        'Comment deleted.',
+        'pack board score, and the list of dogs you met and added',
+        'answers about scans, and the pictures kept with them',
+        'ask Apple to cut the link',
+        'kept for 24 hours after its scan',
+        'An open report',
+        'archive or delete it first',
+      ]) {
+        expect(find.textContaining(part), findsOneWidget, reason: part);
+      }
+      // The app never wrote a scan history, so it can't promise to delete one.
+      expect(find.textContaining('scan history'), findsNothing);
+      for (final step in DeletionStep.values) {
+        expect(step.label, isNot(contains('scan history')));
+      }
+    });
+
+    testWidgets('fits a 320 px phone at large text, down to the last button',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      await tester.pumpWidget(wrap(auth, _RecordingDeletionRepository(auth)));
+      await tester.pumpAndSettle();
+      // An overflow fails the test by itself.
+      await tester.scrollUntilVisible(
+        find.text('Keep my account'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Keep my account').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('every step of the deletion fits a 320 px phone at large text',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      for (final step in DeletionStep.values) {
+        await tester.pumpWidget(ProviderScope(
+          key: ValueKey(step),
+          overrides: [
+            authRepositoryProvider.overrideWithValue(auth),
+            accountDeletionControllerProvider
+                .overrideWith(() => _StuckDeletion(step)),
+          ],
+          child: const MaterialApp(home: DeleteAccountScreen()),
+        ));
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: step.label);
+        final box = tester.getRect(find.text(step.label));
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(320));
+      }
     });
 
     testWidgets('the delete button stays disabled until DELETE is typed',

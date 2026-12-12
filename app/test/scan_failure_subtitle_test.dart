@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
@@ -23,17 +25,26 @@ void main() {
 
     test('surfaces an unreachable service, distinctly from other failures', () {
       const unreachable =
-          AiClientException('Could not reach the AI service: SocketException');
-      const signedOut = AiClientException('Not signed in.');
+          AiClientException(
+          'Couldn’t connect. Check your connection and try again. '
+          '(SocketException)');
+      const signedOut =
+          AiClientException('You’re signed out. Sign in and try again.');
 
-      expect(failureSubtitle(unreachable), contains('Could not reach'));
-      expect(failureSubtitle(signedOut), 'Not signed in.');
+      expect(failureSubtitle(unreachable), contains('Couldn’t connect'));
+      expect(failureSubtitle(signedOut),
+          'You’re signed out. Sign in and try again.');
       // The whole point: two different causes must not read identically.
       expect(failureSubtitle(unreachable), isNot(failureSubtitle(signedOut)));
     });
 
     test('stays generic for an exception with no message worth showing', () {
-      expect(failureSubtitle(StateError('bad state')), 'Give it another go?');
+      expect(failureSubtitle(StateError('bad state')), 'Try again.');
+    });
+
+    test('says a slow answer and an unreadable photo apart (M13)', () {
+      expect(failureSubtitle(TimeoutException('slow')), contains('took too long'));
+      expect(failureSubtitle(const FormatException('bad')), contains('couldn’t be read'));
     });
   });
 }

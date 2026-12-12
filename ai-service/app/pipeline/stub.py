@@ -21,6 +21,7 @@ from app.api.schemas import (
 )
 from app.config import Settings
 from app.pipeline.base import ModelIds, decode_image
+from app.pipeline.client_detection import ClientDetection
 
 _STUB_QUALITY = Quality(dogConfidence=0.95, bboxArea=0.42, sharpness=0.81)
 
@@ -43,7 +44,14 @@ class StubPipeline:
             self._settings.active_breed,
         )
 
-    def analyze(self, image_bytes: bytes, geohash: str | None) -> AnalyzeResponse:
+    def analyze(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+        uid: str | None = None,
+        pick: bool = False,
+    ) -> AnalyzeResponse:
         decode_image(image_bytes)  # validate the upload exactly as real mode does
         return AnalyzeResponse(
             detection=Detection(found=True, bbox=[64.0, 48.0, 320.0, 300.0], quality=_STUB_QUALITY),
@@ -56,6 +64,19 @@ class StubPipeline:
                 modelId="stub-breed",
             ),
             match=Match(band="low", candidates=[]),
+            pipelineVersion=self._settings.pipeline_version,
+        )
+
+    def analyze_area(
+        self,
+        image_bytes: bytes,
+        geohash: str | None,
+        client_detection: ClientDetection | None = None,
+        uid: str | None = None,
+    ) -> AnalyzeResponse:
+        decode_image(image_bytes)
+        return AnalyzeResponse(
+            detection=Detection(found=True, bbox=[64.0, 48.0, 320.0, 300.0], quality=_STUB_QUALITY),
             pipelineVersion=self._settings.pipeline_version,
         )
 
@@ -88,4 +109,7 @@ class StubPipeline:
         return IndexResponse(indexed=True, quality=_STUB_QUALITY, breedWritten=True)
 
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
+        return DeleteResponse(removed=True)
+
+    def remove_dog(self, dog_id: str) -> DeleteResponse:
         return DeleteResponse(removed=True)

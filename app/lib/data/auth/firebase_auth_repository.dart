@@ -5,7 +5,7 @@ import 'app_user.dart';
 import 'auth_repository.dart';
 
 /// Real [AuthRepository] backed by `firebase_auth` (F-002): email/password,
-/// Google, and the beta's anonymous guest path. Maps the Firebase `User` to the
+/// Google and Apple. Maps the Firebase `User` to the
 /// app's domain [AppUser] so no `firebase_*` type leaks past the data layer.
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository(this._auth);
@@ -14,24 +14,21 @@ class FirebaseAuthRepository implements AuthRepository {
 
   AppUser? _map(User? user) => user == null
       ? null
-      // Anonymous sign-in carries no displayName, so we derive a stable
-      // pseudonym (F-015: chat needs a name to attribute messages to). A real
-      // displayName from account creation or Google wins when present.
-      : AppUser(
-          uid: user.uid,
-          displayName: (user.displayName?.trim().isNotEmpty ?? false)
-              ? user.displayName!.trim()
-              : pseudonymFor(user.uid),
-        );
+      // No made-up names (round 8, R12): with none from account creation,
+      // Apple or Google the app asks "What should people call you?".
+      : AppUser(uid: user.uid, displayName: user.displayName?.trim() ?? '');
 
   @override
   Future<AppUser?> currentUser() async {
-    final user = _auth.currentUser;
-    if (user != null) return _map(user);
     // On a cold start Firebase may not have restored a persisted session yet;
     // the first auth-state event tells us the settled truth (user or null).
-    final restored = await _auth.authStateChanges().first;
-    return _map(restored);
+    final user = _auth.currentUser ?? await _auth.authStateChanges().first;
+    // No guests (ADR-0050): an old guest session is dropped.
+    if (user != null && user.isAnonymous) {
+      await _auth.signOut();
+      return null;
+    }
+    return _map(user);
   }
 
   @override
@@ -64,8 +61,10 @@ class FirebaseAuthRepository implements AuthRepository {
         // The Auth profile carries the name so future sessions restore it
         // without a Firestore read; users/{uid} mirrors it for attribution
         // (UserRepository, F002-T2).
-        await credential.user!.updateDisplayName(displayName.trim());
-        return AppUser(uid: credential.user!.uid, displayName: displayName.trim());
+        final name = displayName.trim();
+        if (name.isEmpty) return _map(credential.user)!;
+        await credential.user!.updateDisplayName(name);
+        return AppUser(uid: credential.user!.uid, displayName: name);
       });
 
   @override
@@ -81,10 +80,38 @@ class FirebaseAuthRepository implements AuthRepository {
       });
 
   @override
-  Future<AppUser> signInAsGuest() => _run(() async {
-        final credential = await _auth.signInAnonymously();
-        return _map(credential.user)!;
+  Future<AppUser> signInWithApple() => _run(() async {
+        // Native Apple sheet on iOS, through firebase_auth like Google. Apple
+        // sends the user's name only on the first authorization; the plugin
+        // hands it to Firebase with the credential, but the User that comes
+        // back may not carry it yet. So a new account reloads once, and keeps
+        // the Apple name on its Auth profile, which is where every later
+        // session (and users/{uid}, via ensureProfile) reads it from. With no
+        // name given (the person hid it) the name stays empty, and the app asks
+        // for the name to show on the board (round 8, R12, Vortex's call): a
+        // public nickname for the board, not their real name, so guideline 4.8
+        // holds.
+        final credential = await _auth.signInWithProvider(_appleProvider());
+        final user = credential.user!;
+        if (credential.additionalUserInfo?.isNewUser == true &&
+            (user.displayName ?? '').trim().isEmpty) {
+          await user.reload();
+          final fresh = _auth.currentUser ?? user;
+          final fromApple = _appleName(fresh);
+          if (fromApple != null) {
+            if ((fresh.displayName ?? '').trim().isEmpty) {
+              await fresh.updateDisplayName(fromApple);
+            }
+            return AppUser(uid: fresh.uid, displayName: fromApple);
+          }
+          return _map(fresh)!;
+        }
+        return _map(user)!;
       });
+
+  /// Firebase accounts here need no confirmation, so there is no link to send.
+  @override
+  Future<void> resendConfirmation(String email) async {}
 
   @override
   Future<void> sendPasswordReset(String email) =>
@@ -103,6 +130,22 @@ class FirebaseAuthRepository implements AuthRepository {
         // Already gone (a retry after a partial run) is success, not an error —
         // the sequence must converge when re-run (F014-AC3).
         if (user == null) return;
+        // Guideline 5.1.1(v): deleting an account that used Sign in with Apple
+        // must also revoke its Apple tokens. Revoking needs a fresh
+        // authorization code, so Apple users confirm once more here. That
+        // re-authentication also satisfies Firebase's recent-login check.
+        if (!kIsWeb && _hasProvider(user, 'apple.com')) {
+          final fresh = await user.reauthenticateWithProvider(_appleProvider());
+          final code = fresh.additionalUserInfo?.authorizationCode;
+          if (code != null) {
+            try {
+              await _auth.revokeTokenWithAuthorizationCode(code);
+            } on FirebaseAuthException {
+              // Revocation is best effort: it needs the Sign in with Apple key
+              // configured in Firebase. The account is deleted either way.
+            }
+          }
+        }
         await user.delete();
       });
 
@@ -124,13 +167,37 @@ class FirebaseAuthRepository implements AuthRepository {
           );
           return;
         }
-        final provider = GoogleAuthProvider();
+        final AuthProvider provider = _hasProvider(user, 'apple.com')
+            ? _appleProvider()
+            : GoogleAuthProvider();
         if (kIsWeb) {
           await user.reauthenticateWithPopup(provider);
         } else {
           await user.reauthenticateWithProvider(provider);
         }
       });
+
+  static bool _hasProvider(User user, String providerId) =>
+      user.providerData.any((p) => p.providerId == providerId);
+
+  /// The name Apple gave at sign-up: the account's own, else the apple.com
+  /// provider entry's. Null when the person shared no name.
+  static String? _appleName(User user) {
+    final names = [
+      user.displayName,
+      for (final p in user.providerData)
+        if (p.providerId == 'apple.com') p.displayName,
+    ];
+    for (final n in names) {
+      final t = n?.trim() ?? '';
+      if (t.isNotEmpty) return t;
+    }
+    return null;
+  }
+
+  static AppleAuthProvider _appleProvider() => AppleAuthProvider()
+    ..addScope('email')
+    ..addScope('name');
 
   /// Translates at the boundary so no `firebase_*` type escapes the data
   /// layer, and so the UI can say something true about *why* (frontend.md).
@@ -181,7 +248,10 @@ AuthFailureKind _kindFor(FirebaseAuthException e) {
   if (has('POPUP-CLOSED-BY-USER') ||
       has('CANCELLED-POPUP-REQUEST') ||
       has('USER-CANCELLED') ||
-      has('WEB-CONTEXT-CANCELED')) {
+      has('WEB-CONTEXT-CANCELED') ||
+      // Closing the native Apple sheet: ASAuthorizationError.canceled (1001).
+      has('CANCELED') ||
+      raw.contains('ERROR 1001')) {
     return AuthFailureKind.cancelled;
   }
   if (has('NETWORK-REQUEST-FAILED')) return AuthFailureKind.network;

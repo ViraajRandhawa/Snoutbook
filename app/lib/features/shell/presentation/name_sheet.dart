@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/format/text_limits.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/spring_sheet.dart';
+import '../../../data/auth/app_user.dart';
+import '../../../data/board/board_repository.dart';
+import '../../auth/application/auth_controller.dart';
+import '../application/display_name.dart';
+
+const kNameSheetTitle = 'What should people call you?';
+
+/// For someone who had hidden their name before round 7 (`hadHiddenName`),
+/// once: the board shows everyone's name now (General's round 7 safeguard).
+const kNameSheetShownNote =
+    'Your name now shows on the leaderboard. Keep it, or pick the one '
+    'people should see.';
+
+String nameSheetSeenKey(String uid) => 'nameSheetSeen.$uid';
+
+/// Makes sure the signed-in person has a real name before they add or pick a
+/// dog (round 8, R12): true at once when they have one, else after they save
+/// one in the sheet. False when signed out.
+Future<bool> ensureDisplayName(BuildContext context, WidgetRef ref) =>
+    ensureDisplayNameIn(
+        context, ProviderScope.containerOf(context, listen: false));
+
+/// [ensureDisplayName] for code without a [WidgetRef].
+Future<bool> ensureDisplayNameIn(
+  BuildContext context,
+  ProviderContainer container,
+) async {
+  final user = container.read(currentUserProvider);
+  if (user == null) return false;
+  if (user.name != null) return true;
+  final status = await container.read(displayNamesProvider).check(user);
+  if (status == NameStatus.named) {
+    container.invalidate(authControllerProvider);
+    return true;
+  }
+  // Offline: the name can't be read, and a sheet whose Save can't reach the
+  // server would hold them (M29). The next check asks.
+  if (status == NameStatus.unknown) return true;
+  if (!context.mounted) return false;
+  return showNameSheet(context, uid: user.uid);
+}
+
+/// The medium sheet that asks for a name. No skip: the only way out is Save
+/// (Vortex, round 8 Q4). Returns true once saved.
+Future<bool> showNameSheet(
+  BuildContext context, {
+  required String uid,
+  String prefill = '',
+  String? note,
+}) async {
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    isDismissible: false,
+    enableDrag: false,
+    useSafeArea: true,
+    // Grid paper, like every sheet (R9-1).
+    backgroundColor: Colors.transparent,
+    builder: (_) => NotebookPaper(
+      radius: sheetRadius,
+      child: NameSheet(uid: uid, prefill: prefill, note: note),
+    ),
+  );
+  return saved ?? false;
+}
+
+class NameSheet extends ConsumerStatefulWidget {
+  const NameSheet({super.key, required this.uid, this.prefill = '', this.note});
+
+  final String uid;
+  final String prefill;
+  final String? note;
+
+  @override
+  ConsumerState<NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends ConsumerState<NameSheet> {
+  late final _field = TextEditingController(text: widget.prefill);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  String? get _name => realName(_field.text);
+
+  Future<void> _save() async {
+    final name = _name;
+    if (name == null || _saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(displayNamesProvider).save(widget.uid, name);
+      Haptics.success();
+      ref.invalidate(authControllerProvider);
+      if (mounted) Navigator.of(context).pop(true);
+    } on Object {
+      Haptics.warning();
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = "Couldn't save. Check your connection and try again.";
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final typed = _field.text.trim().isNotEmpty;
+    final hint = typed && _name == null ? 'Pick a name of your own.' : null;
+    return PopScope(
+      canPop: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          24,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(kNameSheetTitle,
+                style: text.headlineSmall, key: const Key('name-sheet-title')),
+            if (widget.note case final note?) ...[
+              const SizedBox(height: 8),
+              Text(note, style: text.bodySmall?.copyWith(color: t.inkMuted)),
+            ],
+            const SizedBox(height: 20),
+            TextField(
+              key: const Key('name-sheet-field'),
+              controller: _field,
+              autofocus: true,
+              // Runes, as the database counts them (H10).
+              inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.name],
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                hintText: 'e.g. Priya',
+                counterText: runeCounterText(_field.text, kMaxNameLength),
+                errorText: _error ?? hint,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 50,
+              child: FilledButton(
+                key: const Key('name-sheet-save'),
+                onPressed: _name != null && !_saving ? _save : null,
+                child: _saving
+                    ? SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: t.onHighlighter),
+                      )
+                    : const Text('Save'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Runs the name check once per person per launch, under the main shell:
+/// lines their profiles up, finishes a board copy that failed, and asks for
+/// a name when there is none (or, once, tells someone who had hidden it
+/// that it shows now).
+class NameGate extends ConsumerStatefulWidget {
+  const NameGate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<NameGate> createState() => _NameGateState();
+}
+
+class _NameGateState extends ConsumerState<NameGate> {
+  String? _checked;
+  bool _asking = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    if (user != null && user.uid != _checked) {
+      _checked = user.uid;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check(user));
+    }
+    if (user != null) {
+      ref.listen(
+        myScoreProvider(user.uid).select((s) => s.value?.hadHiddenName),
+        (_, had) {
+          if (had == true) _tellShown(user.uid);
+        },
+      );
+    }
+    return widget.child;
+  }
+
+  Future<void> _check(AppUser user) async {
+    final NameStatus status;
+    try {
+      status = await ref.read(displayNamesProvider).check(user);
+    } on Object catch (e) {
+      debugPrint('name check failed: $e');
+      return;
+    }
+    if (!mounted) return;
+    if (status == NameStatus.named && user.name == null) {
+      ref.invalidate(authControllerProvider); // the name came from users/{uid}
+    }
+    if (status == NameStatus.missing) await _ask(user.uid);
+  }
+
+  Future<void> _tellShown(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(nameSheetSeenKey(uid)) == true) return;
+      await prefs.setBool(nameSheetSeenKey(uid), true);
+    } on Object {
+      return; // seeing it never is better than seeing it every launch
+    }
+    if (!mounted) return;
+    final name = ref.read(currentUserProvider)?.name ?? '';
+    await _ask(uid, prefill: name, note: kNameSheetShownNote);
+  }
+
+  Future<void> _ask(String uid, {String prefill = '', String? note}) async {
+    if (_asking || !mounted) return;
+    _asking = true;
+    try {
+      await showNameSheet(context, uid: uid, prefill: prefill, note: note);
+    } finally {
+      _asking = false;
+    }
+  }
+}

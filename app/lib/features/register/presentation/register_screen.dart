@@ -1,713 +1,1092 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 
-import '../../../core/images/image_pipeline.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/camera/camera_shot.dart';
+import '../../../core/camera/dog_album_page.dart';
+import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
+import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/images/dog_vision.dart';
+import '../../../core/images/key_frame.dart';
+import '../../../core/location/place_trust.dart';
+import '../../../core/motion/haptics.dart';
+import '../../../core/motion/springs.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
-import '../../../core/widgets/choice_field.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../data/breeds/breed_labels.dart';
+import '../../../core/widgets/key_photo_framer.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/notebook/notebook_paper.dart';
+import '../../../core/widgets/notebook/pencil.dart';
+import '../../../core/widgets/segmented_control.dart';
+import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
 import '../../../data/dogs/dog.dart';
+import '../../../data/map/map_pin.dart';
+import '../../map/presentation/location_picker.dart';
+import '../../map/presentation/map_share.dart';
+import '../../shell/presentation/name_sheet.dart';
+import '../application/photo_upload_queue.dart';
 import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
+import 'celebration.dart';
+import '../../../core/format/text_limits.dart';
+import '../../../data/supabase/refusal.dart';
 
-/// REGISTER WIZARD (S-07a–d, F-003): photos → nose → details → confirm.
-/// Nothing is written until the confirm step's single atomic batch, so backing
-/// out at any point leaves zero public artifacts (AC2).
-class RegisterScreen extends ConsumerWidget {
+/// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
+/// tabs. The album page (or, from a scan, the camera with the scan photo in
+/// its strip) → the Details form, pushed → the celebration, presented.
+/// Nothing is written until Add's single atomic batch, so backing out at any
+/// point leaves zero public artifacts (AC2).
+///
+/// The route name the Details form and the celebration pop back to.
+const kAddDogRouteName = 'add-dog';
+
+/// The first page of Add dog: the album or the camera. Overridden in tests,
+/// where there is no camera.
+typedef AddDogOpener = Widget Function({
+  required bool camera,
+  required List<CameraShot> initial,
+  required ValueChanged<List<CameraShot>> onNext,
+  required VoidCallback onCancel,
+  required ValueChanged<List<CameraShot>> onChanged,
+  Key? key,
+});
+
+Widget _realOpener({
+  required bool camera,
+  required List<CameraShot> initial,
+  required ValueChanged<List<CameraShot>> onNext,
+  required VoidCallback onCancel,
+  required ValueChanged<List<CameraShot>> onChanged,
+  Key? key,
+}) =>
+    camera
+        ? DogCameraPage(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged,
+          )
+        : DogAlbumPage(
+            key: key,
+            initial: initial,
+            onNext: onNext,
+            onCancel: onCancel,
+            onChanged: onChanged,
+          );
+
+final addDogOpenerProvider = Provider<AddDogOpener>((ref) => _realOpener);
+
+/// A dog just added, for the celebration.
+typedef AddedDog = ({
+  String id,
+  String name,
+  Uint8List keyPhoto,
+  KeyFrame? keyFrame,
+});
+
+class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final wizard = ref.watch(registerWizardProvider);
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  /// A scan that was none of the dogs on file opens the camera with its
+  /// photo in the strip (spec §3.2); Add dog itself opens the album (§3.3,
+  /// Vortex's pick B).
+  late bool _camera = ref.read(addDogPrefillProvider) != null;
+
+  /// Bumped when the Details form closes, so the opener starts again from
+  /// the draft's photos (the form can add, remove and reorder them).
+  int _epoch = 0;
+
+  NavigatorState get _nav => Navigator.of(context, rootNavigator: true);
+
+  /// Details is open: a second tap on Next opens nothing more (L2).
+  bool _onDetails = false;
+
+  Future<void> _toDetails(List<CameraShot> shots) async {
+    if (_onDetails) return;
+    _onDetails = true;
+    ref.read(registerWizardProvider.notifier).setShots(shots);
+    try {
+      await _nav.push(CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: 'add-dog-details'),
+        builder: (_) =>
+            NotebookPaper(child: RegisterDetailsScreen(onAdded: _celebrate)),
+      ));
+    } finally {
+      _onDetails = false;
+    }
+    if (mounted) setState(() => _epoch++);
+  }
+
+  /// Back to Add dog's first page, closing anything over it.
+  void _popToOpener() => _nav.popUntil(
+      (r) => r.settings.name == kAddDogRouteName || r.isFirst);
+
+  /// Closes Add dog: back to the tab it was opened from.
+  void _close() {
+    final router = GoRouter.of(context);
+    _popToOpener();
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/scan');
+    }
+  }
+
+  void _celebrate(AddedDog dog) {
+    final router = GoRouter.of(context);
+    unawaited(_nav.push(PageRouteBuilder<void>(
+      settings: const RouteSettings(name: 'add-dog-celebration'),
+      transitionDuration: AppMotion.reduced(context)
+          ? AppMotion.reducedFade
+          : const Duration(milliseconds: 350),
+      pageBuilder: (context, _, _) => CelebrationScreen(
+        dogId: dog.id,
+        dogName: dog.name,
+        keyPhoto: dog.keyPhoto,
+        keyFrame: dog.keyFrame,
+        onOpenDog: () {
+          _close();
+          unawaited(router.push('/dog/${dog.id}'));
+        },
+        onAddAnother: () {
+          _popToOpener();
+          if (mounted) {
+            setState(() {
+              _camera = false;
+              _epoch++;
+            });
+          }
+        },
+        onDone: _close,
+      ),
+      transitionsBuilder: (context, animation, _, child) {
+        final curved =
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: AppMotion.reduced(context)
+              ? child
+              : ScaleTransition(
+                  scale: Tween(begin: 0.96, end: 1.0).animate(curved),
+                  child: child),
+        );
+      },
+    )));
+  }
+
+  /// The opener's key and the photos it was opened with. The album and the
+  /// camera ask before losing only the photos added on them, so a draft
+  /// that came back from Details is asked about here (M1).
+  String? _openedKey;
+  List<CameraShot> _openedWith = const [];
+
+  /// Leaving now would lose something the opener page doesn't ask about:
+  /// photos it was opened with (other than a scan's own photo) or details.
+  bool _wouldLose(WizardState w) {
+    if (w.shots.any((s) => !_openedWith.contains(s))) return false; // it asks
+    final scanPhoto = ref.read(addDogPrefillProvider)?.photo;
+    return w.shots.any((s) => !identical(s.bytes, scanPhoto)) ||
+        w.name.trim().isNotEmpty ||
+        w.notes.trim().isNotEmpty;
+  }
+
+  Future<void> _cancel() async {
+    if (_wouldLose(ref.read(registerWizardProvider)) &&
+        !await confirmDiscardDog(context)) {
+      return;
+    }
+    if (mounted) _close();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keeps the draft alive while Add dog is open, and starts the opener
+    // again for a fresh draft (after an Add).
+    final draftId =
+        ref.watch(registerWizardProvider.select((w) => w.draftId));
     final controller = ref.read(registerWizardProvider.notifier);
-    final submitting = ref.watch(registerControllerProvider).isLoading;
+    final key = '$draftId/$_epoch/$_camera';
+    if (key != _openedKey) {
+      _openedKey = key;
+      _openedWith = ref.read(registerWizardProvider).shots;
+    }
+    final ask = ref.watch(registerWizardProvider.select(_wouldLose));
+    return PopScope(
+      canPop: !ask,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_cancel());
+      },
+      child: ref.watch(addDogOpenerProvider)(
+        key: ValueKey(key),
+        camera: _camera,
+        initial: _openedWith,
+        onNext: _toDetails,
+        onCancel: _cancel,
+        onChanged: controller.setShots,
+      ),
+    );
+  }
+}
 
-    final stepIndex = WizardStep.values.indexOf(wizard.step);
-    final stepTitle = switch (wizard.step) {
-      WizardStep.photos => 'Photos',
-      WizardStep.nose => 'Nose print',
-      WizardStep.details => 'Details',
-      WizardStep.confirm => 'Confirm',
-    };
+// --- The Details form (spec §3.4) -------------------------------------------
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Introducing · $stepTitle'),
-        leading: BackButton(
-          onPressed: () {
-            if (wizard.step == WizardStep.photos) {
-              context.pop(); // abandon = discard (autoDispose clears the draft)
-            } else {
-              controller.back();
-            }
-          },
+/// Words the form uses more than once.
+abstract final class DetailsWords {
+  static const title = 'New dog';
+  static const name = 'Name';
+  static const notesHint = 'Markings, feeding spot…';
+  static const earNotchInfo =
+      'A small V cut in one ear: the dog has been sterilised.';
+}
+
+/// One screen, pushed from the camera or the album: photos, name, kind,
+/// place, the map switch, about, breed, temperament, notes, and a pinned
+/// `Add {name}`.
+class RegisterDetailsScreen extends ConsumerStatefulWidget {
+  const RegisterDetailsScreen({required this.onAdded, super.key});
+
+  /// After a successful Add, with what the celebration shows.
+  final ValueChanged<AddedDog> onAdded;
+
+  @override
+  ConsumerState<RegisterDetailsScreen> createState() =>
+      _RegisterDetailsScreenState();
+}
+
+class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
+  late final TextEditingController _name =
+      TextEditingController(text: ref.read(registerWizardProvider).name);
+  late final TextEditingController _notes =
+      TextEditingController(text: ref.read(registerWizardProvider).notes);
+
+  /// The draft as it was when Add was tapped. A successful Add starts a new,
+  /// empty draft at once; the form keeps showing this one under the
+  /// celebration instead of blanking.
+  WizardState? _frozen;
+
+  /// The key photo Register found waiting for review, marked until it is no
+  /// longer in the draft (H3).
+  Uint8List? _inReview;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(registerWizardProvider.notifier).openDetails();
+    });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final wizard = ref.read(registerWizardProvider);
+    if (_frozen != null || !wizard.canAdd) return;
+    setState(() => _frozen = wizard);
+    final messenger = ScaffoldMessenger.of(context);
+    final name = wizard.name.trim();
+    try {
+      // Every dog is added under a real name (R12).
+      if (!await ensureDisplayName(context, ref)) {
+        if (mounted) setState(() => _frozen = null);
+        return;
+      }
+      final id = await ref
+          .read(registerControllerProvider.notifier)
+          .submit(wizard.toDraft());
+      final saved = ref.read(registerProgressProvider);
+      if (saved != null && saved.saved < saved.total) {
+        messenger.showSnackBar(SnackBar(
+          content: Text('Only ${saved.saved} of ${saved.total} photos were '
+              'saved. You can add the rest from $name’s page.'),
+        ));
+      }
+      widget.onAdded((
+        id: id,
+        name: name,
+        keyPhoto: wizard.shots.first.bytes,
+        keyFrame: wizard.effectiveKeyFrame,
+      ));
+    } on RegisterInProgress {
+      // An Add started from an earlier Add dog screen is still running; this
+      // screen's tap never started, so nothing would end its spinner (H2).
+      if (mounted) {
+        setState(() => _frozen = null);
+        messenger.showSnackBar(_aboveAddBar(context,
+            'Your last dog is still being added. Wait a moment, then tap Add.'));
+      }
+    } on KeyPhotoInReviewException {
+      Haptics.error();
+      // The key photo is held for review (P0451): it is marked, and another
+      // one has to be the key (H3).
+      if (mounted) {
+        setState(() {
+          _frozen = null;
+          _inReview = wizard.shots.first.bytes;
+        });
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            '$name’s key photo is waiting for a quick review. Make another '
+            'photo the key photo, then tap Add.'));
+      }
+    } catch (e) {
+      Haptics.error();
+      // The draft is intact and Add is the retry (AC6). A refusal says what
+      // to change (H3); anything else is the connection.
+      if (mounted) {
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            refusalOf(e)?.message ??
+                'Couldn’t add $name. Check your connection, or try again in a '
+                    'few minutes. Your photos are still here.'));
+      }
+      if (mounted) setState(() => _frozen = null);
+    }
+  }
+
+  Future<void> _openPlace(WizardState w) async {
+    final controller = ref.read(registerWizardProvider.notifier);
+    final picked = await showPlaceSheet(
+      context,
+      kind: w.kind ?? DogKind.street,
+      dogName: w.name.trim(),
+      startCell: w.homeCell,
+      startSource: w.placeSource,
+      startArea: w.areaLabel,
+      startCity: w.city,
+    );
+    final cell = picked?.cell;
+    if (picked == null || cell == null) return;
+    controller.setPlace(
+      areaLabel: picked.areaLabel,
+      city: picked.city,
+      cell: cell,
+      source: picked.placeSource ?? PlaceSource.pinned,
+    );
+  }
+
+  void _explainEarNotch() {
+    unawaited(showCupertinoModalPopup<void>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: const Text('Ear notch'),
+        message: const Text(DetailsWords.earNotchInfo),
+        cancelButton: CupertinoActionSheetAction(
+          key: const Key('ear-notch-ok'),
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('OK'),
         ),
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: LinearProgressIndicator(
-                value: (stepIndex + 1) / WizardStep.values.length,
-                borderRadius: BorderRadius.circular(4),
-                backgroundColor: AppColors.honeySoft,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = ref.watch(registerWizardProvider);
+    final w = _frozen ?? live;
+    final controller = ref.read(registerWizardProvider.notifier);
+    final busy = _frozen != null;
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final name = w.name.trim();
+    final kind = w.kind ?? DogKind.street;
+
+    Widget about(String label, Widget control, {Widget? info}) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 92,
+                child: Row(
+                  children: [
+                    Flexible(
+                        child: Text(label, style: theme.textTheme.bodyMedium)),
+                    ?info,
+                  ],
+                ),
               ),
+              Expanded(child: control),
+            ],
+          ),
+        );
+
+    return LargeTitleScaffold(
+      title: name.isEmpty ? DetailsWords.title : name,
+      titleKey: const Key('details-title'),
+      bottom: _AddBar(
+        name: name,
+        enabled: w.canAdd && !busy,
+        busy: busy,
+        onAdd: _add,
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: _PhotoStrip(wizard: w, enabled: !busy, inReview: _inReview),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
+          sliver: SliverList.list(children: [
+            TextField(
+              key: const Key('register-name'),
+              controller: _name,
+              enabled: !busy,
+              textCapitalization: TextCapitalization.words,
+              inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
+              style: theme.textTheme.headlineSmall,
+              decoration: InputDecoration(
+                hintText: DetailsWords.name,
+                hintStyle:
+                    theme.textTheme.headlineSmall?.copyWith(color: t.inkMuted),
+                counterText: runeCounterText(w.name, kMaxNameLength),
+              ),
+              onChanged: controller.setName,
             ),
-            Expanded(
-              child: switch (wizard.step) {
-                WizardStep.photos => const _PhotosStep(),
-                WizardStep.nose => const _NoseStep(),
-                WizardStep.details => const _DetailsStep(),
-                WizardStep.confirm => const _ConfirmStep(),
+            const SizedBox(height: 12),
+            NotebookSegmented<DogKind>(
+              values: const [DogKind.street, DogKind.pet],
+              labels: const ['Street dog', 'Pet'],
+              selected: kind,
+              segmentKeys: const [Key('kind-street'), Key('kind-pet')],
+              onChanged: busy ? null : controller.setKind,
+            ),
+            const SizedBox(height: 16),
+            LocationRow(
+              onTap: busy ? null : () => unawaited(_openPlace(w)),
+              dogName: name,
+              areaLabel: w.areaLabel,
+              city: w.city,
+              cell: w.homeCell,
+              source: w.placeSource,
+              busy: w.locating,
+            ),
+            if (w.question != null && w.questionName != null) ...[
+              const SizedBox(height: 8),
+              PlaceQuestion(
+                photoPlace: w.questionName!.area,
+                otherPlace: w.areaLabel,
+                dogName: name,
+                onAnswer: (photo) =>
+                    controller.answerConflict(pickQuestion: photo),
+              ),
+            ],
+            const SizedBox(height: 8),
+            MapShowToggle(
+              kind: kind,
+              value: w.onMap,
+              switchKey: const Key('register-map-switch'),
+              onChanged: (on) async {
+                if (on &&
+                    kind == DogKind.pet &&
+                    !await confirmPetOnMap(context)) {
+                  return;
+                }
+                controller.setShowOnMap(on);
               },
             ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: wizard.step == WizardStep.confirm
-              ? _SubmitButton(submitting: submitting)
-              : FilledButton(
-                  onPressed: wizard.canProceed ? controller.next : null,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
+            const SizedBox(height: 20),
+            Text(
+              'ABOUT ${name.isEmpty ? 'THIS DOG' : name.toUpperCase()}',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted),
+            ),
+            const SizedBox(height: 10),
+            about(
+              'Sex',
+              NotebookSegmented<String>(
+                values: const ['male', 'female', 'unknown'],
+                labels: const ['Male', 'Female', '?'],
+                selected: w.sex,
+                segmentKeys: const [
+                  Key('sex-male'),
+                  Key('sex-female'),
+                  Key('sex-unknown')
+                ],
+                onChanged: busy ? null : controller.setSex,
+              ),
+            ),
+            about(
+              'Age',
+              NotebookSegmented<String>(
+                values: const ['puppy', 'adult', 'senior', 'unknown'],
+                labels: const ['Puppy', 'Adult', 'Senior', '?'],
+                selected: w.ageBand,
+                segmentKeys: const [
+                  Key('age-puppy'),
+                  Key('age-adult'),
+                  Key('age-senior'),
+                  Key('age-unknown')
+                ],
+                onChanged: busy ? null : controller.setAgeBand,
+              ),
+            ),
+            about(
+              'Ear notch',
+              info: SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  key: const Key('ear-notch-info'),
+                  tooltip: 'Ear notch',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(PhosphorIcons.info(), size: 18, color: t.inkMuted),
+                  onPressed: _explainEarNotch,
+                ),
+              ),
+              NotebookSegmented<String>(
+                values: const ['yes', 'no', 'unsure'],
+                labels: const ['Yes', 'No', '?'],
+                selected: w.earNotch,
+                segmentKeys: const [
+                  Key('ear-yes'),
+                  Key('ear-no'),
+                  Key('ear-unsure')
+                ],
+                onChanged: busy ? null : controller.setEarNotch,
+              ),
+            ),
+            about(
+              'Collar',
+              NotebookSegmented<String>(
+                values: const ['yes', 'no', 'unsure'],
+                labels: const ['Yes', 'No', '?'],
+                selected: w.collar,
+                segmentKeys: const [
+                  Key('collar-yes'),
+                  Key('collar-no'),
+                  Key('collar-unsure')
+                ],
+                onChanged: busy ? null : controller.setCollar,
+              ),
+            ),
+            const SizedBox(height: 6),
+            BreedField(
+              value: w.breedLabel,
+              suggestedLabel: w.breedSuggestion?.label,
+              loading: w.breedSuggestionLoading,
+              onChanged: controller.setBreedLabel,
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tag in kTemperamentVocab)
+                  _TagChip(
+                    key: Key('tag-$tag'),
+                    label: tagLabel(tag),
+                    selected: w.temperamentTags.contains(tag),
+                    onTap: busy
+                        ? null
+                        : () => controller.toggleTemperamentTag(tag),
                   ),
-                  child: const Text('Next'),
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SubmitButton extends ConsumerWidget {
-  const _SubmitButton({required this.submitting});
-
-  final bool submitting;
-
-  Future<void> _submit(BuildContext context, WidgetRef ref) async {
-    final draft = ref.read(registerWizardProvider).toDraft();
-    try {
-      final id =
-          await ref.read(registerControllerProvider.notifier).submit(draft);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${draft.details.name} registered 🐾')),
-      );
-      context.pushReplacement('/dog/$id');
-    } catch (_) {
-      // The error banner on the confirm step explains; the draft is intact and
-      // this button is the retry (AC6).
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return FilledButton.icon(
-      onPressed: submitting ? null : () => _submit(context, ref),
-      icon: submitting
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.check),
-      label: Text(submitting ? 'Introducing…' : 'Introduce them'),
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-    );
-  }
-}
-
-// --- Step 1: photos (S-07a, composes F-004) --------------------------------
-
-class _PhotosStep extends ConsumerWidget {
-  const _PhotosStep();
-
-  Future<void> _add(WidgetRef ref, ImageSource source) async {
-    final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes != null) {
-      ref.read(registerWizardProvider.notifier).addBodyPhoto(bytes);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        Text('Who are we meeting?', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 6),
-        Text(
-          'Clear photos are how neighbours — and later the scanner — will '
-          'recognise them. 2–5 shots work best: whole body, face, anything '
-          'distinctive.',
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
-        ),
-        const SizedBox(height: AppSpace.l),
-        _PhotoGrid(
-          photos: wizard.bodyPhotos,
-          onRemove: (i) =>
-              ref.read(registerWizardProvider.notifier).removeBodyPhoto(i),
-        ),
-        const SizedBox(height: AppSpace.m),
-        if (wizard.bodyPhotos.length < WizardState.maxBodyPhotos)
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera'),
-                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('register-notes'),
+              controller: _notes,
+              enabled: !busy,
+              minLines: 1,
+              maxLines: 6,
+              inputFormatters: const [RuneLimitFormatter(kMaxNotesLength)],
+              decoration: InputDecoration(
+                hintText: DetailsWords.notesHint,
+                counterText: runeCounterText(w.notes, kMaxNotesLength),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery'),
-                ),
-              ),
-            ],
-          ),
-        // F003-T6: duplicate-guard UI slot. Renders nothing until M3 wires
-        // the real check (kDuplicateGuardEnabled).
+              onChanged: controller.setNotes,
+            ),
+          ]),
+        ),
       ],
     );
   }
 }
 
-class _PhotoGrid extends StatelessWidget {
-  const _PhotoGrid({required this.photos, required this.onRemove});
+/// A temperament tag's words (spec §3.4).
+String tagLabel(String tag) => switch (tag) {
+      'food-loving' => 'Food-loving',
+      'keeps-distance' => 'Keeps distance',
+      'avoid' => 'Avoid',
+      _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
+    };
 
-  final List<Uint8List> photos;
-  final void Function(int) onRemove;
+/// A multi-select chip: highlighter when on, a press scales it 0.95 -> 1
+/// with a selection haptic.
+class _TagChip extends StatefulWidget {
+  const _TagChip(
+      {required this.label, required this.selected, this.onTap, super.key});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  State<_TagChip> createState() => _TagChipState();
+}
+
+class _TagChipState extends State<_TagChip> {
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
-    if (photos.isEmpty) {
-      final scheme = Theme.of(context).colorScheme;
-      return AspectRatio(
-        aspectRatio: 4 / 3,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.pets, size: 44, color: scheme.outline),
-                const SizedBox(height: 8),
-                Text('Add the first photo',
-                    style: TextStyle(color: scheme.onSurfaceVariant)),
-              ],
+    final t = context.snout;
+    final on = widget.selected;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                setState(() => _down = false);
+                Haptics.selection();
+                widget.onTap!();
+              },
+        child: AnimatedScale(
+          scale: _down ? 0.95 : 1,
+          duration: AppMotion.durationOf(context, AppSprings.quick),
+          curve: AppMotion.curveOf(context, AppSprings.quick),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? t.highlighter : t.raised,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: on ? t.ink : t.rule),
+            ),
+            child: Text(
+              widget.label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: on ? t.onHighlighter : t.ink),
             ),
           ),
         ),
-      );
-    }
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      children: [
-        for (var i = 0; i < photos.length; i++)
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(photos[i], fit: BoxFit.cover),
-              ),
-              Positioned(
-                top: 4,
-                right: 4,
-                child: _RemoveBadge(onTap: () => onRemove(i)),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-class _RemoveBadge extends StatelessWidget {
-  const _RemoveBadge({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black54,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: const Padding(
-          padding: EdgeInsets.all(4),
-          child: Icon(Icons.close, size: 16, color: Colors.white),
-        ),
       ),
     );
   }
 }
 
-// --- Step 2: nose print (S-07b, composes F-005) ----------------------------
+// --- Photos strip -------------------------------------------------------------
 
-class _NoseStep extends ConsumerWidget {
-  const _NoseStep();
+/// The tag a photo Vision flags gets (no sentence).
+String? verdictTag(DogCheck? check) => switch (check?.verdict) {
+      DogVerdict.noDog => 'NO DOG?',
+      DogVerdict.tooSmall => 'TOO SMALL',
+      DogVerdict.tooBlurry => 'BLURRY',
+      _ => null,
+    };
 
-  Future<void> _add(WidgetRef ref, ImageSource source) async {
-    final bytes = await ref.read(imageCaptureProvider)(source);
-    if (bytes != null) {
-      ref.read(registerWizardProvider.notifier).addNosePhoto(bytes);
-    }
+/// 96 pt photos, the KEY one first; the last tile `+` reopens the camera
+/// with the strip. Long-press a photo: Make key, Frame, Remove.
+class _PhotoStrip extends ConsumerWidget {
+  const _PhotoStrip(
+      {required this.wizard, required this.enabled, this.inReview});
+
+  final WizardState wizard;
+  final bool enabled;
+
+  /// The photo Register found waiting for review, if any (H3).
+  final Uint8List? inReview;
+
+  static const size = 96.0;
+
+  Future<void> _more(BuildContext context, WidgetRef ref) async {
+    final controller = ref.read(registerWizardProvider.notifier);
+    final before = wizard.shots;
+    final shots = await openDogCamera(context,
+        initial: before, onChanged: controller.setShots);
+    // Cancel puts the strip back as it was.
+    controller.setShots(shots ?? before);
   }
 
-  Future<void> _skip(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _menu(BuildContext context, WidgetRef ref, int i) async {
+    Haptics.medium();
+    final controller = ref.read(registerWizardProvider.notifier);
+    final action = await showCupertinoModalPopup<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Skip the nose print?'),
-        // Honest copy (F-005 T4): helps future identification — no overclaim
-        // about what today's app does with it.
-        content: const Text(
-          'A nose print is as unique as a fingerprint. Capturing it now helps '
-          'us recognise them later — but if they aren’t up for a close-up '
-          'today, you can add it from their profile whenever.',
-        ),
+      builder: (context) => CupertinoActionSheet(
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep trying'),
+          if (i > 0)
+            CupertinoActionSheetAction(
+              key: const Key('photo-make-key'),
+              onPressed: () => Navigator.of(context).pop('key'),
+              child: const Text('Make key'),
+            ),
+          CupertinoActionSheetAction(
+            key: const Key('photo-frame'),
+            onPressed: () => Navigator.of(context).pop('frame'),
+            child: const Text('Frame'),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Skip for now'),
+          CupertinoActionSheetAction(
+            key: const Key('photo-remove'),
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(context).pop('remove'),
+            child: const Text('Remove'),
           ),
         ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
       ),
     );
-    if (confirmed ?? false) {
-      ref.read(registerWizardProvider.notifier)
-        ..skipNose()
-        ..next();
+    if (!context.mounted) return;
+    switch (action) {
+      case 'key':
+        controller.setKeyPhoto(i);
+      case 'remove':
+        controller.removeBodyPhoto(i);
+      case 'frame':
+        final w = ref.read(registerWizardProvider);
+        final initial = w.frameOf(i), fallback = w.defaultFrameOf(i);
+        if (initial == null || fallback == null) return;
+        final frame = await showKeyPhotoFramer(context,
+            bytes: w.shots[i].bytes, initial: initial, fallback: fallback);
+        if (frame != null) controller.setFrame(i, frame);
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        Text('The nose knows', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 6),
-        Text(
-          'Up to 3 close-ups of their nose, filling the frame. Zoom in on '
-          'each shot — if you can see the little ridges, it’s a keeper.',
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
-        ),
-        const SizedBox(height: AppSpace.m),
-        // Capture tips (F005-T1): always visible here — this screen IS the
-        // first-use surface, and it stays reachable on every visit.
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.sageSoft,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Tips for a good nose shot',
-                  style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              Text(
-                '☀️ Daylight beats flash\n'
-                '🤳 About 10 cm away, hold steady\n'
-                '🧘 Wait for a calm moment — let them sniff your hand first\n'
-                '🔍 Check the shot: ridges visible?',
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
+    final shots = wizard.shots;
+    final canAddMore = shots.length < WizardState.maxBodyPhotos;
+    return SizedBox(
+      height: size + 24,
+      child: ListView(
+        key: const Key('photo-strip'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        children: [
+          for (var i = 0; i < shots.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: _StripPhoto(
+                key: Key('strip-photo-$i'),
+                bytes: shots[i].bytes,
+                frame: wizard.frameOf(i),
+                isKey: i == 0,
+                tag: identical(shots[i].bytes, inReview)
+                    ? 'IN REVIEW'
+                    : verdictTag(wizard.checkOf(i)),
+                onLongPress:
+                    enabled ? () => unawaited(_menu(context, ref, i)) : null,
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.m),
-        if (wizard.nosePhotos.isNotEmpty) ...[
-          _NoseShotRow(
-            photos: wizard.nosePhotos,
-            onRemove: (i) =>
-                ref.read(registerWizardProvider.notifier).removeNosePhoto(i),
-          ),
-          const SizedBox(height: AppSpace.m),
+            ),
+          if (canAddMore)
+            _AddTile(
+                onTap: enabled ? () => unawaited(_more(context, ref)) : null),
         ],
-        if (wizard.nosePhotos.length < WizardState.maxNosePhotos)
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _add(ref, ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery'),
-                ),
-              ),
-            ],
-          ),
-        const SizedBox(height: AppSpace.s),
-        if (wizard.nosePhotos.isEmpty)
-          TextButton(
-            onPressed: () => _skip(context, ref),
-            child: const Text('They aren’t up for it — skip'),
-          ),
-      ],
+      ),
     );
   }
 }
 
-class _NoseShotRow extends StatelessWidget {
-  const _NoseShotRow({required this.photos, required this.onRemove});
+class _StripPhoto extends StatelessWidget {
+  const _StripPhoto({
+    required this.bytes,
+    required this.frame,
+    required this.isKey,
+    required this.tag,
+    this.onLongPress,
+    super.key,
+  });
 
-  final List<Uint8List> photos;
-  final void Function(int) onRemove;
+  final Uint8List bytes;
+  final KeyFrame? frame;
+  final bool isKey;
+  final String? tag;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < photos.length; i++) ...[
-          Expanded(
-            child: Stack(
-              children: [
-                GestureDetector(
-                  // Zoomed review (F005-T2): ridges visible or retake.
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => Dialog(
-                      child: InteractiveViewer(
-                        maxScale: 8,
-                        child: Image.memory(photos[i]),
+    final t = context.snout;
+    final label = Theme.of(context).textTheme.labelSmall;
+    return Semantics(
+      image: true,
+      label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
+      onLongPressHint: 'Make key, frame or remove',
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: SizedBox.square(
+          dimension: _PhotoStrip.size,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+                  ),
+                  child: FramedPhoto(bytes: bytes, frame: frame),
+                ),
+              ),
+              if (isKey)
+                Positioned(
+                  top: -6,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Transform.rotate(
+                      angle: -0.04,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 1),
+                        color: t.highlighter.withValues(alpha: 0.9),
+                        child: Text('KEY',
+                            style: label?.copyWith(
+                                fontSize: 10, color: t.onHighlighter)),
                       ),
                     ),
                   ),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(photos[i], fit: BoxFit.cover),
-                    ),
-                  ),
                 ),
+              if (tag != null)
                 Positioned(
-                  top: 4,
-                  right: 4,
-                  child: _RemoveBadge(onTap: () => onRemove(i)),
-                ),
-              ],
-            ),
-          ),
-          if (i < photos.length - 1) const SizedBox(width: 8),
-        ],
-      ],
-    );
-  }
-}
-
-// --- Step 3: details (S-07c) ------------------------------------------------
-
-class _DetailsStep extends ConsumerWidget {
-  const _DetailsStep();
-
-  void _explainEarNotch(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('What’s an ear notch?'),
-        content: const Text(
-          'A small, healed notch cut into one ear — the standard marker that a '
-          'street dog has been sterilised and vaccinated under an Animal Birth '
-          'Control (ABC) programme. It’s the single most useful thing to record '
-          'about a community dog’s care.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-    final controller = ref.read(registerWizardProvider.notifier);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        TextFormField(
-          initialValue: wizard.name,
-          textCapitalization: TextCapitalization.words,
-          maxLength: 40,
-          decoration: const InputDecoration(
-            labelText: 'Name *',
-            hintText: 'What do people call them?',
-            border: OutlineInputBorder(),
-            counterText: '',
-          ),
-          onChanged: controller.setName,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Sex',
-          value: wizard.sex,
-          options: const {
-            'male': 'Male',
-            'female': 'Female',
-            'unknown': 'Unknown',
-          },
-          onChanged: controller.setSex,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Age',
-          value: wizard.ageBand,
-          options: const {
-            'puppy': 'Puppy',
-            'adult': 'Adult',
-            'senior': 'Senior',
-            'unknown': 'Unknown',
-          },
-          onChanged: controller.setAgeBand,
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Ear notch (sterilised marker)',
-          value: wizard.earNotch,
-          options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
-          onChanged: controller.setEarNotch,
-          trailing: IconButton(
-            tooltip: 'What’s this?',
-            icon: const Icon(Icons.info_outline, size: 18),
-            onPressed: () => _explainEarNotch(context),
-          ),
-        ),
-        const SizedBox(height: AppSpace.m),
-        ChoiceField(
-          label: 'Collar',
-          value: wizard.collar,
-          options: const {'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'},
-          onChanged: controller.setCollar,
-        ),
-        const SizedBox(height: AppSpace.m),
-        // Pre-filled from the photos the wizard already has (F-009). The
-        // request was fired on leaving the photos step, so by the time anyone
-        // scrolls here it has usually landed — and if it hasn't, or failed,
-        // this is just an empty optional field.
-        BreedField(
-          value: wizard.breedLabel,
-          suggestedLabel: wizard.breedSuggestion?.label,
-          loading: wizard.breedSuggestionLoading,
-          photosUsed: wizard.breedSuggestion?.photosUsed,
-          onChanged: controller.setBreedLabel,
-        ),
-        const SizedBox(height: AppSpace.m),
-        Text('Temperament', style: theme.textTheme.labelLarge),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final tag in kTemperamentVocab)
-              FilterChip(
-                label: Text(_tagLabel(tag)),
-                selected: wizard.temperamentTags.contains(tag),
-                onSelected: (_) => controller.toggleTemperamentTag(tag),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpace.m),
-        TextFormField(
-          initialValue: wizard.areaLabel,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Area / locality',
-            hintText: 'e.g. Koramangala 5th block',
-            border: OutlineInputBorder(),
-          ),
-          onChanged: controller.setAreaLabel,
-        ),
-        const SizedBox(height: AppSpace.m),
-        TextFormField(
-          initialValue: wizard.notes,
-          maxLength: 280,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Notes',
-            hintText: 'Distinguishing marks, feeding spot, story…',
-            border: OutlineInputBorder(),
-          ),
-          onChanged: controller.setNotes,
-        ),
-      ],
-    );
-  }
-
-  static String _tagLabel(String tag) => switch (tag) {
-        'food-loving' => 'Food-loving',
-        'keeps-distance' => 'Keeps distance',
-        'avoid' => 'Avoid ⚠️',
-        _ => '${tag[0].toUpperCase()}${tag.substring(1)}',
-      };
-}
-
-// --- Step 4: confirm (S-07d) ------------------------------------------------
-
-class _ConfirmStep extends ConsumerWidget {
-  const _ConfirmStep();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final wizard = ref.watch(registerWizardProvider);
-    final submit = ref.watch(registerControllerProvider);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      children: [
-        if (submit.hasError) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: Text(
-              'Couldn’t register just now — check your connection and try '
-              'again. Everything you entered is still here.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onErrorContainer),
-            ),
-          ),
-          const SizedBox(height: AppSpace.m),
-        ],
-        Text('Meet ${wizard.name.trim()}', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: AppSpace.m),
-        SizedBox(
-          height: 96,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final photo in wizard.bodyPhotos)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child:
-                        Image.memory(photo, width: 96, height: 96, fit: BoxFit.cover),
+                  left: 4,
+                  bottom: 4,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: t.tomato,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(tag!,
+                        style: label?.copyWith(fontSize: 9, color: t.paper)),
                   ),
                 ),
+              Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
             ],
           ),
         ),
-        const SizedBox(height: AppSpace.m),
-        _SummaryRow('Sex', _cap(wizard.sex)),
-        _SummaryRow('Age', _cap(wizard.ageBand)),
-        _SummaryRow('Ear notch', _cap(wizard.earNotch)),
-        _SummaryRow('Collar', _cap(wizard.collar)),
-        if (wizard.breedLabel != null)
-          _SummaryRow('Breed', breedDisplayName(wizard.breedLabel)),
-        _SummaryRow(
-          'Nose print',
-          wizard.nosePhotos.isEmpty
-              ? 'Skipped — add later from the profile'
-              : '${wizard.nosePhotos.length} shot${wizard.nosePhotos.length == 1 ? '' : 's'} captured',
-        ),
-        if (wizard.temperamentTags.isNotEmpty)
-          _SummaryRow('Temperament', wizard.temperamentTags.join(', ')),
-        if (wizard.areaLabel.trim().isNotEmpty)
-          _SummaryRow('Area', wizard.areaLabel.trim()),
-        if (wizard.notes.trim().isNotEmpty) ...[
-          const SizedBox(height: AppSpace.s),
-          Text('Notes', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(wizard.notes.trim(), style: theme.textTheme.bodyMedium),
-        ],
-        const SizedBox(height: AppSpace.m),
-        Text(
-          'This creates a public profile any Snoutbook user can see — that’s the '
-          'point: whoever meets ${wizard.name.trim()} next will know who '
-          'they are.',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: AppColors.mocha, height: 1.4),
-        ),
-      ],
+      ),
     );
   }
-
-  static String _cap(String s) =>
-      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 }
 
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow(this.label, this.value);
+class _AddTile extends StatelessWidget {
+  const _AddTile({this.onTap});
 
-  final String label;
-  final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(label,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.mocha)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
+    final t = context.snout;
+    return Semantics(
+      button: true,
+      label: 'Add photos',
+      child: InkWell(
+        key: const Key('strip-add'),
+        onTap: onTap,
+        // A dashed pencil box with a drawn plus: room for another (R9-10).
+        child: PencilBorder(
+          seed: 'strip-add',
+          shape: PencilShape.rect,
+          color: t.inkMuted,
+          width: 1.4,
+          passes: 1,
+          radius: 2,
+          dash: (6, 4),
+          child: SizedBox.square(
+            dimension: _PhotoStrip.size,
+            child: Center(
+              child: PencilGlyphIcon(PencilGlyph.plus, color: t.ink),
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A photo's early upload, as a small mark on its tile (ADR-0045).
+class _UploadMark extends ConsumerWidget {
+  const _UploadMark({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(photoUploadChangesProvider);
+    final status = ref.read(photoUploadQueueProvider).statusOf(bytes);
+    if (status == null) return const SizedBox.shrink();
+    final t = context.snout;
+    final (Widget mark, String label) = switch (status) {
+      PhotoUploadStatus.uploading || PhotoUploadStatus.retrying => (
+          SizedBox.square(
+            dimension: 10,
+            child: CircularProgressIndicator(
+                strokeWidth: 1.5, color: t.inkMuted),
+          ),
+          'Uploading',
+        ),
+      PhotoUploadStatus.done =>
+        (Icon(PhosphorIcons.check(), size: 12, color: t.greenInk), 'Uploaded'),
+      PhotoUploadStatus.failed => (
+          Icon(PhosphorIcons.wifiSlash(), size: 12, color: t.inkMuted),
+          'Will upload when you add the dog',
+        ),
+    };
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        width: 18,
+        height: 18,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: t.paper,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: mark,
+      ),
+    );
+  }
+}
+
+// --- Add ----------------------------------------------------------------------
+
+/// Pinned above the home indicator: the yellow `Add {name}` button with a
+/// mint `+10` chip, 40% until the form is complete. The chip pulses once
+/// (1 -> 1.12 -> 1) with a light impact when the button lights up.
+/// A message over the Details form, floating clear of the pinned Add bar:
+/// at the bottom edge it would cover Add, which is the retry (AC6).
+SnackBar _aboveAddBar(BuildContext context, String text) => SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(16, 0, 16,
+          _AddBar.height + MediaQuery.paddingOf(context).bottom + 8),
+    );
+
+class _AddBar extends StatefulWidget {
+  const _AddBar({
+    required this.name,
+    required this.enabled,
+    required this.busy,
+    required this.onAdd,
+  });
+
+  static const _pad = 10.0;
+  static const _button = 54.0;
+
+  /// The bar's height above the safe area.
+  static const height = _pad * 2 + _button;
+
+  final String name;
+  final bool enabled;
+  final bool busy;
+  final VoidCallback onAdd;
+
+  @override
+  State<_AddBar> createState() => _AddBarState();
+}
+
+class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 320));
+  late final Animation<double> _scale = TweenSequence([
+    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.12), weight: 1),
+    TweenSequenceItem(tween: Tween(begin: 1.12, end: 1.0), weight: 1),
+  ]).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeOut));
+
+  @override
+  void didUpdateWidget(_AddBar old) {
+    super.didUpdateWidget(old);
+    if (widget.enabled && !old.enabled && !widget.busy) {
+      Haptics.light();
+      if (!AppMotion.reduced(context)) unawaited(_pulse.forward(from: 0));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final theme = Theme.of(context);
+    final label = widget.name.isEmpty ? 'Add' : 'Add ${widget.name}';
+    return Container(
+      color: t.paper,
+      padding: EdgeInsets.fromLTRB(20, _AddBar._pad, 20,
+          _AddBar._pad + MediaQuery.paddingOf(context).bottom),
+      child: Opacity(
+        opacity: widget.enabled || widget.busy ? 1 : 0.4,
+        child: Semantics(
+          button: true,
+          enabled: widget.enabled,
+          label: label,
+          excludeSemantics: true,
+          child: GestureDetector(
+            key: const Key('register-add'),
+            onTap: widget.enabled ? widget.onAdd : null,
+            child: Container(
+              height: _AddBar._button,
+              decoration: BoxDecoration(
+                color: t.highlighter,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: t.ink, width: 1.5),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (widget.busy)
+                    SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: t.onHighlighter),
+                    )
+                  else
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(color: t.onHighlighter),
+                      ),
+                    ),
+                  const SizedBox(width: 10),
+                  ScaleTransition(
+                    scale: _scale,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: t.mint,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text('+10',
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: t.ink)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

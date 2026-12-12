@@ -169,8 +169,11 @@ class _TimmEmbedder:
         views = [square, ImageOps.mirror(square)] if self.flip_tta else [square]
 
         with self._torch.inference_mode():
-            descriptors = [self._descriptor(self._to_tensor(view)) for view in views]
-            pooled = self._torch.stack(descriptors).mean(dim=0)
+            # Both views in one forward pass: the same vector as two passes (cosine
+            # 1.0 measured on berry, ADR-0034) for less time on a Pi's four cores.
+            batch = self._torch.cat([self._to_tensor(view) for view in views])
+            descriptors = self._descriptor(batch)  # one normalized row per view
+            pooled = descriptors.mean(dim=0, keepdim=True)
             pooled = self._torch.nn.functional.normalize(pooled, dim=1)
         return pooled[0].cpu().numpy().astype("float32")
 
@@ -232,6 +235,13 @@ class MegaDescriptorEmbedder(_TimmEmbedder):
     docs/04-engineering/dependencies.md (non-commercial model weights). Kept
     loadable for offline bake-off evaluation only, which those same rules allow;
     never set ``ACTIVE_EMBEDDER`` to this id on a deployed service.
+
+    Launch compliance (2026-11-16): Snoutbook is a public app, so "deployed"
+    includes the free beta. Serving these weights there would break the
+    licence even with no money involved, and every embedding it wrote would
+    have to be thrown away and recomputed. If MegaDescriptor ever wins the
+    bake-off, get a commercial licence from its authors first (and record it
+    in dependencies.md); see store-submission/launch-compliance.md.
     """
 
     hf_model = "hf-hub:BVRA/MegaDescriptor-T-224"

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/format/text_limits.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
+import '../../../data/auth/auth_repository.dart' show AuthFailure, AuthFailureKind;
 import 'sign_in_screen.dart' show AuthErrorCard;
+import '../../../core/widgets/busy.dart';
 
 /// CREATE ACCOUNT (S-03, F-002). Name + email + password (≥ 8 chars,
 /// security.md § authentication). On success the router's auth redirect lands
@@ -31,8 +34,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
     super.dispose();
   }
 
+  /// An error from before this screen opened (a sign-in attempt) is not
+  /// this screen's to show (L17).
+  bool _tried = false;
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    setState(() => _tried = true);
     await ref.read(authControllerProvider.notifier).createAccount(
           displayName: _name.text.trim(),
           email: _email.text,
@@ -42,9 +50,21 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // "Check your email" is told on the sign-in screen. Other failures stay
+    // here, with what was typed, so it can be fixed and sent again (L17).
+    ref.listen(authControllerProvider, (_, next) {
+      final navigator = Navigator.of(context);
+      final e = next.error;
+      if (e is AuthFailure &&
+          e.kind == AuthFailureKind.confirmEmail &&
+          navigator.canPop()) {
+        navigator.pop();
+      }
+    });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
-    final busy = auth.isLoading;
+    final pending = ref.watch(signInPendingProvider);
+    final busy = auth.isLoading || pending != null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Create account')),
@@ -59,25 +79,25 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     horizontal: 32, vertical: AppSpace.l),
                 children: [
                   Text(
-                    'Your name is how neighbours see you — “Registered by …” '
-                    'on the dogs you give a home in Snoutbook.',
+                    'Your name is shown on dogs you register.',
                     style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: AppColors.mocha, height: 1.4),
+                        ?.copyWith(color: context.snout.inkMuted, height: 1.4),
                   ),
                   const SizedBox(height: AppSpace.l),
-                  if (auth.hasError) ...[
+                  if (_tried && auth.hasError) ...[
                     AuthErrorCard(error: auth.error),
                     const SizedBox(height: AppSpace.m),
                   ],
                   TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
-                    maxLength: 40,
+                    inputFormatters: const [RuneLimitFormatter(kMaxNameLength)],
                     autofillHints: const [AutofillHints.name],
-                    decoration: const InputDecoration(
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
                       labelText: 'Your name',
-                      border: OutlineInputBorder(),
-                      counterText: '',
+                      border: const OutlineInputBorder(),
+                      counterText: runeCounterText(_name.text, kMaxNameLength),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'A name is required'
@@ -117,19 +137,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     onFieldSubmitted: (_) => busy ? null : _submit(),
                   ),
                   const SizedBox(height: AppSpace.l),
-                  FilledButton(
+                  AsyncButton.filled(
+                    busy: pending == SignInMethod.create,
                     onPressed: busy ? null : _submit,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                     ),
-                    child: busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('Create account'),
+                    child: const Text('Create account'),
                   ),
                 ],
               ),

@@ -32,6 +32,7 @@ import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/auth/firebase_auth_repository.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/firebase_options.dart';
 import 'package:pawid/main.dart';
 
@@ -47,7 +48,11 @@ void main() {
   setUpAll(() async {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     if (FirebaseAuth.instance.currentUser == null) {
-      await FirebaseAuth.instance.signInAnonymously();
+      // No guests (ADR-0050): a confirmed test account, given at run time.
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: const String.fromEnvironment('TEST_EMAIL'),
+        password: const String.fromEnvironment('TEST_PASSWORD'),
+      );
     }
   });
 
@@ -56,6 +61,8 @@ void main() {
       overrides: [
         authRepositoryProvider
             .overrideWithValue(FirebaseAuthRepository(FirebaseAuth.instance)),
+        ageConfirmationRepositoryProvider
+            .overrideWithValue(const PreconfirmedAgeConfirmationRepository()),
         if (captureBytes != null)
           imageCaptureProvider.overrideWithValue(
             (ImageSource _) async => captureBytes,
@@ -127,9 +134,9 @@ void main() {
     debugPrint('LIVE-D: landed on ${find.byType(Scaffold).evaluate().length} scaffold(s)');
 
     // Walk to the register screen.
-    final registerCta = find.text('Introduce a friend');
+    final registerCta = find.text('Add dog');
     if (registerCta.evaluate().isEmpty) {
-      debugPrint('LIVE-D: no "Introduce a friend" CTA found — dumping visible text');
+      debugPrint('LIVE-D: no "Add dog" menu item found — dumping visible text');
       for (final w in find.byType(Text).evaluate()) {
         final t = (w.widget as Text).data;
         if (t != null && t.trim().isNotEmpty) debugPrint('   • $t');

@@ -1,11 +1,10 @@
 {
   "name": "pawid-tools",
   "private": true,
-  "description": "Dev/ops scripts. Admin-SDK jobs that firestore.rules deliberately forbids clients from doing — currently just chat-room seeding (ADR-0018 invariant 6: rooms are a curated constant).",
+  "description": "Dev/ops scripts. The Firestore rules suite (npm run test:rules, run in CI by .github/workflows/rules.yml).",
   "scripts": {
-    "seed:chats": "node seed_chat_rooms.js",
-    "seed:chats:dry": "node seed_chat_rooms.js --dry-run",
-    "test:rules": "firebase emulators:exec --only firestore --project pawid-rules-test \"node rules_suite.js\""
+    "test:rules": "firebase emulators:exec --only firestore --project pawid-rules-test \"node rules_suite.js\"",
+    "test:storage": "firebase emulators:exec --only storage --project pawid-rules-test \"node storage_suite.js\""
   },
   "dependencies": {
     "firebase": "^12.16.0",

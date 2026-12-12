@@ -12,6 +12,7 @@ config so they change without a code deploy (F008-AC5, ADR-0010).
 """
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -37,8 +38,14 @@ class Settings(BaseSettings):
 
     # --- Auth -----------------------------------------------------------------
     # When false (local/dev) the token dependency accepts any request and reports
-    # a fixed dev uid. Cloud Run sets AUTH_ENABLED=true (Security § AI-service auth).
-    auth_enabled: bool = False
+    # a fixed dev uid. On by default (Duet L25): a deploy that forgets the
+    # variable must not answer as anyone. Local runs set AUTH_ENABLED=false
+    # (.env.example); the tests do in conftest.py. The image sets it too.
+    auth_enabled: bool = True
+    # GET /v1/healthz shows its details (gallery size, queue, reads, model ids)
+    # only with this in X-Health-Key when auth is on (security review M10).
+    # Empty: nobody gets them. A secret: .env, never compose.
+    health_detail_key: str = ""
     dev_uid: str = "dev-local-uid"
 
     # --- Firebase server-side identity (Admin SDK; F-007 onward) --------------
@@ -48,12 +55,61 @@ class Settings(BaseSettings):
     # outside the repo. Absent on Cloud Run, which uses ambient identity.
     google_application_credentials: str = ""
 
+    # --- Backend (ADR-0049) ----------------------------------------------------
+    # firebase: Firestore, Firebase Auth, FCM (today's live beta).
+    # supabase: Postgres, Supabase Auth and Storage, APNs, behind this switch
+    # until cutover. Secrets are read from files, never from the environment:
+    # the DB connection string (service role, session pooler) and the
+    # service-role key, mounted beside firebase-sa.json on berry.
+    backend: Literal["firebase", "supabase"] = "firebase"
+    supabase_url: str = ""
+    supabase_db_url_file: str = ""
+    supabase_service_key_file: str = ""
+    # The index follows change_log this often (seconds), in place of the
+    # Firestore listeners (ADR-0032).
+    supabase_poll_seconds: float = 5.0
+    # APNs (token auth, .p8): iOS push without FCM. Empty key file = no iOS push.
+    apns_key_file: str = ""
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_topic: str = "com.snoutbook.app"  # the iOS bundle id
+    apns_sandbox: bool = False
+    # Sign in with Apple token revoke on account deletion (H11, App Store
+    # guideline 5.1.1(v)): a .p8 key with "Sign in with Apple" enabled for the
+    # app id. Empty key file = revoke answers "not configured" and deletion
+    # goes ahead (POST /v1/account/apple-revoke).
+    apple_signin_key_file: str = ""
+    apple_signin_key_id: str = ""
+    apple_signin_team_id: str = ""
+    apple_client_id: str = "com.snoutbook.app"  # the iOS bundle id: aud of its ID tokens
+
+    # Upkeep emails on berry (report and signup alerts) through Resend, the
+    # sender the privacy policy names. Key from a file; addresses are config.
+    resend_key_file: str = ""
+    mail_from: str = ""
+    reports_to: str = ""
+    signups_to: str = ""
+    # The welcome email (app.admin.supa.welcome). Off until the deploy says so;
+    # the caps leave room for Auth's own mail (Resend free: 100 a day).
+    welcome_emails: bool = False
+    welcome_per_hour: int = 30
+    welcome_per_day: int = 80
+    # Live deletes in the purge and draft jobs; off = log what they would do.
+    upkeep_live: bool = False
+
     # --- Active model ids (Model Registry) ------------------------------------
     # "none" until the M2 bake-off picks winners (TD-003). Real mode requires ids
     # the registry factory recognises (docs/03-ai/model-registry.md).
     active_detector: str = "none"
     active_embedder: str = "none"
     active_breed: str = "none"
+    # The explicit-photo filter (ADR-0052, app/pipeline/nsfw.py). Set in
+    # deploy/berry/compose.yaml and deploy/modal/snoutbook_ai.py (ADR-0053).
+    # "none" = photo uploads answer 503.
+    active_nsfw: str = "none"
+    # P(NSFW) from which a photo is held for review / refused (see nsfw.py).
+    nsfw_hold_at: float = 0.25
+    nsfw_reject_at: float = 0.85
 
     # Bumped whenever any ACTIVE_* model changes (docs/02-architecture/api-spec.md).
     pipeline_version: str = "0.0.0-skeleton"
@@ -77,6 +133,19 @@ class Settings(BaseSettings):
     # photos (TD-003) -- but no longer wrong by two orders of magnitude.
     sharpness_var_full_scale: float = 20.0
     crop_pad_fraction: float = 0.10  # 10% pad around the detected bbox before crop
+    # The app mirrors the four gate values above in
+    # app/lib/core/images/dog_vision.dart; tests/test_client_gate_mirror.py
+    # fails when the two drift apart.
+
+    # --- On-device detection (ADR-0025) -----------------------------------------
+    # Kill switch: False makes every scan run the server detector again, whatever
+    # the phone sent. Scans only; /v1/index always runs the server detector.
+    trust_client_detection: bool = True
+    # A phone's box is accepted only when the breed model, on the same forward
+    # pass it makes anyway, puts at least this much of its full ImageNet softmax
+    # on dog classes. Below it the scan falls back to the detector cascade, so a
+    # wrong box costs time, never a wrong answer. Conservative until field data.
+    client_box_min_dog_mass: float = 0.6
 
     # --- Breed heuristic (F-009; docs/03-ai/breed-classification.md) ----------
     breed_top_k: int = 3  # labels returned in the breed block
@@ -91,6 +160,9 @@ class Settings(BaseSettings):
     # own cap (WizardState.maxBodyPhotos) — the endpoint exists to serve it, and
     # each extra photo is another full classifier pass on CPU.
     breed_max_photos: int = 5
+    # Seconds a request body may take to arrive (app/body_limit.py, security
+    # review C1). A 700 KB photo at 2G's ~30 KB/s takes about 25 s.
+    body_deadline_seconds: float = 60.0
 
     # --- Search + matching (F-010) --------------------------------------------
     search_top_k: int = 20  # neighbors fetched before per-dog aggregation
@@ -107,6 +179,39 @@ class Settings(BaseSettings):
     # collection-group read of every active embedding, which is the same read
     # boot already does and TD-004 already accounts for.
     index_ttl_seconds: int = 120
+    # ADR-0032: keep the copy in step with Firestore listeners instead of a full
+    # read every TTL. On (berry), the full rebuild becomes a safety net every
+    # ``index_listen_ttl_seconds``; a listener the client closed for good is
+    # reopened at most every ``index_listen_retry_seconds``, with the short TTL
+    # rebuild in charge meanwhile. Off (Modal: scales to zero, so a listener
+    # would only add a full read per cold start), nothing changes.
+    index_listen: bool = False
+    index_listen_ttl_seconds: int = 21600
+    index_listen_retry_seconds: int = 60
+
+    # --- Sharing berry (ADR-0032) ---
+    # AI_DRAIN: answer 503 to everything, healthz included, so the app goes to
+    # the fallback while berry is being worked on.
+    ai_drain: bool = False
+    # Shedding: 503 SERVER_BUSY + Retry-After when berry's own work comes first.
+    # Off by default (Modal never sheds). Values measured 2026-11 (ADR-0032).
+    shed_enabled: bool = False
+    shed_max_inflight: int = 1
+    shed_max_queued: int = 1
+    shed_load_with_viewers: float = 4.5  # someone streaming on Jellyfin (ADR-0034)
+    shed_load: float = 6.0
+    shed_mem_psi: float = 10.0
+    shed_retry_after_seconds: int = 60
+    idle_gate_status_path: str = "/run/idle-gate/status.json"
+    # Touched on each heavy request so the host's subfix pauses (berry only; "" = off).
+    busy_marker_path: str = ""
+    # Scan CPU (ADR-0034, berry only): threads per stage while nobody streams on
+    # Jellyfin, and while someone does; breed and embed side by side when
+    # nobody streams. 0 leaves torch's own count (Modal, Cloud Run).
+    scan_threads: int = 0
+    scan_threads_streaming: int = 2
+    scan_parallel: bool = False
+    viewers_cache_seconds: float = 15.0
 
     # --- Band policy + soft signals (docs/03-ai/confidence-and-matching.md) ---
     # ADR-0010: the service owns bands; the app renders them. ADR-0019 adds the
@@ -144,6 +249,26 @@ class Settings(BaseSettings):
     # now: a gallery this small is exactly today's reality.
     band_min_impostors: int = 3
 
+    # The breed gate (ADR-0035). A candidate leaves the result when the scan and
+    # the dog are both confident pure breeds whose top-3 lists barely overlap
+    # (sum of min(p_scan, p_dog) over shared labels). Measured on dev2
+    # 2026-11-21: the same dog overlaps 0.56-0.95, a Labrador scan against the
+    # beagles 0.006-0.18. Cosine cannot do this alone: the beagles reached 0.64
+    # against Simba's photos while Simba's weakest own photo scored 0.56.
+    # BREED_GATE=off turns it off with a recreate, no rebuild.
+    breed_gate: bool = True
+    breed_gate_min_confidence: float = 0.60  # top-1 on both sides, or no gate
+    breed_gate_max_overlap: float = 0.25  # below this, the breeds disagree
+    # Above the measured impostor max (0.80, docs/03-ai/model-registry.md): a
+    # near-identical photo beats a breed-model disagreement.
+    breed_gate_cosine_override: float = 0.80
+    # Rows under this cosine are not shown on any band (ADR-0035, superseding
+    # ADR-0020's "low shows its closest dog"). Nothing left means "No match".
+    show_floor: float = 0.55
+    # Two dogs with photos at least this close are one dog registered twice:
+    # one row, the better one. Different photos of one dog measured <= 0.87.
+    duplicate_photo_cosine: float = 0.97
+
     # Soft re-rank weights. Bounded w_breed + w_geo <= 0.10 (normative). w_geo is
     # non-zero as of 2026-07-26 (decision-log): coarse location is the signal that
     # splits visually similar dogs across neighbourhoods, and at 0.06 it can move
@@ -166,8 +291,63 @@ class Settings(BaseSettings):
     # Distance under which two geohash-5 cells count as neighbouring (~one cell).
     geo_near_km: float = 6.0
 
+    # Area + breed first (ADR-0029). A dog in the scan's area and of a compatible
+    # breed whose raw cosine is at least `prior_floor` is ordered ahead of dogs
+    # from elsewhere unless one of them leads it by more than `w_prior`. Below the
+    # floor the whole index decides (a dog seen far from home is still found).
+    # Ordering only, like w_breed/w_geo: bands read the raw cosine (BUG-012/013),
+    # so it cannot create a `high`. Dev-data eval 2026-11-20 (scripts/scan_eval.py,
+    # ADR-0029): every w_prior from 0.04 to 0.12 scored the same at floor 0.50, and
+    # floor 0.40 won one extra re-scan out of three; the smallest weight that
+    # takes the floor-0.40 gain is 0.06, kept with the safer 0.50 floor until
+    # field data says otherwise.
+    w_prior: float = 0.06
+    prior_floor: float = 0.50
+    # Extra neighbours fetched from inside the prior set, so a nearby dog of the
+    # right breed is considered even when it is outside the global top-k.
+    prior_top_k: int = 20
+
     # --- Rate limiting (per-uid counter stub, F-007) --------------------------
-    rate_limit_per_uid: int = 30  # requests per window; 0 disables
+    # Per uid and minute (app/deps.py RateLimiter): every call, then photo and
+    # scan work, which may come 30 at once (a dog's photos) and 15 a minute after.
+    rate_limit_per_uid: int = 60  # 0 disables
+    rate_limit_heavy_burst: int = 30
+    rate_limit_heavy_per_minute: int = 15
+
+    # --- Photos of a registered dog (sb26) -------------------------------------
+    # An owner can't remove a photo below this many gallery photos: the number
+    # registration needs (kMinDogPhotos in the app, camera_shot.dart).
+    min_dog_photos: int = 2
+
+    # --- Scan confirmations (ADR-0036) ----------------------------------------
+    # A scan with candidates writes a receipt (scanReceipts/{scanId}) and returns
+    # the service's own crop, so the app can ask "Is this <dog>?". A receipt
+    # write slower than this is abandoned and the scan answers without asking.
+    receipt_timeout_seconds: float = 1.5
+    receipt_ttl_hours: int = 24
+
+    # --- Picks (ADR-0038) ---
+    # Most dogs (a count, not metres: the 100 m circle of ADR-0048 does not
+    # touch it; reviewed in round 8) of the 9-cell area a pick=1 scan returns
+    # and lets the person pick.
+    # Over it, the scan's own cell comes first and the rest is cut at random.
+    area_cap: int = 200
+    # A pick=2 scan (ADR-0044) is not cut at random: the app ranks the area by
+    # distance itself, so every dog it may show has to be in the receipt. This
+    # only keeps one receipt well under Firestore's 1 MiB in a crowded city.
+    area_pick_cap: int = 3000
+    # Push notifications (ADR-0044): FCM HTTP v1 with the Firebase service
+    # account. Off sends nothing; the app's switches stay as they are.
+    push_enabled: bool = True
+    confirmation_crop_long_side: int = 512
+    confirmation_crop_max_bytes: int = 140_000
+    # LEARN_CONFIRMATIONS=off: no learned photo is loaded or embedded; matching
+    # runs on registrations alone. Receipts and the question stay on.
+    learn_confirmations: bool = True
+    # Newest N approved "yes" crops per dog go into the gallery.
+    learned_per_dog: int = 20
+    # A crop this close to one of the dog's photos adds nothing: skipped.
+    learned_duplicate_cosine: float = 0.97
 
     @property
     def soft_weight_sum(self) -> float:

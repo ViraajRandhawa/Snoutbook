@@ -35,7 +35,7 @@ Green, measured today, not remembered:
 | `flutter analyze lib test integration_test test_driver` | no issues |
 | AI service | 108 pytest pass · `ruff` clean · `mypy` clean on 30 files |
 | Deployed pipeline | dev and prod both `/v1/healthz` ok → `cascade-ssdlite-frcnn-v1` + `dinov2-s-v2`, `2026-07-e` |
-| iOS bundle | `com.snoutbook.app`, display name `Snoutbook`, deployment target 13.0, iPhone-only |
+| iOS bundle | `com.snoutbook.app`, display name `Snoutbook`, deployment target 15.0 ([ADR-0025](../../02-architecture/decisions/ADR-0025-on-device-dog-check.md)), iPhone-only |
 | Prod backend | **Live** — `pawid-app-prod2` fully provisioned, AI service at `https://pawid-ai-91690328901.asia-south1.run.app` ([prod-setup.md](prod-setup.md)) |
 | Privacy manifest | `PrivacyInfo.xcprivacy` present in the built bundle |
 | Export compliance | `ITSAppUsesNonExemptEncryption=false` — no per-upload question |
@@ -80,7 +80,7 @@ Nothing else in this runbook can complete until this clears. Start it before rea
 
 Full inventory, the exact commands, and how to re-verify: **[prod-setup.md](prod-setup.md)**.
 
-`chatRooms` is seeded on both projects (13 rooms). `breeds` needs no seeding — [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset, and the release checklist's "`breeds` seeded" line predates that ADR.
+Nothing needs seeding for comments; the old `chatRooms` data is cleared at deploy time ([ADR-0021](../../02-architecture/decisions/ADR-0021-dog-comments-replace-chat.md)). `breeds` needs no seeding — [ADR-0011](../../02-architecture/decisions/ADR-0011-curated-breed-knowledge.md) ships breed knowledge as a bundled asset, and the release checklist's "`breeds` seeded" line predates that ADR.
 
 One verification remains:
 
@@ -198,7 +198,7 @@ Never submit a first build straight to review.
 
 1. App Store Connect → your app → **TestFlight**
 2. Add yourself as an **Internal Tester** (up to 100, no Beta App Review, available minutes after processing)
-3. Install through the TestFlight app on a real iPhone and run the whole loop: create account → introduce a friend → scan → meet → delete account
+3. Install through the TestFlight app on a real iPhone and run the whole loop: create account → register a dog → scan → match → delete account
 4. Only then add External Testers, which requires a Beta App Review (~24h) and a filled-in "What to Test"
 
 This is also where the [Release Checklist](../release-checklist.md) § 4 device sweep happens — fresh install, permission denial, airplane mode, cold start.
@@ -238,6 +238,23 @@ Choose **manual release** rather than automatic. Approval at 3am with nobody wat
 Typical review: 24–48 hours.
 
 ---
+
+## Compliance checklist (audited 2026-11-13)
+
+Where the app stands against each App Review requirement it touches. The sections below explain the main risks in more detail.
+
+| # | Requirement | State | What is left |
+|---|---|---|---|
+| 1 | **4.8 Login services.** Google sign-in needs Sign in with Apple beside it | ✅ Built (PR #7): button, provider-aware re-auth, entitlement, Firebase provider on prod + dev | Test on a device from TestFlight |
+| 2 | **5.1.1(v) Account deletion**, including **revoking Sign in with Apple tokens** | ⚠️ Deletion exists and revocation is coded. Revocation only works once Firebase has the Sign in with Apple key | Owner: create the key (Certificates, IDs & Profiles → Keys → + → Sign in with Apple → App ID `com.snoutbook.app`) and keep the `.p8` with the signing files; a session then sets team ID, key ID and key in Firebase Auth → Apple. Then run the deletion check (Phase 1.1) once per sign-in method |
+| 3 | **2.1 App completeness.** The reviewer must be able to scan | 🔴 Blocked: the AI service has been down since GCP billing closed ([BUG-042](../../07-tracking/bugs.md)) | Pick a new host (Azure for Students, HF PRO, …) and point `defaultAiBaseUrlFor(prod)` at it |
+| 4 | **1.2 User-generated content** (comments on dog profiles, public dog profiles) | ⚠️ Built on PR #8, not deployed: report comments and dog profiles, block, delete-own, an on-device word filter, rules agreed before a first comment with the contact email in them ([ADR-0021](../../02-architecture/decisions/ADR-0021-dog-comments-replace-chat.md)) | Deploy rules, indexes and the build together. Someone checks `reports/` daily (Apple expects action within 24 h) |
+| 5 | **5.1.1 / 5.1.2 Privacy policy + App Privacy labels** | ⚠️ The policy is live and the labels are drafted in [data-declarations.md](data-declarations.md) | Add Sign in with Apple (name + email, possibly a private relay address) to the policy and labels. Enter the labels in App Store Connect |
+| 6 | **Age rating.** Apple's 2025 questionnaire (4+ / 9+ / 13+ / 16+ / 18+; 12+ no longer exists) | ⚠️ data-declarations.md still expects "12+" | Answer the new questionnaire honestly: comments from strangers, public dog locations. Expect **13+** or higher |
+| 7 | **EU Digital Services Act** trader status | ❓ Owner decision | Declare trader (contact details shown publicly in the EU) or non-trader, or leave the EU out of availability |
+| 8 | **Export compliance** | ✅ `ITSAppUsesNonExemptEncryption = false` in Info.plist; build 71 needed no questions | — |
+| 9 | **Privacy manifest, SDK signatures, Xcode 26 SDK** | ✅ `PrivacyInfo.xcprivacy` is in the bundle (CI checks), and CI builds on Xcode 26 | Raise the deployment target to iOS 15 before April 2027 (upload warning 90068) |
+| 10 | **Listing:** 6.9" iPhone screenshots, description, keywords, support + privacy URLs, review notes, demo account | ⏳ The app is iPhone-only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad screenshots. Copy is in [listing-copy.md](listing-copy.md) | Take screenshots after the planned UI redesign. The review notes must explain how to scan with a library photo |
 
 ## Rejections this app is specifically exposed to
 

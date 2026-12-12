@@ -24,9 +24,10 @@ Two real Firebase projects — not one project with name prefixes — so quota, 
 |---|---|---|
 | `ENV` | `dev` | `prod` |
 | Firebase options | `firebase_options.dart` | `firebase_options_prod.dart` |
-| `AI_BASE_URL` | **optional override.** Defaults to the dev Cloud Run service. Pass it for a laptop-hosted service (`http://<dev-box-LAN-IP>:8000`), an Android emulator (`http://10.0.2.2:8000`), or a candidate revision | **optional override.** Defaults to the prod Cloud Run service |
+| `AI_BASE_URL` | **optional override.** Defaults to the Pi on berry, `https://ai.snoutbook.in` ([ADR-0032](../02-architecture/decisions/ADR-0032-ai-service-on-berry.md)). Pass it for a laptop-hosted service (`http://<dev-box-LAN-IP>:8000`), an Android emulator (`http://10.0.2.2:8000`), or a candidate revision; on its own it turns the fallback off | **optional override.** Defaults to the prod Cloud Run service |
+| `AI_FALLBACK_URL` | **optional override.** Defaults to Modal. Requests go here when `AI_BASE_URL` gives a connection error, a timeout or a 5xx (the Pi's 503 when it steps aside for Minecraft included); a 4xx is a real answer. `POST /v1/meets` falls back only on a connection error or a 503, never after a timeout or a 500 (the Pi may have committed it). A failed primary is skipped for 60 s or its `Retry-After` (`core/env/ai_backend_chooser.dart`) | none: the Pi holds a dev-project key only |
 
-**`ENV` selects a whole environment — Firebase project *and* AI service — from one define.** Both halves live in `core/env/app_env.dart` (`firebaseOptionsFor`, `defaultAiBaseUrlFor`), and `AppEnv.fromName` resolves anything unrecognised to `dev`, so a typo lands on the disposable project rather than on prod.
+**`ENV` selects a whole environment — Firebase project *and* AI service — from one define.** Both halves live in `core/env/app_env.dart` (`firebaseOptionsFor`, `defaultAiBaseUrlFor`, `defaultAiFallbackUrlFor`), and `AppEnv.fromName` resolves anything unrecognised to `dev`, so a typo lands on the disposable project rather than on prod.
 
 That totality is not cosmetic. `AI_BASE_URL` used to be *required*, on the reasoning that a laptop-hosted service has no stable address and therefore "no safe default" — sound while the service only ran on a dev box, and false once both environments had permanent Cloud Run URLs. In the gap between those two facts, a prod build with `ENV` set and `AI_BASE_URL` unset registered a real dog into prod Firestore and then failed every scan: a **half-switched environment**, which is worse than an unswitched one because it works far enough to write real user data before it breaks. See [BUG-033](../07-tracking/bugs.md). Pinned by `app/test/env_firebase_selection_test.dart`.
 
@@ -41,6 +42,7 @@ That totality is not cosmetic. `AI_BASE_URL` used to be *required*, on the reaso
 | `BAND_HIGH` / `BAND_MID` / `MARGIN_MIN` / `W_BREED` / `W_GEO` | [band policy + soft weights](../03-ai/confidence-and-matching.md) | changes require decision-log line |
 | `GATE_*` | quality-gate thresholds | ditto |
 | `RATE_LIMIT_PER_UID` | per-user analyze calls/min | abuse valve ([Security](../02-architecture/security.md#abuse-cases-considered-v1-answers)) |
+| `HEALTH_DETAIL_KEY` | **secret** (berry `.env`, never compose or git). With `AUTH_ENABLED=true`, `GET /v1/healthz` shows its details only to `X-Health-Key: <this>` | empty = only `{"status":"ok"}` or the 503 for everyone (security review M10) |
 | `INDEX_TTL_SECONDS` | how stale one instance's FAISS index may be before a scan re-reads it from Firestore (default 120; 0 = never) | [BUG-010](../07-tracking/bugs.md) mitigation. Bounds staleness, does **not** make a process-local index correct under autoscaling — pair it with `--max-instances 1` |
 
 `config.py` reads env with sane dev defaults; **prod values live in the Cloud Run service definition** (set at deploy — [Deployment](../06-operations/deployment.md)), so prod config is inspectable via `gcloud`, not scattered.

@@ -32,7 +32,7 @@ As a new user, I want to get into the app in under a minute with an account I al
 - [x] **F002-T1** — Auth repository: sign-in (email, Google via `signInWithProvider`/`signInWithPopup` — no extra sign-in package), create account, sign-out; SDK errors mapped to the app's `AuthFailureKind` vocabulary ([Errors & Logging](../../04-engineering/errors-and-logging.md#app-error-taxonomy-dart)). Guest (anonymous) path retained for beta continuity *(M)* — done 2026-07-17
 - [x] **F002-T2** — `users/{uid}` lifecycle: `UserRepository.ensureProfile` creates on first sign-in (any method) and self-heals on every app start, per [Data Model](../../02-architecture/data-model.md#usersuserid) *(S)* — done 2026-07-17
 - [x] **F002-T3** — Screens S-01/S-02/S-03 with all states (submitting, inline auth errors incl. wrong-password/email-in-use/weak-password, no-network); router redirect extended with `/signup` *(M)* — done 2026-07-17
-- [x] **F002-T4** — First-run hint overlay on HOME (one-time flag via `shared_preferences`) *(S)* — done 2026-07-17
+- [x] **F002-T4** — First-run hint overlay on HOME (one-time flag via `shared_preferences`) *(S)* — done 2026-07-17; **removed 2026-11-13** (plain-copy pass: the HOME cards now say what the hint said)
 - [x] **F002-T5** — Rules slice: `users` rules with shape validation (displayName 1–40, no extra fields — no email mirroring) + hermetic emulator tests in `tools/rules_suite.js` *(S)* — done 2026-07-17
 - [x] **F002-T6** — Tests: controller unit tests (incl. Google-cancel → idle, profile-write failure never blocks sign-in); widget tests for S-02/S-03 flows and error states *(M)* — done 2026-07-17
 

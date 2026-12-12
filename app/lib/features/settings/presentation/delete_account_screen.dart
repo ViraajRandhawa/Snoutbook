@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/skeleton.dart';
 // DeletionStep and its `label` copy live with the repository that defines the
 // sequence, so the step names and their user-facing wording stay together.
 import '../../../data/account/account_deletion_repository.dart';
 import '../application/account_deletion_controller.dart';
+import '../../../core/widgets/busy.dart';
 
 /// DELETE ACCOUNT (F014-T2). The explanation comes *before* the confirmation,
-/// and it says plainly what survives — dogs keep their identities, message text
-/// stays with the name stripped off. Both are deliberate
+/// and it says plainly what survives: dogs keep their identities. That is
+/// deliberate
 /// ([Security § data deletion](../../../../docs/02-architecture/security.md#data-deletion)),
 /// and a person deserves to know before they commit, not after.
 class DeleteAccountScreen extends ConsumerStatefulWidget {
@@ -61,30 +63,35 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         _ => ListView(
             padding: const EdgeInsets.all(AppSpace.l),
             children: [
-              Text('This cannot be undone.', style: text.titleMedium),
+              Text('You can’t undo this.', style: text.titleMedium),
               const SizedBox(height: AppSpace.m),
               Text('What gets deleted', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Your account — you will not be able to sign in again.',
-                'Your scan history and the photos you took while scanning.',
-                'Your profile and your block list.',
+                'Your sign-in. You won’t be able to sign in to this account '
+                    'again.',
+                'Your display name, block list and 18+ confirmation.',
+                'Your map pins.',
+                'Your comments. The dog’s page shows “Comment deleted.”',
+                'Your pack board score, and the list of dogs you met and '
+                    'added.',
+                'Your answers about scans, and the pictures kept with them.',
+                'If you used Sign in with Apple, we also ask Apple to cut the '
+                    'link. If that fails, remove Snoutbook in your Apple '
+                    'Account settings.',
               ]),
               const SizedBox(height: AppSpace.m),
-              Text('What stays, and why', style: text.labelLarge),
+              Text('What stays', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
               const _Bullets([
-                'Dogs you registered stay in Snoutbook. A dog is a community '
-                    'identity, not your content — if a dog disappeared when '
-                    'the person who named it left, the neighbourhood would '
-                    'lose the dog. Your name comes off; they will read '
-                    '"Registered by a neighbor".',
-                'Because nobody is attached to those dogs any more, they can '
-                    'no longer be edited by anyone.',
-                'The text of your chat messages stays, with your name removed. '
-                    'Deleting the words would tear holes in other people\'s '
-                    'conversations. If you want specific messages gone, delete '
-                    'them yourself first, then come back here.',
+                'The dogs you registered stay with their photos, so people '
+                    'can still find them. Your name comes off and they’ll show '
+                    '“Registered by a neighbor”.',
+                'After that, nobody can edit them. If you don’t want a dog to '
+                    'stay, archive or delete it first.',
+                'Records of your last scans. Each is kept for 24 hours after '
+                    'its scan and deleted within about a day after that.',
+                'An open report that involves you, until it’s settled.',
               ]),
               const SizedBox(height: AppSpace.l),
               Text('Type $_phrase to confirm', style: text.labelLarge),
@@ -101,7 +108,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 Text(message, style: text.bodyMedium?.copyWith(color: scheme.error)),
               ],
               const SizedBox(height: AppSpace.l),
-              FilledButton(
+              AsyncButton.filled(
                 onPressed: _confirm.text.trim().toUpperCase() == _phrase
                     ? () => ref
                         .read(accountDeletionControllerProvider.notifier)
@@ -135,7 +142,7 @@ class _Bullets extends StatelessWidget {
     final style = Theme.of(context)
         .textTheme
         .bodyMedium
-        ?.copyWith(color: AppColors.mocha);
+        ?.copyWith(color: context.snout.inkMuted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -166,9 +173,18 @@ class _Busy extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const CircularProgressIndicator(),
+          const SkeletonBlock(width: 160, height: 18),
+          const SizedBox(height: AppSpace.s),
+          const SkeletonBlock(width: 220, height: 14),
           const SizedBox(height: AppSpace.m),
-          Text(message, style: Theme.of(context).textTheme.bodyMedium),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
         ],
       ),
     );
@@ -182,7 +198,7 @@ class _Reauth extends StatelessWidget {
   const _Reauth({required this.password, required this.onConfirm});
 
   final TextEditingController password;
-  final VoidCallback onConfirm;
+  final Future<void> Function() onConfirm;
 
   @override
   Widget build(BuildContext context) {
@@ -193,9 +209,8 @@ class _Reauth extends StatelessWidget {
         Text('One last check', style: text.titleMedium),
         const SizedBox(height: AppSpace.s),
         Text(
-          'Your data has been deleted. To close the account itself, please '
-          'confirm it is you — sign-ins go stale for security.',
-          style: text.bodyMedium?.copyWith(color: AppColors.mocha),
+          'Your data is deleted. Confirm it’s you and we’ll close your account.',
+          style: text.bodyMedium?.copyWith(color: context.snout.inkMuted),
         ),
         const SizedBox(height: AppSpace.m),
         TextField(
@@ -203,11 +218,12 @@ class _Reauth extends StatelessWidget {
           obscureText: true,
           decoration: const InputDecoration(
             labelText: 'Password',
-            helperText: 'Leave blank if you signed in with Google.',
+            helperText: 'Leave blank if you signed in with Google or Apple.',
           ),
         ),
         const SizedBox(height: AppSpace.m),
-        FilledButton(onPressed: onConfirm, child: const Text('Confirm and finish')),
+        AsyncButton.filled(
+            onPressed: onConfirm, child: const Text('Confirm and finish')),
       ],
     );
   }
