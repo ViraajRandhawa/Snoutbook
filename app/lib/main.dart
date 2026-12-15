@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
@@ -22,16 +24,20 @@ import 'features/auth/application/auth_controller.dart';
 import 'features/auth/application/signed_out.dart';
 import 'features/welcome/application/intro_seen.dart';
 
-Future<void> main() async {
+/// The whole start runs in a guarded zone, so an error that escapes every
+/// other handler is still reported (the binding must be made in the same
+/// zone as runApp).
+void main() => runZonedGuarded(_main, reportZoneError);
+
+Future<void> _main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Errors nobody caught, and failures only logged, go to the database's
-  // app_errors (M41): Supabase builds, signed in; debug builds keep them on
-  // the console. Installed first so start-up errors are caught too; until
-  // Supabase is up, and while signed out, nothing is sent or counted, so a
-  // repeat once signed in still goes.
+  // app_errors (M41), signed in or not: Supabase release builds; debug
+  // builds keep them on the console. Installed first so start-up errors are
+  // caught too: each is kept on the phone and sent once Supabase is up
+  // (start() below), or at the next launch.
   if (kSupabase && !kDebugMode) {
     installCrashHooks(CrashReporter(
-      canSend: () => sb.Supabase.instance.client.auth.currentSession != null,
       send: (params) => sb.Supabase.instance.client
           .rpc<dynamic>('log_app_error', params: params)
           .timeout(const Duration(seconds: 10)),
@@ -58,6 +64,7 @@ Future<void> main() async {
             : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
       ),
     );
+    unawaited(crashReporter?.start());
     if (kClaimFirebase) {
       claim = LegacyClaim(
         readLegacy: _firebaseAccount,
@@ -132,6 +139,9 @@ class PawIdApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    // Reports name the screen by its route's pattern (/dog/:dogId), never
+    // an id.
+    crashReporter?.route = () => router.routerDelegate.currentConfiguration.fullPath;
     return MaterialApp.router(
       title: 'Snoutbook',
       debugShowCheckedModeBanner: false,
