@@ -136,6 +136,10 @@ class LegacyClaim {
 
   Future<ClaimResult>? _running;
 
+  /// The run under way, if any (the launch's), so a check can wait for it
+  /// instead of starting another.
+  Future<ClaimResult>? get running => _running;
+
   /// Claims the old account if there is one. Never throws. A call while one
   /// is under way waits for it and then looks again (somebody may have signed
   /// in meanwhile).

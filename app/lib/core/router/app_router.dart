@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/users/age_confirmation_repository.dart';
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/auth/application/claim_gate.dart';
 import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
+import '../../features/auth/presentation/finishing_setup_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/board/presentation/you_screen.dart';
@@ -32,12 +34,16 @@ import '../../features/welcome/presentation/welcome_screen.dart';
 final _routerAgeProvider = Provider<AsyncValue<bool>?>((ref) {
   // Keyed by uid, so one account's answer is never shown to the next.
   final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
-  return uid == null ? null : ref.watch(ageConfirmedProvider(uid));
+  // Not before the old account has moved over: its answer comes with it.
+  if (uid == null || ref.watch(claimGateProvider) != ClaimGate.settled) {
+    return null;
+  }
+  return ref.watch(ageConfirmedProvider(uid));
 });
 
 /// Pages that are about the person's own account or write something.
 /// Where a tapped notification waits instead of opening its dog.
-const _outsideApp = {'/', '/signin', '/signup', '/confirm-age'};
+const _outsideApp = {'/', '/signin', '/signup', '/finishing', '/confirm-age'};
 
 bool _needsAccount(String location) =>
     location == '/register' ||
@@ -75,6 +81,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     refresh.value++;
   });
   ref.listen(_routerAgeProvider, (_, _) => refresh.value++);
+  ref.listen(claimGateProvider, (_, _) => refresh.value++);
   ref.listen(signingInPlaceProvider, (_, _) => refresh.value++);
 
   router = GoRouter(
@@ -105,8 +112,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (at == '/' && intro) return '/welcome';
         if (at == '/welcome') return intro ? null : '/';
         if (!browsing) return atAuthScreen ? null : '/signin';
-        if (at == '/' || at == '/confirm-age' || at == '/home') return '/map';
+        if (at == '/' ||
+            at == '/finishing' ||
+            at == '/confirm-age' ||
+            at == '/home') {
+          return '/map';
+        }
         return _needsAccount(at) ? '/signin' : null;
+      }
+      // The old app's account moves over before anything can write (M30).
+      if (ref.read(claimGateProvider) != ClaimGate.settled) {
+        return at == '/finishing' ? null : '/finishing';
       }
       // Snoutbook is 18+ (launch-compliance row 21): every account confirms
       // once before anything else. Until we know, hold on the splash.
@@ -117,6 +133,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       if (atAuthScreen ||
           at == '/' ||
+          at == '/finishing' ||
           at == '/confirm-age' ||
           at == '/welcome' ||
           at == '/home') {
@@ -196,6 +213,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Full screen: deletion is a screen rather than a dialog because its
       // explanation is the point.
+      GoRoute(
+        path: '/finishing',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const FinishingSetupScreen(),
+      ),
       GoRoute(
         path: '/confirm-age',
         parentNavigatorKey: rootNavigatorKey,

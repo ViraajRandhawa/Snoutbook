@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
@@ -64,11 +66,11 @@ Future<void> main() async {
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,
       );
-      // Signed in: before the first screen, so nothing is read for the empty
-      // account first. Signed out: the sign-in screen doesn't wait for it
-      // (its note appears when the answer does).
-      final first = claim.run();
-      if (sb.Supabase.instance.client.auth.currentSession != null) await first;
+      // Started now, waited for by the router: a signed-in person sees
+      // "Finishing setup" until it settles (claimGateProvider, M30), never a
+      // splash that hangs (L20). Signed out, the sign-in screen's note
+      // appears when the answer does.
+      unawaited(claim.run());
     }
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));

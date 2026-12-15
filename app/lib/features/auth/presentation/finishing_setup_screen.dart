@@ -1,0 +1,75 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/snout_tokens.dart';
+import '../application/auth_controller.dart';
+import '../application/claim_gate.dart';
+
+/// Shown while the old app's account moves over (M30, L20): after
+/// [kClaimWait] without an answer, Try again and Sign out.
+class FinishingSetupScreen extends ConsumerWidget {
+  const FinishingSetupScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final failed = ref.watch(claimGateProvider) == ClaimGate.failed;
+    final muted =
+        theme.textTheme.bodyLarge?.copyWith(color: context.snout.inkMuted);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Icon(PhosphorIcons.dog(), size: 56, color: context.snout.ink),
+                  const SizedBox(height: 18),
+                  Text(failed ? 'Setup isn’t finished' : 'Finishing setup',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium),
+                  const SizedBox(height: AppSpace.s),
+                  Text(
+                    failed
+                        ? 'Your account from the old app hasn’t moved over '
+                            'yet. Check your connection and try again.'
+                        : 'Moving your account over from the old app.',
+                    textAlign: TextAlign.center,
+                    style: muted,
+                  ),
+                  const SizedBox(height: AppSpace.l),
+                  if (!failed)
+                    const Center(child: CircularProgressIndicator())
+                  else ...[
+                    FilledButton(
+                      key: const Key('claim-retry'),
+                      onPressed: () =>
+                          ref.read(claimGateProvider.notifier).retry(),
+                      style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48)),
+                      child: const Text('Try again'),
+                    ),
+                    const SizedBox(height: AppSpace.s),
+                    TextButton(
+                      onPressed: () => unawaited(
+                          ref.read(authControllerProvider.notifier).signOut()),
+                      child: const Text('Sign out'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
