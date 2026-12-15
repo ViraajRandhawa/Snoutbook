@@ -142,6 +142,19 @@ begin
   return found;
 end $$;
 
+-- The last finished run of every pg_cron job (pg_cron shows a role only its own jobs; ops_watch
+-- runs as the owner of the migrations, who scheduled them).
+create function public._ops_cron_last()
+returns table (jobname text, status text, return_message text, end_time timestamptz)
+language sql stable set search_path = public, pg_temp as $$
+  select j.jobname, d.status, d.return_message, d.end_time
+    from cron.job j
+    cross join lateral (select status, return_message, end_time from cron.job_run_details
+                         where jobid = j.jobid and end_time is not null
+                         order by end_time desc limit 1) d
+   where j.jobname is not null
+$$;
+
 -- Every 5 minutes (pg_cron). Each check raises while the problem is there and clears after.
 create function public.ops_watch() returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -149,15 +162,7 @@ declare
   r record;
   n int;
 begin
-  -- The last run of every pg_cron job.
-  for r in
-    select j.jobname, d.status, d.return_message, d.end_time
-      from cron.job j
-      cross join lateral (select status, return_message, end_time from cron.job_run_details
-                           where jobid = j.jobid and end_time is not null
-                           order by end_time desc limit 1) d
-     where j.jobname is not null
-  loop
+  for r in select * from _ops_cron_last() loop
     if r.status = 'failed' then
       perform ops_raise('cron:' || r.jobname, 'high', format('Database job %s failed', r.jobname),
                         jsonb_build_object('error', left(r.return_message, 300), 'at', r.end_time));
@@ -231,7 +236,7 @@ create view public.app_error_groups with (security_invoker = true) as
 
 revoke all on public.ops_open, public.ops_digest_24h, public.app_error_groups from public, anon, authenticated;
 grant select on public.ops_open, public.ops_digest_24h, public.app_error_groups to service_role;
-revoke all on function public._ops_rank(text), public.ops_clear(text, text),
+revoke all on function public._ops_rank(text), public._ops_cron_last(), public.ops_clear(text, text),
   public.ops_raise(text, text, text, jsonb), public.tg_ops_alerts_dedupe(), public.ops_ack(bigint, text, text),
   public.ops_resolve(bigint, text, text), public.ops_watch() from public, anon, authenticated;
 grant execute on function public._ops_rank(text), public.ops_clear(text, text), public.ops_raise(text, text, text, jsonb),

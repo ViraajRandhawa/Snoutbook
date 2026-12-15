@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(25);
+select plan(26);
 
 -- The outside watch's path: ops-alert -> ingest_ops_alert with detail.source = 'watch'.
 insert into ops_webhook_keys (name, key_hash) values ('t30', encode(digest('k-t30', 'sha256'), 'hex'));
@@ -66,9 +66,14 @@ select is((select count(*)::int from ops_open where fingerprint = 'watch:down:ai
 reset role;
 
 -- ops_watch: pg_cron jobs, heartbeats, crash reports.
-insert into cron.job (jobid, jobname) values (9001, 't30-job');
-insert into cron.job_run_details (jobid, status, return_message, start_time, end_time)
-values (9001, 'failed', 'ERROR: boom', now() - interval '2 minutes', now() - interval '1 minute');
+select lives_ok('select * from _ops_cron_last()', 'reads pg_cron''s runs');
+-- Clients can't write pg_cron's tables, so this test stands in for them (rolled back).
+create temp table t30_cron (status text);
+insert into t30_cron values ('failed');
+create or replace function _ops_cron_last()
+returns table (jobname text, status text, return_message text, end_time timestamptz)
+language sql stable set search_path = public, pg_temp
+as $$ select 't30-job'::text, status, 'ERROR: boom'::text, now() from t30_cron $$;
 update ops_heartbeats set at = now() - interval '2 hours' where name = 'github';
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1');
 insert into app_errors (uid, fingerprint, kind, message, stack, origin, app_version, platform)
@@ -78,7 +83,7 @@ select is((select string_agg(fingerprint || ' ' || severity, ', ' order by finge
             where fingerprint ~ '^(cron|stale|spike|cap):'),
   'cron:t30-job high, spike:app_errors high, stale:github high', 'ops_watch raises what is wrong');
 
-insert into cron.job_run_details (jobid, status, start_time, end_time) values (9001, 'succeeded', now(), now());
+update t30_cron set status = 'succeeded';
 update ops_heartbeats set at = now() where name = 'github';
 delete from app_errors where uid = '00000000-0000-0000-0000-0000000000c1';
 select ops_watch();
