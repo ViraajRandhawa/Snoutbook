@@ -10,8 +10,10 @@ import '../../../core/widgets/busy.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../application/auth_controller.dart';
+import '../application/claim_gate.dart';
 import '../application/signed_out.dart';
 import 'age_gate_screen.dart';
+import 'finishing_setup_screen.dart';
 import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote, resetAnswer;
 
 /// Before anything that needs an account: true when the person may go on.
@@ -44,6 +46,9 @@ Future<bool> requireAccount(BuildContext context, String toDo) async {
   }
   final user = container.read(currentUserProvider);
   if (user == null) return false;
+  // Not before the old app's account has moved over (M30): the router shows
+  // Finishing setup.
+  if (container.read(claimGateProvider) != ClaimGate.settled) return false;
   return container.read(ageConfirmedProvider(user.uid)).value == true;
 }
 
@@ -123,6 +128,11 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     const waiting = Center(child: CircularProgressIndicator());
     final user = ref.watch(currentUserProvider);
     if (user != null) {
+      // The old app's account moves over before the 18+ answer is written
+      // (M30).
+      if (ref.watch(claimGateProvider) != ClaimGate.settled) {
+        return const FinishingSetupScreen();
+      }
       final age = ref.watch(ageConfirmedProvider(user.uid));
       if (age.value == true) {
         _close();

@@ -45,8 +45,12 @@ class _Service {
   int? status = 200;
   int calls = 0;
 
+  /// When set, every call waits for it.
+  Completer<http.Response>? hold;
+
   http.Client get client => MockClient((_) {
         calls++;
+        if (hold case final h?) return h.future;
         final s = status;
         if (s == null) return Completer<http.Response>().future;
         return Future.value(http.Response(jsonEncode({'claimed': 3}), s));
@@ -57,12 +61,18 @@ void main() {
   late _Store store;
   late _Service service;
 
-  LegacyClaim claim() => LegacyClaim(
+  LegacyClaim claim(
+          {bool signedIn = true,
+          bool done = false,
+          Duration timeout = const Duration(seconds: 12)}) =>
+      LegacyClaim(
         readLegacy: () async => _apple,
-        session: _Session(),
+        session: _Session()..signedIn = signedIn,
         aiBaseUrl: 'https://ai.test',
         store: store,
         client: service.client,
+        done: done,
+        timeout: timeout,
       );
 
   ProviderContainer gate(LegacyClaim? c, {AppUser? user = _asha}) {
@@ -124,5 +134,31 @@ void main() {
     expect(c.read(claimGateProvider), ClaimGate.settling);
     await tester.pump(kClaimWait);
     expect(c.read(claimGateProvider), ClaimGate.failed);
+  });
+
+  test('settled on this phone already: no Finishing setup at all', () {
+    final c = gate(claim(done: true));
+    expect(c.read(claimGateProvider), ClaimGate.settled);
+    expect(service.calls, 0);
+  });
+
+  testWidgets('a claim that gets through after the wait lets the person in',
+      (tester) async {
+    service.hold = Completer();
+    final c = gate(claim(timeout: const Duration(seconds: 40)));
+    await tester.pump(kClaimWait + const Duration(seconds: 1));
+    expect(c.read(claimGateProvider), ClaimGate.failed);
+    service.hold!.complete(http.Response(jsonEncode({'claimed': 3}), 200));
+    await tester.pump();
+    expect(c.read(claimGateProvider), ClaimGate.settled);
+    expect(store.done, isTrue);
+  });
+
+  testWidgets('the app has a user the claim sees signed out: not settled',
+      (tester) async {
+    final c = gate(claim(signedIn: false));
+    await tester.pump();
+    expect(c.read(claimGateProvider), ClaimGate.failed);
+    expect(service.calls, 0);
   });
 }

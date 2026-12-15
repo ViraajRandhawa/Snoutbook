@@ -9,15 +9,43 @@ import '../../../core/theme/snout_tokens.dart';
 import '../application/auth_controller.dart';
 import '../application/claim_gate.dart';
 
+/// How long a check may take before the screen says what it is waiting
+/// for: most are over by then, and look like the splash.
+const kFinishingQuiet = Duration(seconds: 2);
+
 /// Shown while the old app's account moves over (M30, L20): after
 /// [kClaimWait] without an answer, Try again and Sign out.
-class FinishingSetupScreen extends ConsumerWidget {
+class FinishingSetupScreen extends ConsumerStatefulWidget {
   const FinishingSetupScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FinishingSetupScreen> createState() =>
+      _FinishingSetupScreenState();
+}
+
+class _FinishingSetupScreenState extends ConsumerState<FinishingSetupScreen> {
+  var _quiet = true;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(kFinishingQuiet, () => setState(() => _quiet = false));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final failed = ref.watch(claimGateProvider) == ClaimGate.failed;
+    if (_quiet && !failed) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final muted =
         theme.textTheme.bodyLarge?.copyWith(color: context.snout.inkMuted);
     return Scaffold(

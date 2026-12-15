@@ -120,8 +120,10 @@ class LegacyClaim {
     required this.aiBaseUrl,
     http.Client? client,
     ClaimStore? store,
+    bool done = false,
     this.timeout = const Duration(seconds: 12),
-  })  : _client = client ?? http.Client(),
+  })  : _done = done,
+        _client = client ?? http.Client(),
         _store = store ?? PrefsClaimStore();
 
   final Future<LegacyAccount?> Function() readLegacy;
@@ -135,6 +137,16 @@ class LegacyClaim {
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
 
   Future<ClaimResult>? _running;
+  bool _done;
+
+  /// Known settled on this phone already (moved, or nothing to move): no
+  /// need to wait for a run. `main` reads it before the first frame.
+  bool get done => _done;
+
+  Future<void> _markDone() async {
+    _done = true;
+    await _store.markDone();
+  }
 
   /// The run under way, if any (the launch's), so a check can wait for it
   /// instead of starting another.
@@ -181,11 +193,14 @@ class LegacyClaim {
   }
 
   Future<ClaimResult> _run() async {
-    if (await _store.isDone()) return const ClaimResult(ClaimOutcome.nothing);
+    if (await _store.isDone()) {
+      _done = true;
+      return const ClaimResult(ClaimOutcome.nothing);
+    }
     final old = await readLegacy();
     // Old guests had nothing brought over (ADR-0050): they just sign in.
     if (old == null || old.anonymous) {
-      await _store.markDone();
+      await _markDone();
       return const ClaimResult(ClaimOutcome.nothing);
     }
     if (!session.signedIn) {
@@ -209,7 +224,7 @@ class LegacyClaim {
     switch (res.statusCode) {
       case 200:
         final moved = (jsonDecode(res.body) as Map)['claimed'];
-        await _store.markDone();
+        await _markDone();
         try {
           await session.refresh();
         } on Object {

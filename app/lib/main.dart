@@ -61,7 +61,12 @@ Future<void> main() async {
       ),
     );
     if (kClaimFirebase) {
+      final claimed = PrefsClaimStore();
       claim = LegacyClaim(
+        store: claimed,
+        // Known at once, so a phone that has moved over (or had nothing to
+        // move) never sees "Finishing setup".
+        done: await claimed.isDone(),
         readLegacy: _firebaseAccount,
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,

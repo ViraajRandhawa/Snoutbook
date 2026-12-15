@@ -23,13 +23,15 @@ final claimGateProvider =
 
 class ClaimGateNotifier extends Notifier<ClaimGate> {
   var _attempt = 0;
+  String? _uid;
 
   @override
   ClaimGate build() {
     final claim = ref.watch(legacyClaimProvider);
-    final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
-    // Not the cutover build, or signed out: signing in runs the claim.
-    if (claim == null || uid == null) return ClaimGate.settled;
+    final uid = _uid = ref.watch(currentUserProvider.select((u) => u?.uid));
+    // Not the cutover build, signed out (signing in runs the claim), or
+    // already settled on this phone.
+    if (claim == null || uid == null || claim.done) return ClaimGate.settled;
     unawaited(_settle(claim, claim.running, ++_attempt));
     return ClaimGate.settling;
   }
@@ -44,24 +46,45 @@ class ClaimGateNotifier extends Notifier<ClaimGate> {
 
   Future<void> _settle(
       LegacyClaim claim, Future<ClaimResult>? running, int attempt) async {
-    Future<ClaimOutcome> outcome() async {
-      // The launch's run if it is still going, so the check isn't made twice.
-      var r = await (running ?? claim.run());
-      // That run began signed out: look again now that someone is signed in.
-      if (r.outcome == ClaimOutcome.needsSignIn) r = await claim.run();
-      return r.outcome;
+    final uid = _uid;
+    Future<ClaimGate> outcome() async {
+      try {
+        // The launch's run if it is still going, so the check isn't made
+        // twice.
+        var r = await (running ?? claim.run());
+        // That run began signed out: look again now that someone is in.
+        if (r.outcome == ClaimOutcome.needsSignIn) r = await claim.run();
+        return switch (r.outcome) {
+          // Offline, the service busy or no token: nothing moved yet. Still
+          // signed out to the claim while the app has a user: not yet either.
+          ClaimOutcome.later || ClaimOutcome.needsSignIn => ClaimGate.failed,
+          // Final for this account (signInInstead too: that claim never
+          // moves rows into this one).
+          _ => ClaimGate.settled,
+        };
+      } on Object {
+        return ClaimGate.failed;
+      }
     }
 
-    ClaimOutcome done;
+    final answer = outcome();
+    ClaimGate done;
     try {
-      done = await outcome().timeout(kClaimWait);
-    } on Object {
-      done = ClaimOutcome.later;
+      done = await answer.timeout(kClaimWait);
+    } on TimeoutException {
+      done = ClaimGate.failed;
+      // The claim goes on past the wait (its own timeouts add up to more):
+      // when it does get through, so does the person, without a tap.
+      unawaited(answer.then((late) {
+        if (late == ClaimGate.settled &&
+            ref.mounted &&
+            _uid == uid &&
+            state != ClaimGate.settled) {
+          state = ClaimGate.settled;
+        }
+      }));
     }
     if (attempt != _attempt || !ref.mounted) return;
-    // "later" is offline, the service busy or no token: nothing moved yet.
-    // Anything else is final for this account (signInInstead included: that
-    // claim never moves rows into this one).
-    state = done == ClaimOutcome.later ? ClaimGate.failed : ClaimGate.settled;
+    state = done;
   }
 }

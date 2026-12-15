@@ -7,6 +7,7 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../notifications/application/push_service.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/supabase/legacy_claim.dart';
 import '../../../core/errors/crash_reporter.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
@@ -166,6 +167,18 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// build() re-runs this every app start, so a transient failure self-heals.
   Future<void> _ensureProfile(AppUser? user) async {
     if (user == null) return;
+    // The old app's account may be moving in, which replaces this one's
+    // rows (M30): never write alongside it. Still going after the wait:
+    // leave it to the next start.
+    final claim = ref.read(legacyClaimProvider)?.running;
+    if (claim != null) {
+      try {
+        await claim.timeout(const Duration(seconds: 60));
+      } on Object {
+        return;
+      }
+      if (!ref.mounted) return;
+    }
     try {
       await ref.read(userRepositoryProvider).ensureProfile(user);
     } catch (e) {
