@@ -50,11 +50,7 @@ jobs:
           persist-credentials: false
       - name: Watch
         env:
-          MODE: >-
-            ${{ github.event_name == 'workflow_run' && 'workflow-run'
-             || github.event_name == 'deployment_status' && 'deployment'
-             || github.event.schedule == '41 1 * * *' && 'daily'
-             || inputs.mode || 'probe' }}
+          MODE: ${{ github.event_name == 'workflow_run' && 'workflow-run' || github.event_name == 'deployment_status' && 'deployment' || github.event.schedule == '41 1 * * *' && 'daily' || inputs.mode || 'probe' }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           OPS_ALERT_KEY: ${{ secrets.OPS_ALERT_KEY }}
