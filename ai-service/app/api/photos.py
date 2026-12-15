@@ -133,7 +133,9 @@ async def upload_photo(
         if not data or len(data) > MAX_PHOTO_BYTES:
             raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
         image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
-        clean = strip_jpeg_metadata(data)  # before the model: an unwalkable file costs nothing
+        # before the model: an unwalkable file costs nothing; off the loop, as a
+        # worst-case file takes a third of a second (sb15's review of #186)
+        clean = await run_in_threadpool(strip_jpeg_metadata, data)
         with timer("check"):
             reason = await run_in_threadpool(store.upload_check, uid, dog_id, photo_id)
         if reason in ("bad-name", "not-your-dog", "exists"):
@@ -261,7 +263,7 @@ async def upload_avatar(
     if not data or len(data) > MAX_AVATAR_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
     image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
-    clean = strip_jpeg_metadata(data)
+    clean = await run_in_threadpool(strip_jpeg_metadata, data)  # off the loop
     reason = await run_in_threadpool(store.avatar_check, uid)
     if reason == "no-profile":
         raise NotFound("Set your name first.")

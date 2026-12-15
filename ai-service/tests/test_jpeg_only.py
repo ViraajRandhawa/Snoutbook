@@ -59,6 +59,30 @@ def test_a_clean_jpeg_keeps_its_jfif_and_icc_blocks() -> None:
     assert Image.open(BytesIO(clean)).info.get("icc_profile") == icc
 
 
+def _segment(marker: int, payload: bytes) -> bytes:
+    return bytes([0xFF, marker]) + (len(payload) + 2).to_bytes(2, "big") + payload
+
+
+@pytest.mark.parametrize(
+    ("marker", "payload", "kept"),
+    [
+        (0xE0, b"JFXX\0\x10thumb", True),
+        (0xE2, b"ICC_PROFILE\0\x01\x01", True),
+        (0xEE, b"Adobe\0\x64\0\0\0\0\x01", True),
+        (0xE0, b"GPS 12.97N 77.59E", False),  # a kept number, not its id
+        (0xE2, b"FPXR\0owner name", False),
+        (0xEE, b"Adobf owner name", False),
+    ],
+)
+def test_jfif_icc_and_adobe_blocks_are_kept_only_with_their_ids(
+    marker: int, payload: bytes, kept: bool
+) -> None:
+    data = picture("JPEG")
+    sent = data[:2] + _segment(marker, payload) + data[2:]
+    clean = strip_jpeg_metadata(sent)
+    assert clean == (sent if kept else data)
+
+
 @pytest.mark.parametrize(
     "junk",
     [
