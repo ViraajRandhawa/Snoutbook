@@ -62,6 +62,7 @@ Rules: ADRs are numbered sequentially and immutable once Accepted — supersede,
 | [ADR-0050](ADR-0050-no-guests-one-account.md) | No guest sign-in; sign-ins that share a verified email are one account, with email confirmation on and the email links on snoutbook.in | Accepted |
 | [ADR-0052](ADR-0052-photo-safety.md) | Only berry writes dog photos, through an explicit-photo filter (refuse ≥ 0.85, hold ≥ 0.25); photos can be reported, and 3 reports or one trusted reviewer hide one until reviewed | Accepted |
 | [ADR-0053](ADR-0053-modal-fallback-on-supabase.md) | Modal runs `BACKEND=supabase` and is berry's fallback for Supabase builds, photo writes included; a berry timer vpings when the spend guard stops it | Accepted |
+| [ADR-0054](ADR-0054-shed-on-own-cpu-wait.md) | berry sheds scans on the AI container's own CPU wait (cgroup `cpu.pressure` `some avg10` > 40 %); the load average is only a backstop at 16, since niced heavy-run work lifts it without slowing scans | Proposed |
 | [ADR-0049](ADR-0049-supabase.md) | Move the backend from Firebase to one Supabase project on the free plan: Postgres with RLS and SECURITY DEFINER functions for batches, photos in a capped Storage bucket, Supabase Auth, pg_cron upkeep, APNs push; behind switches until cutover | Proposed |
 
-Next available number: **ADR-0053** (ADR-0051 is taken by #96, signed-out read).
+Next available number: **ADR-0055** (ADR-0051 is taken by #96, signed-out read).

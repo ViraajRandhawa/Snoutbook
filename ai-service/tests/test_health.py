@@ -63,7 +63,7 @@ def test_busy_is_still_a_503_without_the_key() -> None:
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(auth_enabled=True)
     app.state.load_guard = LoadGuard(
-        Settings(shed_enabled=True), load=lambda: 9.0, mem_psi=lambda: 0.0, viewers=lambda: 0
+        Settings(shed_enabled=True), load=lambda: 20.0, mem_psi=lambda: 0.0, viewers=lambda: 0
     )
     r = TestClient(app).get("/v1/healthz")
     assert r.status_code == 503

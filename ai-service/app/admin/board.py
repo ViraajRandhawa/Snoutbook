@@ -24,6 +24,10 @@ from app.admin.scoreboard import (
     undo_pick,
 )
 
+# find_offer's scan id for "the camera offer only": a camera ("Could this be?")
+# offer is kept without a scan id, under scan_key '' in pending_meets.
+CAMERA_OFFER = ""
+
 
 class Board(Protocol):
     def record_meet(
@@ -71,7 +75,7 @@ class FirestoreBoard:
 
     def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None:
         found = find_offer(self._db, uid, dog_id)
-        if found is not None and scan_id is not None and found.scan_id != scan_id:
+        if found is not None and scan_id is not None and (found.scan_id or "") != scan_id:
             return None  # one offer per uid on Firestore: a named scan must be it
         return found
 
@@ -144,7 +148,7 @@ class RecordingBoard:
 
     def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None:
         for sid, dogs in reversed(self.offer_rows.get(uid, [])):
-            if (sid is not None or dog_id in dogs) and (scan_id is None or sid == scan_id):
+            if (sid is not None or dog_id in dogs) and (scan_id is None or (sid or "") == scan_id):
                 return Offer(scan_id=sid)
         return None
 
