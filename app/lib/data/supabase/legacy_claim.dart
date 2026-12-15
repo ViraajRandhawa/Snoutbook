@@ -120,10 +120,9 @@ class LegacyClaim {
     required this.aiBaseUrl,
     http.Client? client,
     ClaimStore? store,
-    bool done = false,
+    this._done = false,
     this.timeout = const Duration(seconds: 12),
-  })  : _done = done,
-        _client = client ?? http.Client(),
+  })  : _client = client ?? http.Client(),
         _store = store ?? PrefsClaimStore();
 
   final Future<LegacyAccount?> Function() readLegacy;
