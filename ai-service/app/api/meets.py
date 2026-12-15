@@ -171,8 +171,8 @@ def _offer_for(board: Board, uid: str, dog_id: str, scan_id: str | None) -> Offe
     and a late answer can't land on the wrong scan. A camera scan's offer is kept
     without an id, so a named scan that has no offer of its own may still be
     that. It is looked up itself, not as the newest offer, which a later pick
-    scan would hide (sb15's #157 review). A different pick scan's offer never is. Without an id (older builds),
-    the newest offer for the dog, as before."""
+    scan would hide (sb15's #157 review). A different pick scan's offer never
+    is. Without an id (older builds), the newest offer for the dog, as before."""
     if scan_id is None:
         return board.find_offer(uid, dog_id)
     own = board.find_offer(uid, dog_id, scan_id)
