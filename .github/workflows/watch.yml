@@ -25,6 +25,8 @@ on:
     types: [completed]
     branches: [main]
   deployment_status:
+  pull_request:   # only the unit tests run on a PR
+    paths: ['tools/watch/**', '.github/workflows/watch.yml']
   workflow_dispatch:
     inputs:
       mode:
@@ -36,12 +38,26 @@ permissions:
   contents: read
   actions: read   # the previous run's result, for a workflow that passes again
 
+# One group per event: a group keeps only one pending run and would cancel the
+# others. Only each schedule shares a group, so its runs never overlap.
 concurrency:
-  group: watch-${{ github.event_name }}-${{ github.event.schedule }}
+  group: watch-${{ github.event_name }}-${{ github.event.workflow_run.id || github.event.deployment_status.id || github.event.schedule || github.run_id }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: tools/watch
+          persist-credentials: false
+      - run: cd tools/watch && python3 -m unittest -v test_watch
+
   watch:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

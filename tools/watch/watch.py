@@ -160,15 +160,21 @@ def slug(name):
 
 
 def previous_conclusion(run, gh=None):
-    """Conclusion of the run of the same workflow on main before `run`, or None."""
+    """Conclusion before `run`: its own earlier attempt after a re-run (same id and
+    run_number), else the previous run of the workflow on main from this repo, or None."""
     repo, token = E('GITHUB_REPOSITORY'), E('GH_TOKEN')
     if gh is None:
         def gh(path):
             code, _, body = http(f'https://api.github.com/repos/{repo}/{path}',
                                  {'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json'})
             return json.loads(body) if code == 200 else {}
+    attempt = run.get('run_attempt') or 1
+    if attempt > 1:
+        return gh(f'actions/runs/{run["id"]}/attempts/{attempt - 1}').get('conclusion')
     runs = gh(f'actions/workflows/{run["workflow_id"]}/runs?branch=main&status=completed&per_page=5')
-    older = [r for r in runs.get('workflow_runs', []) if r['id'] != run['id'] and r['run_number'] < run['run_number']]
+    mine = run['head_repository']['full_name']
+    older = [r for r in runs.get('workflow_runs', []) if r['id'] != run['id'] and r['run_number'] < run['run_number']
+             and (r.get('head_repository') or {}).get('full_name') == mine]   # not a fork's branch called main
     return older[0]['conclusion'] if older else None
 
 

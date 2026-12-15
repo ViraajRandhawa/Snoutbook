@@ -9,8 +9,8 @@ import watch
 REPO = {'full_name': 'o/r'}
 
 
-def run(conclusion, branch='main', repo='o/r', no=7):
-    return {'workflow_run': {'id': no, 'run_number': no, 'workflow_id': 1, 'name': 'iOS TestFlight',
+def run(conclusion, branch='main', repo='o/r', no=7, attempt=1):
+    return {'workflow_run': {'id': no, 'run_number': no, 'run_attempt': attempt, 'workflow_id': 1, 'name': 'iOS TestFlight',
                              'conclusion': conclusion, 'head_branch': branch, 'html_url': 'u',
                              'head_repository': {'full_name': repo}}, 'repository': REPO}
 
@@ -26,9 +26,29 @@ class Base(unittest.TestCase):
 
 
 class WorkflowRun(Base):
-    def gh(self, prev):
-        return lambda path: {'workflow_runs': [{'id': 7, 'run_number': 7, 'conclusion': 'success'},
-                                               {'id': 6, 'run_number': 6, 'conclusion': prev}]}
+    def gh(self, prev, attempt_prev='success', prev_repo='o/r'):
+        def gh(path):
+            self.paths.append(path)
+            if path.startswith('actions/runs/7/attempts/'):
+                return {'conclusion': attempt_prev}
+            return {'workflow_runs': [{'id': 7, 'run_number': 7, 'conclusion': 'success', 'head_repository': {'full_name': 'o/r'}},
+                                      {'id': 9, 'run_number': 6, 'conclusion': 'failure', 'head_repository': {'full_name': 'x/r'}},
+                                      {'id': 6, 'run_number': 5, 'conclusion': prev, 'head_repository': {'full_name': prev_repo}}]}
+        self.paths = []
+        return gh
+
+    def test_rerun_that_passes_resolves_from_its_failed_attempt(self):
+        watch.workflow_run(run('success', attempt=2), self.gh('success', attempt_prev='failure'))
+        self.assertEqual(self.sent, [('gh:ios-testflight', 'info', 'resolved')])
+        self.assertEqual(self.paths, ['actions/runs/7/attempts/1'])
+
+    def test_rerun_after_a_passing_attempt_sends_nothing(self):
+        watch.workflow_run(run('success', attempt=3), self.gh('failure', attempt_prev='success'))
+        self.assertEqual(self.sent, [])
+
+    def test_a_forks_failed_main_run_is_not_the_previous_run(self):
+        watch.workflow_run(run('success'), self.gh('success'))   # the fork's failure (id 9) sits between
+        self.assertEqual(self.sent, [])
 
     def test_failure_raises(self):
         watch.workflow_run(run('failure'))
