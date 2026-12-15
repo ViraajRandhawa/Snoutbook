@@ -70,5 +70,9 @@ secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
 [edge_runtime]
 enabled = false
 
+# ops-alert takes outside monitors' webhooks: they carry its own key, not a Supabase JWT.
+[functions.ops-alert]
+verify_jwt = false
+
 [analytics]
 enabled = false
