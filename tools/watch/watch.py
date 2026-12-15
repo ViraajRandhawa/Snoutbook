@@ -8,7 +8,7 @@ prints what it would send, and stays green.
 
   watch.py probe         every 15 min: the website, the AI on berry (public URL), Supabase REST and auth.
                          One heartbeat carries every check, keyed by the alert it would raise; the
-                         database (ops_alerts' dedupe trigger, 20261215120000_ops_watch.sql) clears the
+                         database (ops_alerts' dedupe trigger, 20261215140000_ops_watch.sql) clears the
                          open alert of each check that passes.
   watch.py daily         TLS days left, domain expiry (RDAP), the Modal fallback, and a heartbeat like the
                          probe's. Modal is probed once a day because every probe starts a container
