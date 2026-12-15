@@ -1,0 +1,107 @@
+# Deploy snoutbook.in (site/) to Vercel with the Vercel CLI.
+#
+# Why not Vercel's Git integration: Vercel's GitHub login is DefectiveVortex and its
+# GitHub app is installed only on that account; this repo is owned by ViraajRandhawa,
+# and Vercel can't use another personal account's install. So the deploy runs here.
+#
+# - push to main touching site/**: production (snoutbook.in, www.snoutbook.in);
+# - a PR touching site/**: a preview deploy, its URL in the run summary. Only
+#   for branches of this repo: fork PRs get no secrets and are skipped;
+# - Actions → "Site deploy" → Run workflow: production from the chosen branch
+#   (main, unless you mean to ship another branch).
+#
+# Secret: VERCEL_TOKEN (Settings → Secrets and variables → Actions), a Vercel
+# token of an account in team vortex-s-projects3 (team_0qwQ…), scoped to that team.
+# The CLI reads VERCEL_TOKEN from the step env (checked in vercel 69.2.0), so the
+# token never goes on the command line, where a process listing could show it.
+#
+# What is uploaded: only .vercel/output. `vercel pull` fetches the project's
+# settings (Root Directory = site, framework Other, no build command), `vercel build`
+# turns site/ into .vercel/output (honouring site/.vercelignore: tools/ and
+# README.md stay out; site/vercel.json becomes the routes: clean URLs,
+# redirects, headers), and `vercel deploy --prebuilt` uploads that and nothing
+# else. The check step fails the run if the output holds anything that isn't a
+# file of site/. Checked 2026-12-15: production (www.snoutbook.in) served
+# exactly main's site/, and an offline `vercel build` of it gave site/ alone.
+
+name: Site deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/site-deploy.yml']
+  pull_request:
+    paths: ['site/**', '.github/workflows/site-deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-deploy-${{ github.event_name == 'pull_request' && github.head_ref || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERCEL_ORG_ID: team_0qwQFgaH67UBJ3CdJJc2wRix
+  VERCEL_PROJECT_ID: prj_raSArm2LIi7oHEdfJy4hxnubJEHM # snoutbook-site
+  VERCEL_CLI: vercel@69.2.0 # pinned; bump on purpose
+  VERCEL_TELEMETRY_DISABLED: '1'
+
+jobs:
+  deploy:
+    # Fork PRs get no secrets: skip them instead of failing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Token present
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Repository secret VERCEL_TOKEN is not set (see the top of this workflow)."
+            exit 1
+          fi
+
+      - name: Pull project settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET"
+
+      - name: Build site/ into .vercel/output
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
+          npx --yes "$VERCEL_CLI" build $prod
+
+      - name: Output is site/ and nothing else
+        run: |
+          ( cd .vercel/output/static && find . -type f | sed 's#^\./##' | sort ) > built.txt
+          git ls-files site | sed 's#^site/##' | sort > source.txt
+          extra=$(comm -23 built.txt source.txt)
+          if [ -n "$extra" ]; then
+            echo "::error::The build output holds files that aren't in site/:"; echo "$extra"; exit 1
+          fi
+          test -s built.txt && grep -qx index.html built.txt
+          echo "$(wc -l < built.txt) files, all from site/"
+
+      - name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $prod)
+          echo "### Site deploy ($TARGET)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed: $url"
