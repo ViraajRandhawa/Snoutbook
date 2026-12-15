@@ -5,7 +5,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(120);
+select plan(121);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000001a1'), ('00000000-0000-0000-0000-0000000001b2'),
@@ -202,6 +202,12 @@ insert into auth.users (id, is_anonymous) values ('00000000-0000-0000-0000-00000
 insert into profiles (id, display_name) values ('00000000-0000-0000-0000-0000000001f7', 'Snoutbook Support');
 select is((select display_name from profiles where id = '00000000-0000-0000-0000-0000000001f7'), null,
   'a reserved name at sign-in is stored as null, never an error');
+
+select is((select count(*)::int from pg_proc
+  where proname in ('_username_rate_ok', 'username_status', 'set_username', 'usernames', 'claim_legacy_account')
+    and pronamespace = 'public'::regnamespace and prosecdef
+    and 'search_path=public, pg_temp' = any(proconfig)), 5,
+  'the five SECURITY DEFINER functions end their search_path with pg_temp');
 
 select * from finish();
 rollback;

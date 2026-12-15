@@ -96,7 +96,7 @@ create table public.username_attempts (
 alter table public.username_attempts enable row level security;
 
 create or replace function public._username_rate_ok(p_uid uuid) returns boolean
-language sql security definer set search_path = public as $$
+language sql security definer set search_path = public, pg_temp as $$
   insert into username_attempts as a (user_id, window_start, n) values (p_uid, now(), 1)
   on conflict (user_id) do update set
     n = case when a.window_start > now() - interval '1 minute' then a.n + 1 else 1 end,
@@ -115,7 +115,7 @@ end $$;
 
 -- 'available' | 'yours' | 'taken' | 'invalid' | 'reserved' | 'rate_limited'
 create or replace function public.username_status(p_username text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare me uuid := _username_caller(); v text := lower(btrim(coalesce(p_username, ''))); owner uuid;
 begin
   if username_problem(p_username) is not null then return username_problem(p_username); end if;
@@ -126,7 +126,7 @@ end $$;
 
 -- 'ok' | 'taken' | 'invalid' | 'reserved' | 'too_soon' | 'rate_limited'
 create or replace function public.set_username(p_username text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare me uuid := _username_caller(); v text := lower(btrim(coalesce(p_username, ''))); cur profiles;
 begin
   if username_problem(p_username) is not null then return username_problem(p_username); end if;
@@ -151,7 +151,7 @@ end $$;
 -- anon may read there (sb37's H1 column grants), and nothing has to be kept in step.
 -- A username is a public handle; ids come from rows the caller can already read.
 create or replace function public.usernames(p_ids uuid[]) returns table (id uuid, username text)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, pg_temp as $$
   select p.id, p.username from profiles p
    where p.id = any (p_ids[1:200]) and p.username is not null
 $$;
@@ -167,7 +167,7 @@ grant execute on function public.usernames(uuid[]) to anon, authenticated;
 -- the claim waits for the next launch) would lose it. Same function, plus the three steps
 -- marked sb39. Privileges are unchanged by create or replace.
 create or replace function public.claim_legacy_account(p_legacy text, p_new uuid) returns int
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_old uuid;
   v_un text;
