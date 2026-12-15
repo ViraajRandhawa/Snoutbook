@@ -89,3 +89,18 @@ def test_apply_against_postgres(tmp_path):
                           "select to_regclass('t_two') is not null, to_regclass('t_three') is not null"],
                          capture_output=True, text=True, check=True).stdout.split()
     assert out == ["one,two", "t|f"]  # two applied with its row; bad left nothing
+
+
+def test_this_branch_against_live_history_2026_12_15():
+    """12-15: Duet applied two migrations on 12-13 with no file (ops alerts; General read the
+    live history). With their files here, nothing is pending and nothing live is unknown."""
+    live_names = """core rpc storage jobs service erase_push upkeep realtime claim photo_edit
+        push_register photo_safety photo_safety_enforce map_pins_cell_c_collation welcome_emails
+        anon_read attach_service_photos avatars no_client_deletes profile_name comment_author
+        delete_account_held_dog pins blocks_key abuse_limits photo_columns low_privacy held_images
+        app_errors photo_rules meet_offers advisor_hygiene attached_objects
+        ops_alerts_signup_and_error_feeds ops_alert_ingest_rpc""".split()
+    folder = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
+    local = [m for m in db_push.local_migrations(folder) if m[0] <= "20261213040230"]
+    pending, unknown, ooo = db_push.plan(local, [(str(i), n) for i, n in enumerate(live_names)])
+    assert pending == [] and unknown == [] and ooo == []

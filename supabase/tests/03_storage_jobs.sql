@@ -42,7 +42,7 @@ insert into scan_confirmations (scan_id, dog_id, confirmer_uid, owner_uid, answe
 select is(job_expire_confirmations() - 'owner_changed', '{"receipts":1,"pending_meets":0,"auto_rejected":1}'::jsonb,
   'old receipts go and month-old answers are auto-rejected');
 select ok(job_daily_sweep() ? 'storage_used', 'the daily sweep runs');
-select is((select kind from ops_alerts), 'storage', 'the sweep warns over 70 % of the cap');
+select is((select kind from ops_alerts where kind <> 'signup'), 'storage', 'the sweep warns over 70 % of the cap');
 
 select * from finish();
 rollback;
