@@ -5,7 +5,9 @@ bytes it was sent, so a modified client could leave GPS, device serials or
 names in a public photo. This walks the JPEG's segments, between scans as well
 as before the first, and leaves out APP1 (EXIF, XMP), APP13 (IPTC), comments and
 the other APPn blocks. It keeps APP0 (JFIF), APP2 (the ICC colour profile) and
-APP14 (Adobe: how the colours are stored). The image data itself is copied byte
+APP14 (Adobe: how the colours are stored), each only when it carries that
+block's id, so nothing else can ride in under those numbers (sb15's review of
+#186). The image data itself is copied byte
 for byte, and nothing after the end-of-image marker is kept.
 
 It fails closed (sb15's audit of #134): a file it cannot walk to its end is
@@ -18,7 +20,12 @@ from __future__ import annotations
 
 from app.errors import InvalidImage
 
-_KEEP_APP = {0xE0, 0xE2, 0xEE}
+# The APPn blocks kept, by the ids they must start with.
+_KEEP_APP = {
+    0xE0: (b"JFIF\0", b"JFXX\0"),
+    0xE2: (b"ICC_PROFILE\0",),
+    0xEE: (b"Adobe",),
+}
 _SOS, _EOI, _COM = 0xDA, 0xD9, 0xFE
 
 
@@ -40,6 +47,15 @@ def _scan_end(data: bytes, i: int) -> int:
             i = j + 1
         else:
             return j
+
+
+def _kept(marker: int, payload: bytes) -> bool:
+    """Whether a segment with this marker and payload stays in the output."""
+    if marker == _COM:
+        return False
+    if 0xE0 <= marker <= 0xEF:
+        return payload.startswith(_KEEP_APP.get(marker, ()))
+    return True
 
 
 def strip_jpeg_metadata(data: bytes) -> bytes:
@@ -72,7 +88,7 @@ def strip_jpeg_metadata(data: bytes) -> bytes:
         end = i + 2 + length
         if i + 4 > n or length < 2 or end > n:
             raise _refuse("bad segment length")
-        if not ((0xE0 <= marker <= 0xEF and marker not in _KEEP_APP) or marker == _COM):
+        if _kept(marker, data[i + 4 : end]):
             out += data[i:end]
         i = end
         if marker == _SOS:
