@@ -12,6 +12,8 @@
 #
 # Secret: VERCEL_TOKEN (Settings → Secrets and variables → Actions), a Vercel
 # token of an account in team vortex-s-projects3 (team_0qwQ…), scoped to that team.
+# The CLI reads VERCEL_TOKEN from the step env (checked in vercel 69.2.0), so the
+# token never goes on the command line, where a process listing could show it.
 #
 # What is uploaded: only .vercel/output. `vercel pull` fetches the project's
 # settings (Root Directory = site, framework Other, no build command), `vercel build`
@@ -74,14 +76,14 @@ jobs:
       - name: Pull project settings
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET"
 
       - name: Build site/ into .vercel/output
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
-          npx --yes "$VERCEL_CLI" build $prod --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" build $prod
 
       - name: Output is site/ and nothing else
         run: |
@@ -99,7 +101,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
-          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $prod --token="$VERCEL_TOKEN")
+          url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt $prod)
           echo "### Site deploy ($TARGET)" >> "$GITHUB_STEP_SUMMARY"
           echo "$url" >> "$GITHUB_STEP_SUMMARY"
           echo "Deployed: $url"

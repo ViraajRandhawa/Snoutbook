@@ -113,6 +113,39 @@ def test_a_dropped_connection_is_replaced_once() -> None:
         db.run(always_drops)
 
 
+def test_after_a_quiet_night_the_retry_connects_fresh() -> None:
+    # sb15's audit of #130: the pooler drops every idle connection overnight and
+    # psycopg says closed=False until one is used, so attempt 2 must not take
+    # another idle one.
+    db, made = pool()
+    dead = {0, 1, 2}
+    for _ in range(3):
+        db._give_back(db._connect("dsn"))
+
+    def work(cur: FakeConn) -> int:
+        if cur.n in dead:
+            raise psycopg.OperationalError("server closed the connection")
+        return cur.n
+
+    assert db.run(work) == 3  # a new connection, on the first retry
+    assert all(c.closed for c in made[:3])  # the dead idle ones are dropped too
+    assert db.run(work) == 3  # and the next call reuses the fresh one
+
+
+def test_a_failed_setup_does_not_leak_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.admin.supa import db as dbmod
+
+    class Conn(FakeConn):
+        def execute(self, sql: str) -> None:
+            raise psycopg.OperationalError("gone")
+
+    conn = Conn(0)
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: conn)
+    with pytest.raises(psycopg.OperationalError):
+        dbmod._psycopg_connect("dsn")
+    assert conn.closed
+
+
 def test_an_error_in_the_work_keeps_the_connection() -> None:
     db, made = pool()
     with pytest.raises(ValueError):

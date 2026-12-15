@@ -66,12 +66,18 @@ class Db:
             self._idle.append(conn)
 
     def run(self, work: Callable[[Any], T]) -> T:
-        """``work(cursor)`` in one transaction; one retry on a dropped connection."""
+        """``work(cursor)`` in one transaction; one retry on a dropped connection.
+
+        The retry always connects afresh (sb15's audit of #130): after a quiet
+        night the pooler has dropped every idle connection, and psycopg reports
+        ``closed=False`` until one is used, so a second idle one would fail too.
+        The idle list is emptied for the same reason.
+        """
         import psycopg
 
         with self._slots:
             for attempt in (1, 2):
-                conn = self._take()
+                conn = self._take() if attempt == 1 else self._connect(self._dsn)
                 try:
                     with conn.transaction(), conn.cursor() as cur:
                         result = work(cur)
@@ -81,6 +87,7 @@ class Db:
                 except psycopg.OperationalError:
                     with contextlib.suppress(Exception):  # already broken
                         conn.close()
+                    self._drop_idle()  # dropped together, most likely
                     if attempt == 2:
                         raise
                     logger.warning("postgres connection dropped; reconnecting")
@@ -111,6 +118,13 @@ class Db:
 
         return self.run(work)
 
+    def _drop_idle(self) -> None:
+        with self._lock:
+            idle, self._idle = self._idle, []
+        for conn in idle:
+            with contextlib.suppress(Exception):
+                conn.close()
+
     def close(self) -> None:
         with self._lock:
             idle, self._idle = self._idle, []
@@ -131,5 +145,9 @@ def _psycopg_connect(dsn: str) -> Any:  # noqa: ANN401 — psycopg.Connection
         application_name="snoutbook-ai",
     )
     # SET rather than a startup ``options``: the pooler does not pass those on.
-    conn.execute(f"set statement_timeout = '{STATEMENT_TIMEOUT}'")
+    try:
+        conn.execute(f"set statement_timeout = '{STATEMENT_TIMEOUT}'")
+    except BaseException:
+        conn.close()  # don't leak it to the pooler's connection limit
+        raise
     return conn
