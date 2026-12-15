@@ -279,8 +279,8 @@ class CrashReporter {
             // Counted once a launch: offline all day is one try.
             final key = '${r['p_fingerprint']}|${r['p_at']}';
             if (_tried.add(key)) {
-              final tries = r['tries'];
-              r['tries'] = (tries is int ? tries : 0) + 1;
+              final had = r['tries'];
+              r['tries'] = (had is int ? had : 0) + 1;
             }
             final tries = r['tries'];
             kept = [
