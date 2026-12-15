@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from app.admin.board import CAMERA_OFFER
 from app.admin.push import Push
 from app.admin.supa.board import SupabaseBoard
 from app.admin.supa.claim import Claimer
@@ -231,6 +232,10 @@ def test_board_meet_and_add(db: Db, ids: dict[str, str]) -> None:
     assert board.find_offer(ids["other"], ids["dog"], "scan-z") is None
     found = board.find_offer(ids["other"], ids["dog"], "scan-w")
     assert found is not None and found.scan_id == "scan-w"
+    board.offer(ids["other"], [ids["dog"]])  # a camera offer: scan_key ''
+    board.offer(ids["other"], [], "scan-v")  # a newer pick offer must not hide it
+    camera = board.find_offer(ids["other"], ids["dog"], CAMERA_OFFER)
+    assert camera is not None and camera.scan_id is None
     board.close_offer(ids["other"])
     assert board.find_offer(ids["other"], ids["dog"]) is None
     board.refresh_name(ids["owner"])
