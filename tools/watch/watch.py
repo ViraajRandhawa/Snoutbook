@@ -7,11 +7,14 @@ Supabase's `ops-alert` edge function (`?source=watch`, key in the `x-ops-key` he
 prints what it would send, and stays green.
 
   watch.py probe         every 15 min: the website, the AI on berry (public URL), Supabase REST and auth.
-                         One heartbeat carries every result; the database clears an open alert from it.
-  watch.py daily         TLS days left, domain expiry (RDAP), the Modal fallback. Modal is probed once a
-                         day because every probe starts a container that Modal bills.
+                         One heartbeat carries every check, keyed by the alert it would raise; the
+                         database (ops_alerts' dedupe trigger, 20261215120000_ops_watch.sql) clears the
+                         open alert of each check that passes.
+  watch.py daily         TLS days left, domain expiry (RDAP), the Modal fallback, and a heartbeat like the
+                         probe's. Modal is probed once a day because every probe starts a container
+                         that Modal bills.
   watch.py workflow-run  a workflow finished on main: a failure raises gh:<name>; a success right after a
-                         failure clears it.
+                         failure sends status resolved, which the same trigger turns into clearing it.
   watch.py deployment    a Vercel production deployment failed (raise) or succeeded (clear).
 
 Each alert is kind = fingerprint (40 chars at most) and detail = {severity, status, title, ...}. Detail
@@ -102,7 +105,8 @@ def probe(wait=20):
         if not r['ok']:
             sev, title = titles[name]
             send(f'down:{name}', sev, title, code=r['code'], ms=r['ms'])
-    send('heartbeat:github', 'info', 'outside watch ran', status='ok', checks=results)
+    send('heartbeat:github', 'info', 'outside watch ran', status='ok',
+         checks={f'down:{name}': r for name, r in results.items()})
 
 
 def tls_days(host, now=None):
@@ -127,7 +131,7 @@ def expiry(kind, what, days, high, urgent):
              days=days)
     elif days < high:
         send(kind, 'high', f'{what} expires in {days} days', days=days)
-    return days
+    return {'ok': days is not None and days >= high, 'days': days}
 
 
 def daily():
@@ -144,14 +148,15 @@ def daily():
         days = rdap_days(json.loads(body)) if code == 200 else None
     except ValueError:
         days = None
+    out['rdap:' + DOMAIN] = {'ok': days is not None, 'code': code}
     if days is None:
         send('rdap:' + DOMAIN, 'high', f'Could not read when {DOMAIN} expires (RDAP {code})', code=code)
     else:
-        out['domain'] = expiry('domain:' + DOMAIN, f'The domain {DOMAIN}', days, 30, 7)
+        out['domain:' + DOMAIN] = expiry('domain:' + DOMAIN, f'The domain {DOMAIN}', days, 30, 7)
     m = check(MODAL, lambda c: c == 200, tries=2, wait=30, timeout=90)   # a cold start takes a while
     if not m['ok']:
         send('down:modal', 'high', 'The Modal fallback for the AI is not answering', code=m['code'])
-    out['modal'] = m['ok']
+    out['down:modal'] = m
     send('heartbeat:github-daily', 'info', 'outside daily watch ran', status='ok', checks=out)
 
 

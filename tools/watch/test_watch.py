@@ -18,9 +18,9 @@ def run(conclusion, branch='main', repo='o/r', no=7, attempt=1):
 class Base(unittest.TestCase):
     def setUp(self):
         watch.problems.clear()
-        self.sent = []
-        p = mock.patch.object(watch, 'send', side_effect=lambda k, s, t, status='open', **d: self.sent.append(
-            (k, s, status)))
+        self.sent, self.detail = [], {}
+        p = mock.patch.object(watch, 'send', side_effect=lambda k, s, t, status='open', **d: (self.sent.append(
+            (k, s, status)), self.detail.__setitem__(k, d)))
         p.start()
         self.addCleanup(p.stop)
 
@@ -89,6 +89,8 @@ class Probe(Base):
                 mock.patch.dict(os.environ, {'SUPABASE_URL': '', 'SUPABASE_ANON_KEY': ''}):
             watch.probe(wait=0)
         self.assertEqual(self.sent, [('down:site', 'urgent', 'open'), ('heartbeat:github', 'info', 'ok')])
+        checks = self.detail['heartbeat:github']['checks']
+        self.assertEqual({k: v['ok'] for k, v in checks.items()}, {'down:site': False, 'down:ai': True})
 
 
 class Expiry(Base):
@@ -98,10 +100,8 @@ class Expiry(Base):
                            {'eventAction': 'expiration', 'eventDate': '2027-01-25T08:00:00.000Z'}]}
         self.assertEqual(watch.rdap_days(data, now), 10)
         self.assertIsNone(watch.rdap_days({}, now))
-        watch.expiry('a', 'x', 40, 30, 7)
-        watch.expiry('b', 'x', 20, 30, 7)
-        watch.expiry('c', 'x', 3, 30, 7)
-        watch.expiry('d', 'x', None, 30, 7)
+        ok = [watch.expiry(k, 'x', d, 30, 7)['ok'] for k, d in (('a', 40), ('b', 20), ('c', 3), ('d', None))]
+        self.assertEqual(ok, [True, False, False, False])   # the heartbeat clears an expiry alert only at 30+
         self.assertEqual(self.sent, [('b', 'high', 'open'), ('c', 'urgent', 'open'), ('d', 'urgent', 'open')])
 
 
