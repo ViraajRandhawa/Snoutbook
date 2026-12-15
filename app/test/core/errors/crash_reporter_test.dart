@@ -93,6 +93,9 @@ void main() {
     expect(scrubReport('Key (username)=(asha_k) already exists.'),
         'Key (username)=(<value>) already exists.');
     expect(scrubReport('call +91 98765 43210 now'), 'call <number> now');
+    expect(
+        scrubReport('violates check constraint "x", details: Failing row contains (u1, Asha (Kolkata), 3).'),
+        'violates check constraint "x", details: Failing row contains (<row>).');
     expect(scrubReport('t=abc+defghijklmnopqrstuvwxyz1234567'), contains('<redacted>'));
     // File paths and lines in stacks stay readable.
     const frame = '#0 f (package:pawid/l10n/app_localizations_en.dart:12:5)';

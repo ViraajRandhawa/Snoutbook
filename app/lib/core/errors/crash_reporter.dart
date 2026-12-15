@@ -95,6 +95,8 @@ String scrubReport(String s) => s
     .replaceAll(RegExp(r'https?://\S+'), '<url>')
     // Postgres puts the row's values in its errors: `Key (username)=(asha)`.
     .replaceAll(RegExp(r'\)=\([^)]*\)'), ')=(<value>)')
+    // ... and the whole row a check refused: `Failing row contains (...)`.
+    .replaceAll(RegExp(r'Failing row contains \(.*\)'), 'Failing row contains (<row>)')
     .replaceAll(RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'), '<email>')
     .replaceAll(RegExp(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*'), '<jwt>')
     .replaceAll(RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'),
