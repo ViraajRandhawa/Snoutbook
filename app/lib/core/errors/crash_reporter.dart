@@ -149,7 +149,7 @@ String osDescription() {
 /// Never throws: reporting can't cause the next error.
 class CrashReporter {
   CrashReporter({
-    required SendReport send,
+    required this._send,
     ReportStore? store,
     String? platform,
     String? os,
@@ -160,8 +160,7 @@ class CrashReporter {
     this.batch = 20,
     this.retryAfter = const Duration(minutes: 1),
     DateTime Function()? now,
-  })  : _send = send,
-        _store = store ?? PrefsReportStore(),
+  })  : _store = store ?? PrefsReportStore(),
         _now = now ?? DateTime.now,
         platform = platform ?? platformName(defaultTargetPlatform),
         os = os ?? osDescription();
