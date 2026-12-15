@@ -66,7 +66,9 @@ def _segment(marker: int, payload: bytes) -> bytes:
 @pytest.mark.parametrize(
     ("marker", "payload", "kept"),
     [
-        (0xE0, b"JFXX\0\x10thumb", True),
+        (0xE0, b"JFIF\0\x01\x02\x01\0\x48\0\x48\0\0", True),
+        (0xE0, b"JFIF\0\x01\x02\x01\0\x48\0\x48\x01\x01\xff\0\0", False),  # a thumbnail
+        (0xE0, b"JFXX\0\x10thumb", False),  # a thumbnail from before a crop
         (0xE2, b"ICC_PROFILE\0\x01\x01", True),
         (0xEE, b"Adobe\0\x64\0\0\0\0\x01", True),
         (0xE0, b"GPS 12.97N 77.59E", False),  # a kept number, not its id
