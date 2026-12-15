@@ -9,14 +9,17 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // First exported from live (version 1, Duet, 2026-12-13) by General on 2026-12-15.
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-const MAX_BODY = 16_384; // bytes read from the request; more is a 413
+const MAX_BODY = 512 * 1024; // bytes read from the request (Sentry sends whole events); more is a 413
 const MAX_DETAIL = 4000; // characters of JSON stored; more is stored cut
 const WATCH_KIND = /^[a-z0-9][a-z0-9:._-]{0,39}$/;
-const OWN_KINDS = new Set(["signup", "app_error"]); // written by the database's own triggers
+// Kinds the database and the other sources write: a watch can't pose as one of them.
+const OWN_KINDS = new Set(["signup", "app_error", "storage", "crash", "uptime", "external"]);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const trim = (v: unknown, n = 300) => (typeof v === "string" ? v.slice(0, n) : v);
+// Cut to n UTF-16 units without leaving half of a surrogate pair (jsonb refuses one).
+const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
+const trim = (v: unknown, n = 300) => (typeof v === "string" ? cut(v, n) : v);
 
 // The body, or null when it is over MAX_BODY (whatever content-length claims).
 async function readBody(req: Request): Promise<string | null> {
@@ -44,10 +47,18 @@ async function readBody(req: Request): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
-// A detail too long to store whole is kept as its first MAX_DETAIL characters.
+// The detail as stored: NUL removed from every string (jsonb refuses \u0000); one too long
+// to store whole keeps its short routing fields and the first characters of the rest.
 function capped(detail: Obj): Obj {
-  const s = JSON.stringify(detail);
-  return s.length > MAX_DETAIL ? { source: detail.source, truncated: s.slice(0, MAX_DETAIL) } : detail;
+  const s = JSON.stringify(detail, (_k, v) => (typeof v === "string" ? v.replaceAll("\u0000", "") : v));
+  if (s.length <= MAX_DETAIL) return JSON.parse(s);
+  const keep: Obj = {};
+  for (const k of ["source", "severity", "status", "title", "monitor", "alert"]) {
+    const v = detail[k];
+    if (typeof v === "string") keep[k] = cut(v.replaceAll("\u0000", ""), 200);
+    else if (typeof v === "number" || typeof v === "boolean") keep[k] = v;
+  }
+  return { ...keep, truncated: cut(s, MAX_DETAIL - 1500) };
 }
 
 Deno.serve(async (req) => {
@@ -101,7 +112,9 @@ Deno.serve(async (req) => {
     // berry's and GitHub's watch (#183): kind is the check's fingerprint (down:site,
     // tls:<host>, gh:<workflow>), detail carries severity, status, title, run and the rest.
     kind = typeof b.kind === "string" && WATCH_KIND.test(b.kind) && !OWN_KINDS.has(b.kind) ? b.kind : "watch";
-    detail = { ...(isObj(b.detail) ? b.detail : {}), source };
+    const base: Obj = isObj(b.detail) ? b.detail : b.detail === undefined ? {} : { value: b.detail };
+    for (const k of ["severity", "status", "title", "run"]) if (base[k] === undefined && b[k] !== undefined) base[k] = b[k];
+    detail = { ...base, source };
   } else {
     kind = "external";
     detail = { source, body };
