@@ -4,7 +4,7 @@ The app strips EXIF before it uploads (ADR-0014), but the service stored the
 bytes it was sent, so a modified client could leave GPS, device serials or
 names in a public photo. This walks the JPEG's segments, between scans as well
 as before the first, and leaves out APP1 (EXIF, XMP), APP13 (IPTC), comments and
-the other APPn blocks. It keeps APP0 (JFIF), APP2 (the ICC colour profile) and
+the other APPn blocks. It keeps APP0 (JFIF, without a thumbnail), APP2 (the ICC colour profile) and
 APP14 (Adobe: how the colours are stored), each only when it carries that
 block's id, so nothing else can ride in under those numbers (sb15's review of
 #186). The image data itself is copied byte
@@ -20,12 +20,14 @@ from __future__ import annotations
 
 from app.errors import InvalidImage
 
-# The APPn blocks kept, by the ids they must start with.
+# The APPn blocks kept, by the ids they must start with. No JFXX: it holds a
+# thumbnail, which can show the picture from before a crop (sb15, #192).
 _KEEP_APP = {
-    0xE0: (b"JFIF\0", b"JFXX\0"),
+    0xE0: (b"JFIF\0",),
     0xE2: (b"ICC_PROFILE\0",),
     0xEE: (b"Adobe",),
 }
+_JFIF_LEN = 14  # id, version, units, densities, thumbnail size 0 x 0
 _SOS, _EOI, _COM = 0xDA, 0xD9, 0xFE
 
 
@@ -52,6 +54,8 @@ def _scan_end(data: bytes, i: int) -> int:
 def _kept(marker: int, payload: bytes) -> bool:
     """Whether a segment with this marker and payload stays in the output."""
     if marker == _COM:
+        return False
+    if marker == 0xE0 and len(payload) != _JFIF_LEN:  # JFIF with its own thumbnail
         return False
     if 0xE0 <= marker <= 0xEF:
         return payload.startswith(_KEEP_APP.get(marker, ()))
