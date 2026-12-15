@@ -1,4 +1,4 @@
--- ops_alerts with a state (20261215120000_ops_watch.sql): repeats fold into one alert,
+-- ops_alerts with a state (20261215140000_ops_watch.sql): repeats fold into one alert,
 -- heartbeats clear what they saw working, ops_watch raises and clears, and no client sees any of it.
 begin;
 create extension if not exists pgtap with schema extensions;
