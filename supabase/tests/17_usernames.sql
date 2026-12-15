@@ -1,4 +1,4 @@
--- Usernames (20261215120000, sb39): the shape, reserved and abusive names, uniqueness
+-- Usernames (20261215190000, sb39): the shape, reserved and abusive names, uniqueness
 -- whatever the case, the RPCs only ever touch the caller's row, the 7-day change limit,
 -- freed names, deletion, the rate limit, and the computed fields the app reads.
 -- The two-connection race is ai-service/tests/test_supabase_usernames.py.

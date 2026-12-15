@@ -8,7 +8,7 @@ import '../../auth/application/auth_controller.dart';
 const kMaxUsernameLength = 20;
 
 /// The server's shape rules (username_problem() in migration
-/// 20261215120000_usernames.sql), for an answer while typing. The server
+/// 20261215190000_usernames.sql), for an answer while typing. The server
 /// decides; this only saves a round trip. Null when [raw] could be a username
 /// (or nothing is typed yet).
 String? usernameShapeHint(String raw) {

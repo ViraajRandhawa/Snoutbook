@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import '../users/username_repository.dart';
 import 'rows.dart';
 
-/// `profiles.username` through its RPCs (migration 20261215120000_usernames.sql).
+/// `profiles.username` through its RPCs (migration 20261215190000_usernames.sql).
 /// Clients can't write the column; `set_username` is the only way in.
 class SupabaseUsernameRepository implements UsernameRepository {
   SupabaseUsernameRepository(this._db);
