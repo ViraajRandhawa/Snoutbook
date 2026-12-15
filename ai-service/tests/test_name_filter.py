@@ -33,7 +33,7 @@ def test_the_lists_match_the_apps(dart: str, python: str) -> None:
 
 SQL = (
     pathlib.Path(__file__).resolve().parents[2]
-    / "supabase/migrations/20261215130000_display_name_filter.sql"
+    / "supabase/migrations/20261215190100_display_name_filter.sql"
 )
 
 

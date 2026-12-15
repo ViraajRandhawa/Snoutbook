@@ -1,4 +1,4 @@
--- Display names get the comment filter (Duet L14, 20261215130000, sb39): name_blocked
+-- Display names get the comment filter (Duet L14, 20261215190100, sb39): name_blocked
 -- refuses what ai-service/app/admin/name_filter.py refuses (the same cases as
 -- ai-service/tests/test_name_filter.py), lets ordinary names through, and the profile
 -- trigger treats a hit like a reserved name.

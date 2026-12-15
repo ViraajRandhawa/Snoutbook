@@ -82,7 +82,7 @@ begin
   return false;
 end $$;
 
--- display_name_reserved as in 20261215120000_usernames.sql, plus name_blocked.
+-- display_name_reserved as in 20261215190000_usernames.sql, plus name_blocked.
 create or replace function public.display_name_reserved(p text) returns boolean
 language sql immutable set search_path = public as $$
   with n as (
