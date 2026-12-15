@@ -17,15 +17,18 @@ services:
     pull_policy: never # built locally by install.sh; `berry update` must not pull it
     container_name: snoutbook-ai
     restart: unless-stopped
-    user: "1000:1000" # owns the Firebase key (mode 600, never wider)
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    user: "1000:1000" # owns the secrets under /srv/appdata/snoutbook-ai (mode 600, never wider)
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--limit-concurrency", "32"]
+    # Over 32 open requests uvicorn answers 503 at once; snoutbook-watch reads 503 as
+    # "shed", not "down", so it never restarts for it (Duet review M-series, H8).
+    cap_drop: [ALL] # binds 8080 (>1024) as uid 1000: needs no capability
+    security_opt: ["no-new-privileges:true"]
     env_file:
       - models.env # ACTIVE_* + PIPELINE_VERSION, the same file Modal reads
     environment:
-      ENV: dev
+      ENV: prod # INFO logs, not DEBUG (SD-card writes)
       FIREBASE_PROJECT_ID: pawid-app-dev2
       FIREBASE_STORAGE_BUCKET: pawid-app-dev2.firebasestorage.app
-      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-sa.json
       INDEX_LISTEN: "true"
       INDEX_LISTEN_TTL_SECONDS: "21600"
       SHED_ENABLED: ${SNOUTBOOK_AI_SHED:-true} # false only for the ADR-0032 burst test
@@ -59,7 +62,9 @@ services:
     ports:
       - "127.0.0.1:8095:8080" # cloudflared on the host is the only way in
     volumes:
-      - /srv/appdata/snoutbook-ai/firebase-sa.json:/run/secrets/firebase-sa.json:ro
+      # firebase-sa.json is unused with BACKEND=supabase (sb38 H8 note) and is no longer
+      # mounted. Rolling back to BACKEND=firebase means re-adding the mount and
+      # GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-sa.json.
       # The directory, not the file: the idle gate replaces status.json. Read
       # for "viewers" (Jellyfin streaming); a missing file means nobody is.
       - /run/idle-gate:/run/idle-gate:ro
