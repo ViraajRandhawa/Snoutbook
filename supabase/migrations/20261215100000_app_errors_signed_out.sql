@@ -166,7 +166,7 @@ begin
                  and (detail ->> 'signed_in')::boolean = (new.uid is not null))
        or (select count(*) from ops_alerts where kind = 'app_error' and at > now() - interval '1 hour'
              and (detail ->> 'signed_in')::boolean = (new.uid is not null))
-          >= case when new.uid is null then 10 else 30 end then
+          >= (case when new.uid is null then 10 else 30 end) then
       return new;
     end if;
     insert into public.ops_alerts (kind, detail)
