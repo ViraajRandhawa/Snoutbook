@@ -143,7 +143,11 @@ def daily():
             days = None
             print(f'TLS {host}: {type(e).__name__}')
         out[f'tls:{host}'] = expiry(f'tls:{host}', f'The TLS certificate of {host}', days, 14, 7)
-    code, _, body = http(f'https://rdap.org/domain/{DOMAIN}', timeout=30)
+    for i in range(2):   # rdap.org redirects to the registry, which blips now and then
+        code, _, body = http(f'https://rdap.org/domain/{DOMAIN}', timeout=30)
+        if code == 200 or i:
+            break
+        time.sleep(15)
     try:
         days = rdap_days(json.loads(body)) if code == 200 else None
     except ValueError:
