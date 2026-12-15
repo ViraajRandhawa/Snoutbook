@@ -1,0 +1,73 @@
+# Put new database migrations live on the Supabase project (snoutbook).
+# Started by hand only: Actions → "Database update" → Run workflow, on the
+# branch whose supabase/migrations should be live (build/round7 for now).
+#
+# It runs tools/db_push.py, which matches files to the live history by name
+# (that file says why `supabase db push` can't be used here). With "apply"
+# off it only lists what isn't live yet; with it on it applies those files,
+# each in its own transaction with its history row, and stops at the first
+# failure. It refuses to touch anything when the live database has a
+# migration this branch doesn't.
+#
+# It needs one secret in the protected "release" environment, so every run
+# waits for the owner's approval first:
+#   SUPABASE_DB_URL  the Session pooler connection string, with the database
+#                    password filled in (Supabase → Connect → Session pooler;
+#                    GitHub's runners have no IPv6, so not the direct one).
+# Settings → Environments → release → Add environment secret.
+
+name: Database update
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the migrations that aren't live (off = only list them)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: db-push
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    name: list or apply migrations
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      APPLY: ${{ inputs.apply }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: This branch has migrations
+        run: |
+          if [ ! -f tools/db_push.py ] || [ ! -d supabase/migrations ]; then
+            echo "::error::This branch has no supabase/migrations or tools/db_push.py. Run it on build/round7."
+            exit 1
+          fi
+
+      - name: Database secret is set
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Add the SUPABASE_DB_URL secret to the release environment (see this file's header)."
+            exit 1
+          fi
+
+      - name: Script tests
+        run: |
+          pip install pytest==9.1.1
+          python -m pytest -q tools/test_db_push.py
+
+      - name: List, or apply
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            python3 tools/db_push.py --apply
+          else
+            python3 tools/db_push.py
+          fi

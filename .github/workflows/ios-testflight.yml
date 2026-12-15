@@ -37,7 +37,7 @@ on:
   pull_request:
     paths: ["app/**", "tools/fixtures/**", ".github/workflows/ios-testflight.yml"]
   push:
-    branches: [main]
+    branches: [main, "build/**"]
     paths: ["app/**", ".github/workflows/ios-testflight.yml"]
 
 concurrency:

@@ -27,8 +27,10 @@ class SupabaseBoard:
     def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None:
         self._call("board_offer", uid, list(dog_ids), scan_id)
 
-    def find_offer(self, uid: str, dog_id: str) -> Offer | None:
-        r = self._call("board_find_offer", uid, dog_id)
+    def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None:
+        # p_scan only when named: the 2-argument form works before and after
+        # migration 20261211101400_meet_offers (its default is null).
+        r = self._call("board_find_offer", uid, dog_id, *_named(scan_id))
         return Offer(r.get("scan_id")) if r is not None else None
 
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
@@ -45,8 +47,8 @@ class SupabaseBoard:
         r = self._call("board_undo_pick", uid, scan_id)
         return Undo(r["dog_id"], int(r["points"])) if r else None
 
-    def close_offer(self, uid: str) -> None:
-        self._call("board_close_offer", uid)
+    def close_offer(self, uid: str, scan_id: str | None = None) -> None:
+        self._call("board_close_offer", uid, *_named(scan_id))
 
     def record_add(self, uid: str, dog_id: str) -> int | None:
         r = self._call("board_record_add", uid, dog_id)
@@ -54,3 +56,7 @@ class SupabaseBoard:
 
     def refresh_name(self, uid: str) -> None:
         self._call("board_refresh_name", uid)
+
+
+def _named(scan_id: str | None) -> tuple[str, ...]:
+    return () if scan_id is None else (scan_id,)

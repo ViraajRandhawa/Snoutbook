@@ -1,0 +1,15 @@
+# Builds and starts the commit the "Berry deploy" workflow asked for, if the
+# tag has moved (berry_deploy.sh says how). Install once, from a checkout:
+#   cp deploy/berry/deploy-watch/snoutbook-deploy.{service,timer} ~/.config/systemd/user/ && \
+#   systemctl --user daemon-reload && systemctl --user enable --now snoutbook-deploy.timer
+# The script runs from ~/snoutbook-deploy-watch so a deploy never runs a copy
+# it is in the middle of replacing:
+#   install -D -m 755 deploy/berry/deploy-watch/berry_deploy.sh ~/snoutbook-deploy-watch/berry_deploy.sh
+[Unit]
+Description=Snoutbook: deploy the commit the Berry deploy workflow asked for
+
+[Service]
+Type=oneshot
+ExecStart=%h/snoutbook-deploy-watch/berry_deploy.sh
+TimeoutStartSec=90min
+Nice=10

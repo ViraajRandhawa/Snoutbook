@@ -40,6 +40,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
 from app.admin.board import Board
 from app.admin.notifier import NoNotifier, Notifier
+from app.admin.scoreboard import Offer
 from app.api.schemas import (
     AnalyzeResponse,
     BoardMeRequest,
@@ -143,7 +144,7 @@ def confirm_meet(
     pick (ADR-0038). Only a dog that scan offered, within ten minutes, and never your
     own; anything else is simply no meet (200 with ``meet: null``), the same answer
     as "met before"."""
-    offer = board.find_offer(uid, body.dog_id)
+    offer = _offer_for(board, uid, body.dog_id, body.scan_id)
     if offer is None:
         return MeetResponse(meet=None)
     owner = pipeline.dog_registrant(body.dog_id)
@@ -160,8 +161,24 @@ def confirm_meet(
         return MeetResponse(meet=None)
     meet = board.record_meet(uid, body.dog_id, owner, offer.scan_id)
     if meet is not None:
-        board.close_offer(uid)  # one meet per scan, whatever is picked next
+        board.close_offer(uid, offer.scan_id)  # one meet per scan, whatever is picked next
     return MeetResponse(meet=_slip(meet))
+
+
+def _offer_for(board: Board, uid: str, dog_id: str, scan_id: str | None) -> Offer | None:
+    """The offer this "yes" answers (Duet M12). With the scan's id (newer builds),
+    that scan's own offer, so a second scan no longer takes the first one's place
+    and a late answer can't land on the wrong scan. A camera scan's offer is kept
+    without an id, so a named scan that has no offer of its own may still be
+    that; a different pick scan's offer never is. Without an id (older builds),
+    the newest offer for the dog, as before."""
+    if scan_id is None:
+        return board.find_offer(uid, dog_id)
+    own = board.find_offer(uid, dog_id, scan_id)
+    if own is not None:
+        return own
+    newest = board.find_offer(uid, dog_id)
+    return newest if newest is not None and newest.scan_id is None else None
 
 
 def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) -> MeetResponse:
@@ -170,7 +187,7 @@ def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) ->
     the dog board (once per person per dog per day). One scan counts once."""
     meet = board.record_meet(uid, dog_id, owner, scan_id)
     tally = board.record_dog_scan(uid, dog_id, scan_id)
-    board.close_offer(uid)
+    board.close_offer(uid, scan_id)
     dog = (
         None
         if tally is None

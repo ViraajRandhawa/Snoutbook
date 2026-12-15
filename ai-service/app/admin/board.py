@@ -32,7 +32,7 @@ class Board(Protocol):
 
     def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None: ...
 
-    def find_offer(self, uid: str, dog_id: str) -> Offer | None: ...
+    def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None: ...
 
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool: ...
 
@@ -44,7 +44,7 @@ class Board(Protocol):
 
     def undo_pick(self, uid: str, scan_id: str) -> Undo | None: ...
 
-    def close_offer(self, uid: str) -> None: ...
+    def close_offer(self, uid: str, scan_id: str | None = None) -> None: ...
 
     def record_add(self, uid: str, dog_id: str) -> int | None: ...
 
@@ -69,8 +69,11 @@ class FirestoreBoard:
     def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None:
         offer(self._db, uid, dog_ids, scan_id)
 
-    def find_offer(self, uid: str, dog_id: str) -> Offer | None:
-        return find_offer(self._db, uid, dog_id)
+    def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None:
+        found = find_offer(self._db, uid, dog_id)
+        if found is not None and scan_id is not None and found.scan_id != scan_id:
+            return None  # one offer per uid on Firestore: a named scan must be it
+        return found
 
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
         return picked(self._db, uid, dog_id, scan_id, below)
@@ -84,7 +87,7 @@ class FirestoreBoard:
     def undo_pick(self, uid: str, scan_id: str) -> Undo | None:
         return undo_pick(self._db, uid, scan_id)
 
-    def close_offer(self, uid: str) -> None:
+    def close_offer(self, uid: str, scan_id: str | None = None) -> None:
         close_offer(self._db, uid)
 
     def record_add(self, uid: str, dog_id: str) -> int | None:
@@ -99,11 +102,12 @@ class RecordingBoard:
     """In memory: what was recorded, in order. Same once-only rules."""
 
     meets: list[tuple[str, str, str | None]] = field(default_factory=list)
-    offers: dict[str, list[str]] = field(default_factory=dict)
+    # uid -> its open offers, oldest first, as pending_meets keeps them (M12): one
+    # row per scan (None = the camera scan's), the 3 newest.
+    offer_rows: dict[str, list[tuple[str | None, list[str]]]] = field(default_factory=dict)
     adds: list[tuple[str, str]] = field(default_factory=list)
     renamed: list[str] = field(default_factory=list)
-    # uid -> the pick scan its offer belongs to; scanId -> (uid, dogId, score) picked.
-    offer_scans: dict[str, str] = field(default_factory=dict)
+    # scanId -> (uid, dogId, score) picked.
     picks: dict[str, tuple[str, str, float | None]] = field(default_factory=dict)
     # Area picks (ADR-0044): scanId -> (uid, dogId); dog board counts as (uid, dogId).
     area_picks: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -124,17 +128,25 @@ class RecordingBoard:
         self.meet_points[(uid, dog_id)] = 15 if first else 5
         return Meet(dog_id=dog_id, points=15 if first else 5, first=first)
 
-    def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None:
-        self.offers[uid] = list(dog_ids)
-        self.offer_scans.pop(uid, None)
-        if scan_id is not None:
-            self.offer_scans[uid] = scan_id
+    @property
+    def offers(self) -> dict[str, list[str]]:
+        """uid -> the dogs of its newest offer."""
+        return {uid: rows[-1][1] for uid, rows in self.offer_rows.items()}
 
-    def find_offer(self, uid: str, dog_id: str) -> Offer | None:
-        scan_id = self.offer_scans.get(uid)
-        if scan_id is None and dog_id not in self.offers.get(uid, []):
-            return None
-        return Offer(scan_id=scan_id)
+    @property
+    def offer_scans(self) -> dict[str, str]:
+        """uid -> the pick scan its newest offer belongs to, if any."""
+        return {u: r[-1][0] for u, r in self.offer_rows.items() if r[-1][0] is not None}
+
+    def offer(self, uid: str, dog_ids: list[str], scan_id: str | None = None) -> None:
+        rows = [r for r in self.offer_rows.get(uid, []) if r[0] != scan_id]
+        self.offer_rows[uid] = [*rows, (scan_id, list(dog_ids))][-3:]
+
+    def find_offer(self, uid: str, dog_id: str, scan_id: str | None = None) -> Offer | None:
+        for sid, dogs in reversed(self.offer_rows.get(uid, [])):
+            if (sid is not None or dog_id in dogs) and (scan_id is None or sid == scan_id):
+                return Offer(scan_id=sid)
+        return None
 
     def picked(self, uid: str, dog_id: str, scan_id: str, below: float) -> bool:
         pick = self.picks.get(scan_id)
@@ -156,9 +168,12 @@ class RecordingBoard:
         self.dog_scans.append((uid, dog_id))
         return DogScan(week_pickers=others, first_this_week=others == 0)
 
-    def close_offer(self, uid: str) -> None:
-        self.offers.pop(uid, None)
-        self.offer_scans.pop(uid, None)
+    def close_offer(self, uid: str, scan_id: str | None = None) -> None:
+        rows = [r for r in self.offer_rows.get(uid, []) if scan_id is not None and r[0] != scan_id]
+        if rows:
+            self.offer_rows[uid] = rows
+        else:
+            self.offer_rows.pop(uid, None)
 
     def undo_pick(self, uid: str, scan_id: str) -> Undo | None:
         """Takes back [uid]'s stored pick of [scan_id] and what it counted."""
@@ -171,7 +186,7 @@ class RecordingBoard:
         points = self.meet_points.pop((uid, dog_id), 0)
         self.meets = [m for m in self.meets if m[:2] != (uid, dog_id)]
         self.dog_scans = [d for d in self.dog_scans if d != (uid, dog_id)]
-        self.offer_scans[uid] = scan_id
+        self.offer(uid, [], scan_id)  # its own scan's offer opens again
         self.undone.append(scan_id)
         return Undo(dog_id=dog_id, points=points)
 

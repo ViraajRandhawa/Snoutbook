@@ -10,7 +10,7 @@ on:
   pull_request:
     paths: ["firestore.rules", "storage.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
   push:
-    branches: [main]
+    branches: [main, "build/**"]
     paths: ["firestore.rules", "storage.rules", "firestore.indexes.json", "firebase.json", "tools/**", ".github/workflows/rules.yml"]
 
 concurrency:

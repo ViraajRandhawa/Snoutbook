@@ -211,6 +211,9 @@ class MeetRequest(BaseModel):
     model_config = _CAMEL
 
     dog_id: str = Field(alias="dogId", min_length=1, max_length=128)
+    # The scan this answers (Duet M12), from its ``confirmation.scanId``.
+    # Optional: older builds send only the dog.
+    scan_id: str | None = Field(default=None, alias="scanId", min_length=1, max_length=128)
 
 
 class DogTally(BaseModel):

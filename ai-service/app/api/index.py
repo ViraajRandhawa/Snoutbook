@@ -24,6 +24,7 @@ from app.api.meets import BoardDep, NotifierDep, add_after_index
 from app.api.schemas import DeleteResponse, IndexRequest, IndexResponse
 from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import NotFound
+from app.load_guard import INDEX_PER_UID_WAITING
 
 router = APIRouter(tags=["index"])
 
@@ -67,7 +68,8 @@ async def index_photo(
             background.add_task(notifier.dog_added, dog_id)
         return result
 
-    return await guard.run(index)
+    # A new dog's photos arrive together: they queue behind each other (H7).
+    return await guard.run(index, uid=uid, may_wait=INDEX_PER_UID_WAITING)
 
 
 @router.delete("/dogs/{dog_id}/photos/{photo_id}/index", response_model=DeleteResponse)

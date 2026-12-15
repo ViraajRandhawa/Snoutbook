@@ -36,7 +36,7 @@ on:
   pull_request:
     paths: ["app/**", ".github/workflows/android-release.yml"]
   push:
-    branches: [main]
+    branches: [main, "build/**"]
     paths: ["app/**", ".github/workflows/android-release.yml"]
 
 permissions:

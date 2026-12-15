@@ -225,7 +225,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         open_paths=frozenset({"/v1/healthz"}),
     )
     app.state.load_guard = LoadGuard(settings)
-    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_uid)
+    app.state.rate_limiter = RateLimiter(
+        settings.rate_limit_per_uid,
+        heavy_burst=settings.rate_limit_heavy_burst,
+        heavy_per_minute=settings.rate_limit_heavy_per_minute,
+    )
 
     # Base path is /v1 (docs/02-architecture/api-spec.md#conventions).
     app.include_router(health_router, prefix="/v1")
