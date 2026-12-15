@@ -35,7 +35,7 @@ services:
       # The queue cap is the real guard; load sheds only while someone streams
       # on Jellyfin, or when the box is already overloaded (ADR-0034).
       SHED_LOAD_WITH_VIEWERS: "4.5"
-      SHED_LOAD: "6.0"
+      SHED_LOAD: "16" # backstop; the AI's own CPU wait (SHED_CPU_PSI, default 40) is the signal
       AI_DRAIN: ${SNOUTBOOK_AI_DRAIN:-false}
       # The breed gate (ADR-0035). SNOUTBOOK_AI_BREED_GATE=off in /srv/docker/.env
       # and a recreate turn it off; no rebuild.
