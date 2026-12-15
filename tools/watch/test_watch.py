@@ -100,7 +100,8 @@ class Send(unittest.TestCase):
         with mock.patch.object(watch, 'http', return_value=(500, 1, b'')) as h, mock.patch.dict(os.environ, env):
             watch.send('x' * 50, 'urgent', 'title', code=0)
         url, headers = h.call_args.args
-        self.assertTrue(url.startswith('https://p.supabase.co/functions/v1/ops-alert?source=uptime&key=k'))
+        self.assertEqual(url, 'https://p.supabase.co/functions/v1/ops-alert?source=watch')
+        self.assertEqual(headers['x-ops-key'], 'k')
         body = json.loads(h.call_args.kwargs['data'])
         self.assertEqual(body, {'kind': 'x' * 40, 'detail': {'severity': 'urgent', 'status': 'open', 'title': 'title',
                                                              'run': 'r', 'code': 0}})

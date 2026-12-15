@@ -2,7 +2,8 @@
 """Snoutbook's outside watch (sb41, 2026-12-15), run by .github/workflows/watch.yml.
 
 It checks, from GitHub's runners, what berry can't check about itself, and sends what it finds to
-Supabase's `ops-alert` edge function, which stores it in `ops_alerts`. Without OPS_ALERT_KEY it only
+Supabase's `ops-alert` edge function (`?source=watch`, key in the `x-ops-key` header), which stores it in
+`ops_alerts`. Without OPS_ALERT_KEY it only
 prints what it would send, and stays green.
 
   watch.py probe         every 15 min: the website, the AI on berry (public URL), Supabase REST and auth.
@@ -28,7 +29,6 @@ import ssl
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 E = os.environ.get
@@ -64,11 +64,10 @@ def send(kind, severity, title, status='open', **detail):
     key, base = E('OPS_ALERT_KEY'), E('SUPABASE_URL')
     if not key or not base:
         return
-    q = urllib.parse.urlencode({'source': 'uptime', 'key': key})
     body = json.dumps({'kind': kind, 'detail': {'severity': severity, 'status': status, 'title': title,
                                                 'run': E('RUN_URL', ''), **detail}}).encode()
-    code, _, _ = http(f'{base.rstrip("/")}/functions/v1/ops-alert?{q}', {'Content-Type': 'application/json'},
-                      data=body)
+    code, _, _ = http(f'{base.rstrip("/")}/functions/v1/ops-alert?source=watch',
+                      {'Content-Type': 'application/json', 'x-ops-key': key}, data=body)
     if not 200 <= code < 300:
         print(f'::error::ops-alert answered {code} for {kind}')
         problems.append(f'send:{kind}')

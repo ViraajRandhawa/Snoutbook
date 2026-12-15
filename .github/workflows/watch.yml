@@ -1,6 +1,7 @@
 # Snoutbook's outside watch (sb41): checks what berry can't check about itself,
 # from GitHub's runners, and sends what it finds to ops_alerts through the
-# ops-alert edge function. The details are in tools/watch/watch.py.
+# ops-alert edge function (source=watch, key in the x-ops-key header).
+# The details are in tools/watch/watch.py.
 #
 # - Every 15 min: the website, the AI's public URL, Supabase REST and auth, plus one heartbeat.
 # - Daily at 07:11 IST: TLS days left, domain expiry, the Modal fallback.
