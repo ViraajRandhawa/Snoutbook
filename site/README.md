@@ -40,3 +40,9 @@ PR, and bump the effective date if publication slips. Addresses: hello@, support
 grievance@snoutbook.in.
 
 Preview locally: `python3 -m http.server --directory site` (clean URLs only work on Vercel; use `/privacy.html`).
+
+**Deploys** go through GitHub Actions, not Vercel's Git integration: Vercel's GitHub app is installed on another account
+than the one that owns this repo. [`.github/workflows/site-deploy.yml`](../.github/workflows/site-deploy.yml) ("Site
+deploy") deploys production on every push to `main` that touches `site/**`, and a preview for each PR from this repo
+that does (its URL is in the run summary). It needs the repository secret `VERCEL_TOKEN`, and it uploads only the
+`vercel build` output of this folder, never the repo.

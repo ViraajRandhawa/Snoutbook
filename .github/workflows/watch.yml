@@ -1,0 +1,76 @@
+# Snoutbook's outside watch (sb41): checks what berry can't check about itself,
+# from GitHub's runners, and sends what it finds to ops_alerts through the
+# ops-alert edge function (source=watch, key in the x-ops-key header).
+# The details are in tools/watch/watch.py.
+#
+# - Every 15 min: the website, the AI's public URL, Supabase REST and auth, plus one heartbeat.
+# - Daily at 07:11 IST: TLS days left, domain expiry, the Modal fallback.
+# - When a workflow ends on main: a failure raises an alert; the next success clears it.
+# - When Vercel deploys production: a failure raises an alert; a success clears it.
+#
+# Secrets: OPS_ALERT_KEY (until it exists nothing is sent and the run stays
+# green) and SUPABASE_ANON_KEY. Variable: SUPABASE_URL. An urgent problem turns
+# the run red, so GitHub emails the owner even when berry is down.
+# Note: GitHub turns schedules off after 60 days without activity in the repo.
+
+name: Watch
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+    - cron: '41 1 * * *'
+  workflow_run:
+    workflows: [AI service, Android emulator tour, Android release, Berry deploy, Database update,
+                Supabase schema, iOS TestFlight, Modal deploy, Modal jobs, Firestore rules, Site deploy]
+    types: [completed]
+    branches: [main]
+  deployment_status:
+  pull_request:   # only the unit tests run on a PR
+    paths: ['tools/watch/**', '.github/workflows/watch.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [probe, daily]
+        default: probe
+
+permissions:
+  contents: read
+  actions: read   # the previous run's result, for a workflow that passes again
+
+# One group per event: a group keeps only one pending run and would cancel the
+# others. Only each schedule shares a group, so its runs never overlap.
+concurrency:
+  group: watch-${{ github.event_name }}-${{ github.event.workflow_run.id || github.event.deployment_status.id || github.event.schedule || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: tools/watch
+          persist-credentials: false
+      - run: cd tools/watch && python3 -m unittest -v test_watch
+
+  watch:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: tools/watch
+          persist-credentials: false
+      - name: Watch
+        env:
+          MODE: ${{ github.event_name == 'workflow_run' && 'workflow-run' || github.event_name == 'deployment_status' && 'deployment' || github.event.schedule == '41 1 * * *' && 'daily' || inputs.mode || 'probe' }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          OPS_ALERT_KEY: ${{ secrets.OPS_ALERT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 tools/watch/watch.py "$MODE"

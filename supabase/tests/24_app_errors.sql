@@ -6,8 +6,8 @@ select plan(12);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000e1');
 set local role anon;
-select throws_ok($$select log_app_error('E', 'm', 's', 'zone', '1.0', 'ios')$$,
-  '42501', null, 'signed-out callers can''t write');
+select ok(not log_app_error('E', 'm', 's', 'zone', '1.0', 'ios'),
+  'signed out with no install id: dropped (29_app_errors_signed_out.sql has the rest)');
 reset role;
 
 set local role authenticated;
