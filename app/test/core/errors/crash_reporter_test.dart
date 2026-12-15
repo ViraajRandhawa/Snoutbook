@@ -90,6 +90,13 @@ void main() {
     expect(m, isNot(contains('0f9e8d7c6b5a')));
     expect(m, contains('<url>'));
     expect(m, contains('<email>'));
+    expect(scrubReport('Key (username)=(asha_k) already exists.'),
+        'Key (username)=(<value>) already exists.');
+    expect(scrubReport('call +91 98765 43210 now'), 'call <number> now');
+    expect(scrubReport('t=abc+defghijklmnopqrstuvwxyz1234567'), contains('<redacted>'));
+    // File paths and lines in stacks stay readable.
+    const frame = '#0 f (package:pawid/l10n/app_localizations_en.dart:12:5)';
+    expect(scrubReport(frame), frame);
   });
 
   test('the same error once a run; at most perRun a run', () async {
@@ -108,6 +115,11 @@ void main() {
     final c = crashFingerprint('E', '#0 h (package:pawid/a.dart:10:2)');
     expect(a, b);
     expect(a, isNot(c));
+    // Reported from two places, or with no frames and other messages: apart.
+    final s = '#0 reportFailure (package:pawid/core/errors/crash_reporter.dart:9:1)';
+    expect(crashFingerprint('E', s, origin: 'save dog'),
+        isNot(crashFingerprint('E', s, origin: 'delete photo')));
+    expect(crashFingerprint('E', '', message: 'a'), isNot(crashFingerprint('E', '', message: 'b')));
   });
 
   test('offline: kept on the phone, capped, then sent at the next launch', () async {
@@ -207,5 +219,32 @@ void main() {
     expect(logged, ['push detach: Bad state: gone']);
     expect(sent().single['p_origin'], 'push detach');
     expect(sent().single['p_fatal'], isFalse);
+  });
+
+  test('one the server always refuses is dropped after 3 launches, not blocking the rest', () async {
+    final refused = <String>{};
+    CrashReporter launch() => CrashReporter(
+          send: (params) async {
+            if (refused.contains(params['p_message'])) throw StateError('refused');
+            calls.add(params);
+          },
+          store: store,
+          now: () => now,
+        );
+    refused.add('Bad state: bad');
+    await launch().start();
+    final first = launch();
+    unawaited(first.start());
+    await first.report(StateError('bad'), null, origin: 'o');
+    await first.report(StateError('good'), StackTrace.fromString('#0 g (package:pawid/g.dart:1:1)'),
+        origin: 'o');
+    expect(calls, isEmpty);
+    expect(store.kept, hasLength(2));
+    for (var i = 0; i < 3; i++) {
+      await launch().start();
+    }
+    expect([for (final c in calls) c['p_message']], ['Bad state: good']);
+    expect(store.kept, isEmpty);
+    expect(calls.single.containsKey('tries'), isFalse);
   });
 }

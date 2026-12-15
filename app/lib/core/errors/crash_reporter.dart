@@ -93,22 +93,35 @@ String newInstallId([Random? random]) {
 /// database scrubs again.
 String scrubReport(String s) => s
     .replaceAll(RegExp(r'https?://\S+'), '<url>')
+    // Postgres puts the row's values in its errors: `Key (username)=(asha)`.
+    .replaceAll(RegExp(r'\)=\([^)]*\)'), ')=(<value>)')
     .replaceAll(RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'), '<email>')
     .replaceAll(RegExp(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*'), '<jwt>')
     .replaceAll(RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'),
         '<id>')
-    // 32+ token characters with a digit among the first letters: keys and
-    // hashes, not long Dart names.
-    .replaceAll(RegExp(r'(?=[A-Za-z_-]*[0-9])[A-Za-z0-9+_=-]{32,}'), '<redacted>');
+    // Phone numbers: 10 to 14 digits, spaced or not.
+    .replaceAll(RegExp(r'(?<![\w:])\+?\d(?:[ -]?\d){9,13}(?![\w:])'), '<number>')
+    // 24+ token characters with a digit anywhere: keys and hashes, not long
+    // Dart names. A '/' ends a run, so file paths in stacks stay.
+    .replaceAll(RegExp(r'(?=[A-Za-z0-9+_=-]*[0-9])[A-Za-z0-9+_=-]{24,}'), '<redacted>')
+    // Base64 with '/' in it: 40+ characters.
+    .replaceAll(RegExp(r'(?=[A-Za-z0-9+/=]*[0-9])(?=[A-Za-z0-9+/=]*[+=])[A-Za-z0-9+/=]{40,}'), '<redacted>');
 
-/// The same crash on another line count groups together: the kind and the
-/// top frames, without frame numbers, lines and columns.
-String crashFingerprint(String kind, String stack) {
+/// The same crash on another line count groups together: where it was
+/// reported, the kind and the top 4 frames (the reporter's own left out),
+/// without frame numbers, lines and columns. With no frames, the message
+/// stands in.
+String crashFingerprint(String kind, String stack, {String origin = '', String message = ''}) {
   final frames = [
-    for (final l in stack.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).take(4))
+    for (final l in stack
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty && !l.contains('crash_reporter.dart'))
+        .take(4))
       l.replaceFirst(RegExp(r'^#\d+\s+'), '').replaceAll(RegExp(r':\d+(:\d+)?'), ''),
   ];
-  return sha1.convert(utf8.encode('$kind|${frames.join('|')}')).toString();
+  final where = frames.isEmpty ? (message.length <= 200 ? message : message.substring(0, 200)) : frames.join('|');
+  return sha1.convert(utf8.encode('$origin|$kind|$where')).toString();
 }
 
 /// "iOS 18.2 ..." or the like, cut short; `web` or `other` where unknown.
@@ -168,8 +181,15 @@ class CrashReporter {
   String? Function()? route;
 
   final _seen = <String>{};
+  final _tried = <String>{};
   var _started = false;
   DateTime? _wait;
+  Timer? _retry;
+  var _backoff = Duration.zero;
+
+  /// A report that has failed at this many launches is dropped, so one the
+  /// server always refuses can't hold up the rest.
+  static const maxTries = 3;
   Future<void> _last = Future.value();
 
   /// How many reports this run has taken.
@@ -198,7 +218,8 @@ class CrashReporter {
       final kind = _cap(error.runtimeType.toString(), 120);
       final lines = (stack ?? StackTrace.current).toString().split('\n');
       final trace = scrubReport(lines.take(30).join('\n'));
-      final fingerprint = crashFingerprint(kind, trace);
+      final message = _cap(scrubReport(error.toString()), 1000);
+      final fingerprint = crashFingerprint(kind, trace, origin: origin, message: message);
       if (_seen.contains(fingerprint) || _seen.length >= perRun) return;
       _seen.add(fingerprint);
       String? where;
@@ -209,7 +230,7 @@ class CrashReporter {
       }
       final entry = <String, Object?>{
         'p_kind': kind,
-        'p_message': _cap(scrubReport(error.toString()), 1000),
+        'p_message': message,
         'p_stack': _cap(trace, 6000),
         'p_origin': _cap(origin, 40),
         'p_route': where == null ? null : _cap(scrubReport(where), 80),
@@ -250,12 +271,36 @@ class CrashReporter {
         var kept = await _store.load();
         for (final r in kept.take(batch).toList()) {
           try {
-            await _send(r);
+            await _send({
+              for (final e in r.entries)
+                if (e.key.startsWith('p_')) e.key: e.value,
+            });
           } on Object {
-            _wait = _now().add(retryAfter);
-            return;
+            // Counted once a launch: offline all day is one try.
+            final key = '${r['p_fingerprint']}|${r['p_at']}';
+            if (_tried.add(key)) {
+              final tries = r['tries'];
+              r['tries'] = (tries is int ? tries : 0) + 1;
+            }
+            final tries = r['tries'];
+            kept = [
+              for (final k in kept)
+                if (!_same(k, r)) k else if (tries is int && tries < maxTries) r,
+            ];
+            await _store.save(kept);
+            if (kept.contains(r)) {
+              _backoff = _backoff == Duration.zero
+                  ? retryAfter
+                  : (_backoff * 2 > const Duration(minutes: 30) ? const Duration(minutes: 30) : _backoff * 2);
+              _wait = _now().add(_backoff);
+              _retry?.cancel();
+              _retry = Timer(_backoff, () => unawaited(flush()));
+              return;
+            }
+            continue;
           }
           _wait = null;
+          _backoff = Duration.zero;
           kept = [for (final k in kept) if (!_same(k, r)) k];
           await _store.save(kept);
         }
@@ -294,8 +339,9 @@ void installCrashHooks(CrashReporter reporter) {
   FlutterError.onError = (details) {
     previous?.call(details);
     if (!details.silent) {
-      unawaited(reporter.report(details.exception, details.stack,
-          origin: 'flutter', fatal: true));
+      // The framework carries on after these (an overflow, a failed image,
+      // a build error shows its error box): not fatal.
+      unawaited(reporter.report(details.exception, details.stack, origin: 'flutter'));
     }
   };
   final before = PlatformDispatcher.instance.onError;
