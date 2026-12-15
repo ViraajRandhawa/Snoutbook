@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -21,6 +22,7 @@ import 'package:pawid/features/username/presentation/username_field.dart';
 import 'package:pawid/features/username/presentation/username_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../fakes/fake_board_repository.dart';
 import '../../fakes/fake_username_repository.dart';
 
 const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
@@ -30,6 +32,7 @@ Widget _host(FakeUsernameRepository repo, Widget child,
         {AppUser? user = _asha, DisplayNames? names, _Age? age}) =>
     ProviderScope(
       overrides: [
+        boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
         usernameRepositoryProvider.overrideWithValue(repo),
         ageConfirmationRepositoryProvider.overrideWithValue(age ?? _Age(true)),
         currentUserProvider.overrideWithValue(user),
@@ -61,6 +64,12 @@ class _Names extends Fake implements DisplayNames {
 
   /// Saves that fail (offline) before one goes through.
   int fails = 0;
+
+  /// What the launch check finds.
+  NameStatus status = NameStatus.named;
+
+  @override
+  Future<NameStatus> check(AppUser user) async => status;
 
   @override
   Future<void> save(String uid, String name) async {
@@ -370,6 +379,26 @@ void main() {
       await _settleCheck(tester);
       await tester.pumpAndSettle();
       expect(find.text(kUsernameSheetTitle), findsOneWidget);
+    });
+
+    testWidgets('the name sheet waits for the 18+ step too: an Apple '
+        'sign-in with no name (General, after sb40)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final age = _Age(false);
+      final names = _Names()..status = NameStatus.missing;
+      await tester.pumpWidget(_host(FakeUsernameRepository(),
+          const NameGate(child: Text('home')),
+          user: const AppUser(uid: 'me', displayName: ''),
+          names: names,
+          age: age));
+      await tester.pumpAndSettle();
+      expect(find.text(kNameSheetTitle), findsNothing);
+
+      await age.confirm('me');
+      ProviderScope.containerOf(tester.element(find.text('home')))
+          .invalidate(ageConfirmedProvider('me'));
+      await tester.pumpAndSettle();
+      expect(find.text(kNameSheetTitle), findsOneWidget);
     });
 
     testWidgets('a name in Gurmukhi gets an empty field, not a made-up '

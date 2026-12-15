@@ -9,6 +9,7 @@ import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/board/board_repository.dart';
+import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -291,11 +292,16 @@ class _NameGateState extends ConsumerState<NameGate> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user != null && user.uid != _checked) {
+    // Not before the 18+ step: signing in from the account sheet keeps this
+    // shell mounted while the sheet asks for the age (an Apple sign-in with no
+    // name would otherwise get this sheet on top of it).
+    final adult = user != null &&
+        ref.watch(ageConfirmedProvider(user.uid)).value == true;
+    if (user != null && adult && user.uid != _checked) {
       _checked = user.uid;
       WidgetsBinding.instance.addPostFrameCallback((_) => _check(user));
     }
-    if (user != null) {
+    if (user != null && adult) {
       ref.listen(
         myScoreProvider(user.uid).select((s) => s.value?.hadHiddenName),
         (_, had) {

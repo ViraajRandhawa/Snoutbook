@@ -5,7 +5,7 @@ import '../supabase/client.dart';
 import '../supabase/supabase_username_repository.dart';
 
 /// What the server says about a username (`username_status` / `set_username`,
-/// migration 20261211130000_usernames.sql).
+/// migration 20261215120000_usernames.sql).
 enum UsernameStatus {
   available,
   yours,
