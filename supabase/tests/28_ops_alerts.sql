@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(16);
+select plan(17);
 
 insert into auth.users (id, raw_app_meta_data, email_confirmed_at)
 values ('00000000-0000-0000-0000-0000000000a1', '{"provider":"apple"}', now());
@@ -21,7 +21,10 @@ select is((select count(*)::int from ops_alerts where detail ->> 'user_id' = '00
 insert into auth.users (id, email_confirmed_at, is_anonymous)
 values ('00000000-0000-0000-0000-0000000000a3', now(), true);
 select is((select count(*)::int from ops_alerts where detail ->> 'user_id' = '00000000-0000-0000-0000-0000000000a3'),
-  0, 'an anonymous user never does');
+  0, 'an anonymous user does not');
+update auth.users set is_anonymous = false where id = '00000000-0000-0000-0000-0000000000a3';
+select is((select count(*)::int from ops_alerts where detail ->> 'user_id' = '00000000-0000-0000-0000-0000000000a3'),
+  1, 'until it becomes a permanent account');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}';
@@ -50,9 +53,10 @@ reset role;
 
 select is((select count(*)::int from pg_proc
             where oid in ('public.tg_ops_alert_signup()'::regprocedure, 'public.tg_ops_alert_app_error()'::regprocedure,
-                          'public.ingest_ops_alert(text, text, jsonb)'::regprocedure)
+                          'public.ingest_ops_alert(text, text, jsonb)'::regprocedure,
+                          'public.photo_attached(text)'::regprocedure)
               and exists (select 1 from unnest(proconfig) c where c like 'search_path=%pg_temp')),
-  3, 'the three ops definer functions end their search_path with pg_temp');
+  4, 'the three ops definer functions and photo_attached end their search_path with pg_temp');
 
 select * from finish();
 rollback;
