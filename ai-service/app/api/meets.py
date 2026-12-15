@@ -38,7 +38,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
-from app.admin.board import Board
+from app.admin.board import CAMERA_OFFER, Board
 from app.admin.notifier import NoNotifier, Notifier
 from app.admin.scoreboard import Offer
 from app.api.schemas import (
@@ -170,15 +170,15 @@ def _offer_for(board: Board, uid: str, dog_id: str, scan_id: str | None) -> Offe
     that scan's own offer, so a second scan no longer takes the first one's place
     and a late answer can't land on the wrong scan. A camera scan's offer is kept
     without an id, so a named scan that has no offer of its own may still be
-    that; a different pick scan's offer never is. Without an id (older builds),
-    the newest offer for the dog, as before."""
+    that. It is looked up itself, not as the newest offer, which a later pick
+    scan would hide (sb15's #157 review). A different pick scan's offer never
+    is. Without an id (older builds), the newest offer for the dog, as before."""
     if scan_id is None:
         return board.find_offer(uid, dog_id)
     own = board.find_offer(uid, dog_id, scan_id)
     if own is not None:
         return own
-    newest = board.find_offer(uid, dog_id)
-    return newest if newest is not None and newest.scan_id is None else None
+    return board.find_offer(uid, dog_id, CAMERA_OFFER)
 
 
 def _area_pick(board: Board, uid: str, dog_id: str, owner: str, scan_id: str) -> MeetResponse:

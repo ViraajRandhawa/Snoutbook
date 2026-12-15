@@ -70,3 +70,39 @@ def test_only_the_three_newest_offers_are_kept() -> None:
 def test_a_bad_scan_id_is_a_400_not_a_meet() -> None:
     c = client(FakePipeline(), RecordingBoard())
     assert c.post("/v1/meets", json={"dogId": "d1", "scanId": ""}).status_code in (400, 422)
+
+
+def test_a_camera_offer_older_than_a_pick_offer_still_counts() -> None:
+    # sb15's #157 review (S2): camera scan A, then pick scan B within ten minutes,
+    # then the yes for A naming A. The newest offer is B's, which used to hide A's.
+    board = RecordingBoard()
+    c = client(FakePipeline(band="mid"), board)
+    scan(c, source="camera")
+    board.offer(ME, [], "scan-b")
+    assert meet(c, "d2", "scan-a")["points"] == 15
+    assert [r[0] for r in board.offer_rows[ME]] == [None, "scan-b"]  # B is still open
+
+
+def test_a_camera_meet_leaves_a_pending_pick_offer_open() -> None:
+    # sb15's LOW on #157: a camera meet returns before any close_offer, so a pick
+    # scan's offer survives it and its own yes still counts.
+    board = RecordingBoard()
+    c = client(FakePipeline(band="mid"), board)
+    scan(c, source="camera")
+    board.offer(ME, [], "scan-b")
+    board.picks["scan-b"] = (ME, "d1", 0.82)
+    assert meet(c, "d2", "scan-a") is not None
+    assert meet(c, "d1", "scan-b") is not None
+
+
+def test_the_camera_offer_lookup_ignores_pick_offers() -> None:
+    from app.admin.board import CAMERA_OFFER
+
+    board = RecordingBoard()
+    board.offer(ME, [], "s1")
+    assert board.find_offer(ME, "d1", CAMERA_OFFER) is None
+    board.offer(ME, ["d1"])
+    board.offer(ME, [], "s2")
+    found = board.find_offer(ME, "d1", CAMERA_OFFER)
+    assert found is not None and found.scan_id is None
+    assert board.find_offer(ME, "d9", CAMERA_OFFER) is None  # not a dog it offered
