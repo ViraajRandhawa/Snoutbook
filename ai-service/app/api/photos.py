@@ -133,6 +133,7 @@ async def upload_photo(
         if not data or len(data) > MAX_PHOTO_BYTES:
             raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
         image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
+        clean = strip_jpeg_metadata(data)  # before the model: an unwalkable file costs nothing
         with timer("check"):
             reason = await run_in_threadpool(store.upload_check, uid, dog_id, photo_id)
         if reason in ("bad-name", "not-your-dog", "exists"):
@@ -160,7 +161,7 @@ async def upload_photo(
                 uid,
                 dog_id,
                 photo_id,
-                strip_jpeg_metadata(data),
+                clean,
                 verdict=v,
                 score=p,
                 model_id=nsfw.model_id,
@@ -260,6 +261,7 @@ async def upload_avatar(
     if not data or len(data) > MAX_AVATAR_BYTES:
         raise InvalidImage("That photo is too large.", detail={"reason": "too_large"})
     image = await run_in_threadpool(_open, data, ("JPEG",))  # decode off the loop (H17)
+    clean = strip_jpeg_metadata(data)
     reason = await run_in_threadpool(store.avatar_check, uid)
     if reason == "no-profile":
         raise NotFound("Set your name first.")
@@ -279,7 +281,7 @@ async def upload_avatar(
     p = await guard.run(score, uid=uid, may_wait=OWN_CALLS_WAITING)
     v = verdict(p, settings.nsfw_hold_at, settings.nsfw_reject_at)
     path = await run_in_threadpool(
-        store.put_avatar, uid, strip_jpeg_metadata(data), verdict=v, score=p, model_id=nsfw.model_id
+        store.put_avatar, uid, clean, verdict=v, score=p, model_id=nsfw.model_id
     )
     if path is None:
         raise PhotoNotAllowed(NOT_ALLOWED)

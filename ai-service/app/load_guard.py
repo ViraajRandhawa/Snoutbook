@@ -13,8 +13,18 @@ With ``shed_enabled`` (berry only) a request is refused with 503 SERVER_BUSY +
 - someone is streaming on Jellyfin and the 1-minute load is over
   ``shed_load_with_viewers`` (ADR-0034: scans come before Minecraft, not
   before a stream);
-- the 1-minute load is over ``shed_load`` regardless;
-- memory pressure (PSI ``some avg10``) is over ``shed_mem_psi``.
+- this container's own CPU pressure (its cgroup's ``cpu.pressure``, ``some
+  avg10``: the share of the last 10 s in which a thread of ours was ready to run
+  and waited for a CPU) is over ``shed_cpu_psi``. That is "scans are slow right
+  now", which the load average isn't: berry's heavy work runs niced and
+  ionice-idle (heavy-run), so it lifts the load to 9-11 while our cgroup's
+  higher weight still gets the CPU first (measured 2026-12-15: load 5-7, 72 %
+  idle, our wait 1.8 % on one thread and 5.9 % on two; 50 % on four when the
+  cores really were taken). An idle service reads 0 here, so the first scan after
+  a quiet spell always runs, and its own wait decides the next ones;
+- the 1-minute load is over ``shed_load`` regardless: a backstop for a host
+  that is truly swamped (four runnable tasks a core), no longer the signal;
+- memory pressure (host PSI ``some avg10``) is over ``shed_mem_psi``.
 
 The app treats that 503 like any other Pi failure and goes to Modal once.
 Viewers come from the idle gate's ``status.json`` (``app.cpu_policy``); a
@@ -64,6 +74,12 @@ def _read_load() -> float:
     return os.getloadavg()[0]
 
 
+def _read_cpu_psi(path: str = "/sys/fs/cgroup/cpu.pressure") -> float:
+    """This cgroup's CPU ``some avg10`` (the container's own, under cgroup v2);
+    0.0 where it isn't exposed, which turns the rule off (the load backstop stays)."""
+    return _read_mem_psi(path)
+
+
 def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     """``some avg10`` from PSI; 0.0 where the kernel doesn't expose it."""
     try:
@@ -105,11 +121,13 @@ class LoadGuard:
         load: Callable[[], float] = _read_load,
         mem_psi: Callable[[], float] = _read_mem_psi,
         viewers: Callable[[], int] | None = None,
+        cpu_psi: Callable[[], float] = _read_cpu_psi,
     ) -> None:
         self._settings = settings
         self._sem = asyncio.Semaphore(max(1, settings.shed_max_inflight))
         self._load = load
         self._mem_psi = mem_psi
+        self._cpu_psi = cpu_psi
         self._viewers = viewers or (lambda: _read_viewers(settings.idle_gate_status_path))
         self.inflight = 0
         self.queued = 0
@@ -129,6 +147,8 @@ class LoadGuard:
             return "load"
         if load > s.shed_load_with_viewers and self._viewers() > 0:
             return "load_with_viewers"
+        if self._cpu_psi() > s.shed_cpu_psi:
+            return "cpu"
         if self._mem_psi() > s.shed_mem_psi:
             return "memory"
         return None

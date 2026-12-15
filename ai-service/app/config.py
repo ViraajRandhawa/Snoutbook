@@ -199,7 +199,10 @@ class Settings(BaseSettings):
     shed_max_inflight: int = 1
     shed_max_queued: int = 1
     shed_load_with_viewers: float = 4.5  # someone streaming on Jellyfin (ADR-0034)
-    shed_load: float = 6.0
+    # A backstop only (4 runnable a core): the CPU signal is shed_cpu_psi, our own
+    # cgroup's CPU wait, since niced heavy-run work lifts the load without slowing us.
+    shed_load: float = 16.0
+    shed_cpu_psi: float = 40.0  # % of the last 10 s our threads waited for a CPU
     shed_mem_psi: float = 10.0
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
