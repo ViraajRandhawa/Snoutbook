@@ -23,3 +23,9 @@ revoke all on function public.tg_user_gone_ops_alerts() from public, anon, authe
 drop trigger if exists user_gone_ops_alerts on auth.users;
 create trigger user_gone_ops_alerts after delete on auth.users
   for each row execute function public.tg_user_gone_ops_alerts();
+
+-- Accounts deleted before this trigger existed (sign-up alerts have named the account since
+-- 20261213040213) lose their id here too, once.
+update public.ops_alerts o set detail = o.detail - 'user_id'
+ where o.kind = 'signup' and o.detail ? 'user_id'
+   and not exists (select 1 from auth.users u where u.id::text = o.detail ->> 'user_id');
