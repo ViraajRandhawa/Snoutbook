@@ -170,6 +170,9 @@ class AuthController extends AsyncNotifier<AppUser?> {
     // The old app's account may be moving in, which replaces this one's
     // rows (M30): never write alongside it. Still going after the wait:
     // leave it to the next start.
+    // On a fresh sign-in the gate's run may start just after this check, so
+    // the upsert can race it; harmless, since the claim then replaces the
+    // row it made (sb15 N1 on #181).
     final claim = ref.read(legacyClaimProvider)?.running;
     if (claim != null) {
       try {

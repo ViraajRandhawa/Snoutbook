@@ -59,7 +59,7 @@ class ClaimGateNotifier extends Notifier<ClaimGate> {
           // signed out to the claim while the app has a user: not yet either.
           ClaimOutcome.later || ClaimOutcome.needsSignIn => ClaimGate.failed,
           // Final for this account (signInInstead too: that claim never
-          // moves rows into this one).
+          // moves rows into this one; gaveUp: it never will).
           _ => ClaimGate.settled,
         };
       } on Object {

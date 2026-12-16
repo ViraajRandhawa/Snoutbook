@@ -126,6 +126,18 @@ void main() {
     expect(c.read(claimGateProvider), ClaimGate.settled);
   });
 
+  testWidgets('a claim that can never work (401, 404): settled, not locked out (M1)',
+      (tester) async {
+    for (final status in [401, 404]) {
+      store = _Store();
+      service.status = status;
+      final c = gate(claim());
+      await tester.pump();
+      expect(c.read(claimGateProvider), ClaimGate.settled, reason: '$status');
+      expect(store.done, isTrue);
+    }
+  });
+
   testWidgets('a stalled network: Try again after the wait, no endless splash (L20)',
       (tester) async {
     service.status = null;
