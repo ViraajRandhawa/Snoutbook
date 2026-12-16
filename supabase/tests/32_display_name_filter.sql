@@ -1,16 +1,17 @@
 -- Display names get the comment filter (Duet L14, 20261215190100, sb39): name_blocked
 -- refuses what ai-service/app/admin/name_filter.py refuses (the cases of
--- ai-service/tests/test_name_filter.py that don't hang on joined single letters), lets
--- real names through (initials, the Chutia surname), and the profile trigger treats a
+-- ai-service/tests/test_name_filter.py; single letters join only when the name is all
+-- initials), lets real names through (initials beside a word, the Chutia surname), and the profile trigger treats a
 -- hit like a reserved name, checking only a new or changed name.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(37);
+select plan(39);
 
 select ok(name_blocked(n), 'blocked: ' || n) from unnest(array[
   'Bitch', 'b1tch', 'Fuuuuck', 'motherfucker', 'Chutiya', 'Chutiapa', 'bhosdiwala', 'हरामी',
-  'लौड़ा', 'kill yourself', 'kys', 'Spic dog', 'Raj the B@stard', 'F4ggot']) n;
+  'लौड़ा', 'kill yourself', 'kys', 'Spic dog', 'Raj the B@stard', 'F4ggot',
+  'f u c k', 'K Y S']) n;
 select ok(not name_blocked(n), 'allowed: ' || coalesce(n, 'null')) from unnest(array[
   'Bruno', 'Kaalu', 'Sheru', 'Moti', 'Scunthorpe', 'Ladoo', 'Raja Babu', 'भूरा', '',
   'Randi Sharma', 'Deepa Widanage', 'ਹਰਪ੍ਰੀਤ ਕੌਰ', 'Asha', null,

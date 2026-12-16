@@ -7,7 +7,8 @@
 -- name_blocked is ai-service/app/admin/name_filter.py's is_blocked in SQL, with the same
 -- lists less "randi", a real first name (Duet L13; usernames drop it too), and two
 -- differences so real names pass (General, 12-16):
---   * single letters are never joined, so initials like "K Y Singh" don't read as "kys";
+--   * single letters are joined only when the whole name is single letters ("f u c k",
+--     "K Y S"), so initials beside a real word ("K Y Singh") don't read as "kys";
 --   * "chutia" as a whole word is allowed: it is an Assamese community and surname.
 --     Comments still block it.
 -- ai-service/tests/test_name_filter.py fails when these lists drift from the app's.
@@ -15,7 +16,8 @@
 
 -- The filter's tokens: lower case, zero-width joiners dropped, digits and symbols read as
 -- letters when p_leet, nukta letters read as the bare letter, split on everything but
--- a-z and Devanagari. Unlike the comment filter, single letters stay apart (initials).
+-- a-z and Devanagari. Unlike the comment filter, single letters stay apart (initials);
+-- name_blocked joins them only when the name has nothing else.
 create or replace function public._name_tokens(p text, p_leet boolean) returns text[]
 language plpgsql immutable set search_path = public, pg_temp as $$
 declare
@@ -63,6 +65,10 @@ begin
     from unnest(phrases) ph;
   foreach leet in array array[true, false] loop
     toks := _name_tokens(p, leet);
+    -- Only initials ("f u c k", "K Y S"): no real full name is that, so read them joined.
+    if cardinality(toks) > 1 and not exists (select 1 from unnest(toks) t where char_length(t) > 1) then
+      toks := toks || array_to_string(toks, '');
+    end if;
     if exists (select 1 from unnest(phrase_list) ph
                 where position(ph in ' ' || array_to_string(toks, ' ') || ' ') > 0) then
       return true;
