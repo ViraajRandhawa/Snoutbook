@@ -6,6 +6,40 @@
 
 Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on GitHub, and the live site. Nothing was uploaded or submitted.
 
+## 2026-12-16: what App Store Connect holds, and what is left (sb41)
+
+On 2026-12-16 a session filled, through the App Store Connect API, everything the API can set on version 1.0
+(app 6834338651). Nothing was submitted. Each field can still be changed in App Store Connect.
+
+**Filled:**
+- **Release:** manual, so an approval doesn't publish the app. Copyright: 2026 Viraaj Randhawa.
+- **Listing:** description, keywords, promotional text, support URL and marketing URL ([listing-copy.md](listing-copy.md)).
+- **App information:** subtitle, privacy policy URL, and categories Lifestyle / Social Networking.
+- **Content rights:** uses third-party content (the OpenStreetMap tiles).
+- **Age rating:** the answers in [data-declarations.md](data-declarations.md), with override 18+. The 2026 questionnaire also asks
+  "Social media", which isn't in that doc; it is answered **Yes** (public comments, usernames, the pack board).
+- **Pricing and availability:** free; India only, and no new territories.
+- **App Review notes:** the text in listing-copy.md. They no longer claim Apple tokens are revoked, and they now
+  mention choosing a username.
+
+**Left, in this order:**
+1. **The privacy policy and App Privacy no longer match the build.** The policy at /privacy says "contains no analytics,
+   crash-reporting or advertising software" and doesn't mention usernames, but the next build sends crash reports
+   (`app_errors`). The policy needs an update and a site deploy. Then **App Privacy** gets the seven types in
+   data-declarations.md plus **Diagnostics → Crash Data**, linked to the user when signed in, no tracking,
+   App Functionality only. The policy update and the data-declarations.md change come from a session, with the
+   owner's OK on the policy text.
+2. **Apple token revocation is missing (5.1.1(v)).** On Supabase, deleting an account doesn't revoke the Apple tokens.
+   It needs a Sign in with Apple key and a server call when an account is deleted. It is a review risk, not a form field.
+3. **Screenshots: 3 to 10 at 6.9".** None are uploaded. The owner takes them on the coming TestFlight build; a session
+   sizes and uploads them through the API.
+4. **App Review Information:** the owner's name, phone and email, plus a demo account (a confirmed email and password
+   account on Supabase). That data is personal, and the account is the owner's call. The notes refer to the demo account.
+5. **Build:** the coming TestFlight build with `env=dev, backend=supabase`. `env=prod` still points the AI at the
+   Cloud Run service that closed, so scans would fail. Once the build is processed, a session attaches it.
+6. **App Privacy** (item 1) can only be answered in the App Store Connect web UI; the API has no endpoint for it.
+7. **Add for Review → Submit:** only after the owner says yes.
+
 ## Where it stands
 
 | Area | State | Notes |
