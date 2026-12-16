@@ -192,4 +192,34 @@ void main() {
     expect(find.text(CameraWords.discardTitle), findsNothing);
     expect(h.cancelled, 1);
   });
+
+  testWidgets('Next with one photo says a second is needed, and goes nowhere (12-16)',
+      (tester) async {
+    final a = _shot();
+    final h = await _pump(tester, FakeDogLibrary(photos: [_photo('a')], shots: {'a': a}));
+    await tester.tap(find.byKey(const ValueKey('library:a')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('${CameraWords.next} (1)'));
+    await tester.pump();
+    expect(find.byKey(const Key('too-few-photos')), findsOneWidget);
+    expect(find.text(CameraWords.tooFew(1)), findsOneWidget);
+    expect(h.next, isNull);
+    expect(h.changes.last, [a], reason: 'the photo stays picked');
+  });
+
+  testWidgets("the camera's dimmed Next pill says what's missing when tapped",
+      (tester) async {
+    var tooFew = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildDarkTheme(),
+      home: Scaffold(
+        body: Center(
+          child: NextPill(count: 1, onPressed: null, onTooFew: () => tooFew++),
+        ),
+      ),
+    ));
+    await tester.tap(find.byType(NextPill));
+    expect(tooFew, 1);
+  });
 }

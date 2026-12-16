@@ -21,6 +21,16 @@ import 'camera_shot.dart';
 import 'camera_zoom.dart';
 import 'dog_library.dart';
 
+/// Says why Next does nothing yet: [CameraWords.tooFew].
+void showTooFewPhotos(BuildContext context, int count) {
+  Haptics.warning();
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+        key: const Key('too-few-photos'),
+        content: Text(CameraWords.tooFew(count))));
+}
+
 /// "Discard this dog?" [Discard] [Keep adding]: true to discard.
 Future<bool> confirmDiscardDog(BuildContext context) async {
   final discard = await showCupertinoDialog<bool>(
@@ -68,6 +78,16 @@ abstract final class CameraWords {
   static const newDog = 'New dog';
   static const cancel = 'Cancel';
 
+  /// The camera over the album or Details: leaving keeps its photos.
+  static const back = 'Back';
+
+  /// A tap on Next before there are [kMinDogPhotos] photos (12-16: a new
+  /// user with one photo saw a dimmed Next, took Cancel and lost the photo,
+  /// four drafts running).
+  static String tooFew(int count) => count == 0
+      ? 'Add two photos of this dog, from different angles.'
+      : 'Add one more photo. A second angle helps tell this dog apart.';
+
   /// The line above the shutter where there is no live chip (Android).
   static const pointAtDog = "POINT AT A DOG'S FACE";
 }
@@ -97,6 +117,7 @@ class SnoutCamera extends ConsumerStatefulWidget {
     this.onCancel,
     this.onChanged,
     this.confirmDiscard = true,
+    this.cancelLabel = CameraWords.cancel,
     super.key,
   });
 
@@ -123,6 +144,10 @@ class SnoutCamera extends ConsumerStatefulWidget {
   /// Add mode: ask "Discard this dog?" when X would lose photos it was not
   /// given.
   final bool confirmDiscard;
+
+  /// Add mode: the words on X ([CameraWords.back] when leaving keeps the
+  /// photos).
+  final String cancelLabel;
 
   @override
   ConsumerState<SnoutCamera> createState() => _SnoutCameraState();
@@ -466,14 +491,18 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                 minimumSize: const Size(44, 44),
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
               ),
-              child: const Text(CameraWords.cancel),
+              child: Text(widget.cancelLabel),
             ),
           ),
           title: const Text(CameraWords.newDog),
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: AppSpace.s),
-              child: NextPill(count: _shots.length, onPressed: _shots.length >= kMinDogPhotos ? _next : null),
+              child: NextPill(
+                count: _shots.length,
+                onPressed: _shots.length >= kMinDogPhotos ? _next : null,
+                onTooFew: () => showTooFewPhotos(context, _shots.length),
+              ),
             ),
           ],
         ),
@@ -1173,10 +1202,18 @@ class GalleryThumb extends StatelessWidget {
 
 /// The yellow Next pill with a count badge; dimmed below [kMinDogPhotos].
 class NextPill extends StatelessWidget {
-  const NextPill({required this.count, required this.onPressed, super.key});
+  const NextPill({
+    required this.count,
+    required this.onPressed,
+    this.onTooFew,
+    super.key,
+  });
 
   final int count;
   final VoidCallback? onPressed;
+
+  /// A tap while dimmed: say what's missing rather than do nothing.
+  final VoidCallback? onTooFew;
 
   @override
   Widget build(BuildContext context) {
@@ -1188,7 +1225,7 @@ class NextPill extends StatelessWidget {
       label: '${CameraWords.next}, $count photos',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
+        onTap: onPressed ?? onTooFew,
         child: AnimatedOpacity(
           opacity: enabled ? 1 : 0.4,
           duration: const Duration(milliseconds: 150),
