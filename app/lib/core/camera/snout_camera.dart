@@ -1221,8 +1221,11 @@ class NextPill extends StatelessWidget {
     final enabled = onPressed != null;
     return Semantics(
       button: true,
-      enabled: enabled,
+      // Still tappable when dimmed (it says what's missing), so a screen
+      // reader hears the reason instead of a disabled button.
+      enabled: enabled || onTooFew != null,
       label: '${CameraWords.next}, $count photos',
+      hint: enabled ? null : CameraWords.tooFew(count),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed ?? onTooFew,

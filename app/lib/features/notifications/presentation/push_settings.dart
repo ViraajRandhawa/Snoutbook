@@ -192,7 +192,8 @@ class _AllowButton extends StatelessWidget {
   }
 }
 
-/// Asks once, on Dogs near you, whether to turn notifications on. On iOS
+/// Asks once, on the map, My dogs and Dogs near you (12-16: new accounts
+/// rarely opened Near you, so they never registered for push), whether to turn notifications on. On iOS
 /// nothing is asked of the phone until the person says yes here (Android 12
 /// and older allow push without asking, so the all-on default applies there).
 class PushOptInCard extends ConsumerStatefulWidget {
