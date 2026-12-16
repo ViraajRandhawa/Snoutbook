@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from cryptography import x509
@@ -12,6 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
+from app.admin.supa import claim as claim_module
 from app.admin.supa.claim import Claimer, firebase_uid
 from tests.conftest import build_client
 
@@ -121,6 +123,57 @@ def test_route_refuses_a_bad_old_token() -> None:
     client.app.state.claimer = fake  # type: ignore[attr-defined]
     r = client.post("/v1/migrate/claim", json={"firebaseIdToken": token(aud="x")})
     assert r.status_code == 401 and fake.calls == []
+
+
+class NoCertsClaimer(FakeClaimer):
+    """Google's certificates out of reach (berry's link to googleapis down)."""
+
+    def legacy_uid(self, firebase_token: str) -> str:
+        def down() -> dict[str, str]:
+            raise httpx.ConnectError("no route to googleapis")
+
+        return firebase_uid(firebase_token, PROJECT, down)
+
+
+def test_route_says_try_again_when_the_certificates_are_out_of_reach() -> None:
+    # A 401 makes the app give up for good (#181), so an outage on our side must
+    # not look like a refused token.
+    client = build_client()
+    fake = NoCertsClaimer(1)
+    client.app.state.claimer = fake  # type: ignore[attr-defined]
+    r = client.post("/v1/migrate/claim", json={"firebaseIdToken": token()})
+    assert r.status_code == 503, r.text
+    assert r.json()["error"]["code"] == "CLAIM_UNAVAILABLE"
+    assert fake.calls == []
+
+
+def test_a_key_google_added_within_the_hour_is_fetched_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fetched: list[int] = []
+
+    class Answer:
+        def __init__(self, keys: dict[str, str]) -> None:
+            self.keys = keys
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, str]:
+            return self.keys
+
+    def get(url: str, timeout: float) -> Answer:
+        fetched.append(1)
+        return Answer({} if len(fetched) == 1 else CERTS)
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(claim_module, "_certs", {})
+    assert firebase_uid(token(), PROJECT) == "fbGuest"
+    assert len(fetched) == 2
+    # Within the minute, an unknown key doesn't fetch again.
+    with pytest.raises(jwt.InvalidTokenError):
+        firebase_uid(token(kid="k9"), PROJECT)
+    assert len(fetched) == 2
 
 
 def test_route_is_absent_on_firebase() -> None:

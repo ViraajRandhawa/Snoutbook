@@ -15,15 +15,22 @@ _certs: dict[str, Any] = {}
 _lock = threading.Lock()
 
 
-def _google_certs() -> dict[str, str]:
-    """kid -> PEM certificate, cached for an hour (Google rotates them over days)."""
+def _google_certs(fresh: bool = False) -> dict[str, str]:
+    """kid -> PEM certificate, cached for an hour (Google rotates them over days).
+    ``fresh`` fetches again for a key not seen yet, at most once a minute."""
     import httpx
 
     with _lock:
-        if not _certs or time.monotonic() - _certs["at"] > 3600:
+        now = time.monotonic()
+        stale = not _certs or now - _certs["at"] > 3600
+        forced = _certs.get("forced")
+        again = fresh and (forced is None or now - forced > 60)
+        if stale or again:
             r = httpx.get(CERTS, timeout=10.0)
             r.raise_for_status()
-            _certs.update(at=time.monotonic(), keys=r.json())
+            _certs.update(at=now, keys=r.json())
+            if again:
+                _certs["forced"] = now
         return dict(_certs["keys"])
 
 
@@ -34,6 +41,8 @@ def firebase_uid(token: str, project_id: str, certs: Any = _google_certs) -> str
 
     kid = jwt.get_unverified_header(token).get("kid")
     pem = certs().get(kid or "")
+    if not pem and certs is _google_certs:  # a key Google added within the hour
+        pem = _google_certs(fresh=True).get(kid or "")
     if not pem:
         raise jwt.InvalidTokenError("unknown signing key")
     key = load_pem_x509_certificate(pem.encode()).public_key()

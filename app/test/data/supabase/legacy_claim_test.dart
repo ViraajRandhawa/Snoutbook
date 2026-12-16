@@ -141,6 +141,63 @@ void main() {
     expect(store.done, isFalse);
   });
 
+  test('a refused old token (401 twice), 404 or a 400: given up, never asked again (M1)',
+      () async {
+    session.signedIn = true;
+    for (final status in [401, 404, 400]) {
+      store = MemoryStore();
+      calls = [];
+      session.refreshes = 0;
+      final c = claim(apple, status: status);
+      final r = await c.run();
+      expect(r.outcome, ClaimOutcome.gaveUp, reason: '$status');
+      expect(store.done, isTrue, reason: '$status');
+      expect(c.done, isTrue);
+      // A 401 is asked once more with a fresh session (it may be this app's).
+      expect(calls, hasLength(status == 401 ? 2 : 1), reason: '$status');
+      expect(session.refreshes, status == 401 ? 1 : 0);
+      expect((await c.run()).outcome, ClaimOutcome.nothing);
+    }
+  });
+
+  test("a 401 that was this app's session gets through after the refresh", () async {
+    session.signedIn = true;
+    var n = 0;
+    final c = LegacyClaim(
+      readLegacy: () async => apple,
+      session: session,
+      aiBaseUrl: 'https://ai.test',
+      store: store,
+      client: MockClient((_) async =>
+          http.Response(jsonEncode({'claimed': 2}), n++ == 0 ? 401 : 200)),
+    );
+    expect((await c.run()).outcome, ClaimOutcome.claimed);
+    expect(store.done, isTrue);
+  });
+
+  test('no old token at all: given up', () async {
+    session.signedIn = true;
+    final r = await LegacyClaim(
+      readLegacy: () async => LegacyAccount(
+          anonymous: false, providers: const ['apple.com'], idToken: () async => null),
+      session: session,
+      aiBaseUrl: 'https://ai.test',
+      store: store,
+      client: MockClient((_) async => throw StateError('not called')),
+    ).run();
+    expect(r.outcome, ClaimOutcome.gaveUp);
+    expect(store.done, isTrue);
+  });
+
+  test('busy or slow (408, 429, 502): tried again, not given up', () async {
+    session.signedIn = true;
+    for (final status in [408, 429, 502]) {
+      expect((await claim(apple, status: status).run()).outcome, ClaimOutcome.later,
+          reason: '$status');
+    }
+    expect(store.done, isFalse);
+  });
+
   test('earlierSignInLabel', () {
     expect(earlierSignInLabel(['apple.com']), 'Apple');
     expect(earlierSignInLabel(['google.com', 'password']), 'Google or your email');

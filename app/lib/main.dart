@@ -66,16 +66,21 @@ Future<void> _main() async {
     );
     unawaited(crashReporter?.start());
     if (kClaimFirebase) {
+      final claimed = PrefsClaimStore();
       claim = LegacyClaim(
+        store: claimed,
+        // Known at once, so a phone that has moved over (or had nothing to
+        // move) never sees "Finishing setup".
+        done: await claimed.isDone(),
         readLegacy: _firebaseAccount,
         session: SupabaseClaimSession(sb.Supabase.instance.client.auth),
         aiBaseUrl: EnvConfig.fromEnvironment().aiBaseUrl,
       );
-      // Signed in: before the first screen, so nothing is read for the empty
-      // account first. Signed out: the sign-in screen doesn't wait for it
-      // (its note appears when the answer does).
-      final first = claim.run();
-      if (sb.Supabase.instance.client.auth.currentSession != null) await first;
+      // Started now, waited for by the router: a signed-in person sees
+      // "Finishing setup" until it settles (claimGateProvider, M30), never a
+      // splash that hangs (L20). Signed out, the sign-in screen's note
+      // appears when the answer does.
+      unawaited(claim.run());
     }
   } else {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
@@ -127,7 +132,20 @@ Future<LegacyAccount?> _firebaseAccount() async {
   return LegacyAccount(
     anonymous: u.isAnonymous,
     providers: [for (final p in u.providerData) p.providerId],
-    idToken: () => u.getIdToken(),
+    // A disabled, deleted or signed-out old account never gives a token
+    // again: null, so the claim gives up instead of asking forever. Other
+    // errors (no network) are thrown and tried again.
+    idToken: () async {
+      try {
+        return await u.getIdToken();
+      } on FirebaseAuthException catch (e) {
+        if (const {'user-disabled', 'user-not-found', 'user-token-expired', 'invalid-user-token'}
+            .contains(e.code)) {
+          return null;
+        }
+        rethrow;
+      }
+    },
   );
 }
 

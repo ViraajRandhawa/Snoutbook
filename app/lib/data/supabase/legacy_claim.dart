@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/errors/crash_reporter.dart' show reportFailure;
 import '../auth/auth_repository.dart';
 
 // The cutover build's one job left on Firebase (ADR-0049 § 8): take over the
@@ -99,6 +100,13 @@ enum ClaimOutcome {
   /// Offline, the service busy, or a token not to be had: next launch tries
   /// again.
   later,
+
+  /// The old account can't be brought over from this phone, and asking again
+  /// won't change that: the old token is refused (disabled or deleted Firebase
+  /// user), there's none, or this server has no claim. Final, like [claimed]:
+  /// the person goes on with the new account (a later claim would delete what
+  /// it writes), and the report lets ops move the old rows by hand.
+  gaveUp,
 }
 
 @immutable
@@ -120,6 +128,7 @@ class LegacyClaim {
     required this.aiBaseUrl,
     http.Client? client,
     ClaimStore? store,
+    this._done = false,
     this.timeout = const Duration(seconds: 12),
   })  : _client = client ?? http.Client(),
         _store = store ?? PrefsClaimStore();
@@ -135,6 +144,20 @@ class LegacyClaim {
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
 
   Future<ClaimResult>? _running;
+  bool _done;
+
+  /// Known settled on this phone already (moved, or nothing to move): no
+  /// need to wait for a run. `main` reads it before the first frame.
+  bool get done => _done;
+
+  Future<void> _markDone() async {
+    _done = true;
+    await _store.markDone();
+  }
+
+  /// The run under way, if any (the launch's), so a check can wait for it
+  /// instead of starting another.
+  Future<ClaimResult>? get running => _running;
 
   /// Claims the old account if there is one. Never throws. A call while one
   /// is under way waits for it and then looks again (somebody may have signed
@@ -177,22 +200,57 @@ class LegacyClaim {
   }
 
   Future<ClaimResult> _run() async {
-    if (await _store.isDone()) return const ClaimResult(ClaimOutcome.nothing);
+    if (await _store.isDone()) {
+      _done = true;
+      return const ClaimResult(ClaimOutcome.nothing);
+    }
     final old = await readLegacy();
     // Old guests had nothing brought over (ADR-0050): they just sign in.
     if (old == null || old.anonymous) {
-      await _store.markDone();
+      await _markDone();
       return const ClaimResult(ClaimOutcome.nothing);
     }
     if (!session.signedIn) {
       return ClaimResult(ClaimOutcome.needsSignIn, providers: old.providers);
     }
     final firebaseToken = await old.idToken().timeout(timeout);
-    final access = await session.accessToken();
-    if (firebaseToken == null || access == null) {
-      return const ClaimResult(ClaimOutcome.later);
+    if (firebaseToken == null) return _giveUp('no old token');
+    var res = await _post(firebaseToken);
+    if (res == null) return const ClaimResult(ClaimOutcome.later);
+    if (res.statusCode == 401) {
+      // This app's session or the old token: the same 401. With a fresh
+      // session, a second one is the old token, and that won't change.
+      await session.refresh();
+      res = await _post(firebaseToken);
+      if (res == null) return const ClaimResult(ClaimOutcome.later);
     }
-    final res = await _client
+    switch (res.statusCode) {
+      case 200:
+        final moved = (jsonDecode(res.body) as Map)['claimed'];
+        await _markDone();
+        try {
+          await session.refresh();
+        } on Object {
+          // The next refresh brings the copied metadata anyway.
+        }
+        return ClaimResult(ClaimOutcome.claimed, moved: moved is num ? moved.toInt() : 0);
+      case 409:
+        return ClaimResult(ClaimOutcome.signInInstead, providers: old.providers);
+      // Busy, down or slow: next launch, or Try again.
+      case final s when s >= 500 || s == 408 || s == 429:
+        return const ClaimResult(ClaimOutcome.later);
+      // 401 twice, 404 (no claimer here), any other refusal: final (M1 of
+      // sb15's #181 review: Try again forever was a lockout).
+      case final s:
+        return _giveUp('HTTP $s');
+    }
+  }
+
+  /// POSTs the claim; null when there's no session token to send.
+  Future<http.Response?> _post(String firebaseToken) async {
+    final access = await session.accessToken();
+    if (access == null) return null;
+    return _client
         .post(
           Uri.parse('$aiBaseUrl/v1/migrate/claim'),
           headers: {
@@ -202,21 +260,12 @@ class LegacyClaim {
           body: jsonEncode({'firebaseIdToken': firebaseToken}),
         )
         .timeout(timeout);
-    switch (res.statusCode) {
-      case 200:
-        final moved = (jsonDecode(res.body) as Map)['claimed'];
-        await _store.markDone();
-        try {
-          await session.refresh();
-        } on Object {
-          // The next refresh brings the copied metadata anyway.
-        }
-        return ClaimResult(ClaimOutcome.claimed, moved: moved is num ? moved.toInt() : 0);
-      case 409:
-        return ClaimResult(ClaimOutcome.signInInstead, providers: old.providers);
-      default:
-        return const ClaimResult(ClaimOutcome.later);
-    }
+  }
+
+  Future<ClaimResult> _giveUp(String why) async {
+    await _markDone();
+    reportFailure('legacy claim', StateError('old account not brought over: $why'));
+    return const ClaimResult(ClaimOutcome.gaveUp);
   }
 }
 
