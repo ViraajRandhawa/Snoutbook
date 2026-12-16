@@ -245,14 +245,14 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
             Semantics(
               hint: enough ? null : CameraWords.tooFew(_shots.length),
               child: TextButton(
-              // Dimmed below two photos, but a tap says what's missing.
-              onPressed: enough ? _next : () => showTooFewPhotos(context, _shots.length),
-              style: enough ? null : TextButton.styleFrom(foregroundColor: t.inkMuted),
-              child: Text(
-                _shots.isEmpty ? CameraWords.next : '${CameraWords.next} (${_shots.length})',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                // Dimmed below two photos, but a tap says what's missing.
+                onPressed: enough ? _next : () => showTooFewPhotos(context, _shots.length),
+                style: enough ? null : TextButton.styleFrom(foregroundColor: t.inkMuted),
+                child: Text(
+                  _shots.isEmpty ? CameraWords.next : '${CameraWords.next} (${_shots.length})',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
             ),
             const SizedBox(width: 4),
           ],
