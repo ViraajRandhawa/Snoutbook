@@ -22,7 +22,7 @@ Snoutbook
 Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — 2,880 used
+**Full description** (≤ 4000 chars) — 2,877 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
@@ -38,7 +38,7 @@ WHAT YOU CAN DO
 • Find dogs on the map, and plan a walk past the ones near you.
 • Read a dog's page: their name, who added them, a breed guess, and practical DOs and DON'Ts with their sources, so you can see where the advice came from.
 • Leave a note on a dog's page for the people who look after them.
-• Climb the pack board. Every dog you add and every dog you meet counts, and the board starts again each Monday. You appear as "a neighbor" unless you choose to show your name.
+• Climb the pack board. Every dog you add and every dog you meet counts, and the board starts again each Monday. It shows the name you choose for yourself, never your email.
 
 HOW HONEST IT IS
 
@@ -124,7 +124,7 @@ SIGN-IN
 The app opens without an account: the map, dog pages, comments and the pack
 board can be browsed. Scanning, adding a dog and commenting need an account:
 use the demo account in Sign-In Information, or Sign in with Apple. Then
-confirm you are 18 or over.
+confirm you are 18 or over and choose a username.
 
 TRYING THE MAIN FEATURE
 1. Open the Scan tab (the centre button).
@@ -158,8 +158,7 @@ hold a comment). Reports reach a moderation inbox and are acted on within
 
 ACCOUNT DELETION
 The You tab > Delete my account (near the bottom). It works in the app with no
-email needed. Accounts made with Sign in with Apple ask the user to confirm
-with Apple once more, so the Apple tokens can be revoked.
+email needed.
 ```
 
 ---
