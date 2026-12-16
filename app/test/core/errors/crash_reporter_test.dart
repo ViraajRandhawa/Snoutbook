@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/errors/crash_reporter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -191,6 +192,24 @@ void main() {
     offline = true;
     await expectLater(reporter().report(StateError('x'), null, origin: 'o'), completes);
     expect(store.kept, hasLength(1));
+  });
+
+  test('iOS "No active stream to cancel" is not reported; other errors are', () {
+    FlutterErrorDetails of(Object e) => FlutterErrorDetails(
+        exception: e,
+        library: 'services library',
+        context: ErrorDescription(
+            'while de-activating platform stream on channel x'));
+    expect(
+        isHarmlessFlutterError(of(PlatformException(
+            code: 'error', message: 'No active stream to cancel'))),
+        isTrue);
+    expect(
+        isHarmlessFlutterError(
+            of(PlatformException(code: 'error', message: 'camera failed'))),
+        isFalse);
+    expect(isHarmlessFlutterError(of(StateError('No active stream to cancel'))),
+        isFalse);
   });
 
   test('platform names the database accepts', () {

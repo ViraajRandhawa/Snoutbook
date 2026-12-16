@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Sends one report: the `log_app_error` RPC's named arguments. Completes
@@ -330,6 +331,17 @@ void reportFailure(String where, Object error, [StackTrace? stack]) {
   unawaited(crashReporter?.report(error, stack ?? StackTrace.current, origin: where));
 }
 
+/// An error Flutter reports that is nothing to fix and only noise in
+/// app_errors: iOS cancelling an event channel stream the plugin's native
+/// side already closed (the camera's frame stream when the camera goes),
+/// `PlatformException(error, No active stream to cancel)`. The services
+/// library catches it itself, so no call site can guard it (12-16).
+@visibleForTesting
+bool isHarmlessFlutterError(FlutterErrorDetails details) =>
+    details.exception is PlatformException &&
+    (details.exception as PlatformException).message ==
+        'No active stream to cancel';
+
 /// Sends every error nobody caught to [reporter], keeping what each hook did
 /// before (Flutter's own console dump of a framework error, any earlier
 /// platform handler). `main` also runs the app in a guarded zone that
@@ -339,7 +351,7 @@ void installCrashHooks(CrashReporter reporter) {
   final previous = FlutterError.onError;
   FlutterError.onError = (details) {
     previous?.call(details);
-    if (!details.silent) {
+    if (!details.silent && !isHarmlessFlutterError(details)) {
       // The framework carries on after these (an overflow, a failed image,
       // a build error shows its error box): not fatal.
       unawaited(reporter.report(details.exception, details.stack, origin: 'flutter'));
