@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
+import jwt
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,13 @@ class SignInInstead(PipelineError):
     code, status = "SIGN_IN_INSTEAD", 409
 
 
+class ClaimUnavailable(PipelineError):
+    """The old token couldn't be checked for a reason of ours (Google's certificates
+    out of reach): the app tries again. A 401 makes it give up for good."""
+
+    code, status = "CLAIM_UNAVAILABLE", 503
+
+
 def get_claimer(request: Request) -> Claimer:
     claimer = getattr(request.app.state, "claimer", None)
     if claimer is None:  # BACKEND=firebase: there is nothing to claim into
@@ -44,8 +52,10 @@ def claim(
 ) -> ClaimResponse:
     try:
         legacy = claimer.legacy_uid(body.firebase_id_token)
-    except Exception as exc:  # any failure -> one honest 401
+    except jwt.PyJWTError as exc:  # the token itself: final, the app stops asking
         raise Unauthenticated("That old sign-in could not be checked.") from exc
+    except Exception as exc:  # ours (no certificates): the app asks again later
+        raise ClaimUnavailable("The old sign-in can't be checked right now.") from exc
     moved = claimer.claim(legacy, uid)
     if moved < 0:
         raise SignInInstead("This account has its own sign-in: use it to continue.")
