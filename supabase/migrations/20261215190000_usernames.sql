@@ -281,12 +281,16 @@ begin
   if tg_op = 'UPDATE' and new.display_name is null and old.display_name is not null then
     raise exception 'name is empty' using errcode = '23514';
   end if;
-  if new.display_name is not null and display_name_reserved(new.display_name)
+  -- Only a new or changed name is checked: an avatar or other write leaves it alone
+  -- (sb15's #195 review: the check is not free).
+  if new.display_name is not null
      and (tg_op = 'INSERT' or new.display_name is distinct from old.display_name) then
-    if tg_op = 'INSERT' then
-      new.display_name := null;
-    else
-      raise exception 'name is reserved' using errcode = '23514';
+    if display_name_reserved(new.display_name) then
+      if tg_op = 'INSERT' then
+        new.display_name := null;
+      else
+        raise exception 'name is reserved' using errcode = '23514';
+      end if;
     end if;
   end if;
   return new;
