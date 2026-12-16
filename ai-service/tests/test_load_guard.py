@@ -16,13 +16,21 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.cpu_policy import _read_viewers
-from app.load_guard import LoadGuard, ServerBusy, _read_mem_psi
+from app.load_guard import LoadGuard, ServerBusy, _read_cpu_psi, _read_mem_psi
 from app.main import create_app
 
 
-def _guard(load: float = 0.5, psi: float = 0.0, viewers: int = 0, **kw: Any) -> LoadGuard:
+def _guard(
+    load: float = 0.5, psi: float = 0.0, viewers: int = 0, cpu: float = 0.0, **kw: Any
+) -> LoadGuard:
     settings = Settings(shed_enabled=True, **kw)
-    return LoadGuard(settings, load=lambda: load, mem_psi=lambda: psi, viewers=lambda: viewers)
+    return LoadGuard(
+        settings,
+        load=lambda: load,
+        mem_psi=lambda: psi,
+        viewers=lambda: viewers,
+        cpu_psi=lambda: cpu,
+    )
 
 
 @pytest.mark.parametrize(
@@ -32,7 +40,8 @@ def _guard(load: float = 0.5, psi: float = 0.0, viewers: int = 0, **kw: Any) -> 
         (3.7, 0.0, 2, None),
         (5.0, 0.0, 0, None),  # busy but nobody streaming: scans come first (ADR-0034)
         (5.0, 0.0, 2, "load_with_viewers"),
-        (6.1, 0.0, 0, "load"),
+        (10.5, 0.0, 0, None),  # niced heavy-run work lifts the load; it isn't our wait
+        (16.1, 0.0, 0, "load"),  # the backstop
         (0.5, 12.0, 0, "memory"),
     ],
 )
@@ -86,6 +95,22 @@ def test_viewers_file(tmp_path: Path) -> None:
     assert _read_viewers(str(f)) == 0
 
 
+@pytest.mark.parametrize(("cpu", "reason"), [(5.9, None), (39.9, None), (50.0, "cpu")])
+def test_our_own_cpu_wait_sheds_not_the_hosts_load(cpu: float, reason: str | None) -> None:
+    # Measured on berry 2026-12-15 at load 5-7: 1.8-5.9 % with the CPU ours, 50 %
+    # when four threads found the cores taken.
+    assert _guard(load=9.0, cpu=cpu).busy_reason() == reason
+
+
+def test_cpu_psi_reads_the_cgroup_file(tmp_path: Path) -> None:
+    f = tmp_path / "cpu.pressure"
+    f.write_text(
+        "some avg10=41.20 avg60=3.00 avg300=1.00 total=1\nfull avg10=0 avg60=0 avg300=0 total=1\n"
+    )
+    assert _read_cpu_psi(str(f)) == 41.2
+    assert _read_cpu_psi(str(tmp_path / "missing")) == 0.0  # no cgroup v2: rule off
+
+
 def test_mem_psi(tmp_path: Path) -> None:
     f = tmp_path / "memory"
     f.write_text(
@@ -98,7 +123,7 @@ def test_mem_psi(tmp_path: Path) -> None:
 
 def test_busy_route_answers_503_with_retry_after(jpeg_bytes: bytes) -> None:
     app = create_app()
-    app.state.load_guard = _guard(load=9.0)
+    app.state.load_guard = _guard(cpu=60.0)
     client = TestClient(app)
     r = client.post("/v1/analyze", files={"image": ("d.jpg", jpeg_bytes, "image/jpeg")})
     assert r.status_code == 503
@@ -130,7 +155,7 @@ def test_busy_healthz_tells_the_app_early() -> None:
 def test_shedding_logs_at_info_not_error(caplog: pytest.LogCaptureFixture) -> None:
     """A shedding Pi answers the healthcheck every minute; that is not an incident."""
     app = create_app()
-    app.state.load_guard = _guard(load=9.0, viewers=0)
+    app.state.load_guard = _guard(cpu=60.0, viewers=0)
     log = logging.getLogger("pawid")  # does not propagate to the root caplog sees
     log.addHandler(caplog.handler)
     try:
