@@ -83,6 +83,10 @@ class AccountDeletionController extends Notifier<DeletionState> {
     } on AuthFailure catch (e) {
       state = switch (e.kind) {
         AuthFailureKind.requiresRecentLogin => const DeletionNeedsReauth(),
+        // Backed out of Apple's confirmation, before anything was deleted.
+        AuthFailureKind.cancelled => const DeletionFailed(
+            'You closed Apple’s confirmation. Your account hasn’t been deleted.',
+          ),
         AuthFailureKind.network => const DeletionFailed(
             'Sorry, we couldn’t connect. Your account hasn’t been deleted. Check your '
             'connection and try again.',

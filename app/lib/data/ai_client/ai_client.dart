@@ -693,6 +693,20 @@ class AiClient {
     }
   }
 
+  /// Asks berry to revoke the caller's Sign in with Apple tokens with a fresh
+  /// [authorizationCode] (api-spec.md `POST /v1/account/apple-revoke`,
+  /// guideline 5.1.1(v)). True when Apple confirmed. Throws
+  /// [AiClientException] when berry can't be reached or refuses.
+  Future<bool> revokeApple(String authorizationCode) async {
+    final response = await _sendJson(
+        'POST', '/v1/account/apple-revoke', {'authorizationCode': authorizationCode});
+    if (response.statusCode != 200) {
+      throw AiClientException(
+          'Apple revoke failed (${response.statusCode} ${_tryParseError(response.body)?.code})');
+    }
+    return (jsonDecode(response.body) as Map<String, dynamic>)['revoked'] == true;
+  }
+
   Future<http.Response> _sendBytes(String method, String path, Uint8List? jpeg) async {
     if (_envConfig.aiBaseUrl.isEmpty) {
       throw const AiClientException('AI service not configured');

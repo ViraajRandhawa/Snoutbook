@@ -298,7 +298,8 @@ final accountDeletionRepositoryProvider = Provider<AccountDeletionRepository>(
   (ref) => kSupabase
       ? SupabaseAccountDeletionRepository(
           ref.watch(supabaseClientProvider), ref.watch(authRepositoryProvider),
-          removeAvatar: ref.watch(aiClientProvider).deleteAvatar)
+          removeAvatar: ref.watch(aiClientProvider).deleteAvatar,
+          revokeApple: ref.watch(aiClientProvider).revokeApple)
       : FirestoreAccountDeletionRepository(
     ref.watch(firestoreProvider),
     ref.watch(storageProvider),
