@@ -11,6 +11,7 @@ import 'package:pawid/data/board/pack_board.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/board/application/area_dogs.dart';
 import 'package:pawid/features/board/presentation/rank_ladder.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
@@ -23,6 +24,7 @@ import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_board_repository.dart';
+import 'fakes/fake_username_repository.dart';
 
 // Saturday 21 Nov 2026, 12:00 in India: week 2026-W47 (as the service's tests).
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -110,6 +112,7 @@ Widget _app(
   Duration fix = const Duration(milliseconds: 800),
   AppUser? user = _me,
   _Names? names,
+  FakeUsernameRepository? usernames,
   bool dark = true,
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
@@ -130,6 +133,8 @@ Widget _app(
         ],
         dogByIdProvider.overrideWith((_, _) async => null),
         displayNamesProvider.overrideWithValue(names ?? _Names()),
+        if (usernames != null)
+          usernameRepositoryProvider.overrideWithValue(usernames),
       ],
       child: MaterialApp(
         theme: dark ? buildDarkTheme() : buildLightTheme(),
@@ -312,6 +317,30 @@ void main() {
       }
       expect(find.byKey(const ValueKey('board-row-p10')), findsNothing);
       expect(find.text('YOU · #13 · 291 PTS TO PASS P11'), findsOneWidget);
+    });
+
+    testWidgets('usernames under the dials and in the rows; none for people '
+        'without one (sb39)', (tester) async {
+      tester.view
+        ..devicePixelRatio = 3
+        ..physicalSize = const Size(390 * 3, 2600 * 3);
+      addTearDown(tester.view.reset);
+      await _show(tester, _app(_crowd(12, mine: 100),
+          usernames: FakeUsernameRepository(
+              names: {'p0': 'pal_zero', 'p4': 'pal.four'})));
+      expect(find.byKey(const ValueKey('dial-handle-1')), findsOneWidget);
+      expect(find.text('@pal_zero'), findsOneWidget);
+      expect(find.byKey(const ValueKey('dial-handle-2')), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('board-row-p4')),
+              matching: find.textContaining('@pal.four · ')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('board-row-p5')),
+              matching: find.textContaining('@')),
+          findsNothing);
     });
 
     testWidgets('not on the board yet: what it takes to get on it',

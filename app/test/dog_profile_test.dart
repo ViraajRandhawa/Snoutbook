@@ -27,6 +27,7 @@ import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/application/identity_line.dart';
 import 'package:pawid/features/dog_profile/application/swipe_hint.dart';
@@ -41,6 +42,7 @@ import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
+import 'fakes/fake_username_repository.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -216,6 +218,7 @@ Widget _app(
   Dog? dog, {
   String? viewerUid,
   Map<String, String> names = const {},
+  Map<String, String>? usernames,
   String route = 'd1',
   ThemeMode themeMode = ThemeMode.light,
   double textScale = 1.0,
@@ -243,6 +246,9 @@ Widget _app(
       if (capture != null) imageCaptureProvider.overrideWithValue(capture),
       if (photoBytes != null) photoBytesProvider.overrideWithValue(photoBytes),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
+      if (usernames != null)
+        usernameRepositoryProvider
+            .overrideWithValue(FakeUsernameRepository(names: usernames)),
       // The comments section at the bottom of the profile (F-016).
       commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
       confirmationRepositoryProvider
@@ -354,6 +360,30 @@ void main() {
       // Visitor: no edit affordances (AC1).
       expect(find.byTooltip('Edit details'), findsNothing);
       expect(find.text('Add photo'), findsNothing);
+    });
+
+    testWidgets('"Registered by" adds the username once there is one (sb39)',
+        (tester) async {
+      await pump(tester, _app(
+        _dog(),
+        viewerUid: 'bob',
+        names: {'alice': 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ'},
+        usernames: {'alice': 'gurpreet'},
+      ));
+      expect(find.textContaining('Registered by ਗੁਰਪ੍ਰੀਤ ਕੌਰ (@gurpreet)'),
+          findsOneWidget);
+    });
+
+    testWidgets('"Registered by" without a username yet: the name alone',
+        (tester) async {
+      await pump(tester, _app(
+        _dog(),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+        usernames: const {},
+      ));
+      expect(find.textContaining('Registered by Alice K'), findsOneWidget);
+      expect(find.textContaining('(@'), findsNothing);
     });
 
     testWidgets('no "Dog profile" title; the name moves into the bar on scroll',
