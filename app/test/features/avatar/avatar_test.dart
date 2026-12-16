@@ -11,6 +11,7 @@ import 'package:pawid/core/widgets/inset_group.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/comments/report.dart';
+import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/avatar_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/avatar/application/avatar_controller.dart';
@@ -64,11 +65,25 @@ class FakeAvatars implements AvatarRepository {
       reports.add((dogId, reason));
 }
 
+class _Age implements AgeConfirmationRepository {
+  _Age(this.adult);
+  bool adult;
+  @override
+  Future<bool> hasConfirmed(String uid) async => adult;
+  @override
+  Future<void> confirm(String uid) async => adult = true;
+}
+
 ProviderScope _scope(FakeAvatars repo, Widget child,
-        {String? google, List<String>? fetched, AppUser? user = _me, Key? key}) =>
+        {String? google,
+        List<String>? fetched,
+        AppUser? user = _me,
+        Key? key,
+        bool adult = true}) =>
     ProviderScope(
       key: key,
       overrides: [
+        ageConfirmationRepositoryProvider.overrideWithValue(_Age(adult)),
         avatarRepositoryProvider.overrideWithValue(repo),
         currentUserProvider.overrideWithValue(user),
         googlePhotoUrlProvider.overrideWithValue(google),
@@ -193,18 +208,27 @@ void main() {
 
   group('the one-time prompt', () {
     Future<void> pumpGate(WidgetTester tester, FakeAvatars repo,
-        {String? google, AppUser user = _me, Key? key}) async {
+        {String? google, AppUser user = _me, Key? key, bool adult = true}) async {
       await tester.pumpWidget(_scope(
         repo,
         const AvatarGate(child: Scaffold(body: SizedBox())),
         google: google,
         user: user,
         key: key,
+        adult: adult,
       ));
       await tester.pumpAndSettle();
     }
 
     setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('waits for the 18+ step (the account sheet asks it with '
+        'the shell under it)', (tester) async {
+      await pumpGate(tester, FakeAvatars(), adult: false);
+      expect(find.text('Add a profile photo?'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(avatarPromptKey(_me.uid)), isNull);
+    });
 
     testWidgets('asks once; Not now is never asked again', (tester) async {
       final repo = FakeAvatars();

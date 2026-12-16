@@ -10,6 +10,7 @@ import '../../../core/images/image_pipeline.dart';
 import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
+import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/avatar_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/board_widgets.dart' show InitialDisc;
@@ -142,7 +143,11 @@ class _AvatarGateState extends ConsumerState<AvatarGate> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user != null && user.uid != _checked) {
+    // Not before the 18+ step, which the account sheet asks with this shell
+    // still mounted under it.
+    final adult = user != null &&
+        ref.watch(ageConfirmedProvider(user.uid)).value == true;
+    if (user != null && adult && user.uid != _checked) {
       _checked = user.uid;
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_check(user)));
     }
