@@ -2,36 +2,31 @@
 -- A display name shows next to every comment, on the leaderboard and on "Registered by",
 -- but only impersonation of Snoutbook was refused (display_name_reserved). Now a name
 -- holding a word the comment filter refuses is treated the same way: refused on UPDATE,
--- stored as null on INSERT (tg_profile_name, unchanged).
+-- stored as null on INSERT (tg_profile_name, which checks only a new or changed name).
 --
 -- name_blocked is ai-service/app/admin/name_filter.py's is_blocked in SQL, with the same
--- lists less "randi", a real first name (Duet L13; usernames drop it too).
+-- lists less "randi", a real first name (Duet L13; usernames drop it too), and two
+-- differences so real names pass (General, 12-16):
+--   * single letters are never joined, so initials like "K Y Singh" don't read as "kys";
+--   * "chutia" as a whole word is allowed: it is an Assamese community and surname.
+--     Comments still block it.
 -- ai-service/tests/test_name_filter.py fails when these lists drift from the app's.
 -- Names already stored are left alone until they change.
 
 -- The filter's tokens: lower case, zero-width joiners dropped, digits and symbols read as
 -- letters when p_leet, nukta letters read as the bare letter, split on everything but
--- a-z and Devanagari, and single letters in a row joined ("f u c k" -> "fuck").
+-- a-z and Devanagari. Unlike the comment filter, single letters stay apart (initials).
 create or replace function public._name_tokens(p text, p_leet boolean) returns text[]
 language plpgsql immutable set search_path = public, pg_temp as $$
 declare
   s text := translate(lower(coalesce(p, '')), chr(8204) || chr(8205), '');
-  out text[] := '{}';
-  run text := '';
-  w text;
 begin
   if p_leet then s := translate(s, '013457@$!*', 'oieastasiu'); end if;
   -- U+095C, U+095D, U+095B (precomposed) and U+093C (the combining nukta).
   s := replace(replace(replace(replace(s, chr(2396), chr(2337)), chr(2397), chr(2338)),
                        chr(2395), chr(2332)), chr(2364), '');
-  foreach w in array regexp_split_to_array(s, '[^a-z' || chr(2304) || '-' || chr(2431) || ']+') loop
-    if w = '' then continue; end if;
-    if char_length(w) = 1 then run := run || w; continue; end if;
-    if run <> '' then out := out || run; run := ''; end if;
-    out := out || w;
-  end loop;
-  if run <> '' then out := out || run; end if;
-  return out;
+  return array(select w from regexp_split_to_table(
+    s, '[^a-z' || chr(2304) || '-' || chr(2431) || ']+') w where w <> '');
 end $$;
 
 create or replace function public.name_blocked(p text) returns boolean
@@ -73,6 +68,7 @@ begin
       return true;
     end if;
     foreach w in array toks loop
+      if w = 'chutia' then continue; end if;  -- the surname, as a whole word
       sq := regexp_replace(w, '(.)\1{2,}', '\1', 'g');  -- stretched letters: "fuuuck"
       if w = any(word_set) or sq = any(word_set)
          or exists (select 1 from unnest(frag_list) f where position(f in w) > 0 or position(f in sq) > 0)

@@ -80,6 +80,8 @@ def test_the_leet_map_matches_the_apps() -> None:
         "kill yourself",
         "k y s",
         "Spic dog",
+        # Comments still block it; display names allow it as a surname (name_blocked, L14).
+        "Chutia",
     ],
 )
 def test_blocks_what_the_app_blocks(name: str) -> None:
