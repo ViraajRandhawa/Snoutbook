@@ -292,3 +292,10 @@ ol.alpha { list-style: none; padding-left: 0; counter-reset: a; }
 ol.alpha > li { counter-increment: a; padding-left: 2.2em; text-indent: -2.2em; }
 ol.alpha > li::before { content: "(" counter(a, lower-alpha) ")"; display: inline-block; width: 2.2em; text-indent: 0; }
 .legal h3 { margin: var(--s-m) 0 var(--s-s); }
+
+/* /start: the sign-up steps, one under another (sb40). */
+.signup { list-style: none; padding: 0; margin: var(--s-xl) 0 0; display: grid; gap: var(--s-l); }
+.signup li { display: grid; grid-template-columns: 50px 1fr; gap: 0 var(--s-m); align-items: start; }
+.signup .num { margin-top: 6px; }
+.signup h2 { font-size: 30px; margin: 4px 0 var(--s-xs); }
+.signup .btns { margin: var(--s-s) 0 0; }

@@ -1,6 +1,6 @@
 # site/ — snoutbook.in
 
-The public website: home, `/privacy`, `/terms`, `/support`, `/delete-account`. Plain static HTML and CSS,
+The public website: home, `/start` (how to sign up), `/privacy`, `/terms`, `/support`, `/delete-account`. Plain static HTML and CSS,
 no build step, no third-party requests (fonts are self-hosted). One page has JavaScript: `/account-link`,
 where the links in the account emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md));
 it talks only to Supabase Auth. Hosted on Vercel, project
@@ -8,7 +8,7 @@ it talks only to Supabase Auth. Hosted on Vercel, project
 
 | File | What |
 |---|---|
-| `*.html` | One file per page. The header and footer are repeated in each; change all six together. |
+| `*.html` | One file per page. The header and footer are repeated in each; change them all together. |
 | `style.css` | Tokens copied from `app/lib/core/theme/snout_tokens.dart` + `notebook_type.dart` (light and dark via `prefers-color-scheme`), round 8 palette: highlighter / tomato / mint as fills with ink text, `--*-ink` variants for text on paper. Keep them in step with the app. All motion is CSS (the CSP allows no script) and sits inside `@media (prefers-reduced-motion: no-preference)`; the scroll-in drops use `animation-timeline: view()` under `@supports`, so older browsers show everything still. |
 | `fonts/` | IBM Plex Sans/Mono and Instrument Serif, subset to Latin with `pyftsubset … --flavor=woff2` from `app/assets/google_fonts/`. SIL OFL 1.1; the licences sit beside them. |
 | `img/` | Icons resized from the iOS app icon (`Icon-App-1024x1024@1x.png`); `icon-64.png` is the header logo; `og.png` is the 1200×630 share card, rendered from `tools/og.html` (open it on a local server and screenshot at 1200×630). |
