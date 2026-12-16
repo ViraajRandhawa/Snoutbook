@@ -29,8 +29,9 @@ On 2026-12-16 a session filled, through the App Store Connect API, everything th
    data-declarations.md plus **Diagnostics → Crash Data**, linked to the user when signed in, no tracking,
    App Functionality only. The policy update and the data-declarations.md change come from a session, with the
    owner's OK on the policy text.
-2. **Apple token revocation is missing (5.1.1(v)).** On Supabase, deleting an account doesn't revoke the Apple tokens.
-   It needs a Sign in with Apple key and a server call when an account is deleted. It is a review risk, not a form field.
+2. **Apple token revocation (5.1.1(v)).** Berry's `POST /v1/account/apple-revoke` exists (#127). Since sb41's PR, the app
+   calls it before `delete_my_account` for an Apple account. What's still missing is the key on berry: the revoke answers
+   "not configured" until the owner does step 3 below.
 3. **Screenshots: 3 to 10 at 6.9".** None are uploaded. The owner takes them on the coming TestFlight build; a session
    sizes and uploads them through the API.
 4. **App Review Information:** the owner's name, phone and email, plus a demo account (a confirmed email and password
@@ -81,7 +82,22 @@ Everything not listed here is done or will be done by a session.
 
 1. **Choose the backend** (A or B above).
 2. **App Store Connect → Snoutbook**: paste the Apple section of [listing-copy.md](listing-copy.md) (version page and App Information), answer **App Privacy** from [data-declarations.md](data-declarations.md) (seven data types, no tracking), answer **Age Ratings** and set the 18+ override, set **Pricing** to free and **Availability** to India. Fill **App Review Information**: your name, phone and email, "Sign-in required" with the demo account, and the notes from listing-copy.md.
-3. **Firebase console, the chosen project → Authentication → Sign-in method → Apple**: make sure it is enabled and holds a Sign in with Apple **key** (Apple Developer → Keys → + → Sign in with Apple; enter the Key ID, Team ID and the `.p8`). Without it, deleting an Apple-login account leaves its Apple tokens live, which 5.1.1(v) asks us to revoke.
+3. **Sign in with Apple key on berry** (account deletion revokes the Apple tokens, guideline 5.1.1(v)).
+   - First check the push key, which berry already has. Go to developer.apple.com → Certificates, Identifiers &
+     Profiles → **Keys**, and open the key used for push notifications. If its services list shows **Sign in with
+     Apple**, it also works for the revoke. Tell a session its Key ID; nothing needs downloading. The session links
+     `apple-signin.p8` to `apns.p8` in berry's secrets folder, sets `SNOUTBOOK_APPLE_SIGNIN_KEY_ID` and recreates `snoutbook-ai`. Apple's endpoints answer a
+     test call the same way with any key, so only the portal can tell.
+   - Otherwise make a key: **Keys → +**. Name it `Snoutbook Sign in with Apple`, tick **Sign in with Apple**, then
+     **Configure** → Primary App ID **com.snoutbook.app** → Save → Continue → **Register** → **Download**. Apple lets
+     you download it only once. Note the **Key ID** shown on that page.
+   - Put the `.p8` on berry as `/srv/appdata/snoutbook-ai/supabase/apple-signin.p8`, owner `vortex`, mode `600`:
+     `install -m 600 AuthKey_XXXX.p8 /srv/appdata/snoutbook-ai/supabase/apple-signin.p8`. Then add
+     `SNOUTBOOK_APPLE_SIGNIN_KEY_ID=<Key ID>` to `/srv/docker/.env`, or give the Key ID to a session, which adds it and
+     recreates `snoutbook-ai`. The Team ID is already set. Never paste the key into a chat.
+   - Check: delete a throwaway Apple account on the TestFlight build. `berry logs snoutbook-ai | grep "apple revoke"`
+     shows `revoked: true`.
+
 4. **Screenshots**: on the TestFlight build, take the eight shots listed in listing-copy.md and send them in the chat. A session sizes them and gives back the upload set.
 5. **Say yes to the App Store build.** A session then runs **iOS TestFlight** with the chosen `env` and `upload: on`.
 6. **Check that build on your phone** (about 10 minutes): Sign in with Apple, a scan, adding a dog, and deleting a throwaway account.
