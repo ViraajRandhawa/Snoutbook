@@ -475,4 +475,25 @@ void main() {
     expect(fake.topics, hasLength(18));
     expect(fake.saved, [('u1', 'tok-1', true)]);
   });
+
+  testWidgets('a new account: "Turn on" on the opt-in card asks the phone and '
+      'registers this phone for push (12-16)', (tester) async {
+    fake.asked = false; // a fresh install: the phone was never asked
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushServiceProvider.overrideWithValue(push),
+        currentUserProvider.overrideWithValue(
+            const AppUser(uid: 'u2', displayName: 'Priya')),
+      ],
+      child: const MaterialApp(home: Scaffold(body: PushOptInCard())),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('push-opt-in')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('push-opt-in-yes')));
+    await tester.pumpAndSettle();
+    expect(fake.requests, 1);
+    expect(fake.saved, [('u2', 'tok-1', true)]);
+    expect(find.byKey(const Key('push-opt-in')), findsNothing);
+  });
 }

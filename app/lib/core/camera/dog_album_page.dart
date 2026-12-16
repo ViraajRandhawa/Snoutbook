@@ -191,23 +191,20 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
   Future<void> _openCamera() async {
     Haptics.light();
     _live.currentState?.releaseForCover();
-    final before = _shots;
-    final shots = await openDogCamera(context, initial: _shots, onChanged: widget.onChanged);
+    final (:shots, :next) =
+        await openDogCamera(context, initial: _shots, onChanged: widget.onChanged);
     if (!mounted) return;
     _live.currentState?.resyncCover();
-    if (shots == null) {
-      // Cancelled: the camera's photos were discarded; say so to the upload.
-      widget.onChanged?.call(List.unmodifiable(before));
-      return;
-    }
-    // The camera's Next is this page's Next too.
+    // Back keeps the camera's photos here (the upload already has them);
+    // the camera's Next is this page's Next too.
     setState(() {
       for (final s in shots) {
         if (!_extras.contains(s) && !_picked.containsValue(s)) _extras.add(s);
       }
+      _picked.removeWhere((_, s) => !shots.contains(s));
       _shots = shots;
     });
-    widget.onNext(List.unmodifiable(shots));
+    if (next) widget.onNext(List.unmodifiable(shots));
   }
 
   bool get _holdsNewPhotos => _shots.any((s) => !widget.initial.contains(s));
@@ -245,11 +242,16 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
           centerTitle: true,
           title: Text(AlbumWords.title, style: notebookNavTitle(t)),
           actions: [
-            TextButton(
-              onPressed: enough ? _next : null,
-              child: Text(
-                _shots.isEmpty ? CameraWords.next : '${CameraWords.next} (${_shots.length})',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+            Semantics(
+              hint: enough ? null : CameraWords.tooFew(_shots.length),
+              child: TextButton(
+                // Dimmed below two photos, but a tap says what's missing.
+                onPressed: enough ? _next : () => showTooFewPhotos(context, _shots.length),
+                style: enough ? null : TextButton.styleFrom(foregroundColor: t.inkMuted),
+                child: Text(
+                  _shots.isEmpty ? CameraWords.next : '${CameraWords.next} (${_shots.length})',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
             ),
             const SizedBox(width: 4),

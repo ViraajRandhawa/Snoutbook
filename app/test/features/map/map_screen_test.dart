@@ -17,6 +17,11 @@ import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/push/push_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/notifications/application/push_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
@@ -95,8 +100,18 @@ Dog _dog(String id, {String status = 'active'}) => Dog(
       registeredBy: 'owner',
     );
 
+/// Push is there (iOS); nothing here calls it.
+class _SomePush implements PushRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 void main() {
   late DogMapProps props;
+
+  /// Set by a test for a signed-in person on a phone with push.
+  PushService? push;
   late List<Uri> opened;
 
   const mapKey = Key('fake-map');
@@ -116,6 +131,11 @@ void main() {
           // Every dog is active unless a test says otherwise.
           dogByIdProvider.overrideWith(
               (ref, id) async => dogs.containsKey(id) ? dogs[id] : _dog(id)),
+          if (push case final p?) ...[
+            pushServiceProvider.overrideWithValue(p),
+            currentUserProvider.overrideWithValue(
+                const AppUser(uid: 'u1', displayName: 'Asha')),
+          ],
         ],
         child: MaterialApp(
           theme: buildLightTheme(),
@@ -155,6 +175,18 @@ void main() {
       zoom: zoom,
     );
   }
+
+  testWidgets('the notifications ask shows on the map, so a new account is '
+      'asked without opening the list (12-16)', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    push = PushService(_SomePush(), () async => null);
+    addTearDown(() => push = null);
+    await open(tester, _FakeLocation(MapAccess.granted));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('push-opt-in')), findsOneWidget);
+  });
 
   testWidgets('asks for location the first time the map opens',
       (tester) async {

@@ -712,10 +712,10 @@ class _PhotoStrip extends ConsumerWidget {
   Future<void> _more(BuildContext context, WidgetRef ref) async {
     final controller = ref.read(registerWizardProvider.notifier);
     final before = wizard.shots;
-    final shots = await openDogCamera(context,
+    final (:shots, next: _) = await openDogCamera(context,
         initial: before, onChanged: controller.setShots);
-    // Cancel puts the strip back as it was.
-    controller.setShots(shots ?? before);
+    // Back keeps the new photos too; nothing taken is lost.
+    controller.setShots(shots);
   }
 
   Future<void> _menu(BuildContext context, WidgetRef ref, int i) async {

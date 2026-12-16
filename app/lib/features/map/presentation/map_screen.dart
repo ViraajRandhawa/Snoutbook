@@ -18,6 +18,7 @@ import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
 import 'dog_sheet.dart';
 import 'map_attribution.dart';
+import '../../notifications/presentation/push_settings.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
@@ -476,6 +477,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 nearYou: _viewIsNearYou,
                 onRetry: _retry,
               ),
+              // The notifications ask, here too: someone who never opens
+              // the list would otherwise never be asked, and their phone
+              // never registers for push (12-16).
+              if (_walkIds.isEmpty) const PushOptInCard(),
               if (_walkIds.isNotEmpty)
                 _WalkCard(
                   stops: _walk?.stops ?? _walkStops,

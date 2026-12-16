@@ -15,6 +15,7 @@ class DogCameraPage extends StatelessWidget {
     this.initial = const [],
     this.onChanged,
     this.confirmDiscard = true,
+    this.cancelLabel = CameraWords.cancel,
     super.key,
   });
 
@@ -33,6 +34,9 @@ class DogCameraPage extends StatelessWidget {
   /// Ask "Discard this dog?" when X would lose photos it was not given.
   final bool confirmDiscard;
 
+  /// The words on X.
+  final String cancelLabel;
+
   @override
   Widget build(BuildContext context) {
     return SnoutCamera(
@@ -42,26 +46,42 @@ class DogCameraPage extends StatelessWidget {
       onCancel: onCancel,
       onChanged: onChanged,
       confirmDiscard: confirmDiscard,
+      cancelLabel: cancelLabel,
     );
   }
 }
 
-/// Pushes [DogCameraPage] full screen over everything (no tab bar) and returns
-/// the photos on Next, or null on cancel.
-Future<List<CameraShot>?> openDogCamera(
+/// What the camera over a page hands back: its photos, and whether Next
+/// was tapped (false: Back, or swiped away).
+typedef DogCameraResult = ({List<CameraShot> shots, bool next});
+
+/// Pushes [DogCameraPage] full screen over everything (no tab bar), over the
+/// album or Details. Leaving it (Back, a swipe) keeps the photos taken: they
+/// go back to the page under it, nothing is discarded and nothing asks. A
+/// new user with one photo used to take Cancel there, confirm "Discard",
+/// and lose the photo, again and again (12-16).
+Future<DogCameraResult> openDogCamera(
   BuildContext context, {
   List<CameraShot> initial = const [],
   ValueChanged<List<CameraShot>>? onChanged,
-}) {
-  return Navigator.of(context, rootNavigator: true).push<List<CameraShot>>(
+}) async {
+  var latest = initial;
+  final next =
+      await Navigator.of(context, rootNavigator: true).push<List<CameraShot>>(
     CupertinoPageRoute(
       fullscreenDialog: true,
       builder: (context) => DogCameraPage(
         initial: initial,
-        onChanged: onChanged,
+        confirmDiscard: false,
+        cancelLabel: CameraWords.back,
+        onChanged: (shots) {
+          latest = shots;
+          onChanged?.call(shots);
+        },
         onNext: (shots) => Navigator.of(context).pop(shots),
         onCancel: () => Navigator.of(context).pop(),
       ),
     ),
   );
+  return (shots: next ?? latest, next: next != null);
 }
