@@ -1,6 +1,6 @@
 """What each email says. Supabase Auth's six (rendered into
-``supabase/templates`` by ``build``) and the welcome, which berry sends itself
-(``app.admin.supa.welcome``)."""
+``supabase/templates`` by ``build``), and the welcome and the Android waitlist
+email, which berry sends itself (``app.admin.supa.welcome``)."""
 
 from __future__ import annotations
 
@@ -137,4 +137,45 @@ def welcome(to: str) -> Email:
             SignOff("See you on the street."),
         ),
         why=f"Sent once to {to} because you made a Snoutbook account.",
+    )
+
+
+LEAVE = f"{SITE}/android#leave"
+PRIVACY = "privacy@snoutbook.in"
+
+
+def waitlist(to: str) -> Email:
+    return Email(
+        subject="You're on the Snoutbook Android beta list",
+        preheader="Google Play will send the invite to this address when the test opens.",
+        label="Android beta",
+        title="You're on the list.",
+        blocks=(
+            Para(
+                "Thanks for signing up to test Snoutbook on Android. The test hasn't started "
+                "yet. We'll email you when it does, and only about the test."
+            ),
+            Steps(
+                "What happens next",
+                (
+                    ("Invite", "Google Play sends an invite to this Google account."),
+                    ("Install", "Accept it on your Android phone, then install Snoutbook."),
+                    (
+                        "Keep it",
+                        "Keep the app installed for at least 14 days. Google needs that "
+                        "before Snoutbook can go on the Play Store.",
+                    ),
+                ),
+            ),
+            Para(
+                f"Changed your mind? Remove this address on the page below, or write to {PRIVACY}."
+            ),
+            Button("Remove me from the list", LEAVE, fallback=True),
+            SignOff("See you on the street."),
+        ),
+        footnote=(
+            "Didn't sign up? Someone typed this address on snoutbook.in. Remove it with the "
+            "button above and nothing more is sent."
+        ),
+        why=f"Sent once to {to} because this address joined the Snoutbook Android beta list.",
     )

@@ -8,9 +8,13 @@ import re
 import pytest
 
 from app.mail import build, layout
-from app.mail.messages import AUTH, welcome
+from app.mail.messages import AUTH, waitlist, welcome
 
-ALL = {**AUTH, "welcome": welcome("a+<x>@example.com")}
+ALL = {
+    **AUTH,
+    "welcome": welcome("a+<x>@example.com"),
+    "waitlist": waitlist("a+<x>@example.com"),
+}
 
 
 def test_every_supabase_auth_email_is_covered() -> None:
@@ -72,3 +76,15 @@ def test_patch_names_every_template() -> None:
     for name in AUTH:
         assert body[f"mailer_subjects_{name}"]
         assert body[f"mailer_templates_{name}_content"].startswith("<!DOCTYPE html>")
+
+
+def test_waitlist_email_says_how_to_leave_and_tracks_nothing() -> None:
+    mail = waitlist("a@example.com")
+    html, text = layout.html(mail), layout.text(mail)
+    leave = "https://www.snoutbook.in/android#leave"
+    assert f'href="{leave}"' in html and leave in text
+    assert "privacy@snoutbook.in" in html and "privacy@snoutbook.in" in text
+    assert "Google Play" in text and "14 days" in text
+    links = re.findall(r'<a [^>]*href="([^"]+)"', html)
+    assert links and not [u for u in links if "?" in u], "no link carries an id"
+    assert set(re.findall(r'<img [^>]*src="([^"]+)"', html)) <= {layout.LOGO}, "no pixel"

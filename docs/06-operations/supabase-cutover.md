@@ -228,3 +228,11 @@ docker exec snoutbook-ai python -m app.admin.supa.welcome backfill          # co
 docker exec snoutbook-ai python -m app.admin.supa.welcome backfill --send   # the service sends them
 docker exec snoutbook-ai python -m app.admin.supa.welcome status
 ```
+
+The Android waitlist email (the beta waitlist at snoutbook.in/android) uses the same sender:
+
+1. Apply `supabase/migrations/20261217300000_waitlist_emails.sql` **before** the deploy, because the sender's limit counts both queues. The migration also queues everyone already on the list, so each of them gets the email once.
+2. Put `SNOUTBOOK_WAITLIST_EMAILS=true` in `/srv/docker/.env` and rebuild and restart `snoutbook-ai` with both compose files.
+3. `preview-waitlist <address>` sends one sample and records nothing. `status` shows both queues.
+
+Welcome and waitlist mail share `WELCOME_PER_HOUR` (30) and `WELCOME_PER_DAY` (80), and welcome goes first. Auth's own mail keeps the other 20 of Resend's 100 a day. A burst of sign-ups waits in the queue and goes out over the next days.

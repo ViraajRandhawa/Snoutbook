@@ -1,33 +1,42 @@
-"""The welcome email: sends what the database queued (``welcome_emails``).
+"""The welcome email and the Android waitlist email: sends what the database
+queued (``welcome_emails``, ``waitlist_emails``).
 
 A trigger on ``auth.users`` queues an account once its address is confirmed
-(migration ``..._welcome_emails.sql``). With ``WELCOME_EMAILS=true`` the service
-looks at the queue every minute and sends through Resend, within
-``WELCOME_PER_HOUR`` and ``WELCOME_PER_DAY``. A failed send is tried again with a
-doubling wait, ``MAX_ATTEMPTS`` times in all. Resend's idempotency key is the
-user, so a crash between sending and recording does not send twice.
+(migration ``..._welcome_emails.sql``); one on ``android_waitlist`` queues each
+address that joins (``..._waitlist_emails.sql``). With ``WELCOME_EMAILS=true``
+and ``WAITLIST_EMAILS=true`` the service looks at the queues every minute and
+sends through Resend, welcome first, within ``WELCOME_PER_HOUR`` and
+``WELCOME_PER_DAY``, which count both kinds together so that Auth's own mail
+always keeps the rest of Resend's daily allowance. A failed send is tried again
+with a doubling wait, ``MAX_ATTEMPTS`` times in all. Resend's idempotency key is
+the user (welcome) or a hash of the address (waitlist), so a crash between
+sending and recording does not send twice.
 
     python -m app.admin.supa.welcome status
     python -m app.admin.supa.welcome backfill          # counts only
     python -m app.admin.supa.welcome backfill --send   # queue every account without one
-    python -m app.admin.supa.welcome drain             # send what is due, now
+    python -m app.admin.supa.welcome drain             # send what is due, now (both kinds)
     python -m app.admin.supa.welcome preview ADDRESS   # one sample, records nothing
+    python -m app.admin.supa.welcome preview-waitlist ADDRESS
 
 Logs name accounts by id, never by address.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from app.admin.supa.db import Db, read_secret
 from app.mail import layout
-from app.mail.messages import welcome
+from app.mail.layout import Email
+from app.mail.messages import waitlist, welcome
 
 logger = logging.getLogger(__name__)
 RESEND_URL = "https://api.resend.com/emails"
@@ -49,13 +58,50 @@ class Rejected(RuntimeError):
 Send = Callable[[str, str], None]  # (address, idempotency key)
 
 
+@dataclass(frozen=True)
+class Kind:
+    """One queue: its table and key column, the address of queue row ``w`` (SQL,
+    null once it should not be sent), the email, and Resend's idempotency key."""
+
+    name: str
+    table: str
+    key: str
+    address: str
+    build: Callable[[str], Email]
+    idem: Callable[[str, str], str]  # (row key, address)
+
+
+WELCOME = Kind(
+    "welcome",
+    "welcome_emails",
+    "user_id",
+    "(select u.email from auth.users u where u.id = w.user_id and welcome_eligible(u))",
+    welcome,
+    lambda uid, _: f"welcome-{uid}",
+)
+# Keyed by the address, not the row: leaving and joining again within Resend's
+# 24 h key window does not send a second email.
+WAITLIST = Kind(
+    "waitlist",
+    "waitlist_emails",
+    "waitlist_id",
+    "(select a.email from android_waitlist a where a.id = w.waitlist_id)",
+    waitlist,
+    lambda _, to: "waitlist-" + hashlib.sha256(to.encode()).hexdigest()[:40],
+)
+
+
 def resend_welcome(api_key: str, *, client: Any = None) -> Send:  # noqa: ANN401
+    return resend(api_key, welcome, client=client)
+
+
+def resend(api_key: str, build: Callable[[str], Email], *, client: Any = None) -> Send:  # noqa: ANN401
     import httpx
 
     http = client or httpx.Client(timeout=20.0)
 
     def send(to: str, key: str) -> None:
-        mail = welcome(to)
+        mail = build(to)
         r = http.post(
             RESEND_URL,
             json={
@@ -84,25 +130,26 @@ def resend_welcome(api_key: str, *, client: Any = None) -> Send:  # noqa: ANN401
 
 
 def room(db: Db, *, per_hour: int, per_day: int) -> int:
-    """How many more may go out now."""
+    """How many more may go out now, of both kinds together."""
     hour, day = db.all(
-        "select count(*) filter (where sent_at > now() - interval '1 hour'), count(*)"
-        " from welcome_emails where sent_at > now() - interval '1 day'"
+        "select count(*) filter (where sent_at > now() - interval '1 hour'), count(*) from ("
+        " select sent_at from welcome_emails where sent_at > now() - interval '1 day'"
+        " union all select sent_at from waitlist_emails where sent_at > now() - interval '1 day') s"
     )[0]
     return max(0, min(per_hour - hour, per_day - day))
 
 
-def claim(db: Db) -> tuple[str, str | None] | None:
+def claim(db: Db, kind: Kind = WELCOME) -> tuple[str, str | None] | None:
     """Take the oldest due row: count the attempt and push its next try out, so
-    nothing else picks it up meanwhile. (user id, address or None if no longer due.)"""
+    nothing else picks it up meanwhile. (row key, address or None if no longer due.)"""
+    t, k = kind.table, kind.key
     rows = db.all(
-        "update welcome_emails w set attempts = w.attempts + 1,"
+        f"update {t} w set attempts = w.attempts + 1,"
         " next_try_at = now() + make_interval(mins => (2 ^ (w.attempts + 1))::int)"
-        " where w.user_id = (select q.user_id from welcome_emails q where q.sent_at is null"
+        f" where w.{k} = (select q.{k} from {t} q where q.sent_at is null"
         "  and q.attempts < %s and q.next_try_at <= now()"
         "  order by q.queued_at limit 1 for update skip locked)"
-        " returning w.user_id::text, (select u.email from auth.users u"
-        "  where u.id = w.user_id and welcome_eligible(u))",
+        f" returning w.{k}::text, {kind.address}",
         (MAX_ATTEMPTS,),
     )
     return (rows[0][0], rows[0][1]) if rows else None
@@ -114,39 +161,41 @@ def drain(
     *,
     per_hour: int,
     per_day: int,
+    kind: Kind = WELCOME,
     sleep: Callable[[float], object] = time.sleep,
 ) -> int:
     """Send what is due, as far as the limits allow. Returns how many went."""
+    t, k = kind.table, kind.key
     sent = 0
     for _ in range(min(BATCH, room(db, per_hour=per_hour, per_day=per_day))):
-        row = claim(db)
+        row = claim(db, kind)
         if row is None:
             break
         uid, to = row
         if not to:  # address gone since it was queued
-            db.one("delete from welcome_emails where user_id = %s and sent_at is null", (uid,))
+            db.one(f"delete from {t} where {k} = %s and sent_at is null", (uid,))
             continue
         try:
-            send(to, f"welcome-{uid}")
+            send(to, kind.idem(uid, to))
         except RateLimited as e:
             db.one(
-                "update welcome_emails set attempts = attempts - 1, last_error = %s,"
-                " next_try_at = now() + interval '1 hour' where user_id = %s",
+                f"update {t} set attempts = attempts - 1, last_error = %s,"
+                f" next_try_at = now() + interval '1 hour' where {k} = %s",
                 (str(e), uid),
             )
-            logger.warning("welcome: rate limited, waiting")
+            logger.warning("%s: rate limited, waiting", kind.name)
             break
         except Exception as e:
             final = isinstance(e, Rejected)
             db.one(
-                "update welcome_emails set last_error = %s,"
-                " attempts = case when %s then %s else attempts end where user_id = %s",
+                f"update {t} set last_error = %s,"
+                f" attempts = case when %s then %s else attempts end where {k} = %s",
                 (f"{type(e).__name__}: {e}"[:300], final, MAX_ATTEMPTS, uid),
             )
-            logger.warning("welcome: not sent to user %s (%s)", uid, type(e).__name__)
+            logger.warning("%s: not sent to row %s (%s)", kind.name, uid, type(e).__name__)
         else:
             db.one(
-                "update welcome_emails set sent_at = now(), last_error = null where user_id = %s",
+                f"update {t} set sent_at = now(), last_error = null where {k} = %s",
                 (uid,),
             )
             sent += 1
@@ -174,21 +223,23 @@ def backfill(db: Db, *, queue: bool) -> int:
     )
 
 
-def status(db: Db) -> str:
+def status(db: Db, kind: Kind = WELCOME) -> str:
     sent, waiting, gave_up = db.all(
         "select count(*) filter (where sent_at is not null),"
         " count(*) filter (where sent_at is null and attempts < %s),"
-        " count(*) filter (where sent_at is null and attempts >= %s) from welcome_emails",
+        f" count(*) filter (where sent_at is null and attempts >= %s) from {kind.table}",
         (MAX_ATTEMPTS, MAX_ATTEMPTS),
     )[0]
-    return f"sent {sent}, waiting {waiting}, gave up {gave_up}"
+    return f"{kind.name}: sent {sent}, waiting {waiting}, gave up {gave_up}"
 
 
 class Worker:
-    """The service's thread that empties the queue."""
+    """The service's thread that empties the queues, in order (welcome first)."""
 
-    def __init__(self, db: Db, send: Send, *, per_hour: int, per_day: int) -> None:
-        self._db, self._send = db, send
+    def __init__(
+        self, db: Db, jobs: Sequence[tuple[Kind, Send]], *, per_hour: int, per_day: int
+    ) -> None:
+        self._db, self._jobs = db, list(jobs)
         self._limits = {"per_hour": per_hour, "per_day": per_day}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="welcome", daemon=True)
@@ -202,19 +253,22 @@ class Worker:
 
     def _run(self) -> None:
         while not self._stop.wait(POLL_SECONDS):
-            try:
-                n = drain(self._db, self._send, sleep=self._stop.wait, **self._limits)
-                if n:
-                    logger.info("welcome: %d sent", n)
-            except Exception:
-                logger.exception("welcome: round failed")
+            for kind, send in self._jobs:
+                try:
+                    n = drain(self._db, send, kind=kind, sleep=self._stop.wait, **self._limits)
+                    if n:
+                        logger.info("%s: %d sent", kind.name, n)
+                except Exception:
+                    logger.exception("%s: round failed", kind.name)
 
 
 def from_settings(settings: Any, db: Db) -> Worker:  # noqa: ANN401
     key = read_secret(settings.resend_key_file, "RESEND_KEY_FILE")
+    flags = ((WELCOME, settings.welcome_emails), (WAITLIST, settings.waitlist_emails))
+    kinds = [k for k, on in flags if on]
     return Worker(
         db,
-        resend_welcome(key),
+        [(k, resend(key, k.build)) for k in kinds],
         per_hour=settings.welcome_per_hour,
         per_day=settings.welcome_per_day,
     )
@@ -229,15 +283,16 @@ def main(argv: list[str]) -> int:
     ok = (
         (job in ("status", "drain") and not rest)
         or (job == "backfill" and rest in ([], ["--send"]))
-        or (job == "preview" and len(rest) == 1 and "@" in rest[0])
+        or (job in ("preview", "preview-waitlist") and len(rest) == 1 and "@" in rest[0])
     )
     if not ok:
         print(__doc__)
         return 2
     s = get_settings()
-    if job == "preview":
+    if job.startswith("preview"):
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
-        resend_welcome(key)(rest[0], f"welcome-preview-{int(time.time())}")
+        kind = WAITLIST if job == "preview-waitlist" else WELCOME
+        resend(key, kind.build)(rest[0], f"{kind.name}-preview-{int(time.time())}")
         print("preview sent")
         return 0
     db, _ = shared(s)
@@ -250,10 +305,17 @@ def main(argv: list[str]) -> int:
             print("WELCOME_EMAILS is off: run `drain` to send them.")
     elif job == "drain":
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
-        send = resend_welcome(key)
-        n = drain(db, send, per_hour=s.welcome_per_hour, per_day=s.welcome_per_day)
-        print(f"sent {n}")
+        for kind in (WELCOME, WAITLIST):
+            n = drain(
+                db,
+                resend(key, kind.build),
+                kind=kind,
+                per_hour=s.welcome_per_hour,
+                per_day=s.welcome_per_day,
+            )
+            print(f"{kind.name}: sent {n}")
     print(status(db))
+    print(status(db, WAITLIST))
     return 0
 
 

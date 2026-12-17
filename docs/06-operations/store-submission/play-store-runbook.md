@@ -267,7 +267,7 @@ From a terminal with the database URL instead: `psql "$SUPABASE_DB_URL" -At -c "
 **When the app is on the Play Store** (or at six months, whichever comes first; the Privacy Policy promises this), empty the list and stop the job:
 
 ```sql
-truncate public.android_waitlist, public.android_waitlist_tries;
+truncate public.android_waitlist, public.android_waitlist_tries, public.waitlist_emails;
 select cron.unschedule('snoutbook-purge-android-waitlist');
 ```
 
