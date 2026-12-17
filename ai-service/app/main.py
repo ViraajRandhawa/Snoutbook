@@ -80,7 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if start is not None:
         start()
     welcome = None
-    if settings.backend == "supabase" and settings.welcome_emails:
+    if settings.backend == "supabase" and (settings.welcome_emails or settings.waitlist_emails):
         welcome = _welcome_worker(settings)
     yield
     if welcome is not None:
@@ -125,7 +125,7 @@ def _supabase_services(app: FastAPI, settings: Settings) -> None:
 
 
 def _welcome_worker(settings: Settings):  # noqa: ANN202 — welcome.Worker | None
-    """Start sending queued welcome emails; without a key, scans still work."""
+    """Start sending queued welcome and waitlist emails; without a key, scans still work."""
     from app.admin.supa import shared, welcome
 
     try:

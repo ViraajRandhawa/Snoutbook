@@ -25,7 +25,7 @@ class Queue:
         self.writes.append((sql, params))
 
 
-def run(q: Queue, send: welcome.Send, **limits: int) -> int:
+def run(q: Queue, send: welcome.Send, **limits: Any) -> int:  # noqa: ANN401
     limits = {"per_hour": 30, "per_day": 80, **limits}
     return welcome.drain(q, send, sleep=lambda _: None, **limits)  # type: ignore[arg-type]
 
@@ -111,3 +111,28 @@ def test_resend_errors_hide_the_address_and_the_key(status: int, error: type[Exc
 def test_an_already_accepted_key_counts_as_sent() -> None:
     reply = Reply(409, '{"name":"invalid_idempotent_request"}')
     welcome.resend_welcome("secret", client=Http(reply))("a@example.com", "k")
+
+
+def test_waitlist_queue_and_key() -> None:
+    out: list[tuple[str, str]] = []
+    q = Queue([("7", "a@example.com"), ("8", None)])
+    assert run(q, lambda to, key: out.append((to, key)), kind=welcome.WAITLIST) == 1
+    ((to, key),) = out
+    assert to == "a@example.com" and key.startswith("waitlist-") and "@" not in key
+    assert [s for s, _ in q.writes] == [
+        "update waitlist_emails set sent_at = now(), last_error = null where waitlist_id = %s",
+        "delete from waitlist_emails where waitlist_id = %s and sent_at is null",
+    ]
+
+
+def test_waitlist_key_is_per_address_not_per_row() -> None:
+    k = welcome.WAITLIST.idem
+    assert k("1", "a@example.com") == k("2", "a@example.com") != k("1", "b@example.com")
+
+
+def test_what_resend_gets_for_the_waitlist() -> None:
+    http = Http(Reply(200))
+    welcome.resend("secret", welcome.WAITLIST.build, client=http)("a@example.com", "k")
+    body = http.calls[0]["json"]
+    assert body["subject"] == "You're on the Snoutbook Android beta list"
+    assert body["to"] == ["a@example.com"] and "android#leave" in body["text"]

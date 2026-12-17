@@ -1,6 +1,6 @@
 """What each email says. Supabase Auth's six (rendered into
-``supabase/templates`` by ``build``) and the welcome, which berry sends itself
-(``app.admin.supa.welcome``)."""
+``supabase/templates`` by ``build``), and the welcome and the Android waitlist
+email, which berry sends itself (``app.admin.supa.welcome``)."""
 
 from __future__ import annotations
 
@@ -137,4 +137,52 @@ def welcome(to: str) -> Email:
             SignOff("See you on the street."),
         ),
         why=f"Sent once to {to} because you made a Snoutbook account.",
+    )
+
+
+LEAVE = f"{SITE}/android#leave"
+PRIVACY = "privacy@snoutbook.in"
+
+
+def waitlist(to: str) -> Email:
+    return Email(
+        subject="You're on the Snoutbook Android beta list",
+        preheader="When the test opens, we'll email this address a link to join it on Google Play.",
+        label="Android beta",
+        title="You're on the list.",
+        blocks=(
+            Para(
+                "Thanks for signing up to test Snoutbook on Android. The test hasn't started "
+                "yet. When it does, we'll email you the link to join. We only email you "
+                "about the test."
+            ),
+            Steps(
+                "What happens next",
+                (
+                    (
+                        "Join",
+                        "We email you a link. Open it on your phone and tap to become a tester.",
+                    ),
+                    (
+                        "Install",
+                        "Install Snoutbook from Google Play, signed in with this Google account.",
+                    ),
+                    (
+                        "Keep it",
+                        "Keep the app installed for at least 14 days. Google needs that "
+                        "before Snoutbook can go on the Play Store.",
+                    ),
+                ),
+            ),
+            Para(
+                f"Changed your mind? Remove this address on the page below, or write to {PRIVACY}."
+            ),
+            Button("Remove me from the list", LEAVE, fallback=True),
+            SignOff("See you on the street."),
+        ),
+        footnote=(
+            "Didn't sign up? Someone typed this address on snoutbook.in. Remove it with the "
+            "button above and nothing more is sent."
+        ),
+        why=f"Sent once to {to} because this address joined the Snoutbook Android beta list.",
     )
