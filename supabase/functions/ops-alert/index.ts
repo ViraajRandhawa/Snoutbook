@@ -13,7 +13,7 @@ const MAX_BODY = 512 * 1024; // bytes read from the request (Sentry sends whole 
 const MAX_DETAIL = 4000; // characters of JSON stored; more is stored cut
 const WATCH_KIND = /^[a-z0-9][a-z0-9:._-]{0,39}$/;
 // Kinds the database and the other sources write: a watch can't pose as one of them.
-const OWN_KINDS = new Set(["signup", "app_error", "storage", "crash", "uptime", "external"]);
+const OWN_KINDS = new Set(["signup", "app_error", "storage", "crash", "uptime", "external", "waitlist"]);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
