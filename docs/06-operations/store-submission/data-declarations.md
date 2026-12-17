@@ -34,12 +34,14 @@ These three must agree exactly — reviewers compare them, and a mismatch is a r
 | **Photos and videos → Photos** | Yes | No | Required | App functionality | Yes |
 | **Messages → Other in-app messages** | Yes | No | Optional | App functionality | Yes |
 | **App activity → Other user-generated content** (dog profiles) | Yes | No | Required | App functionality | Yes |
+| **App info and performance → Crash logs** | Yes | No | Required | App functionality | Yes (signed-in reports hold the account id) |
+| **App info and performance → Diagnostics** (errors the app caught) | Yes | No | Required | App functionality | Yes (as above) |
 
 > **Scan records were removed from that last row on 2026-08-01, because they do not exist.** Nothing writes the `scans` collection — the only reference in the app is the *deletion* path reading it (`account_deletion_repository.dart:100`), and F-011-T7 is open. Declaring data we do not collect is as much a mismatch as omitting data we do. **When F-011-T7 lands, this row, [privacy-policy.md](privacy-policy.md) and <https://www.snoutbook.in/privacy> all change in the same commit.**
 
-**Explicitly NOT collected** — answer "No" to all of these: financial info, health/fitness, contacts, calendar, SMS/call logs, browsing history, search history, installed apps, device or advertising IDs, crash logs, diagnostics, product interaction analytics.
+**Explicitly NOT collected** — answer "No" to all of these: financial info, health/fitness, contacts, calendar, SMS/call logs, browsing history, search history, installed apps, device or advertising IDs, product interaction analytics.
 
-> The app integrates **no** analytics, crash-reporting, or advertising SDK. Do not tick "Crash logs" or "Diagnostics" out of caution — they would be untrue. If Crashlytics or Analytics is ever added, this table changes first.
+> The app integrates **no** analytics, crash-reporting, or advertising SDK. Since #156 (2026-12-11) it sends its own error reports to the database's `app_errors` (privacy policy § 3, "Error reports": scrubbed on the phone and in the database, account id when signed in, a per-install random id when signed out, kept 30 days), so "Crash logs" and "Diagnostics" are declared (sb41, 2026-12-16). Analytics stays undeclared because there is none.
 
 **Location wording, if the reviewer asks:** a dog's area is a geohash-5 cell (≈5 km), saved with the dog and sent once with a scan (used for ranking, then discarded). A dog's map pin is a geohash-8 cell (≈38 × 19 m) at a spot the user picks, which Play counts as precise. The user's own position and any location history are never stored.
 
@@ -61,10 +63,12 @@ For every type below: **Linked to the user = Yes**, **Used for tracking = No**, 
 | Location | Precise Location | a dog's map pin, geohash-8 (~38 × 19 m), at a spot the user picks (ADR-0033, policy § 6.2). Added 2026-11-27 |
 | User Content | Photos or Videos | Dog photos; EXIF stripped client-side |
 | User Content | Other User Content | Comments on dog pages, reports, dog pages, "Is this the dog?" scan confirmations |
+| Diagnostics | Crash Data | Error reports (`app_errors`) for crashes; linked because a signed-in report holds the account id. Added 2026-12-16 |
+| Diagnostics | Other Diagnostic Data | Error reports for failures the app caught and logged; same table and rules. Added 2026-12-16 |
 
-Do **not** declare: Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Usage Data, Diagnostics, Advertising Data, Sensitive Info.
+Do **not** declare: Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Usage Data, Advertising Data, Sensitive Info. (The @username is covered by Identifiers → User ID.)
 
-This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same seven types plus one required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, reason `CA92.1`, for `shared_preferences`).
+This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same nine types plus one required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, reason `CA92.1`, for `shared_preferences`).
 
 ---
 
