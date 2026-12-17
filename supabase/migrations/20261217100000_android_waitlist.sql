@@ -31,7 +31,7 @@ create table public.android_waitlist (
 alter table public.android_waitlist enable row level security;
 revoke all on public.android_waitlist from public, anon, authenticated;
 
--- Calls per network, for the hourly cap; kept two days.
+-- Calls per network, for the hourly cap; kept about two days (the daily purge deletes tries over two days old).
 create table public.android_waitlist_tries (
   net text not null,
   at  timestamptz not null default now()
