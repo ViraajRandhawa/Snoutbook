@@ -250,6 +250,29 @@ If Phase 0.1 said it applies: create a closed track, add **12+ testers** by emai
 
 The tester guide already written for the iOS beta applies almost unchanged — see the [devlog](../../07-tracking/devlog/) for where it lives.
 
+#### Testers from the waitlist (snoutbook.in/android)
+
+People join at <https://snoutbook.in/android> (`/beta` redirects there; add `?src=ig` to the Instagram link to count where they came from). They give the Google account on their phone and tick 18+ and consent to beta emails. The list is `public.android_waitlist` (migration `20261217100000_android_waitlist.sql`). Only service_role can read it. Each sign-up adds a `waitlist` event to `ops_alerts`, without the address, so the daily count shows in `ops_digest_24h`.
+
+**Export for Play Console** (Testing → Closed testing → Testers → Create email list → Upload CSV, one address per line, no header). In the Supabase SQL editor, run this and save the result as `testers.csv`:
+
+```sql
+select email from public.android_waitlist order by created_at;
+```
+
+From a terminal with the database URL instead: `psql "$SUPABASE_DB_URL" -At -c "select email from public.android_waitlist order by created_at" > testers.csv`.
+
+**Count by source:** `select coalesce(source, 'direct'), count(*) from public.android_waitlist group by 1;`
+
+**When the app is on the Play Store** (or at six months, whichever comes first; the Privacy Policy promises this), empty the list and stop the job:
+
+```sql
+truncate public.android_waitlist, public.android_waitlist_tries;
+select cron.unschedule('snoutbook-purge-android-waitlist');
+```
+
+Until then `job_purge_android_waitlist` deletes rows older than six months every night.
+
 ### 6.3 Production
 
 Apply for production access, then roll out. **Start at a staged rollout (20%)**, not 100% — a staged rollout can be halted; a full one can only be superseded by a new version, and `versionCode` can never be reused.

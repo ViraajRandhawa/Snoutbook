@@ -1,21 +1,23 @@
 # site/ — snoutbook.in
 
-The public website: home, `/privacy`, `/terms`, `/support`, `/delete-account`. Plain static HTML and CSS,
-no build step, no third-party requests (fonts are self-hosted). One page has JavaScript: `/account-link`,
-where the links in the account emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md));
-it talks only to Supabase Auth. Hosted on Vercel, project
+The public website: home, `/privacy`, `/terms`, `/support`, `/delete-account`, `/android`. Plain static HTML and CSS,
+no build step, no third-party requests (fonts are self-hosted). Two pages have JavaScript: `/account-link`,
+where the links in the account emails land ([ADR-0050](../docs/02-architecture/decisions/ADR-0050-no-guests-one-account.md)),
+which talks only to Supabase Auth; and `/android` (`/beta` redirects there), the Android closed-beta waitlist, which
+calls two Supabase RPCs ([Play runbook § 6.2](../docs/06-operations/store-submission/play-store-runbook.md)).
+Check it on a phone viewport with `tools/android-check.mjs` (instructions at its top). Hosted on Vercel, project
 `snoutbook-site` (team `vortex-s-projects3`), with **Root Directory = `site`** and no framework.
 
 | File | What |
 |---|---|
-| `*.html` | One file per page. The header and footer are repeated in each; change all six together. |
+| `*.html` | One file per page. The header and footer are repeated in each; change them in every page together. |
 | `style.css` | Tokens copied from `app/lib/core/theme/snout_tokens.dart` + `notebook_type.dart` (light and dark via `prefers-color-scheme`), round 8 palette: highlighter / tomato / mint as fills with ink text, `--*-ink` variants for text on paper. Keep them in step with the app. All motion is CSS (the CSP allows no script) and sits inside `@media (prefers-reduced-motion: no-preference)`; the scroll-in drops use `animation-timeline: view()` under `@supports`, so older browsers show everything still. |
 | `fonts/` | IBM Plex Sans/Mono and Instrument Serif, subset to Latin with `pyftsubset … --flavor=woff2` from `app/assets/google_fonts/`. SIL OFL 1.1; the licences sit beside them. |
-| `img/` | Icons resized from the iOS app icon (`Icon-App-1024x1024@1x.png`); `icon-64.png` is the header logo; `og.png` is the 1200×630 share card, rendered from `tools/og.html` (open it on a local server and screenshot at 1200×630). |
+| `img/` | Icons resized from the iOS app icon (`Icon-App-1024x1024@1x.png`); `icon-64.png` is the header logo; `og.png` is the 1200×630 share card, rendered from `tools/og.html` (open it on a local server and screenshot at 1200×630); `og-android.png` is the same for `/android`, from `tools/og-android.html`. |
 | `img/pencil/` | The app's hand-drawn edges (Pencil in `app/lib/core/widgets/notebook/pencil.dart`) as small SVGs: boxes used as 9-slice `border-image`, rules, rings, highlighter/tape bands, each with its own dark-mode colours. Made by `node tools/pencil.mjs`; edit the generator, never the SVGs. |
 | `tools/` | Sources only, not deployed (`.vercelignore`). |
 | `img/shots/` | The app's screens on the home page, WebP. Real screenshots only (never mockups, never botcam); drawn illustrations stay in HTML/CSS. |
-| `vercel.json` | `cleanUrls` (so `/privacy` serves `privacy.html`), security headers (CSP allows only same-origin, no scripts, except `/account-link`), and 301s from the old `*.html` URLs. |
+| `vercel.json` | `cleanUrls` (so `/privacy` serves `privacy.html`), security headers (CSP allows only same-origin, no scripts, except `/account-link` and `/android`, which may run their own script and reach Supabase), and 301s from the old `*.html` URLs. |
 
 **Screenshots.** `mydogs.webp`, `map.webp` and `board.webp` are real screens from Vortex's phone (the
 Instagram set, 10 Dec 2026), light only, with names, places and street names blurred before export. The
