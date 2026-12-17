@@ -262,6 +262,8 @@ select email from public.android_waitlist order by created_at;
 
 From a terminal with the database URL instead: `psql "$SUPABASE_DB_URL" -At -c "select email from public.android_waitlist order by created_at" > testers.csv`.
 
+**Then email everyone the opt-in link.** Play Console does not email the testers on an email list. A tester joins only through the opt-in link (Closed testing → Testers → "Join on Android" / "Copy link"). The confirmation email and the page at /android promise that Snoutbook emails this link, so it must go to every address on the list once the CSV is uploaded. This isn't built yet. It can be a second queue kind next to `waitlist_emails` in `ai-service/app/admin/supa/welcome.py`, sent under the same shared limit. Build it before the test opens.
+
 **Count by source:** `select coalesce(source, 'direct'), count(*) from public.android_waitlist group by 1;`
 
 **When the app is on the Play Store** (or at six months, whichever comes first; the Privacy Policy promises this), empty the list and stop the job:
