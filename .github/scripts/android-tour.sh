@@ -4,7 +4,7 @@
 # Usage: android-tour.sh <out-dir>   (run from the repo root, emulator booted)
 set -uo pipefail
 OUT=$(realpath -m "$1"); mkdir -p "$OUT"
-PKG=com.pawid.pawid
+PKG=com.snoutbook.app
 
 adb shell settings put system screen_off_timeout 1800000 || true
 adb shell cmd uimode night no || true

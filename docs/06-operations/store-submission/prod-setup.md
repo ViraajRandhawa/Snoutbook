@@ -16,7 +16,7 @@ Built 2026-08-01. Before that date `pawid-app-prod2` held one empty Firestore da
 | Storage bucket | `pawid-app-dev2.firebasestorage.app` | `pawid-app-prod2.firebasestorage.app` (`ASIA-SOUTH1`) |
 | iOS app id (`com.snoutbook.app`, 2026-11-13) | `1:176910634345:ios:569e0bf4823655876641f8` | `1:91690328901:ios:e8434abbe97757c6c4d42c` |
 | Android app id | `1:176910634345:android:ebb8def30d96c3ad6641f8` | `1:91690328901:android:df04f5886c60fbb5c4d42c` |
-| Bundle / package | iOS `com.snoutbook.app` · Android `com.pawid.pawid` | iOS `com.snoutbook.app` · Android `com.pawid.pawid` |
+| Bundle / package | iOS `com.snoutbook.app` · Android `com.snoutbook.app` (was `com.pawid.pawid` until 2026-12-18) | iOS `com.snoutbook.app` · Android `com.snoutbook.app` |
 | Billing account | `016F74-DD03A4-AD60CC` | `016F74-DD03A4-AD60CC` (linked 2026-08-01) |
 
 Client API keys live in `app/lib/firebase_options.dart` and `app/lib/firebase_options_prod.dart`. They are public by design — a Firebase client key identifies a project, it does not authorize anything. Access is decided by `firestore.rules` and `storage.rules`, which is why those are the audited artefacts.

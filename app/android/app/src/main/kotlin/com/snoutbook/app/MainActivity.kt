@@ -1,4 +1,4 @@
-package com.pawid.pawid
+package com.snoutbook.app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
