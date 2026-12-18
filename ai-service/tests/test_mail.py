@@ -8,12 +8,14 @@ import re
 import pytest
 
 from app.mail import build, layout
-from app.mail.messages import AUTH, waitlist, welcome
+from app.mail.messages import AUTH, play_invite, waitlist, welcome
 
+OPTIN = "https://play.google.com/apps/testing/com.snoutbook.app"
 ALL = {
     **AUTH,
     "welcome": welcome("a+<x>@example.com"),
     "waitlist": waitlist("a+<x>@example.com"),
+    "invite": play_invite("a+<x>@example.com", OPTIN),
 }
 
 
@@ -88,3 +90,13 @@ def test_waitlist_email_says_how_to_leave_and_tracks_nothing() -> None:
     links = re.findall(r'<a [^>]*href="([^"]+)"', html)
     assert links and not [u for u in links if "?" in u], "no link carries an id"
     assert set(re.findall(r'<img [^>]*src="([^"]+)"', html)) <= {layout.LOGO}, "no pixel"
+
+
+def test_invite_email_has_the_link_the_steps_and_the_way_out() -> None:
+    mail = play_invite("a@example.com", OPTIN)
+    html, text = layout.html(mail), layout.text(mail)
+    assert f'href="{OPTIN}"' in html and OPTIN in text
+    assert "Become a tester" in text and "same Google account" in text and "14 days" in text
+    assert "https://www.snoutbook.in/android#leave" in text
+    links = re.findall(r'<a [^>]*href="([^"]+)"', html)
+    assert not [u for u in links if "?" in u], "no link carries an id"

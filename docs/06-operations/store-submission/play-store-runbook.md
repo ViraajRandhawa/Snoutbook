@@ -254,22 +254,30 @@ The tester guide already written for the iOS beta applies almost unchanged — s
 
 People join at <https://snoutbook.in/android> (`/beta` redirects there; add `?src=ig` to the Instagram link to count where they came from). They give the Google account on their phone and tick 18+ and consent to beta emails. The list is `public.android_waitlist` (migration `20261217100000_android_waitlist.sql`). Only service_role can read it. Each sign-up adds a `waitlist` event to `ops_alerts`, without the address, so the daily count shows in `ops_digest_24h`.
 
-**Export for Play Console** (Testing → Closed testing → Testers → Create email list → Upload CSV, one address per line, no header). In the Supabase SQL editor, run this and save the result as `testers.csv`:
+**Export for Play Console** (Testing → Closed testing → Testers → Create email list → Upload CSV, one address per line, no header). On berry, General runs:
 
-```sql
-select email from public.android_waitlist order by created_at;
+```bash
+(umask 077; docker exec snoutbook-ai python -m app.admin.supa.welcome export-waitlist > /srv/backups/tmp-test/snoutbook/play-testers.csv)
 ```
 
-From a terminal with the database URL instead: `psql "$SUPABASE_DB_URL" -At -c "select email from public.android_waitlist order by created_at" > testers.csv`.
+It writes every address on the list, oldest first, and prints only the count. It refuses to print addresses to a terminal, so don't add `-t` to `docker exec`: with `-t` it refuses even with the redirect. It also marks each address as exported, and only exported addresses can be invited, because Play admits only the addresses on its list. The file is readable only by its owner and stays on berry. The offsite backup copies only the `berry-*` archives.
 
-**Then email everyone the opt-in link.** Play Console does not email the testers on an email list. A tester joins only through the opt-in link (Closed testing → Testers → "Join on Android" / "Copy link"). The confirmation email and the page at /android promise that Snoutbook emails this link, so it must go to every address on the list once the CSV is uploaded. This isn't built yet. It can be a second queue kind next to `waitlist_emails` in `ai-service/app/admin/supa/welcome.py`, sent under the same shared limit. Build it before the test opens.
+Vortex copies the file to the computer he uses for Play Console (`scp berry:/srv/backups/tmp-test/snoutbook/play-testers.csv .`) and uploads it. Then he deletes his copy, and General deletes the one on berry (`rm /srv/backups/tmp-test/snoutbook/play-testers.csv`). Export and upload again whenever new people have joined: each upload has the whole list.
+
+**Then email everyone the opt-in link.** Play Console doesn't email the testers on an email list. A tester joins only through the opt-in link (Closed testing → Testers → "Join on Android" / "Copy link"), which is `https://play.google.com/apps/testing/com.snoutbook.app`. The confirmation email and the page at /android promise that Snoutbook emails this link. Once the first CSV is uploaded:
+
+1. General sets the link and turns the invite on ([supabase-cutover.md](../supabase-cutover.md#branded-emails-and-the-welcome-email)): `SNOUTBOOK_PLAY_OPTIN_URL` and `SNOUTBOOK_PLAY_INVITES=true`.
+2. `docker exec snoutbook-ai python -m app.admin.supa.welcome invite-waitlist` shows how many exported addresses would be invited, and how many aren't in a CSV yet.
+3. After Vortex confirms that the latest export is uploaded, General adds `--send`, and the service sends the invites. `--send` invites every exported address, so don't export again between the upload and `--send`: the new file's addresses would be invited before they are on Play's list. Nothing invites anyone by itself: the export can't tell whether the file reached Play, and an invite sent before the upload leads to a refusal on Play and can't be sent again. Someone who joins later is invited after the next export, upload and `--send`.
+
+The invite says: open it on your Android phone, tap "Become a tester", install from Play with the same Google account, keep it 14 days. It goes out under the same daily limit as the other emails (80 a day), so a list of hundreds takes days. `status` shows the queues.
 
 **Count by source:** `select coalesce(source, 'direct'), count(*) from public.android_waitlist group by 1;`
 
 **When the app is on the Play Store** (or at six months, whichever comes first; the Privacy Policy promises this), empty the list and stop the job:
 
 ```sql
-truncate public.android_waitlist, public.android_waitlist_tries, public.waitlist_emails;
+truncate public.android_waitlist, public.android_waitlist_tries, public.waitlist_emails, public.waitlist_invites;
 select cron.unschedule('snoutbook-purge-android-waitlist');
 ```
 

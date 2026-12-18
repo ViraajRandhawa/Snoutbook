@@ -1,5 +1,6 @@
-"""The welcome email and the Android waitlist email: sends what the database
-queued (``welcome_emails``, ``waitlist_emails``).
+"""The welcome email, the Android waitlist email and the Play test invite: sends
+what the database queued (``welcome_emails``, ``waitlist_emails``,
+``waitlist_invites``).
 
 A trigger on ``auth.users`` queues an account once its address is confirmed
 (migration ``..._welcome_emails.sql``); one on ``android_waitlist`` queues each
@@ -12,14 +13,28 @@ with a doubling wait, ``MAX_ATTEMPTS`` times in all. Resend's idempotency key is
 the user (welcome) or a hash of the address (waitlist), so a crash between
 sending and recording does not send twice.
 
+The invite carries the closed test's opt-in link (``SNOUTBOOK_PLAY_OPTIN_URL``)
+and goes only to addresses that went into a CSV for Play's tester list
+(``..._waitlist_invites.sql``). Only ``invite-waitlist --send`` queues invites,
+run after the CSV is on Play's list: the export marks the addresses, but only a
+person knows when the upload is done, and an invite that comes before it leads to
+a refusal on Play. With ``PLAY_INVITES=true`` the service sends what is queued,
+before the confirmation; an address that got the invite is not sent the
+confirmation.
+
     python -m app.admin.supa.welcome status
     python -m app.admin.supa.welcome backfill          # counts only
     python -m app.admin.supa.welcome backfill --send   # queue every account without one
     python -m app.admin.supa.welcome drain             # send what is due, now (both kinds)
     python -m app.admin.supa.welcome preview ADDRESS   # one sample, records nothing
     python -m app.admin.supa.welcome preview-waitlist ADDRESS
+    python -m app.admin.supa.welcome preview-invite ADDRESS
+    python -m app.admin.supa.welcome export-waitlist > FILE   # the CSV for Play; count on stderr
+    python -m app.admin.supa.welcome invite-waitlist          # counts only
+    python -m app.admin.supa.welcome invite-waitlist --send   # invite every exported address
 
-Logs name accounts by id, never by address.
+Logs name accounts by id, never by address. Only export-waitlist prints addresses,
+and it refuses to print them to a terminal.
 """
 
 from __future__ import annotations
@@ -36,7 +51,7 @@ from typing import Any
 from app.admin.supa.db import Db, read_secret
 from app.mail import layout
 from app.mail.layout import Email
-from app.mail.messages import waitlist, welcome
+from app.mail.messages import play_invite, waitlist, welcome
 
 logger = logging.getLogger(__name__)
 RESEND_URL = "https://api.resend.com/emails"
@@ -79,16 +94,53 @@ WELCOME = Kind(
     welcome,
     lambda uid, _: f"welcome-{uid}",
 )
+
+
+def _address_key(prefix: str) -> Callable[[str, str], str]:
+    return lambda _, to: prefix + "-" + hashlib.sha256(to.encode()).hexdigest()[:40]
+
+
 # Keyed by the address, not the row: leaving and joining again within Resend's
-# 24 h key window does not send a second email.
+# 24 h key window does not send a second email. Not sent once the address has
+# had the invite, which says all the confirmation would.
 WAITLIST = Kind(
     "waitlist",
     "waitlist_emails",
     "waitlist_id",
-    "(select a.email from android_waitlist a where a.id = w.waitlist_id)",
+    "(select a.email from android_waitlist a where a.id = w.waitlist_id and not exists"
+    " (select 1 from waitlist_invites i where i.waitlist_id = a.id and i.sent_at is not null))",
     waitlist,
-    lambda _, to: "waitlist-" + hashlib.sha256(to.encode()).hexdigest()[:40],
+    _address_key("waitlist"),
 )
+OPTIN_PREFIX = "https://play.google.com/apps/testing/"
+
+
+def optin_url(url: str) -> str:
+    """The opt-in link as Play Console shows it, or ValueError: it goes to every address."""
+    url = url.strip()
+    if (
+        not url.startswith(OPTIN_PREFIX)
+        or len(url) == len(OPTIN_PREFIX)
+        or any(c in url for c in "?#\"'<> ")
+    ):
+        raise ValueError(f"SNOUTBOOK_PLAY_OPTIN_URL must be {OPTIN_PREFIX}<package>")
+    return url
+
+
+def play_invite_kind(url: str) -> Kind:
+    """The Play test invite, with the test's opt-in link."""
+    link = optin_url(url)
+    return Kind(
+        "invite",
+        "waitlist_invites",
+        "waitlist_id",
+        "(select a.email from android_waitlist a where a.id = w.waitlist_id)",
+        lambda to: play_invite(to, link),
+        _address_key("invite"),
+    )
+
+
+TABLES = ("welcome_emails", "waitlist_emails", "waitlist_invites")
 
 
 def resend_welcome(api_key: str, *, client: Any = None) -> Send:  # noqa: ANN401
@@ -130,11 +182,13 @@ def resend(api_key: str, build: Callable[[str], Email], *, client: Any = None) -
 
 
 def room(db: Db, *, per_hour: int, per_day: int) -> int:
-    """How many more may go out now, of both kinds together."""
+    """How many more may go out now, of all kinds together."""
+    recent = " union all ".join(
+        f"select sent_at from {t} where sent_at > now() - interval '1 day'" for t in TABLES
+    )
     hour, day = db.all(
-        "select count(*) filter (where sent_at > now() - interval '1 hour'), count(*) from ("
-        " select sent_at from welcome_emails where sent_at > now() - interval '1 day'"
-        " union all select sent_at from waitlist_emails where sent_at > now() - interval '1 day') s"
+        "select count(*) filter (where sent_at > now() - interval '1 hour'), count(*)"
+        f" from ({recent}) s"
     )[0]
     return max(0, min(per_hour - hour, per_day - day))
 
@@ -223,6 +277,28 @@ def backfill(db: Db, *, queue: bool) -> int:
     )
 
 
+def invites(db: Db, *, queue: bool) -> tuple[int, int]:
+    """(exported addresses without an invite, addresses not exported yet); ``queue``
+    queues the first, due now: run it after the CSV is on Play's tester list."""
+    if queue:
+        n = int(db.one("select queue_waitlist_invites(interval '0')"))
+    else:
+        n = int(
+            db.one(
+                "select count(*) from android_waitlist a where a.exported_at is not null"
+                " and not exists (select 1 from waitlist_invites i where i.waitlist_id = a.id)"
+            )
+        )
+    return n, int(db.one("select count(*) from android_waitlist where exported_at is null"))
+
+
+def export(db: Db, out: Any) -> int:  # noqa: ANN401 — a text file
+    """Write every waitlist address to ``out``, one a line, for Play's tester list."""
+    rows = db.all("select export_android_waitlist()")
+    out.writelines(f"{r[0]}\n" for r in rows)
+    return len(rows)
+
+
 def status(db: Db, kind: Kind = WELCOME) -> str:
     sent, waiting, gave_up = db.all(
         "select count(*) filter (where sent_at is not null),"
@@ -237,7 +313,12 @@ class Worker:
     """The service's thread that empties the queues, in order (welcome first)."""
 
     def __init__(
-        self, db: Db, jobs: Sequence[tuple[Kind, Send]], *, per_hour: int, per_day: int
+        self,
+        db: Db,
+        jobs: Sequence[tuple[Kind, Send]],
+        *,
+        per_hour: int,
+        per_day: int,
     ) -> None:
         self._db, self._jobs = db, list(jobs)
         self._limits = {"per_hour": per_hour, "per_day": per_day}
@@ -253,22 +334,35 @@ class Worker:
 
     def _run(self) -> None:
         while not self._stop.wait(POLL_SECONDS):
-            for kind, send in self._jobs:
-                try:
-                    n = drain(self._db, send, kind=kind, sleep=self._stop.wait, **self._limits)
-                    if n:
-                        logger.info("%s: %d sent", kind.name, n)
-                except Exception:
-                    logger.exception("%s: round failed", kind.name)
+            self.round()
+
+    def round(self) -> None:
+        for kind, send in self._jobs:
+            try:
+                n = drain(self._db, send, kind=kind, sleep=self._stop.wait, **self._limits)
+                if n:
+                    logger.info("%s: %d sent", kind.name, n)
+            except Exception:
+                logger.exception("%s: round failed", kind.name)
 
 
 def from_settings(settings: Any, db: Db) -> Worker:  # noqa: ANN401
     key = read_secret(settings.resend_key_file, "RESEND_KEY_FILE")
-    flags = ((WELCOME, settings.welcome_emails), (WAITLIST, settings.waitlist_emails))
-    kinds = [k for k, on in flags if on]
+    invite = None
+    if settings.play_invites:
+        try:
+            invite = play_invite_kind(settings.snoutbook_play_optin_url)
+        except ValueError as e:
+            logger.error("invite: not started: %s", e)  # the other kinds still go
+    # The invite before the confirmation, so a new address gets only the invite.
+    flags = (
+        (WELCOME, settings.welcome_emails),
+        (invite, invite is not None),
+        (WAITLIST, settings.waitlist_emails),
+    )
     return Worker(
         db,
-        [(k, resend(key, k.build)) for k in kinds],
+        [(k, resend(key, k.build)) for k, on in flags if on and k is not None],
         per_hour=settings.welcome_per_hour,
         per_day=settings.welcome_per_day,
     )
@@ -281,21 +375,57 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     job, rest = (argv[0], argv[1:]) if argv else ("", [])
     ok = (
-        (job in ("status", "drain") and not rest)
-        or (job == "backfill" and rest in ([], ["--send"]))
-        or (job in ("preview", "preview-waitlist") and len(rest) == 1 and "@" in rest[0])
+        (job in ("status", "drain", "export-waitlist") and not rest)
+        or (job in ("backfill", "invite-waitlist") and rest in ([], ["--send"]))
+        or (
+            job in ("preview", "preview-waitlist", "preview-invite")
+            and len(rest) == 1
+            and "@" in rest[0]
+        )
     )
     if not ok:
         print(__doc__)
         return 2
     s = get_settings()
+    invite = None
+    if s.snoutbook_play_optin_url or job == "preview-invite":
+        try:
+            invite = play_invite_kind(s.snoutbook_play_optin_url)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            if job in ("preview-invite", "invite-waitlist"):
+                return 2
+            print("invite: skipped", file=sys.stderr)  # the other jobs still run
     if job.startswith("preview"):
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
-        kind = WAITLIST if job == "preview-waitlist" else WELCOME
+        kind = {"preview-waitlist": WAITLIST, "preview-invite": invite}.get(job) or WELCOME
         resend(key, kind.build)(rest[0], f"{kind.name}-preview-{int(time.time())}")
         print("preview sent")
         return 0
+    if job == "export-waitlist" and sys.stdout.isatty():
+        print("export-waitlist prints addresses: redirect it to a file.", file=sys.stderr)
+        return 2
     db, _ = shared(s)
+    if job == "export-waitlist":
+        n = export(db, sys.stdout)
+        print(f"{n} address(es) written", file=sys.stderr)
+        return 0
+    if job == "invite-waitlist":
+        if not rest:
+            n, later = invites(db, queue=False)
+            print(f"{n} exported address(es) would be invited. Add --send to do it.")
+        elif invite is None:
+            print("Set SNOUTBOOK_PLAY_OPTIN_URL first: the invite carries it.", file=sys.stderr)
+            return 2
+        else:
+            n, later = invites(db, queue=True)
+            print(f"queued {n} invite(s)")
+            if not s.play_invites:
+                print("PLAY_INVITES is off: run `drain` to send them.")
+        if later:
+            print(f"{later} address(es) not in a CSV yet: run export-waitlist and upload it first.")
+        print(status(db, invite or play_invite_kind(OPTIN_PREFIX + "x")))
+        return 0
     if job == "backfill":
         if not rest:
             print(f"{backfill(db, queue=False)} account(s) would be queued. Add --send to do it.")
@@ -305,7 +435,7 @@ def main(argv: list[str]) -> int:
             print("WELCOME_EMAILS is off: run `drain` to send them.")
     elif job == "drain":
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
-        for kind in (WELCOME, WAITLIST):
+        for kind in (k for k in (WELCOME, invite, WAITLIST) if k is not None):
             n = drain(
                 db,
                 resend(key, kind.build),
@@ -316,6 +446,7 @@ def main(argv: list[str]) -> int:
             print(f"{kind.name}: sent {n}")
     print(status(db))
     print(status(db, WAITLIST))
+    print(status(db, invite or play_invite_kind(OPTIN_PREFIX + "x")))
     return 0
 
 
