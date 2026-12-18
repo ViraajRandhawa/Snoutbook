@@ -235,4 +235,10 @@ The Android waitlist email (the beta waitlist at snoutbook.in/android) uses the 
 2. Put `SNOUTBOOK_WAITLIST_EMAILS=true` in `/srv/docker/.env` and rebuild and restart `snoutbook-ai` with both compose files.
 3. `preview-waitlist <address>` sends one sample and records nothing. `status` shows both queues.
 
-Welcome and waitlist mail share `WELCOME_PER_HOUR` (30) and `WELCOME_PER_DAY` (80), and welcome goes first. Auth's own mail keeps the other 20 of Resend's 100 a day. A burst of sign-ups waits in the queue and goes out over the next days.
+The Play test invite (the closed test's opt-in link, to every waitlist address that went into a CSV for Play's tester list; [play-store-runbook.md § 6.2](store-submission/play-store-runbook.md#62-closed-testing--the-14-day-clock)) uses it too:
+
+1. Apply `supabase/migrations/20261218120000_waitlist_invites.sql` **before** the deploy, because the sender's limit counts all three queues.
+2. When the test is open, put `SNOUTBOOK_PLAY_OPTIN_URL=https://play.google.com/apps/testing/com.snoutbook.app` and `SNOUTBOOK_PLAY_INVITES=true` in `/srv/docker/.env` and rebuild and restart `snoutbook-ai` with both compose files. The service refuses any other kind of link and logs `invite: not started`.
+3. `preview-invite <address>` sends one sample. `export-waitlist` and `invite-waitlist` are in the runbook.
+
+Welcome, invite and waitlist mail share `WELCOME_PER_HOUR` (30) and `WELCOME_PER_DAY` (80), in that order. An address that got the invite is not sent the confirmation. Auth's own mail keeps the other 20 of Resend's 100 a day. A burst of sign-ups waits in the queue and goes out over the next days.

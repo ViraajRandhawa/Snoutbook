@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     # room for Auth's own mail (Resend free: 100 a day).
     welcome_emails: bool = False
     waitlist_emails: bool = False
+    # The Play closed-test invite: off until the test is open and its opt-in link,
+    # https://play.google.com/apps/testing/com.snoutbook.app, is set here.
+    play_invites: bool = False
+    snoutbook_play_optin_url: str = ""
     welcome_per_hour: int = 30
     welcome_per_day: int = 80
     # Live deletes in the purge and draft jobs; off = log what they would do.

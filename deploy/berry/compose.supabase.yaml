@@ -31,5 +31,7 @@ services:
       UPKEEP_LIVE: ${SNOUTBOOK_UPKEEP_LIVE:-false}
       WELCOME_EMAILS: ${SNOUTBOOK_WELCOME_EMAILS:-false}
       WAITLIST_EMAILS: ${SNOUTBOOK_WAITLIST_EMAILS:-false}
+      PLAY_INVITES: ${SNOUTBOOK_PLAY_INVITES:-false}
+      SNOUTBOOK_PLAY_OPTIN_URL: ${SNOUTBOOK_PLAY_OPTIN_URL:-}
     volumes:
       - /srv/appdata/snoutbook-ai/supabase:/run/secrets/supabase:ro

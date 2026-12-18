@@ -66,3 +66,33 @@ def test_backfill_queues_only_the_missing(db: Db) -> None:
     assert welcome.backfill(db, queue=True) == before
     assert welcome.backfill(db, queue=True) == 0
     assert "waiting" in welcome.status(db)
+
+
+def test_the_invite_goes_to_exported_addresses_and_replaces_the_confirmation() -> None:
+    d = Db(DSN)
+    tag = uuid.uuid4().hex[:8]
+    addr = [f"inv{i}-{tag}@example.com" for i in range(2)]
+    try:
+        for a in addr:
+            d.one(
+                "insert into android_waitlist (email, adult, email_consent)"
+                " values (%s, true, true)",
+                (a,),
+            )
+        d.one("update android_waitlist set exported_at = now() where email = %s", (addr[0],))
+        assert d.one("select queue_waitlist_invites(interval '0')") == 1
+        kind, out = welcome.play_invite_kind(welcome.OPTIN_PREFIX + "com.snoutbook.app"), []
+        limits = {"per_hour": 1000, "per_day": 1000, "sleep": lambda _: None}
+        while welcome.drain(d, lambda to, _: out.append(to), kind=kind, **limits):
+            pass
+        assert addr[0] in out and addr[1] not in out
+        # The confirmation still queued for the invited address is dropped, not sent.
+        confirm_to = (
+            f"select {welcome.WAITLIST.address} from waitlist_emails w"
+            " where w.waitlist_id = (select id from android_waitlist where email = %s)"
+        )
+        assert d.all(confirm_to, (addr[0],)) == [(None,)]
+        assert d.all(confirm_to, (addr[1],)) == [(addr[1],)]
+    finally:
+        d.one("delete from android_waitlist where email = any(%s)", (addr,))
+        d.close()

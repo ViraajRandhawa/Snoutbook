@@ -4,7 +4,7 @@ email, which berry sends itself (``app.admin.supa.welcome``)."""
 
 from __future__ import annotations
 
-from app.mail.layout import SITE, Button, Code, Email, Note, Para, SignOff, Steps
+from app.mail.layout import SITE, SUPPORT, Button, Code, Email, Note, Para, SignOff, Steps
 
 _TO_YOU = "Sent to {{ .Email }} because of a request on your Snoutbook account."
 # mailer_otp_exp is 3600 s on the project.
@@ -185,4 +185,56 @@ def waitlist(to: str) -> Email:
             "button above and nothing more is sent."
         ),
         why=f"Sent once to {to} because this address joined the Snoutbook Android beta list.",
+    )
+
+
+def play_invite(to: str, url: str) -> Email:
+    """The opt-in link for the Play closed test, to an address on the waitlist."""
+    return Email(
+        subject="The Snoutbook Android test is open",
+        preheader='Open this on your Android phone and tap "Become a tester" on Google Play.',
+        label="Android beta",
+        title="The test is open.",
+        blocks=(
+            Para(
+                "You signed up to test Snoutbook on Android, and this address is now on the "
+                "test's list. Joining takes a minute."
+            ),
+            Steps(
+                "How to join",
+                (
+                    ("Open", "Open this email on your Android phone and tap the button below."),
+                    (
+                        "Join",
+                        'Google Play opens the test\'s page. Tap "Become a tester".',
+                    ),
+                    (
+                        "Install",
+                        "Install Snoutbook from Google Play. Use the same Google account as "
+                        "this email address.",
+                    ),
+                    (
+                        "Keep it",
+                        "Keep the app installed for at least 14 days. Google needs that "
+                        "before Snoutbook can go on the Play Store.",
+                    ),
+                ),
+            ),
+            Button("Join the test on Google Play", url, fallback=True),
+            Note(
+                "If Play says you can't join",
+                "Your phone is signed in to Play with a different Google account. Switch to "
+                f"this one in Play, or write to {SUPPORT} with the address you use.",
+            ),
+            Para(
+                f"Changed your mind? Remove this address on the page below, or write to {PRIVACY}."
+            ),
+            Button("Remove me from the list", LEAVE, fallback=True),
+            SignOff("See you on the street."),
+        ),
+        footnote=(
+            "Didn't sign up? Someone typed this address on snoutbook.in. Remove it with the "
+            "button above and nothing more is sent."
+        ),
+        why=f"Sent once to {to} because this address is on the Snoutbook Android beta list.",
     )

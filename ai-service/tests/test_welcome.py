@@ -136,3 +136,91 @@ def test_what_resend_gets_for_the_waitlist() -> None:
     body = http.calls[0]["json"]
     assert body["subject"] == "You're on the Snoutbook Android beta list"
     assert body["to"] == ["a@example.com"] and "android#leave" in body["text"]
+
+
+OPTIN = "https://play.google.com/apps/testing/com.snoutbook.app"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "https://play.google.com/apps/testing/",
+        "http://play.google.com/apps/testing/com.snoutbook.app",
+        "https://play.google.com/store/apps/details?id=com.snoutbook.app",
+        "https://evil.example/apps/testing/com.snoutbook.app",
+        OPTIN + '"><script>',
+    ],
+)
+def test_only_a_play_optin_link_is_mailed(url: str) -> None:
+    with pytest.raises(ValueError):
+        welcome.play_invite_kind(url)
+
+
+def test_invite_queue_key_and_email() -> None:
+    kind = welcome.play_invite_kind(f"  {OPTIN} ")
+    out: list[tuple[str, str]] = []
+    q = Queue([("7", "a@example.com")])
+    assert run(q, lambda to, key: out.append((to, key)), kind=kind) == 1
+    ((to, key),) = out
+    assert to == "a@example.com" and key.startswith("invite-") and "@" not in key
+    assert key != welcome.WAITLIST.idem("7", to)
+    assert q.writes[0][0].startswith("update waitlist_invites set sent_at")
+    http = Http(Reply(200))
+    welcome.resend("secret", kind.build, client=http)("a@example.com", "k")
+    body = http.calls[0]["json"]
+    assert body["subject"] == "The Snoutbook Android test is open"
+    assert OPTIN in body["text"] and OPTIN in body["html"] and "android#leave" in body["text"]
+
+
+def test_the_limits_count_every_kind() -> None:
+    q = Queue([], sent=(0, 0))
+    seen: list[str] = []
+    q.all = lambda sql, params=(): seen.append(sql) or [(0, 0)]  # type: ignore[method-assign]
+    welcome.room(q, per_hour=1, per_day=1)  # type: ignore[arg-type]
+    assert all(t in seen[0] for t in welcome.TABLES)
+
+
+class Settings:
+    resend_key_file = ""
+    welcome_emails = True
+    waitlist_emails = True
+    welcome_per_hour = 30
+    welcome_per_day = 80
+
+    def __init__(self, invites: bool, url: str) -> None:
+        self.play_invites, self.snoutbook_play_optin_url = invites, url
+
+
+@pytest.mark.parametrize(
+    ("invites", "url", "kinds", "queues"),
+    [
+        (False, OPTIN, ["welcome", "waitlist"], False),
+        (True, OPTIN, ["welcome", "invite", "waitlist"], True),
+        (True, "https://example.com/x", ["welcome", "waitlist"], False),
+    ],
+)
+def test_the_worker_queues_and_sends_invites_only_when_on(
+    monkeypatch: pytest.MonkeyPatch, invites: bool, url: str, kinds: list[str], queues: bool
+) -> None:
+    monkeypatch.setattr(welcome, "read_secret", lambda *_: "secret")
+    calls: list[str] = []
+    monkeypatch.setattr(welcome, "drain", lambda db, send, kind, **_: calls.append(kind.name) or 0)
+
+    class Db:
+        def one(self, sql: str, params: Any = ()) -> int:  # noqa: ANN401
+            calls.append(sql)
+            return 0
+
+    welcome.from_settings(Settings(invites, url), Db()).round()
+    assert calls == (["select queue_waitlist_invites()"] if queues else []) + kinds
+
+
+def test_export_writes_one_address_a_line() -> None:
+    import io
+
+    q = Queue([])
+    q.all = lambda sql, params=(): [("a@example.com",), ("b@example.com",)]  # type: ignore[method-assign]
+    out = io.StringIO()
+    assert welcome.export(q, out) == 2  # type: ignore[arg-type]
+    assert out.getvalue() == "a@example.com\nb@example.com\n"
