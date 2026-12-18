@@ -55,7 +55,7 @@ YOUR PRIVACY
 • Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on.
 • Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
-• No ads, no trackers, no analytics. We do not sell your data.
+• No ads, no analytics or tracking SDK. We do not sell your data.
 • You can delete your account from inside the app.
 
 A NOTE ON SAFETY

@@ -28,7 +28,7 @@ SHA-256 BD:DE:17:9E:70:2F:14:8D:CF:67:09:5C:32:7F:07:F9:4D:14:A6:72:D9:53:49:FB:
 
 > ⚠️ **A debug-signed build must never be uploaded.** Play rejects it permanently.
 
-**Losing the key.** Enrol in Play App Signing at the first upload (the default for new apps). Google then holds the app signing key, and this one is only the upload key, which Play support can reset. Without that, losing it after the first upload would mean the app can never be updated under `com.pawid.pawid`.
+**Losing the key.** Enrol in Play App Signing at the first upload (the default for new apps). Google then holds the app signing key, and this one is only the upload key, which Play support can reset. Without that, losing it after the first upload would mean the app can never be updated under `com.snoutbook.app`.
 
 ### 🔴 Play App Signing changes which fingerprint your users carry
 
