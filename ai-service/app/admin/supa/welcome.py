@@ -15,9 +15,12 @@ sending and recording does not send twice.
 
 The invite carries the closed test's opt-in link (``SNOUTBOOK_PLAY_OPTIN_URL``)
 and goes only to addresses that went into a CSV for Play's tester list
-(``..._waitlist_invites.sql``). With ``PLAY_INVITES=true`` the service queues
-one for each exported address an hour after its export, and sends it before the
-confirmation; an address that got the invite is not sent the confirmation.
+(``..._waitlist_invites.sql``). Only ``invite-waitlist --send`` queues invites,
+run after the CSV is on Play's list: the export marks the addresses, but only a
+person knows when the upload is done, and an invite that comes before it leads to
+a refusal on Play. With ``PLAY_INVITES=true`` the service sends what is queued,
+before the confirmation; an address that got the invite is not sent the
+confirmation.
 
     python -m app.admin.supa.welcome status
     python -m app.admin.supa.welcome backfill          # counts only
@@ -316,9 +319,8 @@ class Worker:
         *,
         per_hour: int,
         per_day: int,
-        queue_invites: bool = False,
     ) -> None:
-        self._db, self._jobs, self._queue_invites = db, list(jobs), queue_invites
+        self._db, self._jobs = db, list(jobs)
         self._limits = {"per_hour": per_hour, "per_day": per_day}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="welcome", daemon=True)
@@ -335,13 +337,6 @@ class Worker:
             self.round()
 
     def round(self) -> None:
-        if self._queue_invites:
-            try:
-                n = int(self._db.one("select queue_waitlist_invites()"))
-                if n:
-                    logger.info("invite: %d queued", n)
-            except Exception:
-                logger.exception("invite: queueing failed")
         for kind, send in self._jobs:
             try:
                 n = drain(self._db, send, kind=kind, sleep=self._stop.wait, **self._limits)
@@ -370,7 +365,6 @@ def from_settings(settings: Any, db: Db) -> Worker:  # noqa: ANN401
         [(k, resend(key, k.build)) for k, on in flags if on and k is not None],
         per_hour=settings.welcome_per_hour,
         per_day=settings.welcome_per_day,
-        queue_invites=invite is not None,
     )
 
 
@@ -399,7 +393,9 @@ def main(argv: list[str]) -> int:
             invite = play_invite_kind(s.snoutbook_play_optin_url)
         except ValueError as e:
             print(e, file=sys.stderr)
-            return 2
+            if job in ("preview-invite", "invite-waitlist"):
+                return 2
+            print("invite: skipped", file=sys.stderr)  # the other jobs still run
     if job.startswith("preview"):
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
         kind = {"preview-waitlist": WAITLIST, "preview-invite": invite}.get(job) or WELCOME
@@ -418,11 +414,14 @@ def main(argv: list[str]) -> int:
         if not rest:
             n, later = invites(db, queue=False)
             print(f"{n} exported address(es) would be invited. Add --send to do it.")
+        elif invite is None:
+            print("Set SNOUTBOOK_PLAY_OPTIN_URL first: the invite carries it.", file=sys.stderr)
+            return 2
         else:
             n, later = invites(db, queue=True)
             print(f"queued {n} invite(s)")
-            if invite is None or not s.play_invites:
-                print("PLAY_INVITES or SNOUTBOOK_PLAY_OPTIN_URL is off: run `drain` to send them.")
+            if not s.play_invites:
+                print("PLAY_INVITES is off: run `drain` to send them.")
         if later:
             print(f"{later} address(es) not in a CSV yet: run export-waitlist and upload it first.")
         print(status(db, invite or play_invite_kind(OPTIN_PREFIX + "x")))

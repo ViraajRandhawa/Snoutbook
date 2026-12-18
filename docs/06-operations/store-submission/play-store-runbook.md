@@ -257,16 +257,18 @@ People join at <https://snoutbook.in/android> (`/beta` redirects there; add `?sr
 **Export for Play Console** (Testing → Closed testing → Testers → Create email list → Upload CSV, one address per line, no header). On berry, General runs:
 
 ```bash
-(umask 077; docker exec snoutbook-ai python -m app.admin.supa.welcome export-waitlist > /srv/backups/snoutbook-play-testers.csv)
+(umask 077; docker exec snoutbook-ai python -m app.admin.supa.welcome export-waitlist > /srv/backups/tmp-test/snoutbook/play-testers.csv)
 ```
 
-It writes every address on the list, oldest first, and prints only the count. It refuses to print addresses to a terminal. It also marks each address as exported, and only exported addresses are invited, because Play admits only the addresses on its list. Upload the file, then delete it. Export and upload again whenever new people have joined: each upload has the whole list.
+It writes every address on the list, oldest first, and prints only the count. It refuses to print addresses to a terminal, so don't add `-t` to `docker exec`: with `-t` it refuses even with the redirect. It also marks each address as exported, and only exported addresses can be invited, because Play admits only the addresses on its list. The file is readable only by its owner and stays on berry: the offsite backup copies only the `berry-*` archives.
+
+Vortex copies the file to the computer he uses for Play Console (`scp berry:/srv/backups/tmp-test/snoutbook/play-testers.csv .`) and uploads it. Then he deletes his copy, and General deletes the one on berry (`rm /srv/backups/tmp-test/snoutbook/play-testers.csv`). Export and upload again whenever new people have joined: each upload has the whole list.
 
 **Then email everyone the opt-in link.** Play Console doesn't email the testers on an email list. A tester joins only through the opt-in link (Closed testing → Testers → "Join on Android" / "Copy link"), which is `https://play.google.com/apps/testing/com.snoutbook.app`. The confirmation email and the page at /android promise that Snoutbook emails this link. Once the first CSV is uploaded:
 
 1. General sets the link and turns the invite on ([supabase-cutover.md](../supabase-cutover.md#branded-emails-and-the-welcome-email)): `SNOUTBOOK_PLAY_OPTIN_URL` and `SNOUTBOOK_PLAY_INVITES=true`.
-2. `docker exec snoutbook-ai python -m app.admin.supa.welcome invite-waitlist` shows how many would be invited. Add `--send` to queue them all now.
-3. From then on, the service invites each newly exported address an hour after its export, which is the time to upload that CSV. Someone who joins later gets the invite after the next export.
+2. `docker exec snoutbook-ai python -m app.admin.supa.welcome invite-waitlist` shows how many exported addresses would be invited, and how many aren't in a CSV yet.
+3. After Vortex confirms that the upload is done, General adds `--send`, and the service sends the invites. Nothing invites anyone by itself: the export can't tell whether the file reached Play, and an invite sent before the upload leads to a refusal on Play and can't be sent again. Someone who joins later is invited after the next export, upload and `--send`.
 
 The invite says: open it on your Android phone, tap "Become a tester", install from Play with the same Google account, keep it 14 days. It goes out under the same daily limit as the other emails (80 a day), so a list of hundreds takes days. `status` shows the queues.
 

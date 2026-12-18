@@ -193,15 +193,15 @@ class Settings:
 
 
 @pytest.mark.parametrize(
-    ("invites", "url", "kinds", "queues"),
+    ("invites", "url", "kinds"),
     [
-        (False, OPTIN, ["welcome", "waitlist"], False),
-        (True, OPTIN, ["welcome", "invite", "waitlist"], True),
-        (True, "https://example.com/x", ["welcome", "waitlist"], False),
+        (False, OPTIN, ["welcome", "waitlist"]),
+        (True, OPTIN, ["welcome", "invite", "waitlist"]),
+        (True, "https://example.com/x", ["welcome", "waitlist"]),
     ],
 )
-def test_the_worker_queues_and_sends_invites_only_when_on(
-    monkeypatch: pytest.MonkeyPatch, invites: bool, url: str, kinds: list[str], queues: bool
+def test_the_worker_sends_invites_only_when_on_and_never_queues_them(
+    monkeypatch: pytest.MonkeyPatch, invites: bool, url: str, kinds: list[str]
 ) -> None:
     monkeypatch.setattr(welcome, "read_secret", lambda *_: "secret")
     calls: list[str] = []
@@ -213,7 +213,7 @@ def test_the_worker_queues_and_sends_invites_only_when_on(
             return 0
 
     welcome.from_settings(Settings(invites, url), Db()).round()
-    assert calls == (["select queue_waitlist_invites()"] if queues else []) + kinds
+    assert calls == kinds  # only invite-waitlist --send queues, after the upload
 
 
 def test_export_writes_one_address_a_line() -> None:
@@ -224,3 +224,34 @@ def test_export_writes_one_address_a_line() -> None:
     out = io.StringIO()
     assert welcome.export(q, out) == 2  # type: ignore[arg-type]
     assert out.getvalue() == "a@example.com\nb@example.com\n"
+
+
+@pytest.mark.parametrize(
+    ("url", "argv", "code"),
+    [
+        ("https://example.com/x", ["status"], 0),  # a bad link stops only the invite jobs
+        ("https://example.com/x", ["invite-waitlist"], 2),
+        ("", ["invite-waitlist", "--send"], 2),  # nothing queued that could never be sent
+    ],
+)
+def test_the_cli_refuses_only_invite_jobs_without_a_good_link(
+    monkeypatch: pytest.MonkeyPatch, url: str, argv: list[str], code: int
+) -> None:
+    import app.admin.supa as supa
+    import app.config as config
+
+    s = Settings(True, url)
+    monkeypatch.setattr(config, "get_settings", lambda: s)
+    sql: list[str] = []
+
+    class Db:
+        def one(self, q: str, params: Any = ()) -> int:  # noqa: ANN401
+            sql.append(q)
+            return 0
+
+        def all(self, q: str, params: Any = ()) -> list[tuple[int, int, int]]:  # noqa: ANN401
+            return [(0, 0, 0)]
+
+    monkeypatch.setattr(supa, "shared", lambda _s: (Db(), None))
+    assert welcome.main(argv) == code
+    assert not any("queue_waitlist_invites" in q for q in sql)
