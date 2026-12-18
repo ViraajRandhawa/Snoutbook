@@ -155,9 +155,9 @@ Sequence: [play-store-runbook.md](play-store-runbook.md).
 
 ### 7a. After the first upload — one console copy-paste that prevents a fake bug
 
-Play App Signing re-signs your bundle with **Google's** key, so what testers install carries a fingerprint Firebase has never seen. **Google Sign-In will work perfectly on your machine and fail for every tester.**
+Play App Signing re-signs your bundle with **Google's** key, so what testers install carries a fingerprint Google sign-in has never been told about. **Google sign-in will work on a sideloaded build and fail for every Play tester.**
 
-Play Console → *Test and release → Setup → App integrity → App signing* → copy the **app signing key**'s SHA-1 and SHA-256, then hand them to a session (or run the `firebase apps:android:sha:create` commands in [runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-add-plays-app-signing-sha-1-to-firebase)). It takes a minute and it is not optional.
+After the first upload, copy the **app signing key**'s SHA-1 from Play Console and create an Android OAuth client for `com.snoutbook.app` with it in Google Cloud project `pawid-app-dev2`: click by click in [runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-give-google-sign-in-plays-app-signing-sha-1). It takes two minutes and it is not optional.
 
 ---
 

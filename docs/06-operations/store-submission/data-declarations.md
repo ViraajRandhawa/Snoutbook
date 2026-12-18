@@ -11,39 +11,139 @@ These three must agree exactly — reviewers compare them, and a mismatch is a r
 
 ---
 
-## Google Play — Data Safety form
+## Google Play: App content, in console order
 
-**Does your app collect or share any of the required user data types?** → **Yes**
-**Is all data encrypted in transit?** → **Yes** (HTTPS/TLS to Firebase and Cloud Run)
-**Do you provide a way for users to request that their data be deleted?** → **Yes** — in-app *and* a URL
-**Data deletion URL** → `https://www.snoutbook.in/delete-account`. *(Play requires a web URL even when in-app deletion exists.)*
-**Has your app committed to the Play Families policy?** → No (not directed at children)
-**Independent security review?** → No
+Play Console → Snoutbook → **Policy and programs → App content**. The sections below are in the order the console lists them. Answer each one, press **Save**, and go back to the list. Checked against the code and <https://www.snoutbook.in/privacy> on 2026-12-18 (sb41), for the Android build on Supabase with the package `com.snoutbook.app`.
 
-### Data types — collected / shared / purpose
+### 1. Privacy policy
 
-"Shared" means transferred to a third party. Google Firebase and Google Cloud are **service providers processing on our behalf**, which Play does *not* count as sharing. Nothing below is shared.
+```
+https://www.snoutbook.in/privacy
+```
 
-| Data type | Collected | Shared | Optional? | Purpose | Linked to user |
+### 2. App access
+
+Choose **All or some functionality in my app is restricted**, then **Add instructions**:
+
+| Field | Value |
+|---|---|
+| Name | `Demo account` |
+| Username | `[DEMO EMAIL]` (General creates the account and gives Vortex the email and password; neither goes in this repo) |
+| Password | `[DEMO PASSWORD]` |
+| Any other information required to access your app | the text below |
+| No other information is required | leave unticked |
+
+```
+The app opens without an account: tap "Look around first" to browse the map,
+dog pages, comments and the pack board. Scanning, adding a dog and commenting
+need an account. On the first screen, enter the demo email and password and
+tap "Sign in". The account has already confirmed it is 18 or over and has a
+username.
+
+Scan: tap the centre button, photograph any dog or pick a dog photo from the
+gallery. The app shows dogs added near where the photo was taken. The dogs
+added so far are in India, so elsewhere you will usually see "No dogs on file
+here" or only a few dogs. That is the designed outcome. "None of these" opens
+Add dog with the photo filled in.
+
+Location is optional. Declining it leaves every feature working.
+
+Account deletion: You tab > Delete my account.
+```
+
+### 3. Ads
+
+**No, my app does not contain ads.** The app has no ad SDK and no `AD_ID` permission (merged manifest, CI run of 2026-12-17).
+
+### 4. Content rating
+
+**Start questionnaire**. Email: `support@snoutbook.in`. Category: the one for social apps and user-generated content ("Social networking, forums, blogs and UGC sharing" at the time of writing). Comments on dog pages and photos of dogs are content that users post and others read.
+
+| Question (wording varies by category) | Answer |
+|---|---|
+| Violence, blood, fear, sexuality, nudity, crude humour, bad language, drugs, alcohol, tobacco | No to all |
+| Gambling, simulated gambling, contests | No |
+| Does the app let users interact or exchange content with each other? | **Yes**: public comments on dog pages, and dog photos |
+| Does the app share the user's current physical location with other users? | **No**. The user's own position is never sent. A dog's map pin is a spot the user picks for the dog, not the user's position |
+| Can users buy digital goods? | No |
+| Unrestricted web access, a web browser or a search engine? | No |
+| Is the app primarily a news or educational product? | No |
+| Hate symbols (for example swastikas) | No |
+
+> Answering "no interaction" because comments feel minor is the most common cause of a rating dispute after launch. Declare it.
+
+The rating Play gives is the content rating, and it does not enforce an age limit. The 18+ limit is set in Target audience (5) and enforced by the app: every account confirms it is 18 or over before using it (privacy policy § 15).
+
+### 5. Target audience and content
+
+- **Target age groups:** tick **18 and over** only. The Terms of Service limit use to people aged 18 or over, and the app asks each account to confirm that (`age_confirmation_repository.dart`, decision log 2026-11-16).
+- **Could your store listing unintentionally appeal to children?** (if asked): **No**. The listing is about community dogs, with no characters, games or cartoons aimed at children.
+- Don't opt in to the Families programme or "Teacher Approved".
+
+### 6. Data safety
+
+Do this section last. It is the longest, and it checks the deletion URL.
+
+**Data collection and security**
+
+| Question | Answer |
+|---|---|
+| Does your app collect or share any of the required user data types? | **Yes** |
+| Is all of the user data collected by your app encrypted in transit? | **Yes**. HTTPS to Supabase, to the recognition server on berry (through Cloudflare), to Modal (the fallback recognition server, ADR-0053) and to Resend |
+| Which of the following methods of account creation does your app support? | **Username and password** (email and password) and **OAuth** (Google). Sign in with Apple is iOS only |
+| Delete account URL | `https://www.snoutbook.in/delete-account` |
+| Do you provide a way for users to request that some or all of their data is deleted, without requiring them to delete their account? | **Yes**. Users delete their own comments, map pins and profile photo in the app, and can ask for anything else at support@snoutbook.in (privacy policy § 13) |
+| Independent security review | No |
+
+**Data types.** "Shared" means given to a third party. Supabase, the recognition server on berry, Modal, Cloudflare and Resend are service providers that process data on Snoutbook's behalf, and Play does not count that as sharing. Nothing below is shared. For every type: **Is this data processed ephemerally? No**.
+
+| Data type | Collected | Shared | Required or optional | Purposes | What it is |
 |---|---|---|---|---|---|
-| **Personal info → Email address** | Yes | No | Required | Account management | Yes |
-| **Personal info → Name** (display name) | Yes | No | Required | Account management, App functionality | Yes |
-| **Personal info → User IDs** | Yes | No | Required | Account management, App functionality | Yes |
-| **Location → Approximate location** | Yes | No | **Optional** | App functionality | Yes |
-| **Location → Precise location** (a dog's map pin, ~38 × 19 m) | Yes | No | **Optional** | App functionality | Yes |
-| **Photos and videos → Photos** | Yes | No | Required | App functionality | Yes |
-| **Messages → Other in-app messages** | Yes | No | Optional | App functionality | Yes |
-| **App activity → Other user-generated content** (dog profiles) | Yes | No | Required | App functionality | Yes |
-| **App info and performance → Crash logs** | Yes | No | Required | App functionality | Yes (signed-in reports hold the account id) |
-| **App info and performance → Diagnostics** (errors the app caught) | Yes | No | Required | App functionality | Yes (as above) |
+| Location → **Approximate location** | Yes | No | Optional | App functionality | A dog's area, a cell about 5 km across, saved with the dog. A scan sends the same size of cell once, which is not stored (policy § 5) |
+| Location → **Precise location** | Yes | No | Optional | App functionality | A dog's map pin, a cell about 38 × 19 m at a spot the user picks (policy § 6). The app asks for fine location to place it; the user's own position stays on the phone |
+| Personal info → **Name** | Yes | No | Required | App functionality, Account management | Display name, shown on the user's dogs, comments and the pack board |
+| Personal info → **Email address** | Yes | No | Required | Account management, Developer communications | Sign-in, plus account emails through Resend: confirmation, password reset and one welcome email |
+| Personal info → **User IDs** | Yes | No | Required | App functionality, Account management | The account identifier and the @username |
+| Photos and videos → **Photos** | Yes | No | Required | App functionality | Dog photos, the profile photo, and the dog part of a scan picture the user picks a dog for. Location data is removed on the phone before upload |
+| App activity → **Other user-generated content** | Yes | No | Required | App functionality | Dog records (name, notes, place), comments and reports |
+| App activity → **Other actions** | Yes | No | Optional | App functionality | Scan records and scan confirmations (which dog the user picked), and the pack board record of dogs met and added |
+| App info and performance → **Crash logs** | Yes | No | Required | Analytics | Error reports for crashes, in `app_errors` (policy § 3, "Error reports"); a signed-in report holds the account identifier |
+| App info and performance → **Diagnostics** | Yes | No | Required | Analytics | Error reports for failures the app caught; same table and rules |
+| Device or other IDs → **Device or other IDs** | Yes | No | Required | Analytics | A random code the app makes at install, put on error reports sent while no one is signed in. It changes on reinstall and is linked to no account |
 
-> **Scan records were removed from that last row on 2026-08-01, because they do not exist.** Nothing writes the `scans` collection — the only reference in the app is the *deletion* path reading it (`account_deletion_repository.dart:100`), and F-011-T7 is open. Declaring data we do not collect is as much a mismatch as omitting data we do. **When F-011-T7 lands, this row, [privacy-policy.md](privacy-policy.md) and <https://www.snoutbook.in/privacy> all change in the same commit.**
+> **Why "Analytics" for the error reports.** Play's own definition of Analytics includes "to monitor app health, to diagnose and fix bugs or crashes". The app has no analytics or tracking SDK, and the listing's "no analytics" still holds: the reports carry no usage data. The Apple labels file the same reports under App Functionality, which is Apple's category for crash data.
 
-**Explicitly NOT collected** — answer "No" to all of these: financial info, health/fitness, contacts, calendar, SMS/call logs, browsing history, search history, installed apps, device or advertising IDs, product interaction analytics.
+**Answer No (not collected) for everything else:** Personal info (address, phone number, race and ethnicity, political or religious beliefs, sexual orientation, other info), Financial info, Health and fitness, Messages (no private or group messages exist; the chat rooms were removed on 2026-11-13, and comments are public and declared above), Videos, Audio, Files and docs, Calendar, Contacts, App activity (app interactions, in-app search history, installed apps), Web browsing.
 
-> The app integrates **no** analytics, crash-reporting, or advertising SDK. Since #156 (2026-12-11) it sends its own error reports to the database's `app_errors` (privacy policy § 3, "Error reports": scrubbed on the phone and in the database, account id when signed in, a per-install random id when signed out, kept 30 days), so "Crash logs" and "Diagnostics" are declared (sb41, 2026-12-16). Analytics stays undeclared because there is none.
+> **Not declared, and why.** Notification tokens: Android has no push in this build (ADR-0049), so none is sent. Age confirmation: a timestamp that the user confirmed being 18 or over, not a date of birth. The six-character code computed from the network address on signed-out error reports is keyed and replaced (policy § 3), and Play has no type for an IP-derived code beyond Device or other IDs, which is already declared. If the app starts collecting something new, this table, the privacy policy and the Apple labels change in the same commit.
 
-**Location wording, if the reviewer asks:** a dog's area is a geohash-5 cell (≈5 km), saved with the dog and sent once with a scan (used for ranking, then discarded). A dog's map pin is a geohash-8 cell (≈38 × 19 m) at a spot the user picks, which Play counts as precise. The user's own position and any location history are never stored.
+**Location wording, if the reviewer asks:** a dog's area is a geohash-5 cell (about 5 km), saved with the dog and sent once with a scan, where it is used for ranking and then discarded. A dog's map pin is a geohash-8 cell (about 38 × 19 m) at a spot the user picks, which Play counts as precise. The user's own position and any location history are never stored.
+
+### 7. Government apps
+
+**No.**
+
+### 8. Financial features
+
+**My app doesn't provide any financial features.**
+
+### 9. Health apps
+
+**My app does not have any health features.** The DOs and DON'Ts on a dog's page, including the bite and anti-rabies advice, are general safety guidance with sources, not a health feature.
+
+### 10. News apps
+
+**No.**
+
+### 11. Advertising ID
+
+**No.** Nothing in the app uses it, and the merged manifest has no `com.google.android.gms.permission.AD_ID`.
+
+### Other forms the console may show
+
+- **Photo and video permissions:** shouldn't appear. The merged manifest has no `READ_MEDIA_IMAGES` or `READ_MEDIA_VIDEO`, and CI fails the build if either appears (`android-release.yml`). The gallery opens the system picker, which needs no permission. If the form does appear, the permission came back with a plugin bump: remove it, don't justify it.
+- **Location permissions:** this form is only for background location. The app doesn't ask for it, and CI fails the build on `ACCESS_BACKGROUND_LOCATION`.
+- **Foreground service, exact alarm, full-screen intent:** not used.
 
 ---
 
@@ -78,27 +178,17 @@ This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same 
 |---|---|---|---|
 | Camera | both | Photographing a dog is the app's core input, for registration and scanning | Photo-library picker still works; a designed explainer is shown |
 | Photo library | both | Choosing an existing dog photo instead of taking one | Camera still works |
-| Approximate location | both | Distinguishing look-alike dogs across neighbourhoods | **Everything still works**; matching is slightly less precise |
+| Location | both | A dog's area (about 5 km) to tell look-alike dogs apart, and a dog's map pin (about 38 × 19 m) at a spot the user picks. On Android the app asks for fine location, which the pin needs; Android's "approximate" (about 2 km) can't place one | **Everything still works**; matching is slightly less precise, and with approximate only the app says it can't place a street pin |
 
 iOS usage strings live in `app/ios/Runner/Info.plist` and are already written in plain language. Apple rejects vague ones ("this app needs location") — the current strings say what is stored and what is not, and should not be shortened.
 
-**Android:** `ACCESS_COARSE_LOCATION` only. `ACCESS_FINE_LOCATION` must **not** be requested — it would contradict every declaration above. Verify with `aapt dump permissions` on the built AAB before uploading.
+**Android:** `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` (the comment in `AndroidManifest.xml` says why), `CAMERA`, `POST_NOTIFICATIONS` (asked only after the person says yes in the app). No background location, no `RECORD_AUDIO` (stripped at merge), no `READ_MEDIA_*`: `android-release.yml` fails the build if any of those appear, and prints the merged list on every run.
 
 ---
 
 ## Content rating questionnaire
 
-Answer honestly; the answers below reflect the app as built.
-
-| Question | Answer |
-|---|---|
-| Violence, sexual content, profanity, drugs, gambling | No to all |
-| **Does the app allow users to interact or exchange content?** | **Yes** — comments on dog profiles |
-| Can users share their location with other users? | **No** for the user's own location. A dog's map pin (≈40 m) is visible to signed-in users, and pets are off the map unless the owner turns the pin on |
-| Does the app allow purchase of digital goods? | No |
-| Is there user-generated content that is not moderated? | **Yes** — comments are checked against a blocklist before posting; beyond that, moderation is report + block + maintainer triage within 24 hours |
-
-Expected outcomes: **Play — Teen/PEGI 12** (user interaction + UGC push it above Everyone); **Apple — 12+**.
+Play's questionnaire is [App content § 4](#4-content-rating) above. Apple's follows.
 
 ### Apple age rating (App Information → Age Ratings), 2026 questionnaire
 
@@ -126,8 +216,7 @@ Then set **Age Rating Override → 18+**. The questionnaire alone will land lowe
 
 ## Play policy items that are not questionnaires
 
-- **Account deletion (Play Policy — "Data deletion"):** apps that let users create an account must offer in-app deletion **and** a web-accessible deletion request URL. Both now exist — in-app at Settings → Delete my account ([F-014](../../05-planning/features/F-014-account-management.md)), and the URL is <https://www.snoutbook.in/delete-account>. [F014-T4](../../05-planning/features/F-014-account-management.md) is still open: the flow has never run against a live account.
-- **Target API level:** `targetSdk 36`, measured in the merged manifest of the 2026-08-01 release bundle — above Play's current floor. Re-check at submission; the requirement moves every August.
-- **App signing:** upload key **regenerated 2026-08-01** after the original was lost with the Mac; see [release-signing.md](release-signing.md). Enrol in Play App Signing at first upload — and then register Play's app-signing SHA-1 with Firebase, or Google Sign-In fails for every tester ([runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-add-plays-app-signing-sha-1-to-firebase)).
-- **Ads:** declare **contains no ads**.
-- **News / COVID / financial / health declarations:** all "no".
+- **Account deletion (Play "Data deletion" policy):** apps with accounts must offer deletion in the app **and** at a web URL. Both exist: You → Settings → Delete my account ([F-014](../../05-planning/features/F-014-account-management.md)), and <https://www.snoutbook.in/delete-account>.
+- **User-generated content policy:** Play wants terms that forbid objectionable content, a way to report it and a way to block users. All three exist: the Terms of Service, reporting a comment, dog or profile photo, and blocking a user (press and hold a comment). Words on a blocklist are refused before posting, and reports reach the moderation inbox (privacy policy § 9).
+- **Target API level:** `targetSdk 36`. `android-release.yml` fails any build below it. Play raises the floor every August.
+- **App signing:** enrol in Play App Signing at the first upload, then give Google sign-in Play's app-signing SHA-1, or Google sign-in fails for every tester ([runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-give-google-sign-in-plays-app-signing-sha-1)).
