@@ -482,9 +482,6 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
       builder: (context, scroll) => _PhotoActionSheet(
         scroll: scroll,
         isKey: isKey,
-        // Only inline photos show their own frame; elsewhere framing changes
-        // just the key photo's thumbnail.
-        canFrame: isKey || doc.inlineData != null,
       ),
     );
     if (action == null || !mounted) return;
@@ -812,12 +809,10 @@ class _UploadTile extends StatelessWidget {
 
 /// What can be done with one photo.
 class _PhotoActionSheet extends StatelessWidget {
-  const _PhotoActionSheet(
-      {required this.scroll, required this.isKey, required this.canFrame});
+  const _PhotoActionSheet({required this.scroll, required this.isKey});
 
   final ScrollController scroll;
   final bool isKey;
-  final bool canFrame;
 
   @override
   Widget build(BuildContext context) {
@@ -835,13 +830,12 @@ class _PhotoActionSheet extends StatelessWidget {
             title: const Text('Make key photo'),
             onTap: () => pick(_PhotoAction.makeKey),
           ),
-        if (canFrame)
-          ListTile(
-            key: const Key('photo-frame'),
-            leading: Icon(PhosphorIcons.crosshair()),
-            title: const Text('Frame'),
-            onTap: () => pick(_PhotoAction.frame),
-          ),
+        ListTile(
+          key: const Key('photo-frame'),
+          leading: Icon(PhosphorIcons.crosshair()),
+          title: const Text('Frame'),
+          onTap: () => pick(_PhotoAction.frame),
+        ),
         ListTile(
           key: const Key('remove-photo'),
           leading: Icon(PhosphorIcons.trash(), color: t.redPencil),
