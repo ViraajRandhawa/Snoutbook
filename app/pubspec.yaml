@@ -73,6 +73,9 @@ dependencies:
   # One-time local flags (F002-T4 first-run hint). Key-value only — anything
   # that matters lives in Firestore, never here.
   shared_preferences: ^2.3.0
+  # Already resolved transitively (pubspec.lock); promoted so crash reports
+  # carry the real runtime version and build number (T5).
+  package_info_plus: ^10.2.1
   # The cache folder, which phones leave out of backups: the "note seen" mark
   # must not survive a restore (pick_note_seen.dart). BSD-3-Clause, Flutter team;
   # already a transitive dep of google_fonts.
