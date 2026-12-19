@@ -49,6 +49,8 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     _lifecycle = AppLifecycleListener(onResume: () {
       ref.invalidate(pushAllowedProvider);
       ref.invalidate(pushSyncProvider);
+      final uid = ref.read(currentUserProvider)?.uid;
+      if (uid != null) ref.invalidate(pushExtraKindsProvider(uid));
     });
   }
 
@@ -91,6 +93,38 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     }
   }
 
+  Future<void> _setExtra(String uid, PushExtraKinds next) async {
+    setState(() => _busy = true);
+    bool? saved;
+    try {
+      saved = await ref.read(pushServiceProvider).chooseExtra(uid, next);
+    } on Object {
+      // The switch shows what was saved.
+    }
+    ref.invalidate(pushExtraKindsProvider(uid));
+    ref.invalidate(pushAllowedProvider);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final messenger = ScaffoldMessenger.of(context);
+    if (saved == false) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: const Text(kPushRefused),
+          action: SnackBarAction(
+            label: 'Settings',
+            onPressed: () =>
+                unawaited(ref.read(openNotificationSettingsProvider)()),
+          ),
+        ));
+    } else if (saved == null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Couldn’t save that. Try again.')));
+    }
+  }
+
   Future<void> _allow(String uid) async {
     setState(() => _allowing = true);
     bool? ok;
@@ -103,6 +137,7 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     if (ok == null) await ref.read(openNotificationSettingsProvider)();
     if (!mounted) return;
     ref.invalidate(pushAllowedProvider);
+    ref.invalidate(pushExtraKindsProvider(uid));
     setState(() => _allowing = false);
   }
 
@@ -112,8 +147,10 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     if (uid == null) return const SizedBox.shrink();
     final push = ref.watch(pushServiceProvider);
     final kinds = ref.watch(pushKindsProvider(uid));
+    final extra = ref.watch(pushExtraKindsProvider(uid));
     final k = kinds.value ?? kPushOff;
-    final busy = _busy || kinds.isLoading;
+    final e = extra.value ?? kPushExtraOff;
+    final busy = _busy || kinds.isLoading || extra.isLoading;
     final canChange = push.available;
     final allowed = canChange ? ref.watch(pushAllowedProvider).value : true;
     return Column(
@@ -158,6 +195,26 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
           onChanged: canChange
               ? (v) => _set(uid,
                   (nearNew: k.nearNew, nearSeen: k.nearSeen, dogScanned: v))
+              : null,
+        ),
+        const SizedBox(height: AppSpace.s),
+        ToggleRow(
+          switchKey: const Key('push-comments'),
+          label: 'Notes and replies',
+          value: e.comments,
+          busy: busy,
+          onChanged: canChange
+              ? (v) => _setExtra(uid, (comments: v, weekly: e.weekly))
+              : null,
+        ),
+        const SizedBox(height: AppSpace.s),
+        ToggleRow(
+          switchKey: const Key('push-weekly'),
+          label: 'Weekly recap and check-ins',
+          value: e.weekly,
+          busy: busy,
+          onChanged: canChange
+              ? (v) => _setExtra(uid, (comments: e.comments, weekly: v))
               : null,
         ),
       ],

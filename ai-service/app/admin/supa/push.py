@@ -7,13 +7,31 @@ Android devices have no sender here yet: they are skipped and counted
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from app.admin.push import DOG_SCANNED, NEAR_NEW, NEAR_NEW_PER_DAY, NEAR_SEEN, UNNAMED, Push, _name
+from app.admin.push import (
+    CHECK_IN,
+    DOG_NOTE,
+    DOG_NOTE_PER_DAY,
+    DOG_SCANNED,
+    DOG_SCANNED_PER_DAY,
+    IST,
+    NEAR_NEW,
+    NEAR_NEW_PER_DAY,
+    NEAR_SEEN,
+    NEAR_SEEN_PER_DAY,
+    NOTE_REPLY,
+    NOTE_REPLY_PER_DAY,
+    UNNAMED,
+    WEEKLY_RECAP,
+    Push,
+    _name,
+)
 from app.admin.supa.db import Db
 
 logger = logging.getLogger(__name__)
@@ -83,7 +101,7 @@ class ApnsSender:
             "authorization": f"bearer {self._token()}",
             "apns-topic": self._topic,
             "apns-push-type": "alert",
-            "apns-collapse-id": f"{push.kind}_{push.dog_id}"[:64],
+            "apns-collapse-id": f"{push.kind}_{push.dog_id or 'you'}"[:64],
         }
         dead = []
         for t in tokens:
@@ -134,26 +152,29 @@ class SupabaseNotifier:
     def _dog(self, dog_id: str) -> tuple[dict[str, Any], str | None, str | None] | None:
         """(dog, owner, 5-letter cell) of an active dog, or None."""
         row = self._db.all(
-            "select d.name, d.registered_by::text, left(p.cell, 5) from dogs d"
+            "select d.name, d.registered_by::text, left(p.cell, 5), d.area_label from dogs d"
             " left join map_pins p on p.dog_id = d.id"
             " where d.id = %s and d.status = 'active' and d.archived_at is null",
             (dog_id,),
         )
         if not row:
             return None
-        name, owner, cell = row[0]
-        return {"name": name}, owner, cell if cell and len(cell) == 5 else None
+        name, owner, cell, area = row[0]
+        return {"name": name, "area_label": area}, owner, cell if cell and len(cell) == 5 else None
 
     def _take(self, key: str, limit: int = 1) -> bool:
         return bool(self._db.one("select public.push_take(%s, %s)", (key, limit)))
 
-    def _cell_tokens(self, kind: str, cell: str) -> list[str]:
+    def _cell_user_tokens(self, kind: str, cell: str) -> dict[str, list[str]]:
         rows = self._db.all(
-            "select c.token from push_cells c join push_devices d using (token)"
-            " where c.kind = %s and c.cell = %s and d.platform = 'ios' order by 1",
+            "select d.user_id::text, c.token from push_cells c join push_devices d using (token)"
+            " where c.kind = %s and c.cell = %s and d.platform = 'ios' order by 1, 2",
             (kind, cell),
         )
-        return [r[0] for r in rows]
+        by_user: dict[str, list[str]] = {}
+        for uid, token in rows:
+            by_user.setdefault(uid, []).append(token)
+        return by_user
 
     def _send(self, tokens: list[str], push: Push) -> None:
         if not tokens:
@@ -169,15 +190,23 @@ class SupabaseNotifier:
             return None
         dog, _, cell = found
         assert cell is not None
-        topic = f"{NEAR_NEW}_{cell}"
-        if not self._take(topic, NEAR_NEW_PER_DAY):
-            return None
         name = _name(dog)
-        body = "Say hello when you meet them." if name == UNNAMED else f"Say hello to {name}."
-        self._send(
-            self._cell_tokens(NEAR_NEW, cell), Push(NEAR_NEW, dog_id, "New dog nearby", body)
+        area = str(dog.get("area_label") or "").strip()
+        title = f"New page in {area}" if area else "New page near you"
+        body = (
+            "Someone added a dog near your area. Say hi when you pass by."
+            if name == UNNAMED
+            else f"Someone added {name} near your area. Say hi when you pass by."
         )
-        return topic
+        push = Push(NEAR_NEW, dog_id, title, body)
+        tokens: list[str] = []
+        for uid, user_tokens in self._cell_user_tokens(NEAR_NEW, cell).items():
+            if self._take(f"{NEAR_NEW}_u_{uid}", NEAR_NEW_PER_DAY):
+                tokens.extend(user_tokens)
+        if not tokens:
+            return None
+        self._send(tokens, push)
+        return f"{NEAR_NEW}_{cell}"
 
     def _dog_picked(self, dog_id: str) -> list[str]:
         found = self._dog(dog_id)
@@ -185,15 +214,20 @@ class SupabaseNotifier:
             return []
         dog, owner, cell = found
         name, sent = _name(dog), []
-        if cell is not None and self._take(f"{NEAR_SEEN}_{cell}"):
-            push = Push(
-                NEAR_SEEN,
-                dog_id,
-                f"{name} was spotted near you",
-                "Someone just met them. Keep an eye out.",
-            )
-            self._send(self._cell_tokens(NEAR_SEEN, cell), push)
-            sent.append(f"{NEAR_SEEN}_{cell}")
+        if cell is not None:
+            tokens: list[str] = []
+            for uid, user_tokens in self._cell_user_tokens(NEAR_SEEN, cell).items():
+                if self._take(f"{NEAR_SEEN}_u_{uid}", NEAR_SEEN_PER_DAY):
+                    tokens.extend(user_tokens)
+            if tokens:
+                push = Push(
+                    NEAR_SEEN,
+                    dog_id,
+                    f"{name} was seen nearby",
+                    f"Another neighbour spotted {name} in your area today.",
+                )
+                self._send(tokens, push)
+                sent.append(f"{NEAR_SEEN}_{cell}")
         if owner:
             tokens = [
                 r[0]
@@ -203,15 +237,169 @@ class SupabaseNotifier:
                     (owner,),
                 )
             ]
-            if tokens and self._take(f"{DOG_SCANNED}_{dog_id}"):
+            if tokens and self._take(f"{DOG_SCANNED}_u_{owner}", DOG_SCANNED_PER_DAY):
                 self._send(
                     tokens,
                     Push(
                         DOG_SCANNED,
                         dog_id,
                         f"Someone met {name}",
-                        f"{name} was picked on Snoutbook today.",
+                        f"A neighbour checked in on {name}’s page.",
                     ),
                 )
                 sent.append(DOG_SCANNED)
         return sent
+
+
+QUIET_START_MINUTES = 21 * 60  # 21:00 IST
+QUIET_END_MINUTES = 8 * 60 + 30  # 08:30 IST
+NON_URGENT_KINDS = (CHECK_IN, WEEKLY_RECAP)
+
+
+def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
+    """Return the next UTC timestamp at 08:30 IST if ``now`` falls inside quiet
+    hours (21:00–08:30 IST), otherwise ``None``."""
+    local = now.astimezone(IST)
+    minutes = local.hour * 60 + local.minute
+    if minutes >= QUIET_START_MINUTES:
+        target = (local + dt.timedelta(days=1)).replace(hour=8, minute=30, second=0, microsecond=0)
+        return target.astimezone(dt.UTC)
+    if minutes < QUIET_END_MINUTES:
+        target = local.replace(hour=8, minute=30, second=0, microsecond=0)
+        return target.astimezone(dt.UTC)
+    return None
+
+
+def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> Push | None:
+    raw_name = str(payload.get("dogName") or "").strip()
+    name = _name({"name": raw_name})
+    if kind == DOG_NOTE and dog_id:
+        snippet = str(payload.get("snippet") or "").strip()
+        body = f"“{snippet}”" if snippet else f"Someone left a note on {name}’s page."
+        return Push(DOG_NOTE, dog_id, f"New note on {name}", body)
+    if kind == NOTE_REPLY and dog_id:
+        return Push(
+            NOTE_REPLY,
+            dog_id,
+            f"Update on {name}",
+            "Someone added a new note after yours.",
+        )
+    if kind == CHECK_IN and dog_id:
+        return Push(
+            CHECK_IN,
+            dog_id,
+            f"How is {name} doing?",
+            "No one has logged a sighting in 2 weeks. Drop a quick note if you’ve seen them.",
+        )
+    if kind == WEEKLY_RECAP:
+        spotted = int(payload.get("spotted") or 0)
+        added = int(payload.get("added") or 0)
+        if spotted + added <= 0:
+            return None
+        area = str(payload.get("area") or "").strip()
+        where = f"in {area}" if area else "near you"
+        parts = []
+        if spotted > 0:
+            parts.append(f"{spotted} dog spotted" if spotted == 1 else f"{spotted} dogs spotted")
+        if added > 0:
+            parts.append(f"{added} new page added" if added == 1 else f"{added} new pages added")
+        return Push(
+            WEEKLY_RECAP,
+            "",
+            "Your street this week",
+            f"{' and '.join(parts)} {where}.",
+            route="/you",
+        )
+    return None
+
+
+def _take_queue_cap(
+    db: Db, kind: str, user_id: str, dog_id: str | None, *, now: dt.datetime
+) -> bool:
+    if kind == DOG_NOTE and dog_id:
+        return bool(
+            db.one(
+                "select public.push_take(%s, %s)",
+                (f"{DOG_NOTE}_{dog_id}", DOG_NOTE_PER_DAY),
+            )
+        )
+    if kind == NOTE_REPLY and dog_id:
+        return bool(
+            db.one(
+                "select public.push_take(%s, %s)",
+                (f"{NOTE_REPLY}_{dog_id}_{user_id}", NOTE_REPLY_PER_DAY),
+            )
+        )
+    iso = now.astimezone(IST).isocalendar()
+    week = f"{iso.year}W{iso.week:02d}"
+    if kind == CHECK_IN and dog_id:
+        bucket14 = f"{iso.year}B{iso.week // 2:02d}"
+        dog_ok = bool(
+            db.one("select public.push_take(%s, %s)", (f"{CHECK_IN}_d_{bucket14}_{dog_id}", 1))
+        )
+        user_ok = bool(
+            db.one("select public.push_take(%s, %s)", (f"{CHECK_IN}_w_{week}_{user_id}", 1))
+        )
+        return dog_ok and user_ok
+    if kind == WEEKLY_RECAP:
+        return bool(
+            db.one("select public.push_take(%s, %s)", (f"{WEEKLY_RECAP}_w_{week}_{user_id}", 1))
+        )
+    return False
+
+
+def drain_queue(
+    db: Db,
+    sender: Any,  # noqa: ANN401
+    *,
+    now: dt.datetime | None = None,
+    limit: int = 100,
+) -> int:
+    """Drain queued notifications (types 4–7) via APNs.
+
+    Every cap is enforced atomically through ``public.push_take``. Non-urgent
+    pushes (types 6–7) are deferred during quiet hours (21:00–08:30 IST). APNs
+    collapses bursts on the same dog via ``apns-collapse-id``."""
+    at = now or dt.datetime.now(dt.UTC)
+    defer_to = next_allowed_ist(at)
+    rows = db.all(
+        "select id, kind, user_id::text, dog_id, payload"
+        " from push_queue"
+        " where sent_at is null and attempts < 3 and not_before <= now()"
+        " order by id limit %s",
+        (limit,),
+    )
+    sent = 0
+    for qid, kind, user_id, dog_id, payload in rows:
+        if kind in NON_URGENT_KINDS and defer_to is not None:
+            db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
+            continue
+        data = payload if isinstance(payload, dict) else {}
+        push = _compose_queued(kind, dog_id, data)
+        if push is None:
+            db.one("update push_queue set sent_at = now() where id = %s", (qid,))
+            continue
+        pref_col = "weekly" if kind in NON_URGENT_KINDS else "comments"
+        tokens = [
+            r[0]
+            for r in db.all(
+                "select token from push_devices"
+                f" where user_id = %s::uuid and {pref_col} and platform = 'ios'"
+                " order by 1",
+                (user_id,),
+            )
+        ]
+        if not tokens or not _take_queue_cap(db, kind, user_id, dog_id, now=at):
+            db.one("update push_queue set sent_at = now() where id = %s", (qid,))
+            continue
+        try:
+            dead = sender.to_tokens(tokens, push)
+        except Exception:  # noqa: BLE001 — retry on next sweep
+            logger.warning("push_queue: send failed for id=%s", qid, exc_info=True)
+            db.one("update push_queue set attempts = attempts + 1 where id = %s", (qid,))
+            continue
+        if dead:
+            db.one("delete from push_devices where token = any(%s)", (dead,))
+        db.one("update push_queue set sent_at = now() where id = %s", (qid,))
+        sent += 1
+    return sent

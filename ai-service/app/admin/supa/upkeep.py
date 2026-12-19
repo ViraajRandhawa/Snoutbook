@@ -236,7 +236,7 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     s = get_settings()
     job = argv[0] if argv else "all"
-    if job not in ("alerts", "purge", "drafts", "holds", "all"):
+    if job not in ("alerts", "purge", "drafts", "holds", "pushes", "all"):
         print(__doc__)
         return 2
     db, storage = shared(s)
@@ -271,6 +271,16 @@ def main(argv: list[str]) -> int:
             "holds: %d deleted dogs' photo(s), %d held avatar(s) moved to the private bucket",
             *sweep_gone(db, storage),
         )
+    if (
+        job in ("pushes", "all")
+        and s.push_enabled
+        and db.one("select to_regclass('public.push_queue') is not null")
+    ):
+        from app.admin.supa.push import ApnsSender, drain_queue
+
+        sender = ApnsSender.from_settings(s)
+        if sender is not None:
+            logger.info("pushes: %d sent", drain_queue(db, sender))
     return 1 if failed else 0
 
 
