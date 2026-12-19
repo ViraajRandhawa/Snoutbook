@@ -43,6 +43,23 @@ class _BrokenProfileRepository implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
+class _FlakyProfileRepository implements UserRepository {
+  int attempts = 0;
+  bool fail = true;
+
+  @override
+  Future<void> ensureProfile(AppUser user) async {
+    attempts++;
+    if (fail) throw Exception('network dropped');
+  }
+
+  @override
+  Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
+}
+
 ProviderContainer _container(AuthRepository auth,
     {UserRepository? users, Stream<void>? sessionEnded}) {
   final container = ProviderContainer(
@@ -125,6 +142,25 @@ void main() {
     final state = container.read(authControllerProvider);
     expect(state.hasError, isFalse);
     expect(state.value, isNotNull);
+  });
+
+  test('a failed profile write retries cleanly on retryEnsureProfile', () async {
+    final users = _FlakyProfileRepository();
+    final container = _container(FakeAuthRepository(), users: users);
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signInWithGoogle();
+    await pumpEventQueue();
+    expect(users.attempts, 1);
+
+    // Network comes back: retry ensures once and clears the pending retry.
+    users.fail = false;
+    await container.read(authControllerProvider.notifier).retryEnsureProfile();
+    expect(users.attempts, 2);
+
+    // Subsequent retries are no-ops once ensured.
+    await container.read(authControllerProvider.notifier).retryEnsureProfile();
+    expect(users.attempts, 2);
   });
 
   test('sign out clears the user', () async {

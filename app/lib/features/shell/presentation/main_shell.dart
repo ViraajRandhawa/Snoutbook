@@ -15,6 +15,7 @@ import 'name_sheet.dart';
 import '../../avatar/presentation/avatar_sheet.dart';
 import 'shell_menu.dart';
 import '../../username/presentation/username_sheet.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../auth/presentation/account_sheet.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
@@ -74,13 +75,38 @@ Future<void> openAddDog(BuildContext context) async {
 /// this frame, menu included. Nothing ever sits over the content or the menu
 /// (round 8, G4): a changed policy is a dot on You and a row in Settings, a
 /// missing name a one-time sheet ([NameGate]).
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({required this.navigationShell, super.key});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Retry a profile ensure that failed during an offline sign-in once the
+    // person returns to the app.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(
+          ref.read(authControllerProvider.notifier).retryEnsureProfile()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
     // Starts the one-time fix-up of older dogs' places when the app opens
     // (round 3); My Dogs shows any it couldn't place.
     ref.watch(homeFixupProvider);
