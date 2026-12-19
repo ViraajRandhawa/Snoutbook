@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/push/push_repository.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
+import 'package:pawid/features/welcome/application/intro_seen.dart';
+import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _SpyPushRepo implements PushRepository {
+  int requests = 0;
+
+  @override
+  Future<bool> allowed() async => false;
+
+  @override
+  Future<bool> canAsk() async => true;
+
+  @override
+  Future<bool> requestPermission() async {
+    requests++;
+    return true;
+  }
+
+  @override
+  Future<String?> token() async => null;
+
+  @override
+  Future<void> subscribe(String topic) async {}
+
+  @override
+  Future<void> unsubscribe(String topic) async {}
+
+  @override
+  Future<void> deleteToken() async {}
+
+  @override
+  Future<void> saveToken(String uid, String token, {required bool dogScanned}) async {}
+
+  @override
+  Future<void> removeToken(String uid, String token) async {}
+
+  @override
+  Future<Future<void> Function()> detach(
+          String uid, String? token, List<String> topics) async =>
+      () async {};
+
+  @override
+  Stream<Map<String, Object?>> taps() => const Stream.empty();
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  Future<void> pumpWelcome(WidgetTester tester, _SpyPushRepo push) async {
+    final router = GoRouter(
+      initialLocation: '/welcome',
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+        GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushRepositoryProvider.overrideWithValue(push),
+        introSeenProvider.overrideWith(() => IntroSeen(false)),
+      ],
+      child: MaterialApp.router(theme: buildLightTheme(), routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('walks 4 pages in order; Not now skips permission request',
+      (tester) async {
+    final push = _SpyPushRepo();
+    await pumpWelcome(tester, push);
+
+    expect(kIntroPages, hasLength(4));
+    for (var i = 0; i < 3; i++) {
+      expect(find.text(kIntroPages[i].title), findsOneWidget);
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Want updates near you?'), findsOneWidget);
+    expect(find.text('WHAT YOU’D GET'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('intro-not-now')));
+    await tester.pumpAndSettle();
+
+    expect(push.requests, 0);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('Turn on notifications on page 4 requests permission once',
+      (tester) async {
+    final push = _SpyPushRepo();
+    await pumpWelcome(tester, push);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('intro-next')));
+    await tester.pumpAndSettle();
+
+    expect(push.requests, 1);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('Settings shows Dog updates row', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
+          ),
+        ),
+        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Dog updates'), findsOneWidget);
+  });
+}

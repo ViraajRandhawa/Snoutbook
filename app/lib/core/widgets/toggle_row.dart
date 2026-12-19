@@ -57,9 +57,9 @@ class ToggleRow extends StatelessWidget {
           child: InkWell(
             onTap: change,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
+              constraints: const BoxConstraints(minHeight: 48),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
                 child: Row(
                   children: [
                     Expanded(
