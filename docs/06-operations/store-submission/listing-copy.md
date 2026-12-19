@@ -12,7 +12,7 @@ Everything here is written against [Principle 5 — honest machine, humble claim
 
 ## Google Play
 
-**App name** (≤ 30 chars) — 5 used
+**App name** (≤ 30 chars) — 9 used
 ```
 Snoutbook
 ```
@@ -55,7 +55,7 @@ YOUR PRIVACY
 • Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on.
 • Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
-• No ads, no trackers, no analytics. We do not sell your data.
+• No ads, no analytics or tracking SDK. We do not sell your data.
 • You can delete your account from inside the app.
 
 A NOTE ON SAFETY
@@ -63,9 +63,10 @@ A NOTE ON SAFETY
 The advice in Snoutbook is general guidance, not veterinary or medical advice. Do not approach a dog that is eating, sleeping, injured or with puppies. If you are bitten or scratched, wash the wound and see a doctor; in India, go to the nearest anti-rabies clinic straight away.
 ```
 
-**Category:** Lifestyle *(alternative: Social — Lifestyle fits the "know your neighbourhood" framing better)*
+**App category:** App → **Lifestyle** (the same as the App Store primary category)
 **Tags:** pets, community, animals
-**Contact email:** `[CONTACT EMAIL]`
+**Contact email:** `support@snoutbook.in`
+**Website:** `https://www.snoutbook.in`
 **Privacy policy URL:** `https://www.snoutbook.in/privacy` — see [privacy-policy.md](privacy-policy.md)
 
 ---
@@ -188,9 +189,16 @@ How they are made: see [submission sheet § screenshots](app-store-1.0.md#screen
 
 ## Google Play graphics
 
+Play Console → **Grow users → Store presence → Main store listing**. Files are in `assets/play/`. Checked against the app on 2026-12-18:
+
+| Asset | Play needs | File | Matches the app? |
+|---|---|---|---|
+| App icon | 512 × 512 PNG | `play-icon-512.png` | **Yes.** The same paw mark as the iOS icon (`assets/app-icon-1024.png`) |
+| Feature graphic | 1024 × 500, **mandatory** | `feature-graphic-1024x500.png` | **No, stale.** It says "PawID" and "Register once". `tools/make_play_assets.py` already draws "Snoutbook", but it was last run on 2026-08-01, and it needs the Windows Segoe UI fonts. Re-run it on Windows, or redraw it, before the listing goes public. A closed test can use it as it is, because only testers see the listing |
+| Phone screenshots | 2 to 8, short edge ≥ 1080 px, at most 2:1 | `assets/play/screenshots/*.png`, 8 at 1434 × 2868 | **No, all stale.** All eight are from August: `06-chats` shows the chat rooms removed on 2026-11-13, and `01-home`, `04-register`, `05-scan`, `07-settings` and `08-delete-account` show screens that have been redesigned since. `02-dog-profile` and `03-dog-knowledge` show the old dog page. Don't upload any of them |
+
+**Screenshots for the closed test.** Play needs at least 2 before it publishes even a closed-test listing. Take them on an Android phone running the internal-test build, with real dogs, in the order of the [Apple shot list](#screenshots). A phone screenshot is usually at most 2:1 (for example 1080 × 2400 is 1:2.22 and is refused). Pad a taller shot onto a 2:1 canvas in the app's cream instead of cropping it, as `tools/make_play_assets.py` did for the August set.
+
 | Store | Required | Size |
 |---|---|---|
-| Play | Phone, 2 to 8 shots | ≥ 1080 px short edge, at most 2:1 |
-| Play | Feature graphic (mandatory) | 1024 × 500 px, in `assets/play/` |
-| Play | App icon | 512 × 512 px, in `assets/play/` |
 | Apple | App icon | 1024 × 1024 px, no alpha, `assets/app-icon-1024.png`, already in the build's asset catalogue |

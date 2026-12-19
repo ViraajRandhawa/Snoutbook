@@ -107,7 +107,7 @@ Google Play's Data deletion policy wants a **publicly reachable URL** describing
 **Why not automatable:** a trademark judgement and a branding decision.
 
 - Search the [Indian trademark registry](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) and the App Store / Play for "Snoutbook".
-- **This stopped being a "should decide" on 2026-08-01.** A package name is permanent from the first upload: Android's `com.pawid.pawid` can never be changed or reused on Play once uploaded (iOS moved to `com.snoutbook.app` on 2026-11-13, before any upload). The keystore also carries `CN=PawID`, which no user sees.
+- **This stopped being a "should decide" on 2026-08-01.** A package name is permanent from the first upload: Android moved from `com.pawid.pawid` to `com.snoutbook.app` on 2026-12-18, before any upload, to match iOS (2026-11-13). The upload key is `CN=Snoutbook upload key`.
 
 Record the answer in [open-questions.md](../../07-tracking/open-questions.md) either way. "We checked and it's fine" is a result worth writing down.
 
@@ -126,7 +126,7 @@ Two files, both on the Windows box only:
 - `C:\Users\Viraaj\.pawid-keys\pawid-upload.jks`
 - `C:\Users\Viraaj\Downloads\DogScanning\app\android\key.properties` (holds the passwords; gitignored, verified)
 
-**After the first upload, losing these means Snoutbook can never be updated under `com.pawid.pawid`.** Copy both into a password manager — attach the `.jks` to the entry so the passwords travel with it.
+**After the first upload, losing these without Play App Signing means Snoutbook can never be updated under `com.snoutbook.app`.** Copy both into a password manager — attach the `.jks` to the entry so the passwords travel with it.
 
 Current fingerprints, already registered on prod Firebase:
 
@@ -155,9 +155,9 @@ Sequence: [play-store-runbook.md](play-store-runbook.md).
 
 ### 7a. After the first upload — one console copy-paste that prevents a fake bug
 
-Play App Signing re-signs your bundle with **Google's** key, so what testers install carries a fingerprint Firebase has never seen. **Google Sign-In will work perfectly on your machine and fail for every tester.**
+Play App Signing re-signs your bundle with **Google's** key, so what testers install carries a fingerprint Google sign-in has never been told about. **Google sign-in will work on a sideloaded build and fail for every Play tester.**
 
-Play Console → *Test and release → Setup → App integrity → App signing* → copy the **app signing key**'s SHA-1 and SHA-256, then hand them to a session (or run the `firebase apps:android:sha:create` commands in [runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-add-plays-app-signing-sha-1-to-firebase)). It takes a minute and it is not optional.
+After the first upload, copy the **app signing key**'s SHA-1 from Play Console and create an Android OAuth client for `com.snoutbook.app` with it in Google Cloud project `pawid-app-dev2`: click by click in [runbook Phase 5.3](play-store-runbook.md#53--after-the-first-upload-give-google-sign-in-plays-app-signing-sha-1). It takes two minutes and it is not optional.
 
 ---
 

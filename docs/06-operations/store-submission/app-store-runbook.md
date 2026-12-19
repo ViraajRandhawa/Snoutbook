@@ -141,7 +141,7 @@ If only the Development identity appears, the membership has not finished activa
 
 ### 2.3 Back up what you cannot regenerate
 
-The Android upload keystore at `~/.pawid-keys/pawid-upload.jks` is outside the repo and **losing it means Snoutbook can never be updated under `com.pawid.pawid` on Play** — no support ticket recovers it. Copy it and `app/android/key.properties` to encrypted offline storage before the first upload, not after.
+The Android upload key and its backups are in [release-signing.md](release-signing.md). With Play App Signing on, Play support can reset a lost upload key for `com.snoutbook.app`; without it, nothing recovers it.
 
 The iOS distribution certificate is regenerable from the Apple account, so it is a lesser worry — but export the `.p12` while you are there.
 
