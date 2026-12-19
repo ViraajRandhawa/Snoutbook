@@ -67,6 +67,19 @@ abstract class PushRepository {
   Stream<Map<String, Object?>> taps();
 }
 
+/// Optional extension implemented by backends that store per-device
+/// `comments` and `weekly` notification prefs alongside `dog_scanned` (M3).
+/// Kept separate from [PushRepository] so existing test fakes stay minimal.
+abstract interface class PushPrefsWriter {
+  Future<void> savePrefs(
+    String uid,
+    String token, {
+    required bool dogScanned,
+    required bool comments,
+    required bool weekly,
+  });
+}
+
 /// `pushTokens/{uid}` holds
 /// `{tokens: {<token>: {platform, at}}, dogScanned, updatedAt}`.
 /// Owner writes only; the service reads it. The rules want `updatedAt` set

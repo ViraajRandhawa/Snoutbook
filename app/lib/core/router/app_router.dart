@@ -278,7 +278,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     final now = router.routerDelegate.currentConfiguration;
     if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
     final tap = ref.read(pendingPushTapProvider.notifier).take();
-    if (tap != null) unawaited(router.push('/dog/${tap.dogId}'));
+    if (tap != null) {
+      final target = tap.route ?? '/dog/${tap.dogId}';
+      unawaited(router.push(target));
+    }
   }
 
   void later() => scheduleMicrotask(openTap);
