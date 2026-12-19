@@ -21,6 +21,8 @@ import 'data/supabase/native_google.dart';
 import 'data/supabase/secure_session_storage.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/auth_controller.dart';
+import 'features/auth/application/email_link_handler.dart';
+import 'features/auth/application/email_otp_signup.dart';
 import 'features/auth/application/signed_out.dart';
 import 'features/welcome/application/intro_seen.dart';
 
@@ -57,8 +59,11 @@ Future<void> _main() async {
       url: kSupabaseUrl,
       publishableKey: kSupabaseAnonKey,
       // The session in the Keychain / Keystore (security L2); the web keeps
-      // the browser's storage.
+      // the browser's storage. On mobile, email_link_handler.dart consumes
+      // com.snoutbook.app://login-callback links so supabase_flutter doesn't
+      // race it (T11 PR 2).
       authOptions: sb.FlutterAuthClientOptions(
+        detectSessionInUri: kIsWeb,
         localStorage: kIsWeb
             ? null
             : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
@@ -86,6 +91,7 @@ Future<void> _main() async {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   }
   final introSeen = await readIntroSeen();
+  final pendingPassword = await readPendingPassword();
   runApp(
     ProviderScope(
       overrides: [
@@ -107,6 +113,8 @@ Future<void> _main() async {
         legacyClaimProvider.overrideWithValue(claim),
         signedOutBrowsingProvider.overrideWithValue(kSupabase),
         introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
+        pendingPasswordProvider
+            .overrideWith(() => PendingPassword(pendingPassword)),
         if (kSupabase)
           sessionEndedProvider.overrideWithValue(sb
               .Supabase.instance.client.auth.onAuthStateChange
@@ -157,6 +165,7 @@ class PawIdApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    ref.watch(emailLinkListenerProvider);
     // Reports name the screen by its route's pattern (/dog/:dogId), never
     // an id.
     crashReporter?.route = () => router.routerDelegate.currentConfiguration.fullPath;

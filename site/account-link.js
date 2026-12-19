@@ -16,10 +16,13 @@
 
   var el = function (id) { return document.getElementById(id); };
   var form = el("form"), button = el("go"), status = el("status"), password = el("password");
+  var openApp = el("open-app"), openAppBtn = el("open-app-btn"), showWebForm = el("show-web-form");
   var change = type === "email_change";
   // A recovery, sign-in or invitation link ends with a new password.
   var reset = type !== "signup" && !change;
   var session = null;
+  var isPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+  var canOpenApp = isPhone && (type === "signup" || type === "magiclink") && openApp && openAppBtn;
   // Typed twice: whatever is typed here becomes the password (see below), so a typo
   // must not lock the owner out.
   var again = el("again");
@@ -44,7 +47,25 @@
     again.required = false;
     again.disabled = true;
   }
-  form.hidden = false;
+  if (canOpenApp) {
+    el("title").textContent = "Open Snoutbook";
+    status.textContent = "Tap below to continue in the app. Nothing is used until the app opens.";
+    openAppBtn.href = "com.snoutbook.app://login-callback#token_hash=" +
+      encodeURIComponent(tokenHash) + "&type=" + encodeURIComponent(type);
+    openApp.hidden = false;
+    form.hidden = true;
+    if (showWebForm) {
+      showWebForm.addEventListener("click", function (event) {
+        event.preventDefault();
+        openApp.hidden = true;
+        el("title").textContent = reset ? "Choose a new password" : "Confirm your email";
+        status.textContent = reset ? "" : "Type your password to finish creating your account.";
+        form.hidden = false;
+      });
+    }
+  } else {
+    form.hidden = false;
+  }
 
   function call(method, path, body, token) {
     var headers = { apikey: KEY, "Content-Type": "application/json" };

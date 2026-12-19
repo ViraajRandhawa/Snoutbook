@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../data/users/age_confirmation_repository.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/application/claim_gate.dart';
+import '../../features/auth/application/email_otp_signup.dart';
+import '../../features/auth/presentation/email_link_error_screen.dart';
+import '../../features/auth/presentation/set_password_screen.dart';
 import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/finishing_setup_screen.dart';
@@ -83,6 +86,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(_routerAgeProvider, (_, _) => refresh.value++);
   ref.listen(claimGateProvider, (_, _) => refresh.value++);
   ref.listen(signingInPlaceProvider, (_, _) => refresh.value++);
+  ref.listen(pendingPasswordProvider, (_, _) => refresh.value++);
 
   router = GoRouter(
     navigatorKey: rootNavigatorKey,
@@ -100,7 +104,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (ref.read(signingInPlaceProvider)) return null;
       final at = state.matchedLocation;
       // The two screens about getting an account (S-02, S-03).
-      final atAuthScreen = at == '/signin' || at == '/signup';
+      final atAuthScreen =
+          at == '/signin' || at == '/signup' || at == '/email-link-error';
       if (auth.value == null) {
         // An auth *error* must be seen where it can be explained and retried,
         // never behind the splash spinner (TD-BETA-AUTH).
@@ -123,6 +128,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       // The old app's account moves over before anything can write (M30).
       if (ref.read(claimGateProvider) != ClaimGate.settled) {
         return at == '/finishing' ? null : '/finishing';
+      }
+      // An email OTP sign-up link just opened the app: set password first (T11).
+      if (ref.read(pendingPasswordProvider)) {
+        return at == '/set-password' ? null : '/set-password';
       }
       // Snoutbook is 18+ (launch-compliance row 21): every account confirms
       // once before anything else. Until we know, hold on the splash.
@@ -150,6 +159,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signup',
         builder: (context, state) => const CreateAccountScreen(),
+      ),
+      GoRoute(
+        path: '/set-password',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SetPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/email-link-error',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const EmailLinkErrorScreen(),
       ),
       // The old tile home is gone; its links land on the scanner.
       GoRoute(path: '/home', redirect: (context, state) => '/scan'),
