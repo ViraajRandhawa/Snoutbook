@@ -7,6 +7,7 @@ Android devices have no sender here yet: they are skipped and counted
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 import time
@@ -14,10 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from app.admin.push import (
+    CHECK_IN,
     DOG_NOTE,
     DOG_NOTE_PER_DAY,
     DOG_SCANNED,
     DOG_SCANNED_PER_DAY,
+    IST,
     NEAR_NEW,
     NEAR_NEW_PER_DAY,
     NEAR_SEEN,
@@ -25,6 +28,7 @@ from app.admin.push import (
     NOTE_REPLY,
     NOTE_REPLY_PER_DAY,
     UNNAMED,
+    WEEKLY_RECAP,
     Push,
     _name,
 )
@@ -247,6 +251,25 @@ class SupabaseNotifier:
         return sent
 
 
+QUIET_START_MINUTES = 21 * 60  # 21:00 IST
+QUIET_END_MINUTES = 8 * 60 + 30  # 08:30 IST
+NON_URGENT_KINDS = (CHECK_IN, WEEKLY_RECAP)
+
+
+def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
+    """Return the next UTC timestamp at 08:30 IST if ``now`` falls inside quiet
+    hours (21:00–08:30 IST), otherwise ``None``."""
+    local = now.astimezone(IST)
+    minutes = local.hour * 60 + local.minute
+    if minutes >= QUIET_START_MINUTES:
+        target = (local + dt.timedelta(days=1)).replace(hour=8, minute=30, second=0, microsecond=0)
+        return target.astimezone(dt.UTC)
+    if minutes < QUIET_END_MINUTES:
+        target = local.replace(hour=8, minute=30, second=0, microsecond=0)
+        return target.astimezone(dt.UTC)
+    return None
+
+
 def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> Push | None:
     raw_name = str(payload.get("dogName") or "").strip()
     name = _name({"name": raw_name})
@@ -261,10 +284,38 @@ def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> P
             f"Update on {name}",
             "Someone added a new note after yours.",
         )
+    if kind == CHECK_IN and dog_id:
+        return Push(
+            CHECK_IN,
+            dog_id,
+            f"How is {name} doing?",
+            "No one has logged a sighting in 2 weeks. Drop a quick note if you’ve seen them.",
+        )
+    if kind == WEEKLY_RECAP:
+        spotted = int(payload.get("spotted") or 0)
+        added = int(payload.get("added") or 0)
+        if spotted + added <= 0:
+            return None
+        area = str(payload.get("area") or "").strip()
+        where = f"in {area}" if area else "near you"
+        parts = []
+        if spotted > 0:
+            parts.append(f"{spotted} dog spotted" if spotted == 1 else f"{spotted} dogs spotted")
+        if added > 0:
+            parts.append(f"{added} new page added" if added == 1 else f"{added} new pages added")
+        return Push(
+            WEEKLY_RECAP,
+            "",
+            "Your street this week",
+            f"{' and '.join(parts)} {where}.",
+            route="/you",
+        )
     return None
 
 
-def _take_queue_cap(db: Db, kind: str, user_id: str, dog_id: str | None) -> bool:
+def _take_queue_cap(
+    db: Db, kind: str, user_id: str, dog_id: str | None, *, now: dt.datetime
+) -> bool:
     if kind == DOG_NOTE and dog_id:
         return bool(
             db.one(
@@ -279,39 +330,66 @@ def _take_queue_cap(db: Db, kind: str, user_id: str, dog_id: str | None) -> bool
                 (f"{NOTE_REPLY}_{dog_id}_{user_id}", NOTE_REPLY_PER_DAY),
             )
         )
+    iso = now.astimezone(IST).isocalendar()
+    week = f"{iso.year}W{iso.week:02d}"
+    if kind == CHECK_IN and dog_id:
+        bucket14 = f"{iso.year}B{iso.week // 2:02d}"
+        dog_ok = bool(
+            db.one("select public.push_take(%s, %s)", (f"{CHECK_IN}_d_{bucket14}_{dog_id}", 1))
+        )
+        user_ok = bool(
+            db.one("select public.push_take(%s, %s)", (f"{CHECK_IN}_w_{week}_{user_id}", 1))
+        )
+        return dog_ok and user_ok
+    if kind == WEEKLY_RECAP:
+        return bool(
+            db.one("select public.push_take(%s, %s)", (f"{WEEKLY_RECAP}_w_{week}_{user_id}", 1))
+        )
     return False
 
 
-def drain_queue(db: Db, sender: Any, *, limit: int = 100) -> int:  # noqa: ANN401
-    """Drain queued comment notifications (types 4 & 5) via APNs.
+def drain_queue(
+    db: Db,
+    sender: Any,  # noqa: ANN401
+    *,
+    now: dt.datetime | None = None,
+    limit: int = 100,
+) -> int:
+    """Drain queued notifications (types 4–7) via APNs.
 
-    Every cap is enforced atomically through ``public.push_take``. APNs collapses
-    bursts on the same dog via ``apns-collapse-id`` (``<kind>_<dogId>``)."""
+    Every cap is enforced atomically through ``public.push_take``. Non-urgent
+    pushes (types 6–7) are deferred during quiet hours (21:00–08:30 IST). APNs
+    collapses bursts on the same dog via ``apns-collapse-id``."""
+    at = now or dt.datetime.now(dt.UTC)
+    defer_to = next_allowed_ist(at)
     rows = db.all(
         "select id, kind, user_id::text, dog_id, payload"
         " from push_queue"
         " where sent_at is null and attempts < 3 and not_before <= now()"
-        " and kind in ('dogNote', 'noteReply')"
         " order by id limit %s",
         (limit,),
     )
     sent = 0
     for qid, kind, user_id, dog_id, payload in rows:
+        if kind in NON_URGENT_KINDS and defer_to is not None:
+            db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
+            continue
         data = payload if isinstance(payload, dict) else {}
         push = _compose_queued(kind, dog_id, data)
         if push is None:
-            db.one("update push_queue set attempts = 3 where id = %s", (qid,))
+            db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             continue
+        pref_col = "weekly" if kind in NON_URGENT_KINDS else "comments"
         tokens = [
             r[0]
             for r in db.all(
                 "select token from push_devices"
-                " where user_id = %s::uuid and comments and platform = 'ios'"
+                f" where user_id = %s::uuid and {pref_col} and platform = 'ios'"
                 " order by 1",
                 (user_id,),
             )
         ]
-        if not tokens or not _take_queue_cap(db, kind, user_id, dog_id):
+        if not tokens or not _take_queue_cap(db, kind, user_id, dog_id, now=at):
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             continue
         try:
