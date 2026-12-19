@@ -31,14 +31,49 @@ const List<FlashMode> kFlashCycle = [FlashMode.off, FlashMode.auto, FlashMode.al
 /// Starts and stops of the one physical camera, one at a time: the album's
 /// live tile lets go while the full camera opens over it, and AVFoundation
 /// doesn't like two sessions fighting over a lens.
+///
+/// Also tracks the live camera holder ([claim] / [release] / [releaseCurrent])
+/// so an incoming session always releases an outgoing controller before calling
+/// `initialize()`, even when route push/pop callbacks fire out of order or a
+/// teardown waits for a preview frame.
 abstract final class CameraLock {
   static Future<void> _tail = Future<void>.value();
+  static Object? _holder;
+  static Future<void> Function()? _evict;
 
   static Future<T> run<T>(Future<T> Function() job) {
     final result = _tail.then((_) => job());
     _tail = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
+
+  /// True when [token] is still the physical camera's live holder.
+  static bool isHolder(Object token) => identical(_holder, token);
+
+  /// Records [token] as the physical camera's live holder, with [evict] to
+  /// drop its preview and dispose it if another session takes over first.
+  /// Call inside [run] after [releaseCurrent].
+  static void claim(Object token, Future<void> Function() evict) {
+    _holder = token;
+    _evict = evict;
+  }
+
+  /// Releases the current holder (if any) before returning. Call inside [run].
+  static Future<void> releaseCurrent() async {
+    final evict = _evict;
+    _holder = null;
+    _evict = null;
+    if (evict != null) await evict();
+  }
+
+  /// Releases [token] if it is still the active holder. Call inside [run].
+  static Future<void> release(Object token) async {
+    if (!identical(_holder, token)) return;
+    await releaseCurrent();
+  }
+
+  @visibleForTesting
+  static bool get hasHolder => _holder != null;
 }
 
 /// One live camera: the controller, its lenses and zoom, flash, focus, the
@@ -68,6 +103,7 @@ class CameraSession extends ChangeNotifier {
   bool _wanted = false;
   bool _starting = false;
   bool _disposed = false;
+  bool _evicted = false;
   bool _applying = false;
   bool _applyAgain = false;
   bool _switching = false;
@@ -90,14 +126,22 @@ class CameraSession extends ChangeNotifier {
 
   /// Whether the camera should run now. Idempotent; call on every change.
   set wanted(bool value) {
+    final wasWanted = _wanted;
     _wanted = value;
+    if (value && !wasWanted) {
+      // Returning to this camera clears an eviction from a route that pushed
+      // over it and lets a transient start failure try again once.
+      _evicted = false;
+      if (_problem == CameraProblem.failed) _problem = null;
+    }
     _sync();
   }
 
   /// After [problem]: look again (the person may have allowed it in Settings).
   void retry() {
-    if (_problem == null) return;
+    if (_problem == null && !_evicted) return;
     _problem = null;
+    _evicted = false;
     _notify();
     _sync();
   }
@@ -105,7 +149,9 @@ class CameraSession extends ChangeNotifier {
   void _sync() {
     if (_disposed) return;
     if (_wanted) {
-      if (_controller == null && !_starting && _problem == null) unawaited(_start());
+      if (_controller == null && !_starting && _problem == null && !_evicted) {
+        unawaited(_start());
+      }
     } else if (_controller != null) {
       unawaited(_teardown());
     }
@@ -116,7 +162,13 @@ class CameraSession extends ChangeNotifier {
     try {
       await CameraLock.run(() async {
         if (!_wanted || _disposed) return;
+        // Release any session still holding the physical lens before starting
+        // this one (for example, Scan before its cover animation ticks, or a
+        // popped camera before its route entry disposes).
+        await CameraLock.releaseCurrent();
+        if (!_wanted || _disposed) return;
         final cameras = await availableCameras();
+        if (!_wanted || _disposed) return;
         if (cameras.isEmpty) {
           _problem = CameraProblem.noCamera;
           return;
@@ -135,16 +187,17 @@ class CameraSession extends ChangeNotifier {
             ? backs.where((c) => c.lensType == CameraLensType.ultraWide).firstOrNull
             : null;
         final controller = _newController(_wide!);
+        CameraLock.claim(controller, () => _evictController(controller));
         try {
           await controller.initialize();
           if (!_wanted || _disposed) {
-            await controller.dispose();
+            await CameraLock.release(controller);
             return;
           }
           _zoom = await _zoomFor(controller, hasUltra: _ultra != null);
           await _quietly(() => controller.setFlashMode(_flash));
         } catch (_) {
-          await _quietly(controller.dispose);
+          await CameraLock.release(controller);
           rethrow;
         }
         _controller = controller;
@@ -219,17 +272,43 @@ class CameraSession extends ChangeNotifier {
     _detector?.pause();
     _dog = false;
     _notify();
-    // Let the frame that drops the preview go out before the texture does.
-    if (SchedulerBinding.instance.hasScheduledFrame) {
-      await SchedulerBinding.instance.endOfFrame;
-    }
+    // Wait for the frame that drops the preview *inside* CameraLock so no
+    // other session (or a quick restart of this one) can initialize the lens
+    // before this controller stops streaming and disposes.
     await CameraLock.run(() async {
-      if (controller.value.isStreamingImages) {
-        await _quietly(controller.stopImageStream);
-      }
-      await _quietly(controller.dispose);
+      if (!CameraLock.isHolder(controller)) return;
+      await _waitForPreviewFrame();
+      await CameraLock.release(controller);
     });
     _sync();
+  }
+
+  Future<void> _evictController(CameraController controller) async {
+    if (identical(_controller, controller)) {
+      if (_wanted && !_disposed) _evicted = true;
+      _controller = null;
+      _zoom = null;
+      _detector?.pause();
+      _dog = false;
+      _notify();
+      await _waitForPreviewFrame();
+    }
+    await _disposeController(controller);
+  }
+
+  static Future<void> _waitForPreviewFrame() async {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (SchedulerBinding.instance.hasScheduledFrame &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+      await SchedulerBinding.instance.endOfFrame;
+    }
+  }
+
+  static Future<void> _disposeController(CameraController controller) async {
+    if (controller.value.isStreamingImages) {
+      await _quietly(controller.stopImageStream);
+    }
+    await _quietly(controller.dispose);
   }
 
   // ---- Zoom ----------------------------------------------------------------
@@ -292,7 +371,11 @@ class CameraSession extends ChangeNotifier {
       if (controller.value.isStreamingImages) {
         await _quietly(controller.stopImageStream);
       }
-      await CameraLock.run(() => controller.setDescription(lens));
+      await CameraLock.run(() async {
+        if (_disposed || !identical(_controller, controller)) return;
+        await controller.setDescription(lens);
+      });
+      if (_disposed || !identical(_controller, controller)) return;
       await _quietly(() => controller.setFlashMode(_flash));
       await _startStream(controller);
     } catch (_) {
@@ -362,12 +445,7 @@ class CameraSession extends ChangeNotifier {
     final controller = _controller;
     _controller = null;
     if (controller != null) {
-      unawaited(CameraLock.run(() async {
-        if (controller.value.isStreamingImages) {
-          await _quietly(controller.stopImageStream);
-        }
-        await _quietly(controller.dispose);
-      }));
+      unawaited(CameraLock.run(() => CameraLock.release(controller)));
     }
     super.dispose();
   }
