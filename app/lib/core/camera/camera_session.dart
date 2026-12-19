@@ -101,6 +101,7 @@ class CameraSession extends ChangeNotifier {
   bool _dog = false;
 
   bool _wanted = false;
+  int _wantedEpoch = 0;
   bool _starting = false;
   bool _disposed = false;
   bool _evicted = false;
@@ -108,8 +109,15 @@ class CameraSession extends ChangeNotifier {
   bool _applyAgain = false;
   bool _switching = false;
 
+  /// Optional hook run right before [setDescription] during a lens switch so
+  /// the UI can hold the last preview frame over the hardware swap.
+  Future<void> Function()? onBeforeLensSwitch;
+
   /// The running controller, or null (starting, stopped, or a [problem]).
   CameraController? get controller => _switching ? null : _controller;
+
+  /// True while swapping between the wide and ultra-wide lenses.
+  bool get switching => _switching;
 
   /// Null when the lens can't zoom (or won't say).
   CameraZoom? get zoom => _zoom;
@@ -128,6 +136,7 @@ class CameraSession extends ChangeNotifier {
   set wanted(bool value) {
     final wasWanted = _wanted;
     _wanted = value;
+    if (value != wasWanted) _wantedEpoch++;
     if (value && !wasWanted) {
       // Returning to this camera clears an eviction from a route that pushed
       // over it and lets a transient start failure try again once.
@@ -159,6 +168,7 @@ class CameraSession extends ChangeNotifier {
 
   Future<void> _start() async {
     _starting = true;
+    final startEpoch = _wantedEpoch;
     try {
       await CameraLock.run(() async {
         if (!_wanted || _disposed) return;
@@ -190,12 +200,19 @@ class CameraSession extends ChangeNotifier {
         CameraLock.claim(controller, () => _evictController(controller));
         try {
           await controller.initialize();
-          if (!_wanted || _disposed) {
+          // A permission dialog triggers inactive -> resumed while initialize()
+          // is in flight, which can leave AVFoundation's first session frozen.
+          // Release this controller so finally -> _sync() opens a clean one.
+          if (!_wanted || _disposed || _wantedEpoch != startEpoch) {
             await CameraLock.release(controller);
             return;
           }
           _zoom = await _zoomFor(controller, hasUltra: _ultra != null);
           await _quietly(() => controller.setFlashMode(_flash));
+          if (!_wanted || _disposed || _wantedEpoch != startEpoch) {
+            await CameraLock.release(controller);
+            return;
+          }
         } catch (_) {
           await CameraLock.release(controller);
           rethrow;
@@ -365,6 +382,11 @@ class CameraSession extends ChangeNotifier {
     CameraController controller,
     CameraDescription lens,
   ) async {
+    final before = onBeforeLensSwitch;
+    if (before != null) {
+      await before();
+      if (_disposed || !_wanted || !identical(_controller, controller)) return;
+    }
     _switching = true;
     _notify();
     try {
@@ -372,17 +394,23 @@ class CameraSession extends ChangeNotifier {
         await _quietly(controller.stopImageStream);
       }
       await CameraLock.run(() async {
-        if (_disposed || !identical(_controller, controller)) return;
+        if (_disposed || !_wanted || !identical(_controller, controller)) return;
         await controller.setDescription(lens);
       });
-      if (_disposed || !identical(_controller, controller)) return;
+      // Bring the live preview back as soon as the hardware swap finishes
+      // rather than waiting for flash and image-stream setup.
+      _switching = false;
+      _notify();
+      if (_disposed || !_wanted || !identical(_controller, controller)) return;
       await _quietly(() => controller.setFlashMode(_flash));
       await _startStream(controller);
     } catch (_) {
       // The lens wouldn't switch: stay where we are.
     } finally {
-      _switching = false;
-      _notify();
+      if (_switching) {
+        _switching = false;
+        _notify();
+      }
     }
   }
 
