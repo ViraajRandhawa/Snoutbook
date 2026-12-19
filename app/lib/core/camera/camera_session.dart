@@ -56,6 +56,10 @@ class CameraSession extends ChangeNotifier {
   final bool _detectDogs;
 
   CameraController? _controller;
+  /// The controller whose image stream we started and have not yet stopped.
+  /// Guarded so concurrent teardown, lens switch and dispose never cancel the
+  /// same EventChannel stream twice ("No active stream to cancel").
+  CameraController? _streaming;
   CameraZoom? _zoom;
   CameraProblem? _problem;
   CameraDescription? _wide;
@@ -202,13 +206,29 @@ class CameraSession extends ChangeNotifier {
   }
 
   Future<void> _startStream(CameraController controller) async {
-    if (!_detectDogs || !controller.supportsImageStreaming()) return;
+    if (!_detectDogs ||
+        !controller.supportsImageStreaming() ||
+        identical(_streaming, controller) ||
+        controller.value.isStreamingImages) {
+      return;
+    }
     final detector = _detector ??= LiveDogDetector(onChanged: (dog) {
       _dog = dog;
       _notify();
     });
     detector.resume();
-    await _quietly(() => controller.startImageStream(detector.onFrame));
+    _streaming = controller;
+    try {
+      await controller.startImageStream(detector.onFrame);
+    } catch (_) {
+      if (identical(_streaming, controller)) _streaming = null;
+    }
+  }
+
+  Future<void> _stopStream(CameraController controller) async {
+    if (!identical(_streaming, controller)) return;
+    _streaming = null;
+    await _quietly(controller.stopImageStream);
   }
 
   Future<void> _teardown() async {
@@ -224,9 +244,7 @@ class CameraSession extends ChangeNotifier {
       await SchedulerBinding.instance.endOfFrame;
     }
     await CameraLock.run(() async {
-      if (controller.value.isStreamingImages) {
-        await _quietly(controller.stopImageStream);
-      }
+      await _stopStream(controller);
       await _quietly(controller.dispose);
     });
     _sync();
@@ -289,10 +307,10 @@ class CameraSession extends ChangeNotifier {
     _switching = true;
     _notify();
     try {
-      if (controller.value.isStreamingImages) {
-        await _quietly(controller.stopImageStream);
-      }
-      await CameraLock.run(() => controller.setDescription(lens));
+      await CameraLock.run(() async {
+        await _stopStream(controller);
+        await controller.setDescription(lens);
+      });
       await _quietly(() => controller.setFlashMode(_flash));
       await _startStream(controller);
     } catch (_) {
@@ -363,9 +381,7 @@ class CameraSession extends ChangeNotifier {
     _controller = null;
     if (controller != null) {
       unawaited(CameraLock.run(() async {
-        if (controller.value.isStreamingImages) {
-          await _quietly(controller.stopImageStream);
-        }
+        await _stopStream(controller);
         await _quietly(controller.dispose);
       }));
     }
