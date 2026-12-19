@@ -17,7 +17,6 @@ import '../../map/application/dog_walk.dart' show WalkPoint;
 import '../../map/application/my_position.dart';
 import '../../map/data/map_location.dart';
 import '../../notifications/application/push_service.dart';
-import '../../notifications/presentation/push_settings.dart';
 import '../../scan/application/pick_ranking.dart' show metresToGeohash;
 import '../../shell/presentation/main_shell.dart' show openAddDog;
 
@@ -103,7 +102,6 @@ class NearYouScreen extends ConsumerWidget {
       ),
       onRefresh: refresh,
       slivers: [
-        const SliverToBoxAdapter(child: PushOptInCard()),
         ...position.when(
           loading: () => const [
             SliverFillRemaining(

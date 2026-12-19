@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../data/push/push_repository.dart';
 import '../application/intro_seen.dart';
 
 /// One page of the intro.
@@ -53,6 +54,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 
   Future<void> _done() async {
+    // Ask for notification permission once, during first-launch onboarding,
+    // nowhere else (T6).
+    try {
+      final repo = ref.read(pushRepositoryProvider);
+      if (repo != null && await repo.canAsk()) {
+        await repo.requestPermission();
+      }
+    } on Object {
+      // Best-effort: never block finishing onboarding.
+    }
     await ref.read(introSeenProvider.notifier).done();
     if (mounted) context.go('/');
   }
