@@ -7,8 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/camera/camera_shot.dart';
-import '../../../core/camera/dog_album_page.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import 'add_dog_photos_page.dart';
 import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
@@ -45,8 +45,8 @@ import '../../../data/supabase/refusal.dart';
 /// The route name the Details form and the celebration pop back to.
 const kAddDogRouteName = 'add-dog';
 
-/// The first page of Add dog: the album or the camera. Overridden in tests,
-/// where there is no camera.
+/// The first page of Add dog: the photo picker page or the camera. Overridden
+/// in tests, where there is no camera.
 typedef AddDogOpener = Widget Function({
   required bool camera,
   required List<CameraShot> initial,
@@ -72,7 +72,7 @@ Widget _realOpener({
             onCancel: onCancel,
             onChanged: onChanged,
           )
-        : DogAlbumPage(
+        : AddDogPhotosPage(
             key: key,
             initial: initial,
             onNext: onNext,
