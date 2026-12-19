@@ -83,4 +83,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('signup'), findsOneWidget);
   });
+
+  test('handles OAuth browser-fallback code and error callbacks', () async {
+    final seen = <Uri>[];
+    var ok = 0;
+    var expired = 0;
+    final codeUri = Uri.parse('com.snoutbook.app://login-callback?code=abc123');
+    final errUri = Uri.parse(
+      'com.snoutbook.app://login-callback?error=access_denied&error_description=cancelled',
+    );
+
+    expect(isOAuthCallbackLink(codeUri), isTrue);
+    expect(isOAuthCallbackLink(errUri), isTrue);
+    expect(
+      isOAuthCallbackLink(Uri.parse('com.snoutbook.app://login-callback')),
+      isFalse,
+    );
+
+    expect(
+      await handleEmailAuthUri(
+        codeUri,
+        verify: (_, _) async => fail('must not call verifyOTP for OAuth code'),
+        onOAuth: (u) async => seen.add(u),
+        onSuccess: () => ok++,
+        onExpired: () => expired++,
+      ),
+      isTrue,
+    );
+    expect(seen, [codeUri]);
+    expect((ok, expired), (1, 0));
+
+    expect(
+      await handleEmailAuthUri(
+        errUri,
+        verify: (_, _) async => fail('must not call verifyOTP for error'),
+        onOAuth: (u) async => fail('must not call getSessionFromUrl for error'),
+        onSuccess: () => ok++,
+        onExpired: () => expired++,
+      ),
+      isFalse,
+    );
+    expect((ok, expired), (1, 1));
+  });
 }
