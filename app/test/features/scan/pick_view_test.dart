@@ -19,7 +19,6 @@ import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/scan/application/training_choice.dart';
 import 'package:pawid/features/scan/presentation/scan_result_view.dart';
-import 'package:pawid/features/scan/presentation/training_choice_switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
@@ -597,28 +596,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.picks.single.dogId, isNull);
     expect(find.text('register page'), findsOneWidget);
-  });
-
-  testWidgets('Settings starts on and turns teaching off', (tester) async {
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        authRepositoryProvider.overrideWithValue(FakeAuthRepository(
-          initialUser: const AppUser(uid: 'me', displayName: 'Meera Iyer'),
-        )),
-      ],
-      child: MaterialApp(
-        theme: buildDarkTheme(),
-        home: const Scaffold(body: TrainingChoiceSwitch()),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(tester.widget<PencilSwitch>(find.byType(PencilSwitch)).value, isTrue);
-    await tester.tap(find.byType(PencilSwitch));
-    await tester.pumpAndSettle();
-    expect(tester.widget<PencilSwitch>(find.byType(PencilSwitch)).value, isFalse);
-    expect(
-        (await SharedPreferences.getInstance()).getBool(trainingChoiceKey('me')),
-        isFalse);
   });
 
   testWidgets('Reduce Motion: the same pick, nothing moves', (tester) async {

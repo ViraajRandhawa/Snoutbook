@@ -154,9 +154,8 @@ class _PickViewState extends ConsumerState<_PickView> {
       return;
     }
     try {
-      // The "Let my picks teach Snoutbook" toggle was removed (T6); picks
-      // continue to store data as if it were on.
-      const trainingOk = true;
+      final trainingOk =
+          ref.read(trainingChoiceProvider.notifier).allows(me.uid);
       final repo = ref.read(confirmationRepositoryProvider);
       try {
         await repo.pick(
