@@ -51,7 +51,7 @@ from typing import Any
 from app.admin.supa.db import Db, read_secret
 from app.mail import layout
 from app.mail.layout import Email
-from app.mail.messages import play_invite, waitlist, welcome
+from app.mail.messages import account_deleted, play_invite, waitlist, welcome
 
 logger = logging.getLogger(__name__)
 RESEND_URL = "https://api.resend.com/emails"
@@ -140,7 +140,16 @@ def play_invite_kind(url: str) -> Kind:
     )
 
 
-TABLES = ("welcome_emails", "waitlist_emails", "waitlist_invites")
+DELETION = Kind(
+    "deletion",
+    "deletion_emails",
+    "id",
+    "w.email",
+    account_deleted,
+    _address_key("deleted"),
+)
+
+TABLES = ("welcome_emails", "waitlist_emails", "waitlist_invites", "deletion_emails")
 
 
 def resend_welcome(api_key: str, *, client: Any = None) -> Send:  # noqa: ANN401
@@ -248,10 +257,17 @@ def drain(
             )
             logger.warning("%s: not sent to row %s (%s)", kind.name, uid, type(e).__name__)
         else:
-            db.one(
-                f"update {t} set sent_at = now(), last_error = null where {k} = %s",
-                (uid,),
-            )
+            if kind.name == "deletion":
+                db.one(
+                    f"update {t} set sent_at = now(), email = null, last_error = null"
+                    f" where {k} = %s",
+                    (uid,),
+                )
+            else:
+                db.one(
+                    f"update {t} set sent_at = now(), last_error = null where {k} = %s",
+                    (uid,),
+                )
             sent += 1
             sleep(GAP_SECONDS)
     return sent
@@ -356,6 +372,7 @@ def from_settings(settings: Any, db: Db) -> Worker:  # noqa: ANN401
             logger.error("invite: not started: %s", e)  # the other kinds still go
     # The invite before the confirmation, so a new address gets only the invite.
     flags = (
+        (DELETION, True),
         (WELCOME, settings.welcome_emails),
         (invite, invite is not None),
         (WAITLIST, settings.waitlist_emails),
