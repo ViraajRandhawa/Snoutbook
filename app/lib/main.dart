@@ -21,6 +21,7 @@ import 'data/supabase/native_google.dart';
 import 'data/supabase/secure_session_storage.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/auth_controller.dart';
+import 'features/auth/application/email_otp_signup.dart';
 import 'features/auth/application/signed_out.dart';
 import 'features/welcome/application/intro_seen.dart';
 
@@ -86,6 +87,7 @@ Future<void> _main() async {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   }
   final introSeen = await readIntroSeen();
+  final pendingPassword = await readPendingPassword();
   runApp(
     ProviderScope(
       overrides: [
@@ -107,6 +109,8 @@ Future<void> _main() async {
         legacyClaimProvider.overrideWithValue(claim),
         signedOutBrowsingProvider.overrideWithValue(kSupabase),
         introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
+        pendingPasswordProvider
+            .overrideWith(() => PendingPassword(pendingPassword)),
         if (kSupabase)
           sessionEndedProvider.overrideWithValue(sb
               .Supabase.instance.client.auth.onAuthStateChange
