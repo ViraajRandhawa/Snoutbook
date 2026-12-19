@@ -165,14 +165,14 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
   }
 }
 
-/// Settings -> Notifications: its own page for the notification switches.
+/// Settings -> Dog updates: its own page for the notification switches.
 class NotificationsSettingsScreen extends StatelessWidget {
   const NotificationsSettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return LargeTitleScaffold(
-      title: 'Notifications',
+      title: 'Dog updates',
       slivers: [
         SliverList.list(
           children: const [
