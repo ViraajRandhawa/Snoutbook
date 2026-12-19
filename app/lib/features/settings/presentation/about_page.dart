@@ -51,16 +51,12 @@ enum AboutTopic {
                 'and no other user sees it. The scan photo isn’t kept unless '
                 'you pick a dog: then the part with the dog is kept until the '
                 'pick is checked, and a checked photo stays to teach Snoutbook '
-                'unless you turn that off in Settings, under Scans, for this '
-                'account on this phone (Privacy Policy, sections 5 and 7).',
-            // Round 8 (Vortex, 2026-12-05): the first pick's note, word for
-            // word, now that a tap on a dog is the pick.
+                'to recognise dogs (Privacy Policy, sections 5 and 7).',
+            // Vortex dropped the teaching switch on 2026-12-19.
             'We keep your pick, and this crop of the dog until Snoutbook has '
                 'checked it. A checked photo then stays to teach Snoutbook to '
-                'recognise dogs, unless you turn that off in Settings, under '
-                'Scans. You can turn it off later in Settings too, for the '
-                'picks you make after that. The dog’s owner never sees who '
-                'picked. It’s never sold or used for ads.',
+                'recognise dogs. The dog’s owner never sees who picked. It’s '
+                'never sold or used for ads.',
           ],
         // KEPT ON PURPOSE when the "unvalidated AI" banner was removed for
         // release (2026-08-01): a *safety* notice about rabies and dogs that
