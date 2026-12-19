@@ -238,3 +238,29 @@ def play_invite(to: str, url: str) -> Email:
         ),
         why=f"Sent once to {to} because this address is on the Snoutbook Android beta list.",
     )
+
+
+def account_deleted(to: str) -> Email:
+    """Confirmation sent once after a user deletes their Snoutbook account."""
+    return Email(
+        subject="Your Snoutbook account has been deleted",
+        preheader="All of your account data has been removed from Snoutbook.",
+        label="Your account",
+        title="Your account is deleted.",
+        blocks=(
+            Para(
+                "This confirms your Snoutbook account and personal data have been deleted. "
+                "Your profile, sign-in details, saved settings, points, and notification "
+                "tokens are gone."
+            ),
+            Note(
+                "What stays",
+                "Dogs you added stay in the notebook without your name, and comments you "
+                "wrote no longer show your name. If you ever want to join again, you can "
+                "sign up fresh at any time.",
+            ),
+            Para(f"Questions or didn't ask for this? Write to {PRIVACY} or {SUPPORT}."),
+            SignOff("Thank you for looking out for the dogs."),
+        ),
+        why=f"Sent once to {to} to confirm deletion of your Snoutbook account.",
+    )
