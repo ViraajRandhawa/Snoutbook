@@ -171,9 +171,16 @@ class CrashReporter {
   final DateTime Function() _now;
   final String platform;
   final String os;
-  final String version;
-  final String build;
+  String version;
+  String build;
   final int perRun;
+
+  /// Replaces [version] / [build] from runtime platform metadata (for example
+  /// `PackageInfo.fromPlatform()`) when non-empty.
+  void setAppInfo({String? version, String? build}) {
+    if (version != null && version.isNotEmpty) this.version = version;
+    if (build != null && build.isNotEmpty) this.build = build;
+  }
   final int maxKept;
   final int batch;
   final Duration retryAfter;
