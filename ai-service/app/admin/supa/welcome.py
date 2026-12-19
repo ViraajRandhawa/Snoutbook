@@ -229,6 +229,12 @@ def drain(
 ) -> int:
     """Send what is due, as far as the limits allow. Returns how many went."""
     t, k = kind.table, kind.key
+    if kind.name == "deletion":
+        # Never keep a deleted user's address past 7 days, whatever its state.
+        db.one(
+            f"update {t} set email = null"
+            " where email is not null and queued_at < now() - interval '7 days'"
+        )
     sent = 0
     for _ in range(min(BATCH, room(db, per_hour=per_hour, per_day=per_day))):
         row = claim(db, kind)
@@ -250,11 +256,28 @@ def drain(
             break
         except Exception as e:
             final = isinstance(e, Rejected)
-            db.one(
-                f"update {t} set last_error = %s,"
-                f" attempts = case when %s then %s else attempts end where {k} = %s",
-                (f"{type(e).__name__}: {e}"[:300], final, MAX_ATTEMPTS, uid),
-            )
+            if kind.name == "deletion":
+                db.one(
+                    f"update {t} set last_error = %s,"
+                    " attempts = case when %s then %s else attempts end,"
+                    " email = case when %s or attempts >= %s then null else email end"
+                    f" where {k} = %s",
+                    (
+                        f"{type(e).__name__}: {e}"[:300],
+                        final,
+                        MAX_ATTEMPTS,
+                        final,
+                        MAX_ATTEMPTS,
+                        uid,
+                    ),
+                )
+            else:
+                db.one(
+                    f"update {t} set last_error = %s,"
+                    " attempts = case when %s then %s else attempts end"
+                    f" where {k} = %s",
+                    (f"{type(e).__name__}: {e}"[:300], final, MAX_ATTEMPTS, uid),
+                )
             logger.warning("%s: not sent to row %s (%s)", kind.name, uid, type(e).__name__)
         else:
             if kind.name == "deletion":
