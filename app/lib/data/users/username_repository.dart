@@ -43,11 +43,11 @@ class MyUsername {
   /// an Apple or Google name it refused): the name sheet asks for both first.
   final bool named;
 
-  /// One change a week (the first pick is free); null when they may change now.
+  /// One change every 30 days (the first pick is free); null when they may change now.
   DateTime? get nextChange {
     final at = setAt;
     if (username == null || at == null) return null;
-    final next = at.add(const Duration(days: 7));
+    final next = at.add(const Duration(days: 30));
     return next.isAfter(DateTime.now()) ? next : null;
   }
 }
