@@ -358,7 +358,7 @@ void main() {
     // app's cache once the thing is done. It can be seconds behind the app; a
     // fixed wait took pictures of the wrong page or of a half-done change.
     Future<void> ask(String what) async {
-      final answer = File('/data/data/com.pawid.pawid/cache/'
+      final answer = File('/data/data/com.snoutbook.app/cache/'
           'tour-${what.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_')}');
       if (answer.existsSync()) answer.deleteSync();
       // ignore: avoid_print

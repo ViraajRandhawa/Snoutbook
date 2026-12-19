@@ -17,15 +17,17 @@ if (hasReleaseKeystore) {
 
 plugins {
     id("com.android.application")
-    // START: FlutterFire Configuration
-    id("com.google.gms.google-services")
-    // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
-    namespace = "com.pawid.pawid"
+    // com.snoutbook.app since 2026-12-18, the iOS bundle id (decision log
+    // 2026-11-13). Play fixes the id at the first upload; it was never uploaded
+    // as com.pawid.pawid. No google-services plugin: Android has no push yet
+    // (ADR-0049), and Firebase runs only the old-account claim, which passes
+    // its options from firebase_options.dart.
+    namespace = "com.snoutbook.app"
     // Google Play requires targetSdk 36 (Android 16) for new apps and updates
     // since 2026-08-31; android-release.yml fails the build below it.
     compileSdk = maxOf(36, flutter.compileSdkVersion)
@@ -37,7 +39,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.pawid.pawid"
+        applicationId = "com.snoutbook.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firebase Android SDK (auth/firestore) requires API 23+.
