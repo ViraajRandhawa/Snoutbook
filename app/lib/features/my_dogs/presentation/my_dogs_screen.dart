@@ -109,10 +109,15 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
           ),
         ],
         error: (e, _) => [
-          message(const NotebookMessage(
+          message(NotebookMessage(
             error: true,
             title: 'Sorry, we couldn’t load your dogs',
             subtitle: 'Check your connection and try again.',
+            action: TextButton(
+              key: const Key('my-dogs-retry'),
+              onPressed: () => ref.invalidate(myDogsProvider),
+              child: const Text('Try again'),
+            ),
           )),
         ],
         data: (list) {

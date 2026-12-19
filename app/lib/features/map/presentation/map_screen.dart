@@ -710,7 +710,7 @@ class _CountStrip extends StatelessWidget {
       _PinsState.finding => ('Finding you…', null),
       _PinsState.idle || _PinsState.loading => ('Looking for dogs…', null),
       _PinsState.tooWide => ('Zoom in to see dogs', null),
-      _PinsState.failed => ('Sorry, we couldn’t load the dogs here', null),
+      _PinsState.failed => ('You may be offline — couldn’t load dogs', null),
       _PinsState.ready when count == 0 => (
           'No dogs here yet',
           'Register a street dog and it shows up here.',
@@ -731,7 +731,13 @@ class _CountStrip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
-              Icon(PhosphorIcons.dog(), size: 18, color: t.ink),
+              Icon(
+                state == _PinsState.failed
+                    ? PhosphorIcons.wifiSlash()
+                    : PhosphorIcons.dog(),
+                size: 18,
+                color: t.ink,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
