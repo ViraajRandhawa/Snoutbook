@@ -43,7 +43,8 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
   String? _otpError;
 
   Future<void> _sendOtp() async {
-    if (!_formKey.currentState!.validate() || _sendingOtp) return;
+    // "Resend link" is on the second screen, where the form is gone.
+    if (_sendingOtp || (!_sent && !_formKey.currentState!.validate())) return;
     final otp = ref.read(emailOtpAuthProvider);
     if (otp == null) return;
     final email = _email.text.trim();
