@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from app.admin.push import (
+    CHECK_IN,
     DOG_NOTE,
     DOG_SCANNED,
+    IST,
     NEAR_NEW,
     NEAR_SEEN,
     NOTE_REPLY,
+    WEEKLY_RECAP,
     Push,
 )
-from app.admin.supa.push import SupabaseNotifier, drain_queue
+from app.admin.supa.push import SupabaseNotifier, drain_queue, next_allowed_ist
 
 
 class _FakeSender:
@@ -43,6 +47,7 @@ class _FakeDb:
         self.counts: dict[str, int] = {}
         self.sent_ids: list[int] = []
         self.failed_ids: list[int] = []
+        self.deferred: list[tuple[int, dt.datetime]] = []
         self.deleted_tokens: list[str] = []
 
     def all(self, sql: str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
@@ -54,7 +59,7 @@ class _FakeDb:
             return [(t,) for t in self.owner_tokens]
         if "from push_queue" in sql:
             return self.queue_rows
-        if "and comments and platform = 'ios'" in sql:
+        if "and comments and" in sql or "and weekly and" in sql:
             return [(t,) for t in self.comment_tokens.get(str(params[0]), [])]
         return []
 
@@ -66,6 +71,9 @@ class _FakeDb:
                 return False
             self.counts[key] = n + 1
             return True
+        if "set not_before =" in sql:
+            self.deferred.append((int(params[1]), params[0]))
+            return None
         if "set sent_at = now()" in sql:
             self.sent_ids.append(int(params[0]))
             return None
@@ -139,3 +147,51 @@ def test_push_route_payload_for_recap() -> None:
     p = Push("weeklyRecap", "", "Your street this week", "4 dogs spotted.", route="/you")
     assert p.data == {"type": "weeklyRecap", "route": "/you"}
     assert p.channel == "weekly"
+
+
+def test_quiet_hours_ist() -> None:
+    # 22:00 IST -> next day 08:30 IST
+    night = dt.datetime(2026, 12, 19, 22, 0, tzinfo=IST)
+    defer = next_allowed_ist(night)
+    assert defer is not None
+    assert defer.astimezone(IST) == dt.datetime(2026, 12, 20, 8, 30, tzinfo=IST)
+
+    # 07:15 IST -> same day 08:30 IST
+    morning = dt.datetime(2026, 12, 20, 7, 15, tzinfo=IST)
+    defer2 = next_allowed_ist(morning)
+    assert defer2 is not None
+    assert defer2.astimezone(IST) == dt.datetime(2026, 12, 20, 8, 30, tzinfo=IST)
+
+    # 10:00 IST -> allowed immediately
+    day = dt.datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    assert next_allowed_ist(day) is None
+
+
+def test_drain_queue_weekly_types_and_quiet_hours() -> None:
+    rows = [
+        (10, CHECK_IN, "u-w1", "d-bis", {"dogName": "Biscuit"}),
+        (11, CHECK_IN, "u-w1", "d-milo", {"dogName": "Milo"}),
+        (12, WEEKLY_RECAP, "u-w1", None, {"spotted": 4, "added": 1, "area": "Indiranagar"}),
+        (13, WEEKLY_RECAP, "u-w2", None, {"spotted": 0, "added": 0, "area": "Indiranagar"}),
+    ]
+    # During quiet hours: all non-urgent rows are deferred, none sent.
+    db_night = _FakeDb(queue_rows=rows, comment_tokens={"u-w1": ["tok-w1"], "u-w2": ["tok-w2"]})
+    sender_night = _FakeSender()
+    night = dt.datetime(2026, 12, 20, 23, 0, tzinfo=IST)
+    assert drain_queue(db_night, sender_night, now=night) == 0
+    assert len(db_night.deferred) == 4
+    assert sender_night.sent == []
+
+    # At 10:00 IST: 1 checkIn (user weekly cap) + 1 non-empty weeklyRecap -> /you.
+    db_day = _FakeDb(queue_rows=rows, comment_tokens={"u-w1": ["tok-w1"], "u-w2": ["tok-w2"]})
+    sender_day = _FakeSender()
+    day = dt.datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    assert drain_queue(db_day, sender_day, now=day) == 2
+    assert db_day.sent_ids == [10, 11, 12, 13]
+    checkin = next(s[1] for s in sender_day.sent if s[1].kind == CHECK_IN)
+    recap = next(s[1] for s in sender_day.sent if s[1].kind == WEEKLY_RECAP)
+    assert checkin.title == "How is Biscuit doing?"
+    assert "2 weeks" in checkin.body
+    assert recap.title == "Your street this week"
+    assert recap.body == "4 dogs spotted and 1 new page added in Indiranagar."
+    assert recap.data == {"type": WEEKLY_RECAP, "route": "/you"}
