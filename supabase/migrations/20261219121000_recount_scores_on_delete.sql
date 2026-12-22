@@ -204,5 +204,25 @@ end $$;
 revoke all on function public.recount_scores(uuid[]), public.tg_dog_deleted_scores(),
   public.erase_dog(text, boolean) from public, anon, authenticated;
 
+-- A live dog with no `adds` row (registered before the board recorded it) would
+-- lose its 10 points in the recount: give it the row board_record_add writes,
+-- dated when the dog was made.
+create or replace function public.backfill_adds() returns int
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  n int;
+begin
+  insert into public.adds (dog_id, uid, at, week, day, counted)
+  select d.id, d.registered_by, d.created_at, india_week(d.created_at), ist_day(d.created_at), true
+    from public.dogs d
+   where d.status <> 'deleted'
+     and d.registered_by is not null
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.backfill_adds() from public, anon, authenticated;
+
 -- One-time backfill of current leaderboard totals.
+select public.backfill_adds();
 select public.recount_scores();

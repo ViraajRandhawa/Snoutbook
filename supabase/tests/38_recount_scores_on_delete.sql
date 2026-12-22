@@ -1,6 +1,6 @@
 -- T8: deleting a dog reverses add, meet, and owner bonus points, and recount_scores() fixes drift.
 begin;
-select plan(8);
+select plan(12);
 
 insert into auth.users (id, instance_id, aud, role, email)
 values
@@ -39,6 +39,18 @@ select is((select points from scores where uid = '00000000-0000-0000-0000-000000
 update scores set points = 999, added = 99 where uid = '00000000-0000-0000-0000-0000000008a1';
 select recount_scores();
 select is((select points from scores where uid = '00000000-0000-0000-0000-0000000008a1'), 10, 'recount_scores repairs drift');
+
+-- A live dog with no `adds` row gets one, dated by the dog, so the recount keeps its 10.
+insert into dogs (id, name, status, sex, age_band, ear_notch, registered_by, created_at) values
+  ('t8-dog-3', 'Chai', 'active', 'unknown', 'adult', 'unsure', '00000000-0000-0000-0000-0000000008a1', '2026-11-29 20:00:00+00'),
+  ('t8-dog-4', 'Gone', 'deleted', 'unknown', 'adult', 'unsure', '00000000-0000-0000-0000-0000000008a1', '2026-11-29 20:00:00+00');
+select backfill_adds();
+select is((select day || ' ' || week || ' ' || counted::text from adds where dog_id = 't8-dog-3'),
+  '2026-11-30 2026-W49 true', 'missing add is dated by the dog, in India time');
+select is((select count(*)::int from adds where dog_id = 't8-dog-4'), 0, 'a deleted dog gets no add');
+select is(backfill_adds(), 0, 'running it again adds nothing');
+select recount_scores();
+select is((select points from scores where uid = '00000000-0000-0000-0000-0000000008a1'), 20, 'the backfilled dog counts');
 
 select * from finish();
 rollback;
