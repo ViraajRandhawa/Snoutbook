@@ -231,7 +231,7 @@ class DogProfileBody extends ConsumerWidget {
         action: AsyncButton.outlined(
           buttonKey: const Key('dog-retry'),
           busy: dog.isLoading,
-          onPressed: () => ref.invalidate(dogByIdProvider(dogId)),
+          onPressed: () async => ref.invalidate(dogByIdProvider(dogId)),
           child: const Text('Try again'),
         ),
       )),
