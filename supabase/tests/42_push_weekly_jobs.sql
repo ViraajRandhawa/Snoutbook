@@ -16,13 +16,13 @@ insert into push_cells (token, kind, cell) values
   ('tok-f2-w', 'nearNew', 'tdr9z');
 
 -- f1 has two quiet dogs (>14d old, no scans/comments) -> only 1 checkIn per week
-insert into dogs (id, name, registered_by, status, area_label, created_at) values
-  ('dog-q1', 'Biscuit', '00000000-0000-0000-0000-0000000000f1', 'active', 'Indiranagar', now() - interval '20 days'),
-  ('dog-q2', 'Milo', '00000000-0000-0000-0000-0000000000f1', 'active', 'Indiranagar', now() - interval '18 days'),
+insert into dogs (id, name, sex, age_band, ear_notch, kind, approx_geohash, registered_by, status, area_label, created_at) values
+  ('dog-q1', 'Biscuit', 'male', 'adult', 'no', 'street', 'tdr1v', '00000000-0000-0000-0000-0000000000f1', 'active', 'Indiranagar', now() - interval '20 days'),
+  ('dog-q2', 'Milo', 'male', 'adult', 'no', 'street', 'tdr1v', '00000000-0000-0000-0000-0000000000f1', 'active', 'Indiranagar', now() - interval '18 days'),
   -- f2 has a dog created 2 days ago -> NOT eligible for checkIn
-  ('dog-new', 'Chai', '00000000-0000-0000-0000-0000000000f2', 'active', 'Koramangala', now() - interval '2 days'),
+  ('dog-new', 'Chai', 'male', 'adult', 'no', 'street', 'tdr1v', '00000000-0000-0000-0000-0000000000f2', 'active', 'Koramangala', now() - interval '2 days'),
   -- new dog in f1's cell -> makes f1's Monday recap non-empty
-  ('dog-cell-new', 'Tofu', '00000000-0000-0000-0000-0000000000f2', 'active', 'Indiranagar', now() - interval '2 days');
+  ('dog-cell-new', 'Tofu', 'male', 'adult', 'no', 'street', 'tdr1v', '00000000-0000-0000-0000-0000000000f2', 'active', 'Indiranagar', now() - interval '2 days');
 
 insert into map_pins (dog_id, cell, kind, name) values
   ('dog-cell-new', 'tdr1v123', 'street', 'Tofu');
