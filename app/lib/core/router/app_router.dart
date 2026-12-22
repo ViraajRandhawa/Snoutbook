@@ -58,8 +58,8 @@ const _outsideApp = {
   '/confirm-age',
 };
 
-/// The tabs' own pages: a link to one switches to that tab. Pushed, it would
-/// sit on top of the tab the person was on.
+/// The tabs' own pages: from a tab, a link to one switches to that tab. Pushed,
+/// it would sit on top of the tab the person was on.
 const _tabPages = {'/scan', '/map', '/my-dogs', '/you'};
 
 bool _needsAccount(String location) =>
@@ -315,14 +315,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     if (ref.read(authControllerProvider).value == null) return;
     final now = router.routerDelegate.currentConfiguration;
     if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
-    final toTab = _tabPages.contains(ref.read(pendingPushTapProvider)?.route);
-    // Switching tabs closes what is open over them, and a dog half added would
-    // go with it: the tap waits until they are done.
-    if (toTab && now.last.matchedLocation == '/register') return;
     final tap = ref.read(pendingPushTapProvider.notifier).take();
     if (tap == null) return;
     final target = tap.route ?? '/dog/${tap.dogId}';
-    if (toTab) {
+    // With a page open over the tabs, switching would close it, and a dog half
+    // added or edited with it: then it opens on top, and Back returns there.
+    final onTab = now.matches.length == 1 && now.matches.first is ShellRouteMatch;
+    if (onTab && _tabPages.contains(target)) {
       router.go(target);
     } else {
       unawaited(router.push(target));

@@ -154,11 +154,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
   }
 
-  // Coming back from Settings, or outdoors after no fix: look again.
+  // Coming back from Settings: look again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        (_access != MapAccess.granted || _noFix)) {
+    if (state == AppLifecycleState.resumed && _access != MapAccess.granted) {
       unawaited(_checkAccess(ask: false));
     }
   }

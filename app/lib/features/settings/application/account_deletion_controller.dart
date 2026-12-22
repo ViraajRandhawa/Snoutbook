@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' show ClientException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthRetryableFetchException;
 
 import '../../../data/account/account_deletion_repository.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -107,6 +109,9 @@ class AccountDeletionController extends Notifier<DeletionState> {
     } on ClientException {
       state = _noAnswer;
     } on TimeoutException {
+      state = _noAnswer;
+    } on AuthRetryableFetchException {
+      // The session had to be renewed first, and that didn't get through.
       state = _noAnswer;
     } catch (_) {
       // A Firestore/Storage failure mid-sequence. Saying "not fully deleted" is

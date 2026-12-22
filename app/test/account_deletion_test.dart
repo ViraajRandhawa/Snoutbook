@@ -11,6 +11,8 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/settings/application/account_deletion_controller.dart';
 import 'package:pawid/features/settings/presentation/delete_account_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthRetryableFetchException;
 
 /// Records the order steps ran in and can be told to fail at a chosen step,
 /// so "an interrupted deletion converges when retried" is a real assertion
@@ -186,6 +188,7 @@ void main() {
       for (final error in <Object>[
         http.ClientException('no route to host'),
         TimeoutException('slow'),
+        AuthRetryableFetchException(),
       ]) {
         final container = ProviderContainer(overrides: [
           authRepositoryProvider.overrideWithValue(FakeAuthRepository(

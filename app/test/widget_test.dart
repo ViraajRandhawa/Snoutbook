@@ -292,7 +292,7 @@ void main() {
         tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
   });
 
-  testWidgets('a recap tapped while a dog is being added waits for that (sb43)',
+  testWidgets('a recap tapped while a dog is being added keeps that page (sb43)',
       (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository(
         initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
@@ -305,11 +305,12 @@ void main() {
     container.read(pendingPushTapProvider.notifier).state =
         (dogId: null, route: '/you', n: 1);
     await settle(tester);
-    expect(find.byType(RegisterScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(YouScreen), findsOneWidget);
 
     router.pop();
     await settle(tester);
-    expect(find.byType(YouScreen), findsOneWidget);
+    expect(find.byType(RegisterScreen), findsOneWidget);
   });
 
   group('signed out, looking around (ADR-0051)', () {
