@@ -91,7 +91,11 @@ final emailLinkListenerProvider = Provider<void>((ref) {
   if (!kSupabase || kIsWeb) return;
   final links = AppLinks();
   final auth = sb.Supabase.instance.client.auth;
+  // The stream repeats the launch link on some app_links versions; a second
+  // verify of a one-use token would report it expired.
+  final handled = <Uri>{};
   Future<void> onUri(Uri uri) async {
+    if (!handled.add(uri)) return;
     await handleEmailAuthUri(
       uri,
       verify: (hash, type) => auth.verifyOTP(tokenHash: hash, type: type),
