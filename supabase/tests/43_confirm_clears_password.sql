@@ -3,11 +3,12 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(6);
+select plan(7);
 
-insert into auth.users (id, email, encrypted_password, email_confirmed_at) values
-  ('00000000-0000-0000-0000-0000000043a1', 'owner43@example.test', crypt('first-persons', gen_salt('bf', 4)), null),
-  ('00000000-0000-0000-0000-0000000043b2', 'in43@example.test', crypt('kept', gen_salt('bf', 4)), now());
+insert into auth.users (id, email, encrypted_password, email_confirmed_at, confirmation_sent_at) values
+  ('00000000-0000-0000-0000-0000000043a1', 'owner43@example.test', crypt('first-persons', gen_salt('bf', 4)), null, now()),
+  ('00000000-0000-0000-0000-0000000043b2', 'in43@example.test', crypt('kept', gen_salt('bf', 4)), now(), null),
+  ('00000000-0000-0000-0000-0000000043c3', 'admin43@example.test', crypt('from-admin', gen_salt('bf', 4)), null, null);
 
 select is(
   (select encrypted_password = crypt('first-persons', encrypted_password) from auth.users
@@ -44,6 +45,14 @@ select is(
   (select encrypted_password = crypt('kept', encrypted_password) from auth.users
     where id = '00000000-0000-0000-0000-0000000043b2'),
   true, 'and signing in changes nothing');
+
+-- Supabase's admin "create user" with auto confirm: no mail, confirmed in a second step.
+update auth.users set email_confirmed_at = now(), confirmation_token = ''
+ where id = '00000000-0000-0000-0000-0000000043c3';
+select is(
+  (select encrypted_password = crypt('from-admin', encrypted_password) from auth.users
+    where id = '00000000-0000-0000-0000-0000000043c3'),
+  true, 'an account an admin creates with a password keeps it');
 
 select * from finish();
 rollback;

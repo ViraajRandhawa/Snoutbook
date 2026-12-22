@@ -8,8 +8,10 @@
 --
 -- Here the database guarantees it: when an address is confirmed for the first time, the
 -- password from before is dropped. The person then sets theirs (website, app, or "Forgot
--- password?"). Accounts created already confirmed (Google, Apple, imports) are inserted
--- that way and are not touched, nor is any later change of address or password.
+-- password?"). Only where a confirmation mail was sent (confirmation_sent_at), so not:
+-- accounts inserted confirmed (Google, Apple, imports), and ones an admin creates with a
+-- password and "auto confirm", which Auth inserts unconfirmed and confirms right after.
+-- Nor any later change of address or password.
 create or replace function public.tg_confirm_clears_password() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -24,6 +26,7 @@ create trigger confirm_clears_password
   before update of email_confirmed_at on auth.users
   for each row
   when (old.email_confirmed_at is null
+        and old.confirmation_sent_at is not null
         and new.email_confirmed_at is not null
         and coalesce(old.encrypted_password, '') <> ''
         and new.encrypted_password is not distinct from old.encrypted_password)
