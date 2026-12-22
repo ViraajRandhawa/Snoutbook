@@ -260,6 +260,7 @@ class _DogCardPreview extends StatelessWidget {
       angle: -0.025,
       child: PencilBorder(
         seed: 'intro-dog-card',
+        shape: PencilShape.rect,
         color: t.ink,
         radius: 4,
         fill: t.raised,
@@ -502,6 +503,7 @@ class _MapPreview extends StatelessWidget {
 
     return PencilBorder(
       seed: 'intro-map',
+      shape: PencilShape.rect,
       color: t.ink,
       radius: 4,
       fill: t.grid,
@@ -569,6 +571,7 @@ class _DogUpdatesPreview extends StatelessWidget {
 
     return PencilBorder(
       seed: 'intro-updates',
+      shape: PencilShape.rect,
       color: t.ink,
       radius: 4,
       fill: t.raised,
