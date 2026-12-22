@@ -105,7 +105,8 @@ Future<void> runAvatarAction(BuildContext context, String action) async {
         return;
       }
       if (bytes == null) return;
-      error = await edit.set(() async => bytes);
+      final photo = bytes; // not null here, which the closure can't tell
+      error = await edit.set(() async => photo);
     default:
       return;
   }
