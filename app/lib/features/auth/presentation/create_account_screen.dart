@@ -61,11 +61,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
           _sent = true;
         });
       }
-    } on Object {
+    } on Object catch (e) {
       if (mounted) {
         setState(() {
           _sendingOtp = false;
-          _otpError = 'Couldn’t send the link. Check your connection and try again.';
+          _otpError = e is AuthFailure && e.kind == AuthFailureKind.tooSoon
+              ? 'We just sent you a link. Wait a minute before asking for another.'
+              : 'Couldn’t send the link. Check your connection and try again.';
         });
       }
     }

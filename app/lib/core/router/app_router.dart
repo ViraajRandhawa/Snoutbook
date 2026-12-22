@@ -169,7 +169,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/email-link-error',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const EmailLinkErrorScreen(),
+        builder: (context, state) => EmailLinkErrorScreen(
+            offline: state.uri.queryParameters['offline'] == '1'),
       ),
       // The old tile home is gone; its links land on the scanner.
       GoRoute(path: '/home', redirect: (context, state) => '/scan'),

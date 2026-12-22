@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../../../core/env/backend.dart';
 import '../../../core/router/app_router.dart';
 import 'auth_controller.dart';
+import 'email_otp_signup.dart';
 
 /// Parsed `com.snoutbook.app://login-callback` email auth link.
 typedef EmailAuthLink = ({String tokenHash, sb.OtpType type});
@@ -46,23 +48,41 @@ bool isOAuthCallbackLink(Uri uri) {
       .any((k) => (params[k] ?? '').trim().isNotEmpty);
 }
 
+/// True when the link was never judged: no network, or the server didn't
+/// answer. The link itself may be fine.
+bool _unreachable(Object e) =>
+    e is sb.AuthRetryableFetchException ||
+    e is ClientException ||
+    e is TimeoutException;
+
 /// Calls [verify] for an email auth link (or [onOAuth] for a browser-fallback
 /// OAuth callback carrying `code` / `access_token`) and reports success.
+///
+/// [onSignUp] runs after a verified sign-up link, before [onSuccess]. Supabase
+/// keeps the password of the first sign-up with an address, which may be
+/// somebody else's, so the owner of the mailbox sets it again (the website's
+/// link page does the same). [onOffline] is told when the link could not be
+/// checked at all; without it that counts as expired.
 Future<bool> handleEmailAuthUri(
   Uri uri, {
   required Future<void> Function(String tokenHash, sb.OtpType type) verify,
   Future<void> Function(Uri uri)? onOAuth,
+  Future<void> Function()? onSignUp,
   required void Function() onSuccess,
   required void Function() onExpired,
+  void Function()? onOffline,
 }) async {
+  void failed(Object e) =>
+      onOffline != null && _unreachable(e) ? onOffline() : onExpired();
   final parsed = parseEmailAuthLink(uri);
   if (parsed != null) {
     try {
       await verify(parsed.tokenHash, parsed.type);
+      if (parsed.type == sb.OtpType.signup) await onSignUp?.call();
       onSuccess();
       return true;
-    } on Object {
-      onExpired();
+    } on Object catch (e) {
+      failed(e);
       return false;
     }
   }
@@ -78,8 +98,8 @@ Future<bool> handleEmailAuthUri(
     await onOAuth(uri);
     onSuccess();
     return true;
-  } on Object {
-    onExpired();
+  } on Object catch (e) {
+    failed(e);
     return false;
   }
 }
@@ -100,8 +120,14 @@ final emailLinkListenerProvider = Provider<void>((ref) {
       uri,
       verify: (hash, type) => auth.verifyOTP(tokenHash: hash, type: type),
       onOAuth: (u) => auth.getSessionFromUrl(u),
+      onSignUp: () => ref.read(pendingPasswordProvider.notifier).set(true),
       onSuccess: () => ref.invalidate(authControllerProvider),
       onExpired: () => ref.read(routerProvider).go('/email-link-error'),
+      onOffline: () {
+        // Not used up: tapping the same link again must work.
+        handled.remove(uri);
+        ref.read(routerProvider).go('/email-link-error?offline=1');
+      },
     );
   }
 
