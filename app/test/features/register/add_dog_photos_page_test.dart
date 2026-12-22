@@ -240,7 +240,9 @@ void main() {
   testWidgets('a screen reader hears on Next what is missing (sb43)', (tester) async {
     final semantics = tester.ensureSemantics();
     await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
-    final next = tester.getSemantics(find.byKey(const Key('add-dog-next')));
+    final next = tester
+        .getSemantics(find.byKey(const Key('add-dog-next')))
+        .getSemanticsData(); // with what is merged into it
     expect(next.label, 'Next');
     expect(next.hint, CameraWords.tooFew(1));
     semantics.dispose();
