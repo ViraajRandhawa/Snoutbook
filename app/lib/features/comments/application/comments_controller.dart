@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../../core/format/text_limits.dart';
 import '../../../data/comments/comments_repository.dart';
@@ -44,6 +45,12 @@ enum PostResult {
   /// Stopped by [commentIsBlocked]. Nothing was sent.
   filtered,
 
+  /// Today's limit for comments is reached.
+  dailyLimit,
+
+  /// The dog takes no more comments: archived or deleted meanwhile.
+  closed,
+
   /// The write failed (network, rules).
   failed,
 }
@@ -77,6 +84,12 @@ class CommentsController {
         authorName: user.displayName,
       );
       return PostResult.posted;
+    } on PostgrestException catch (e) {
+      return switch (e.code) {
+        'P0429' => PostResult.dailyLimit,
+        '23514' when e.message.contains('not active') => PostResult.closed,
+        _ => PostResult.failed,
+      };
     } catch (_) {
       return PostResult.failed;
     }

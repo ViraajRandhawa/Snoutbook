@@ -67,6 +67,11 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
         FocusScope.of(context).unfocus();
       case PostResult.filtered:
         setState(() => _error = kFilteredCommentMessage);
+      case PostResult.dailyLimit:
+        setState(() => _error =
+            'You’ve posted as many comments as you can today. Try again tomorrow.');
+      case PostResult.closed:
+        setState(() => _error = 'This dog doesn’t take new comments any more.');
       case PostResult.failed:
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Sorry, your comment didn’t go through. Try again.')),

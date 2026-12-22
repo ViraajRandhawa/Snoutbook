@@ -348,10 +348,10 @@ class _MiniTag extends StatelessWidget {
         borderRadius: BorderRadius.circular(2),
       ),
       child: Text(label.toUpperCase(),
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(fontSize: 10, color: t.onHighlighter)),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontSize: 10,
+              // Dark ink on the colours, the page's own ink on paper.
+              color: color == t.paper ? t.ink : t.onHighlighter)),
     );
   }
 }
@@ -486,7 +486,9 @@ class _MapPreview extends StatelessWidget {
                 border: Border.all(color: t.ink, width: 1.5),
                 borderRadius: BorderRadius.circular(4),
               ),
-              child: Text(letter, style: text.headlineSmall),
+              child: Text(letter,
+                  style: text.headlineSmall
+                      ?.copyWith(color: active ? t.onHighlighter : t.ink)),
             ),
             const SizedBox(height: 2),
             Container(

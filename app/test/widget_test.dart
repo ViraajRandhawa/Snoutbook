@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -288,6 +290,26 @@ void main() {
     expect(container.read(routerProvider).canPop(), isFalse);
     expect(
         tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
+  });
+
+  testWidgets('a recap tapped while a dog is being added waits for that (sb43)',
+      (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+    final router = container.read(routerProvider);
+    unawaited(router.push('/register'));
+    await settle(tester);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+    container.read(pendingPushTapProvider.notifier).state =
+        (dogId: null, route: '/you', n: 1);
+    await settle(tester);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+
+    router.pop();
+    await settle(tester);
+    expect(find.byType(YouScreen), findsOneWidget);
   });
 
   group('signed out, looking around (ADR-0051)', () {

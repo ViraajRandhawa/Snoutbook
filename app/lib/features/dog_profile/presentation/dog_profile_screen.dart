@@ -82,8 +82,12 @@ AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
 /// "Registered by …" attribution. Null resolves to a fallback in the UI;
 /// signed-out readers can't read `users/` (rules) and simply get the fallback.
 final registrantNameProvider = FutureProvider.family<String?, String>(
-  (ref, uid) =>
-      uid.isEmpty ? Future.value(null) : ref.watch(userRepositoryProvider).displayNameOf(uid),
+  (ref, uid) {
+    if (uid.isEmpty) return Future.value(null);
+    // Your own name, changed in Settings: read it again.
+    ref.watch(currentUserProvider.select((u) => u?.uid == uid ? u?.displayName : null));
+    return ref.watch(userRepositoryProvider).displayNameOf(uid);
+  },
 );
 
 /// DOG PROFILE (S-08, F-006). The "Meet" in See → Scan → Meet: everything
@@ -220,10 +224,16 @@ class DogProfileBody extends ConsumerWidget {
           ],
         ),
       )),
-      error: (_, _) => scroll(const NotebookMessage(
+      error: (_, _) => scroll(NotebookMessage(
         error: true,
         title: 'Sorry, we couldn’t load this dog right now.',
         subtitle: 'Check your connection and try again.',
+        action: AsyncButton.outlined(
+          buttonKey: const Key('dog-retry'),
+          busy: dog.isLoading,
+          onPressed: () => ref.invalidate(dogByIdProvider(dogId)),
+          child: const Text('Try again'),
+        ),
       )),
       data: (d) => d == null
           ? scroll(const NotebookMessage(

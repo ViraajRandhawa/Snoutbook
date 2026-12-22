@@ -47,7 +47,20 @@ final _routerAgeProvider = Provider<AsyncValue<bool>?>((ref) {
 
 /// Pages that are about the person's own account or write something.
 /// Where a tapped notification waits instead of opening its dog.
-const _outsideApp = {'/', '/signin', '/signup', '/finishing', '/confirm-age'};
+const _outsideApp = {
+  '/',
+  '/welcome',
+  '/signin',
+  '/signup',
+  '/email-link-error',
+  '/finishing',
+  '/set-password',
+  '/confirm-age',
+};
+
+/// The tabs' own pages: a link to one switches to that tab. Pushed, it would
+/// sit on top of the tab the person was on.
+const _tabPages = {'/scan', '/map', '/my-dogs', '/you'};
 
 bool _needsAccount(String location) =>
     location == '/register' ||
@@ -302,9 +315,16 @@ final routerProvider = Provider<GoRouter>((ref) {
     if (ref.read(authControllerProvider).value == null) return;
     final now = router.routerDelegate.currentConfiguration;
     if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
+    final toTab = _tabPages.contains(ref.read(pendingPushTapProvider)?.route);
+    // Switching tabs closes what is open over them, and a dog half added would
+    // go with it: the tap waits until they are done.
+    if (toTab && now.last.matchedLocation == '/register') return;
     final tap = ref.read(pendingPushTapProvider.notifier).take();
-    if (tap != null) {
-      final target = tap.route ?? '/dog/${tap.dogId}';
+    if (tap == null) return;
+    final target = tap.route ?? '/dog/${tap.dogId}';
+    if (toTab) {
+      router.go(target);
+    } else {
       unawaited(router.push(target));
     }
   }
