@@ -521,12 +521,15 @@ void main() {
             id: 'p1',
             type: 'body',
             uploadedBy: 'alice',
-            storagePath: 'dogs/d1/photos/p1.jpg'),
+            storagePath: 'dogs/d1/photos/p1.jpg',
+            // Framed, so the gallery takes the bytes and never asks Storage.
+            frame: KeyFrame(x: 0, y: 0, w: 1, h: 1)),
         const DogPhotoDoc(
             id: 'p2',
             type: 'body',
             uploadedBy: 'alice',
-            storagePath: 'dogs/d1/photos/p2.jpg'),
+            storagePath: 'dogs/d1/photos/p2.jpg',
+            frame: KeyFrame(x: 0, y: 0, w: 1, h: 1)),
       ]);
       await pump(
           tester,
