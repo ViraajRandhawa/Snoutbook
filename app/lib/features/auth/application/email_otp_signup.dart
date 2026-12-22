@@ -18,7 +18,8 @@ abstract interface class EmailOtpAuth {
 }
 
 final emailOtpAuthProvider = Provider<EmailOtpAuth?>((ref) {
-  final repo = ref.watch(authRepositoryProvider);
+  // Object, so the `is` below can promote to the unrelated interface.
+  final Object repo = ref.watch(authRepositoryProvider);
   return repo is EmailOtpAuth ? repo : null;
 });
 

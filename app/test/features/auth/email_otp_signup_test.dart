@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/application/email_otp_signup.dart';
 import 'package:pawid/features/auth/presentation/create_account_screen.dart';
 import 'package:pawid/features/auth/presentation/set_password_screen.dart';
@@ -18,6 +21,17 @@ class _FakeOtpAuth implements EmailOtpAuth {
 
   @override
   Future<void> setPassword(String password) async => savedPassword = password;
+}
+
+class _NoopUsers implements UserRepository {
+  @override
+  Future<void> ensureProfile(AppUser user) async {}
+
+  @override
+  Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
 void main() {
@@ -51,6 +65,20 @@ void main() {
     await tester.tap(find.byKey(const Key('otp-resend')));
     await tester.pumpAndSettle();
     expect(otp.sent, ['asha@example.com', 'asha@example.com']);
+  });
+
+  test('signing in another way drops the pending password step', () async {
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      userRepositoryProvider.overrideWithValue(_NoopUsers()),
+      pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signInWithGoogle();
+
+    expect(container.read(pendingPasswordProvider), isFalse);
   });
 
   testWidgets('SetPasswordScreen validates match and clears pending flag',
