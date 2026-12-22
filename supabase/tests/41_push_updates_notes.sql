@@ -96,8 +96,9 @@ select is(
 );
 select is(
   (select array_agg(user_id::text order by user_id) from push_queue where kind = 'noteReply'),
-  array['00000000-0000-0000-0000-0000000000b2'],
-  'recent commenter gets noteReply on new note'
+  -- e5 too: blocked by the owner, not by this note's author.
+  array['00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000e5'],
+  'recent commenters get noteReply on new note'
 );
 
 select * from finish();
