@@ -65,9 +65,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
       if (mounted) {
         setState(() {
           _sendingOtp = false;
-          _otpError = e is AuthFailure && e.kind == AuthFailureKind.tooSoon
-              ? 'We just sent you a link. Wait a minute before asking for another.'
-              : 'Couldn’t send the link. Check your connection and try again.';
+          _otpError = switch (e) {
+            // Only "Resend" knows a link went out just before.
+            AuthFailure(kind: AuthFailureKind.tooSoon) => _sent
+                ? 'We just sent you a link. Wait a minute before asking for another.'
+                : 'Too many tries right now. Wait a few minutes and try again.',
+            _ => 'Couldn’t send the link. Check your connection and try again.',
+          };
         });
       }
     }

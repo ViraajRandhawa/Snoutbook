@@ -28,6 +28,8 @@ import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:pawid/core/router/app_router.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/auth/application/email_otp_signup.dart';
 import 'package:pawid/features/auth/application/signed_out.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
@@ -145,6 +147,7 @@ ProviderScope _app(
   DogRepository? dogs,
   UserRepository? users,
   AgeConfirmationRepository? age,
+  EmailOtpAuth? otp,
   LinkOpener? opener,
   String? policyDate,
   MapLocation? location,
@@ -155,6 +158,7 @@ ProviderScope _app(
     overrides: [
       introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
       authRepositoryProvider.overrideWithValue(auth),
+      if (otp != null) emailOtpAuthProvider.overrideWithValue(otp),
       dogRepositoryProvider.overrideWithValue(
         dogs ?? _FakeDogRepository(const []),
       ),
@@ -182,6 +186,16 @@ ProviderScope _app(
     ],
     child: const PawIdApp(),
   );
+}
+
+class _FakeOtpAuth implements EmailOtpAuth {
+  String? saved;
+
+  @override
+  Future<void> sendSignUpLink(String email) async {}
+
+  @override
+  Future<void> setPassword(String password) async => saved = password;
 }
 
 class _NoMapLocation implements MapLocation {
@@ -273,10 +287,11 @@ void main() {
 
   group('signed out, looking around (ADR-0051)', () {
     Future<void> browse(WidgetTester tester, FakeAuthRepository auth,
-        {AgeConfirmationRepository? age}) async {
+        {AgeConfirmationRepository? age, EmailOtpAuth? otp}) async {
       await pumpApp(
         tester,
-        _app(auth, age: age, browsing: true, location: _NoMapLocation()),
+        _app(auth,
+            age: age, otp: otp, browsing: true, location: _NoMapLocation()),
       );
     }
 
@@ -318,6 +333,38 @@ void main() {
 
       expect(title, findsNothing);
       expect(age.confirmed, {'google-uid'});
+      expect(where(tester), '/my-dogs');
+      expect(find.text('No dogs yet'), findsOneWidget);
+    });
+
+    testWidgets('a sign-up link opened with the sheet up asks for the password '
+        'in the sheet and stays put (sb43)', (tester) async {
+      final auth = FakeAuthRepository();
+      final otp = _FakeOtpAuth();
+      await browse(tester, auth, otp: otp);
+      final container =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)));
+      container.read(routerProvider).go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+
+      // What the link handler does once the link is verified.
+      await auth.createAccount(
+          displayName: 'Meera', email: 'm@example.test', password: 'first-one');
+      await container.read(pendingPasswordProvider.notifier).set(true);
+      container.invalidate(authControllerProvider);
+      await settle(tester);
+
+      await tester.enterText(
+          find.byKey(const Key('set-password-field')), 'my-own-password');
+      await tester.enterText(
+          find.byKey(const Key('set-password-again')), 'my-own-password');
+      await tester.tap(find.byKey(const Key('set-password-save')));
+      await settle(tester);
+
+      expect(otp.saved, 'my-own-password');
+      expect(find.byKey(const Key('set-password-field')), findsNothing);
       expect(where(tester), '/my-dogs');
       expect(find.text('No dogs yet'), findsOneWidget);
     });

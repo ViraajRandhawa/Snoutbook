@@ -141,6 +141,15 @@ void main() {
       child: MaterialApp(theme: buildLightTheme(), home: const CreateAccountScreen()),
     ));
     await tester.enterText(find.byKey(const Key('otp-email')), 'asha@example.com');
+
+    // Refused the first time: no link went out, so none is claimed.
+    otp.fail = const AuthFailure(AuthFailureKind.tooSoon);
+    await tester.tap(find.byKey(const Key('otp-send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Too many tries'), findsOneWidget);
+    expect(find.textContaining('just sent'), findsNothing);
+
+    otp.fail = null;
     await tester.tap(find.byKey(const Key('otp-send')));
     await tester.pumpAndSettle();
 

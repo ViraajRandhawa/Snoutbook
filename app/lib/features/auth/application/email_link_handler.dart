@@ -78,13 +78,20 @@ Future<bool> handleEmailAuthUri(
   if (parsed != null) {
     try {
       await verify(parsed.tokenHash, parsed.type);
-      if (parsed.type == sb.OtpType.signup) await onSignUp?.call();
-      onSuccess();
-      return true;
     } on Object catch (e) {
       failed(e);
       return false;
     }
+    if (parsed.type == sb.OtpType.signup) {
+      try {
+        await onSignUp?.call();
+      } on Object catch (_) {
+        // The link worked and is used up: they are in, whatever could not be
+        // kept on the phone.
+      }
+    }
+    onSuccess();
+    return true;
   }
   if (!isOAuthCallbackLink(uri)) return false;
   final params = _linkParams(uri);

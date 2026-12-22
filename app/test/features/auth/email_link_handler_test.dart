@@ -147,6 +147,19 @@ void main() {
     expect(await open('magiclink'), ['verify', 'in']);
   });
 
+  test('a link that worked is never called expired, whatever fails after it '
+      '(sb43)', () async {
+    var signedIn = false;
+    await handleEmailAuthUri(
+      Uri.parse('com.snoutbook.app://login-callback#token_hash=t&type=signup'),
+      verify: (_, _) async {},
+      onSignUp: () async => throw Exception('storage full'),
+      onSuccess: () => signedIn = true,
+      onExpired: () => fail('the link worked'),
+    );
+    expect(signedIn, isTrue);
+  });
+
   test('a refused sign-up link never asks for a password', () async {
     var asked = false;
     await handleEmailAuthUri(

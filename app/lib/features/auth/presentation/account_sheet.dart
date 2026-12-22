@@ -11,9 +11,11 @@ import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../application/auth_controller.dart';
 import '../application/claim_gate.dart';
+import '../application/email_otp_signup.dart';
 import '../application/signed_out.dart';
 import 'age_gate_screen.dart';
 import 'finishing_setup_screen.dart';
+import 'set_password_screen.dart';
 import 'sign_in_screen.dart' show AuthErrorCard, ConfirmEmailNote, resetAnswer;
 
 /// Before anything that needs an account: true when the person may go on.
@@ -49,6 +51,7 @@ Future<bool> requireAccount(BuildContext context, String toDo) async {
   // Not before the old app's account has moved over (M30): the router shows
   // Finishing setup.
   if (container.read(claimGateProvider) != ClaimGate.settled) return false;
+  if (container.read(pendingPasswordProvider)) return false;
   return container.read(ageConfirmedProvider(user.uid)).value == true;
 }
 
@@ -133,6 +136,8 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       if (ref.watch(claimGateProvider) != ClaimGate.settled) {
         return const FinishingSetupScreen();
       }
+      // The link in the mail was opened while the sheet is up.
+      if (ref.watch(pendingPasswordProvider)) return const SetPasswordScreen();
       final age = ref.watch(ageConfirmedProvider(user.uid));
       if (age.value == true) {
         _close();
