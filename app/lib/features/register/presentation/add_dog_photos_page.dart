@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
 import '../../../core/camera/dog_library.dart';
-import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
+import '../../../core/camera/snout_camera.dart'
+    show CameraWords, confirmDiscardDog, showTooFewPhotos;
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/images/pick_failed.dart';
+import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -97,15 +100,35 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
     }
     Haptics.light();
     setState(() => _picking = true);
+    var repeats = 0;
     try {
       final remaining = kMaxDogPhotos - _shots.length;
       await for (final shot in ref.read(dogLibraryProvider).pick(remaining)) {
         if (!mounted || _full) break;
+        // The same photo twice is one angle, not two.
+        if (_shots.any((s) => samePhoto(s.bytes, shot.bytes))) {
+          repeats++;
+          continue;
+        }
         _set([..._shots, shot]);
       }
+      if (repeats > 0) {
+        _say(repeatedPhotosText(repeats));
+      }
+    } on Object catch (e) {
+      // Photos turned off for Snoutbook, most likely: say so, not nothing.
+      Haptics.warning();
+      _say(pickFailedText(e));
     } finally {
       if (mounted) setState(() => _picking = false);
     }
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _tapPhoto(int index) async {
@@ -259,10 +282,21 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                   child: SizedBox(
                     width: double.infinity,
-                    child: FilledButton(
-                      key: const Key('add-dog-next'),
-                      onPressed: _enough ? _next : null,
-                      child: const Text(AddDogPhotosWords.next),
+                    // Dimmed below two photos, but a tap says what's missing.
+                    child: MergeSemantics(
+                      child: Semantics(
+                        hint: _enough ? null : CameraWords.tooFew(_shots.length),
+                        child: Opacity(
+                          opacity: _enough ? 1 : 0.4,
+                          child: FilledButton(
+                            key: const Key('add-dog-next'),
+                            onPressed: _enough
+                                ? _next
+                                : () => showTooFewPhotos(context, _shots.length),
+                            child: const Text(AddDogPhotosWords.next),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

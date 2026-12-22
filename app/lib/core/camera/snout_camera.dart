@@ -12,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/shell/presentation/main_shell.dart' show ShellTab;
 import '../icons/phosphor_icons.dart';
+import '../images/pick_failed.dart';
+import '../images/same_photo.dart';
 import '../motion/haptics.dart';
 import '../motion/springs.dart';
 import '../theme/app_theme.dart';
@@ -384,13 +386,29 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
       return;
     }
     _picking = true;
+    var repeats = 0;
+    String? note;
     try {
       await for (final shot in ref.read(dogLibraryProvider).pick(kMaxDogPhotos - _shots.length)) {
         if (!mounted || _full) break;
+        if (_shots.any((s) => samePhoto(s.bytes, shot.bytes))) {
+          repeats++;
+          continue;
+        }
         _setShots([..._shots, shot]);
       }
+      if (repeats > 0) note = repeatedPhotosText(repeats);
+    } on Object catch (e) {
+      // Photos turned off for Snoutbook, most likely: say so, not nothing.
+      Haptics.warning();
+      note = pickFailedText(e);
     } finally {
       _picking = false;
+    }
+    if (note != null && mounted) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(note)));
     }
   }
 

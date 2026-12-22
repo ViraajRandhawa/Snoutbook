@@ -12,3 +12,9 @@ bool samePhoto(Uint8List a, Uint8List b) {
   }
   return true;
 }
+
+/// Said when [count] picked photos were left out: the same photo twice is one
+/// angle, not two.
+String repeatedPhotosText(int count) => count == 1
+    ? 'That photo is already here, so it was left out.'
+    : 'Some photos were already here, so they were left out.';

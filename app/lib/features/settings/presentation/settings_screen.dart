@@ -146,12 +146,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 InsetRow(
                   label: 'Grievance contact',
                   detail: kGrievanceEmail,
+                  detailBelow: true,
                   onTap: () => openLink(context, ref, kGrievanceMailUri,
                       fallback: 'Write to $kGrievanceEmail'),
                 ),
                 InsetRow(
                   label: 'Contact support',
                   detail: kSupportEmail,
+                  detailBelow: true,
                   onTap: () => openLink(context, ref, kSupportMailUri,
                       fallback: 'Write to $kSupportEmail'),
                 ),

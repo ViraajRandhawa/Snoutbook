@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
@@ -19,6 +19,10 @@ final _png = Uint8List.fromList(base64Decode(
 CameraShot _shot({ShotSource source = ShotSource.library}) =>
     CameraShot(bytes: _png, source: source);
 
+/// A photo unlike the others: bytes after the PNG's end don't change it.
+CameraShot _photo(int n) =>
+    CameraShot(bytes: Uint8List.fromList([..._png, n]), source: ShotSource.library);
+
 class _RecordingLibrary extends FakeDogLibrary {
   _RecordingLibrary({super.picked});
 
@@ -29,6 +33,13 @@ class _RecordingLibrary extends FakeDogLibrary {
     limits.add(limit);
     return super.pick(limit);
   }
+}
+
+/// Photos are turned off for Snoutbook.
+class _DeniedLibrary extends FakeDogLibrary {
+  @override
+  Stream<CameraShot> pick(int limit) =>
+      Stream.error(PlatformException(code: 'photo_access_denied'));
 }
 
 class _Harness {
@@ -65,13 +76,20 @@ Future<_Harness> _pump(
   return h;
 }
 
-FilledButton _nextButton(WidgetTester tester) =>
-    tester.widget<FilledButton>(find.byKey(const Key('add-dog-next')));
+bool _nextDimmed(WidgetTester tester) =>
+    tester
+        .widget<Opacity>(find
+            .ancestor(
+                of: find.byKey(const Key('add-dog-next')),
+                matching: find.byType(Opacity))
+            .first)
+        .opacity <
+    1;
 
 void main() {
-  testWidgets('Next is disabled with 1 photo and enabled with 2; no step label',
+  testWidgets('Next is dimmed with 1 photo and not with 2; no step label',
       (tester) async {
-    final a = _shot(), b = _shot();
+    final a = _photo(1), b = _photo(2);
     final lib = _RecordingLibrary(picked: [b]);
     final h = await _pump(tester, library: lib, initial: [a]);
 
@@ -80,13 +98,13 @@ void main() {
     expect(find.textContaining('Step 1'), findsNothing);
     expect(find.text('Optional'), findsNWidgets(3));
     expect(find.text('1 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNull);
+    expect(_nextDimmed(tester), isTrue);
 
     await tester.tap(find.byKey(const Key('add-dog-library')));
     await tester.pumpAndSettle();
 
     expect(find.text('2 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNotNull);
+    expect(_nextDimmed(tester), isFalse);
 
     await tester.tap(find.byKey(const Key('add-dog-next')));
     await tester.pumpAndSettle();
@@ -96,8 +114,8 @@ void main() {
   });
 
   testWidgets('Library pick is capped at remaining slots', (tester) async {
-    final initial = [_shot(), _shot(), _shot()];
-    final extras = [_shot(), _shot(), _shot(), _shot()];
+    final initial = [_photo(1), _photo(2), _photo(3)];
+    final extras = [_photo(4), _photo(5), _photo(6), _photo(7)];
     final lib = _RecordingLibrary(picked: extras);
     final h = await _pump(tester, library: lib, initial: initial);
 
@@ -133,7 +151,7 @@ void main() {
 
     expect(h.changes.last, [a]);
     expect(find.text('1 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNull);
+    expect(_nextDimmed(tester), isTrue);
   });
 
   testWidgets('Cancel calls onCancel directly, or confirms when photos added',
@@ -209,5 +227,73 @@ void main() {
       onChanged: (_) {},
     );
     expect(overrideWidget, same(fake));
+  });
+
+  testWidgets('photos turned off: the library button says so (sb43)', (tester) async {
+    await _pump(tester, library: _DeniedLibrary());
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('can’t see your photos'), findsOneWidget);
+  });
+
+  testWidgets('a screen reader hears on Next what is missing (sb43)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
+    final next = tester
+        .getSemantics(find.byKey(const Key('add-dog-next')))
+        .getSemanticsData(); // with what is merged into it
+    expect(next.label, 'Next');
+    expect(next.hint, CameraWords.tooFew(1));
+    semantics.dispose();
+  });
+
+  testWidgets('the camera page leaves out a repeated library photo too (sb43)',
+      (tester) async {
+    final a = _photo(1);
+    final b = _photo(2);
+    final changes = <List<CameraShot>>[];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        dogLibraryProvider.overrideWithValue(_RecordingLibrary(picked: [_photo(1), b])),
+      ],
+      child: MaterialApp(
+        theme: buildLightTheme(),
+        home: DogCameraPage(
+          initial: [a],
+          onNext: (_) {},
+          onCancel: () {},
+          onChanged: changes.add,
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.tap(find.byType(GalleryThumb));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(changes.last, [a, b]);
+    expect(find.text('That photo is already here, so it was left out.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('Next with one photo says what is missing (sb43)', (tester) async {
+    final h = await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
+    await tester.tap(find.byKey(const Key('add-dog-next')));
+    await tester.pumpAndSettle();
+    expect(find.text(CameraWords.tooFew(1)), findsOneWidget);
+    expect(h.next, isNull);
+  });
+
+  testWidgets('the same photo picked again is left out, and said (sb43)', (tester) async {
+    final a = _shot();
+    final h = await _pump(tester,
+        library: _RecordingLibrary(picked: [_shot()]), initial: [a]);
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.textContaining('already here'), findsOneWidget);
+    expect(h.changes, isEmpty);
   });
 }
