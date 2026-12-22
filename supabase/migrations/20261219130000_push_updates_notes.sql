@@ -53,6 +53,8 @@ create table if not exists public.push_queue (
   sent_at    timestamptz,
   attempts   int not null default 0
 );
+-- The foreign key to auth.users (account deletion cascades through it).
+create index if not exists push_queue_user on public.push_queue (user_id);
 create index if not exists push_queue_pending
   on public.push_queue (not_before, id) where sent_at is null and attempts < 3;
 create index if not exists push_queue_sent_kind

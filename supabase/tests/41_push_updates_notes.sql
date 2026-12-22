@@ -10,8 +10,8 @@ insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000000d4'), -- old commenter (>30d)
   ('00000000-0000-0000-0000-0000000000e5'); -- blocked by owner
 
-insert into dogs (id, name, registered_by, status) values
-  ('dog-m3-1', 'Kalu', '00000000-0000-0000-0000-0000000000a1', 'active');
+insert into dogs (id, name, sex, age_band, ear_notch, kind, approx_geohash, registered_by) values
+  ('dog-m3-1', 'Kalu', 'male', 'adult', 'no', 'street', 'tdr1v', '00000000-0000-0000-0000-0000000000a1');
 
 -- 5-arg save_push_device stores comments and weekly prefs
 set local role authenticated;

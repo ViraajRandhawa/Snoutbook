@@ -210,8 +210,9 @@ class PushService {
               0;
       if (!fresh) {
         live();
-        if (repo is PushPrefsWriter) {
-          await repo.savePrefs(
+        // A pattern, not `is`: the two interfaces are unrelated.
+        if (repo case final PushPrefsWriter writer) {
+          await writer.savePrefs(
             uid,
             token,
             dogScanned: k.dogScanned,
