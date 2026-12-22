@@ -1,0 +1,213 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/camera/camera_shot.dart';
+import 'package:pawid/core/camera/dog_camera_page.dart';
+import 'package:pawid/core/camera/dog_library.dart';
+import 'package:pawid/core/camera/snout_camera.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/features/register/presentation/add_dog_photos_page.dart';
+import 'package:pawid/features/register/presentation/register_screen.dart';
+
+final _png = Uint8List.fromList(base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+));
+
+CameraShot _shot({ShotSource source = ShotSource.library}) =>
+    CameraShot(bytes: _png, source: source);
+
+class _RecordingLibrary extends FakeDogLibrary {
+  _RecordingLibrary({super.picked});
+
+  final limits = <int>[];
+
+  @override
+  Stream<CameraShot> pick(int limit) {
+    limits.add(limit);
+    return super.pick(limit);
+  }
+}
+
+class _Harness {
+  List<CameraShot>? next;
+  final changes = <List<CameraShot>>[];
+  var cancelled = 0;
+}
+
+Future<_Harness> _pump(
+  WidgetTester tester, {
+  required DogLibrary library,
+  List<CameraShot> initial = const [],
+}) async {
+  tester.view
+    ..physicalSize = const Size(390 * 3, 844 * 3)
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final h = _Harness();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [dogLibraryProvider.overrideWithValue(library)],
+      child: MaterialApp(
+        theme: buildLightTheme(),
+        home: AddDogPhotosPage(
+          initial: initial,
+          onNext: (shots) => h.next = shots,
+          onCancel: () => h.cancelled++,
+          onChanged: h.changes.add,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return h;
+}
+
+FilledButton _nextButton(WidgetTester tester) =>
+    tester.widget<FilledButton>(find.byKey(const Key('add-dog-next')));
+
+void main() {
+  testWidgets('Next is disabled with 1 photo and enabled with 2; no step label',
+      (tester) async {
+    final a = _shot(), b = _shot();
+    final lib = _RecordingLibrary(picked: [b]);
+    final h = await _pump(tester, library: lib, initial: [a]);
+
+    expect(find.text('Add dog'), findsOneWidget);
+    expect(find.text('Add 2 photos'), findsOneWidget);
+    expect(find.textContaining('Step 1'), findsNothing);
+    expect(find.text('Optional'), findsNWidgets(3));
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(_nextButton(tester).onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 / 5'), findsOneWidget);
+    expect(_nextButton(tester).onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('add-dog-next')));
+    await tester.pumpAndSettle();
+
+    expect(h.next, [a, b]);
+    expect(h.changes.last, [a, b]);
+  });
+
+  testWidgets('Library pick is capped at remaining slots', (tester) async {
+    final initial = [_shot(), _shot(), _shot()];
+    final extras = [_shot(), _shot(), _shot(), _shot()];
+    final lib = _RecordingLibrary(picked: extras);
+    final h = await _pump(tester, library: lib, initial: initial);
+
+    expect(find.text('3 / 5'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+
+    expect(lib.limits, [2]);
+    expect(find.text('5 / 5'), findsOneWidget);
+    expect(h.changes.last.length, kMaxDogPhotos);
+  });
+
+  testWidgets('tapping a photo offers Make key and Remove', (tester) async {
+    final a = _shot(), b = _shot();
+    final h = await _pump(
+      tester,
+      library: _RecordingLibrary(),
+      initial: [a, b],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('add-dog-slot-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-dog-photo-make-key')));
+    await tester.pumpAndSettle();
+
+    expect(h.changes.last, [b, a]);
+
+    await tester.tap(find.byKey(const ValueKey('add-dog-slot-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-dog-photo-make-key')), findsNothing);
+    await tester.tap(find.byKey(const Key('add-dog-photo-remove')));
+    await tester.pumpAndSettle();
+
+    expect(h.changes.last, [a]);
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(_nextButton(tester).onPressed, isNull);
+  });
+
+  testWidgets('Cancel calls onCancel directly, or confirms when photos added',
+      (tester) async {
+    final hClean = await _pump(tester, library: _RecordingLibrary());
+    await tester.tap(find.byKey(const Key('add-dog-cancel')));
+    await tester.pumpAndSettle();
+    expect(hClean.cancelled, 1);
+
+    final hDirty = await _pump(
+      tester,
+      library: _RecordingLibrary(picked: [_shot()]),
+    );
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('add-dog-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text(CameraWords.discardTitle), findsOneWidget);
+
+    await tester.tap(find.text(CameraWords.keepAdding));
+    await tester.pumpAndSettle();
+    expect(hDirty.cancelled, 0);
+
+    await tester.tap(find.byKey(const Key('add-dog-cancel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(CameraWords.discard));
+    await tester.pumpAndSettle();
+    expect(hDirty.cancelled, 1);
+  });
+
+  test('default opener uses AddDogPhotosPage; override still works', () {
+    final defaultContainer = ProviderContainer();
+    addTearDown(defaultContainer.dispose);
+    final opener = defaultContainer.read(addDogOpenerProvider);
+    final albumWidget = opener(
+      camera: false,
+      initial: const [],
+      onNext: (_) {},
+      onCancel: () {},
+      onChanged: (_) {},
+    );
+    final cameraWidget = opener(
+      camera: true,
+      initial: const [],
+      onNext: (_) {},
+      onCancel: () {},
+      onChanged: (_) {},
+    );
+    expect(albumWidget, isA<AddDogPhotosPage>());
+    expect(cameraWidget, isA<DogCameraPage>());
+
+    const fake = SizedBox(key: Key('fake-opener'));
+    final overrideContainer = ProviderContainer(
+      overrides: [
+        addDogOpenerProvider.overrideWithValue(({
+          required bool camera,
+          required List<CameraShot> initial,
+          required ValueChanged<List<CameraShot>> onNext,
+          required VoidCallback onCancel,
+          required ValueChanged<List<CameraShot>> onChanged,
+          Key? key,
+        }) =>
+            fake),
+      ],
+    );
+    addTearDown(overrideContainer.dispose);
+    final overrideWidget = overrideContainer.read(addDogOpenerProvider)(
+      camera: false,
+      initial: const [],
+      onNext: (_) {},
+      onCancel: () {},
+      onChanged: (_) {},
+    );
+    expect(overrideWidget, same(fake));
+  });
+}

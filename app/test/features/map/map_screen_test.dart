@@ -176,8 +176,8 @@ void main() {
     );
   }
 
-  testWidgets('the notifications ask shows on the map, so a new account is '
-      'asked without opening the list (12-16)', (tester) async {
+  testWidgets('the map has no notifications ask: onboarding asks once (T6)',
+      (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     push = PushService(_SomePush(), () async => null);
     addTearDown(() => push = null);
@@ -185,7 +185,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.byKey(const Key('push-opt-in')), findsOneWidget);
+    expect(find.byKey(const Key('push-opt-in')), findsNothing);
   });
 
   testWidgets('asks for location the first time the map opens',
@@ -278,7 +278,7 @@ void main() {
     props.onIdle(around('tdr1v'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('SORRY, WE COULDN’T LOAD THE DOGS HERE'), findsOneWidget);
+    expect(find.text('COULDN’T LOAD DOGS. ARE YOU OFFLINE?'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
     expect(find.byKey(mapKey), findsOneWidget);
     // The map keeps the screen; the strip only covers its top.

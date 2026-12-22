@@ -5,6 +5,7 @@ import '../../../core/format/text_limits.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/auth_controller.dart';
+import '../application/email_otp_signup.dart';
 import '../../../data/auth/auth_repository.dart' show AuthFailure, AuthFailureKind;
 import 'sign_in_screen.dart' show AuthErrorCard;
 import '../../../core/widgets/busy.dart';
@@ -37,6 +38,38 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
   /// An error from before this screen opened (a sign-in attempt) is not
   /// this screen's to show (L17).
   bool _tried = false;
+  bool _sent = false;
+  bool _sendingOtp = false;
+  String? _otpError;
+
+  Future<void> _sendOtp() async {
+    // "Resend link" is on the second screen, where the form is gone.
+    if (_sendingOtp || (!_sent && !_formKey.currentState!.validate())) return;
+    final otp = ref.read(emailOtpAuthProvider);
+    if (otp == null) return;
+    final email = _email.text.trim();
+    setState(() {
+      _sendingOtp = true;
+      _otpError = null;
+    });
+    try {
+      await otp.sendSignUpLink(email);
+      await ref.read(pendingPasswordProvider.notifier).set(true);
+      if (mounted) {
+        setState(() {
+          _sendingOtp = false;
+          _sent = true;
+        });
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _sendingOtp = false;
+          _otpError = 'Couldn’t send the link. Check your connection and try again.';
+        });
+      }
+    }
+  }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
@@ -62,6 +95,91 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
       }
     });
     final theme = Theme.of(context);
+    final otp = ref.watch(emailOtpAuthProvider);
+    if (otp != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(_sent ? 'Check your email' : 'Create account')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: _sent
+                  ? ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: AppSpace.l),
+                      children: [
+                        Text('Check your email', style: theme.textTheme.headlineMedium),
+                        const SizedBox(height: AppSpace.s),
+                        Text(
+                          'We sent a sign-in link to ${_email.text.trim()}. Open it on '
+                          'this phone to come back here and set your password.',
+                          style: theme.textTheme.bodyLarge?.copyWith(color: context.snout.inkMuted),
+                        ),
+                        const SizedBox(height: AppSpace.l),
+                        if (_otpError != null) ...[
+                          Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                          const SizedBox(height: AppSpace.s),
+                        ],
+                        AsyncButton.filled(
+                          buttonKey: const Key('otp-resend'),
+                          busy: _sendingOtp,
+                          onPressed: _sendingOtp ? null : _sendOtp,
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                          child: const Text('Resend link'),
+                        ),
+                        TextButton(
+                          key: const Key('otp-change-email'),
+                          onPressed: _sendingOtp ? null : () => setState(() => _sent = false),
+                          child: const Text('Use a different email'),
+                        ),
+                      ],
+                    )
+                  : Form(
+                      key: _formKey,
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: AppSpace.l),
+                        children: [
+                          Text(
+                            'Enter your email. We’ll send a link that opens Snoutbook so you can set your password here.',
+                            style: theme.textTheme.bodyMedium?.copyWith(color: context.snout.inkMuted, height: 1.4),
+                          ),
+                          const SizedBox(height: AppSpace.l),
+                          if (_otpError != null) ...[
+                            Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                            const SizedBox(height: AppSpace.m),
+                          ],
+                          TextFormField(
+                            key: const Key('otp-email'),
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.email],
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (v) {
+                              final email = v?.trim() ?? '';
+                              if (email.isEmpty) return 'Enter your email';
+                              if (!email.contains('@')) return 'That doesn’t look like an email address';
+                              return null;
+                            },
+                            onFieldSubmitted: (_) => _sendOtp(),
+                          ),
+                          const SizedBox(height: AppSpace.l),
+                          AsyncButton.filled(
+                            buttonKey: const Key('otp-send'),
+                            busy: _sendingOtp,
+                            onPressed: _sendingOtp ? null : _sendOtp,
+                            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                            child: const Text('Send link'),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      );
+    }
     final auth = ref.watch(authControllerProvider);
     final pending = ref.watch(signInPendingProvider);
     final busy = auth.isLoading || pending != null;

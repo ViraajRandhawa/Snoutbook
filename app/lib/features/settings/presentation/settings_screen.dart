@@ -11,11 +11,12 @@ import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../confirmations/presentation/sightings_review.dart';
-import '../../notifications/presentation/push_settings.dart';
-import '../../scan/presentation/training_choice_switch.dart';
 import '../../shell/application/policy_notice.dart';
 import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
+import '../../username/application/usernames.dart';
+import '../../username/presentation/username_sheet.dart';
+import '../../../data/users/username_repository.dart';
 import 'about_page.dart';
 import '../../../data/users/avatar_repository.dart';
 import '../../avatar/presentation/avatar_sheet.dart';
@@ -87,19 +88,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ? null
                         : () => setState(() => _editingName = true),
                   ),
+                if (user != null &&
+                    ref.watch(usernameRepositoryProvider).supported)
+                  InsetRow(
+                    key: const Key('settings-username'),
+                    label: 'Username',
+                    detail: switch (ref.watch(myUsernameProvider).value?.username) {
+                      final String u => '@$u',
+                      null => 'Pick one',
+                    },
+                    onTap: () => unawaited(showUsernameSheet(
+                      context,
+                      uid: user.uid,
+                      current: ref.read(myUsernameProvider).value,
+                    )),
+                  ),
                 ],
               ],
             ),
             if (user != null) ...[
-              const InsetGroup(
-                header: 'Notifications',
-                padRows: true,
-                children: [PushSettingsSection()],
-              ),
-              const InsetGroup(
-                header: 'Scans',
-                padRows: true,
-                children: [TrainingChoiceSwitch()],
+              InsetGroup(
+                seed: 'notifications',
+                children: [
+                  InsetRow(
+                    key: const Key('settings-notifications'),
+                    label: 'Dog updates',
+                    onTap: () =>
+                        unawaited(context.push('/settings/notifications')),
+                  ),
+                ],
               ),
               const InsetGroup(
                 seed: 'sightings',

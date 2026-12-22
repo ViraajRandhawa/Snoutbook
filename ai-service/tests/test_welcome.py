@@ -195,9 +195,9 @@ class Settings:
 @pytest.mark.parametrize(
     ("invites", "url", "kinds"),
     [
-        (False, OPTIN, ["welcome", "waitlist"]),
-        (True, OPTIN, ["welcome", "invite", "waitlist"]),
-        (True, "https://example.com/x", ["welcome", "waitlist"]),
+        (False, OPTIN, ["deletion", "welcome", "waitlist"]),
+        (True, OPTIN, ["deletion", "welcome", "invite", "waitlist"]),
+        (True, "https://example.com/x", ["deletion", "welcome", "waitlist"]),
     ],
 )
 def test_the_worker_sends_invites_only_when_on_and_never_queues_them(

@@ -145,7 +145,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
             wait != null
                 ? usernameStatusText(UsernameStatus.tooSoon, nextChange: wait)
                 : _isChange
-                    ? 'You can change it once a week. Your old one becomes free for others.'
+                    ? 'You can change it once every 30 days. Your old one becomes free for others.'
                     : kUsernameSheetNote,
             key: const Key('username-sheet-note'),
             style: text.bodySmall?.copyWith(color: t.inkMuted),

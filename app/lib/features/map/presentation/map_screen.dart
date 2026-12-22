@@ -18,7 +18,6 @@ import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
 import 'dog_sheet.dart';
 import 'map_attribution.dart';
-import '../../notifications/presentation/push_settings.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
@@ -477,10 +476,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 nearYou: _viewIsNearYou,
                 onRetry: _retry,
               ),
-              // The notifications ask, here too: someone who never opens
-              // the list would otherwise never be asked, and their phone
-              // never registers for push (12-16).
-              if (_walkIds.isEmpty) const PushOptInCard(),
               if (_walkIds.isNotEmpty)
                 _WalkCard(
                   stops: _walk?.stops ?? _walkStops,
@@ -710,7 +705,7 @@ class _CountStrip extends StatelessWidget {
       _PinsState.finding => ('Finding you…', null),
       _PinsState.idle || _PinsState.loading => ('Looking for dogs…', null),
       _PinsState.tooWide => ('Zoom in to see dogs', null),
-      _PinsState.failed => ('Sorry, we couldn’t load the dogs here', null),
+      _PinsState.failed => ('Couldn’t load dogs. Are you offline?', null),
       _PinsState.ready when count == 0 => (
           'No dogs here yet',
           'Register a street dog and it shows up here.',
@@ -731,7 +726,13 @@ class _CountStrip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
-              Icon(PhosphorIcons.dog(), size: 18, color: t.ink),
+              Icon(
+                state == _PinsState.failed
+                    ? PhosphorIcons.wifiSlash()
+                    : PhosphorIcons.dog(),
+                size: 18,
+                color: t.ink,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(

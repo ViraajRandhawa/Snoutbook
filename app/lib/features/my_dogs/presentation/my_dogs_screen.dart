@@ -17,7 +17,6 @@ import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../../dog_profile/presentation/remove_dog.dart';
-import '../../notifications/presentation/push_settings.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../application/my_dogs_providers.dart';
@@ -109,10 +108,15 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
           ),
         ],
         error: (e, _) => [
-          message(const NotebookMessage(
+          message(NotebookMessage(
             error: true,
             title: 'Sorry, we couldn’t load your dogs',
             subtitle: 'Check your connection and try again.',
+            action: TextButton(
+              key: const Key('my-dogs-retry'),
+              onPressed: () => ref.invalidate(myDogsProvider),
+              child: const Text('Try again'),
+            ),
           )),
         ],
         data: (list) {
@@ -131,8 +135,6 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             ];
           }
           return [
-            // The notifications ask: "someone spots yours" matters most here.
-            const SliverToBoxAdapter(child: PushOptInCard()),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.xl),

@@ -212,6 +212,16 @@ void main() {
         isFalse);
   });
 
+  test('setAppInfo updates version and build and ignores blanks', () async {
+    final r = reporter()
+      ..setAppInfo(version: '1.2.3', build: '4631')
+      ..setAppInfo(version: '', build: '');
+    await r.report(StateError('x'), null, origin: 'o');
+    final s = sent().single;
+    expect(s['p_app_version'], '1.2.3');
+    expect(s['p_build'], '4631');
+  });
+
   test('platform names the database accepts', () {
     expect(CrashReporter.platformName(TargetPlatform.iOS), 'ios');
     expect(CrashReporter.platformName(TargetPlatform.android), 'android');

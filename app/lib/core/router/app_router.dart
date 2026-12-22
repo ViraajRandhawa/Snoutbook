@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../data/users/age_confirmation_repository.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/application/claim_gate.dart';
+import '../../features/auth/application/email_otp_signup.dart';
+import '../../features/auth/presentation/email_link_error_screen.dart';
+import '../../features/auth/presentation/set_password_screen.dart';
 import '../../features/auth/presentation/age_gate_screen.dart';
 import '../../features/auth/presentation/create_account_screen.dart';
 import '../../features/auth/presentation/finishing_setup_screen.dart';
@@ -19,6 +22,7 @@ import '../../features/map/presentation/map_screen.dart';
 import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/notifications/application/push_service.dart';
+import '../../features/notifications/presentation/push_settings.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
 import '../../features/settings/presentation/about_page.dart';
@@ -83,6 +87,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(_routerAgeProvider, (_, _) => refresh.value++);
   ref.listen(claimGateProvider, (_, _) => refresh.value++);
   ref.listen(signingInPlaceProvider, (_, _) => refresh.value++);
+  ref.listen(pendingPasswordProvider, (_, _) => refresh.value++);
 
   router = GoRouter(
     navigatorKey: rootNavigatorKey,
@@ -100,7 +105,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (ref.read(signingInPlaceProvider)) return null;
       final at = state.matchedLocation;
       // The two screens about getting an account (S-02, S-03).
-      final atAuthScreen = at == '/signin' || at == '/signup';
+      final atAuthScreen =
+          at == '/signin' || at == '/signup' || at == '/email-link-error';
       if (auth.value == null) {
         // An auth *error* must be seen where it can be explained and retried,
         // never behind the splash spinner (TD-BETA-AUTH).
@@ -123,6 +129,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       // The old app's account moves over before anything can write (M30).
       if (ref.read(claimGateProvider) != ClaimGate.settled) {
         return at == '/finishing' ? null : '/finishing';
+      }
+      // An email OTP sign-up link just opened the app: set password first (T11).
+      if (ref.read(pendingPasswordProvider)) {
+        return at == '/set-password' ? null : '/set-password';
       }
       // Snoutbook is 18+ (launch-compliance row 21): every account confirms
       // once before anything else. Until we know, hold on the splash.
@@ -150,6 +160,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signup',
         builder: (context, state) => const CreateAccountScreen(),
+      ),
+      GoRoute(
+        path: '/set-password',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SetPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/email-link-error',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const EmailLinkErrorScreen(),
       ),
       // The old tile home is gone; its links land on the scanner.
       GoRoute(path: '/home', redirect: (context, state) => '/scan'),
@@ -229,6 +249,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SettingsScreen(),
       ),
       GoRoute(
+        path: '/settings/notifications',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const NotificationsSettingsScreen(),
+      ),
+      GoRoute(
         path: '/settings/about/:page',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) =>
@@ -278,7 +303,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     final now = router.routerDelegate.currentConfiguration;
     if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
     final tap = ref.read(pendingPushTapProvider.notifier).take();
-    if (tap != null) unawaited(router.push('/dog/${tap.dogId}'));
+    if (tap != null) {
+      final target = tap.route ?? '/dog/${tap.dogId}';
+      unawaited(router.push(target));
+    }
   }
 
   void later() => scheduleMicrotask(openTap);

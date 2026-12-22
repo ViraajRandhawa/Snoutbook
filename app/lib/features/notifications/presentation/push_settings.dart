@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/inset_group.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/pencil_paw.dart';
 import '../../../core/widgets/toggle_row.dart';
@@ -49,6 +51,8 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     _lifecycle = AppLifecycleListener(onResume: () {
       ref.invalidate(pushAllowedProvider);
       ref.invalidate(pushSyncProvider);
+      final uid = ref.read(currentUserProvider)?.uid;
+      if (uid != null) ref.invalidate(pushExtraKindsProvider(uid));
     });
   }
 
@@ -91,6 +95,38 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     }
   }
 
+  Future<void> _setExtra(String uid, PushExtraKinds next) async {
+    setState(() => _busy = true);
+    bool? saved;
+    try {
+      saved = await ref.read(pushServiceProvider).chooseExtra(uid, next);
+    } on Object {
+      // The switch shows what was saved.
+    }
+    ref.invalidate(pushExtraKindsProvider(uid));
+    ref.invalidate(pushAllowedProvider);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final messenger = ScaffoldMessenger.of(context);
+    if (saved == false) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: const Text(kPushRefused),
+          action: SnackBarAction(
+            label: 'Settings',
+            onPressed: () =>
+                unawaited(ref.read(openNotificationSettingsProvider)()),
+          ),
+        ));
+    } else if (saved == null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Couldn’t save that. Try again.')));
+    }
+  }
+
   Future<void> _allow(String uid) async {
     setState(() => _allowing = true);
     bool? ok;
@@ -103,6 +139,7 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     if (ok == null) await ref.read(openNotificationSettingsProvider)();
     if (!mounted) return;
     ref.invalidate(pushAllowedProvider);
+    ref.invalidate(pushExtraKindsProvider(uid));
     setState(() => _allowing = false);
   }
 
@@ -112,8 +149,10 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
     if (uid == null) return const SizedBox.shrink();
     final push = ref.watch(pushServiceProvider);
     final kinds = ref.watch(pushKindsProvider(uid));
+    final extra = ref.watch(pushExtraKindsProvider(uid));
     final k = kinds.value ?? kPushOff;
-    final busy = _busy || kinds.isLoading;
+    final e = extra.value ?? kPushExtraOff;
+    final busy = _busy || kinds.isLoading || extra.isLoading;
     final canChange = push.available;
     final allowed = canChange ? ref.watch(pushAllowedProvider).value : true;
     return Column(
@@ -138,7 +177,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: v, nearSeen: k.nearSeen, dogScanned: k.dogScanned))
               : null,
         ),
-        const SizedBox(height: AppSpace.s),
         ToggleRow(
           switchKey: const Key('push-nearSeen'),
           label: 'Dogs seen near you',
@@ -149,7 +187,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: k.nearNew, nearSeen: v, dogScanned: k.dogScanned))
               : null,
         ),
-        const SizedBox(height: AppSpace.s),
         ToggleRow(
           switchKey: const Key('push-dogScanned'),
           label: 'Your dog was scanned',
@@ -159,6 +196,49 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
               ? (v) => _set(uid,
                   (nearNew: k.nearNew, nearSeen: k.nearSeen, dogScanned: v))
               : null,
+        ),
+        if (push.extras) ...[
+          ToggleRow(
+            switchKey: const Key('push-comments'),
+            label: 'Notes and replies',
+            value: e.comments,
+            busy: busy,
+            onChanged: canChange
+                ? (v) => _setExtra(uid, (comments: v, weekly: e.weekly))
+                : null,
+          ),
+          ToggleRow(
+            switchKey: const Key('push-weekly'),
+            label: 'Weekly recap and check-ins',
+            value: e.weekly,
+            busy: busy,
+            onChanged: canChange
+                ? (v) => _setExtra(uid, (comments: e.comments, weekly: v))
+                : null,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Settings -> Dog updates: its own page for the notification switches.
+class NotificationsSettingsScreen extends StatelessWidget {
+  const NotificationsSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return LargeTitleScaffold(
+      title: 'Dog updates',
+      slivers: [
+        SliverList.list(
+          children: const [
+            InsetGroup(
+              seed: 'notifications',
+              padRows: true,
+              children: [PushSettingsSection()],
+            ),
+          ],
         ),
       ],
     );

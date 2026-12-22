@@ -50,7 +50,7 @@ String usernameStatusText(UsernameStatus s, {DateTime? nextChange}) => switch (s
       UsernameStatus.invalid => 'Use 3 to 20 of a–z, 0–9, _ and ., starting with a letter.',
       UsernameStatus.reserved => "That one can't be used. Try another.",
       UsernameStatus.tooSoon => nextChange == null
-          ? 'You can change your username once a week.'
+          ? 'You can change your username once every 30 days.'
           : 'You can change it again on ${shortDate(nextChange)}.',
       UsernameStatus.rateLimited => 'Too many tries. Wait a minute and try again.',
       UsernameStatus.unknown => "Couldn't check. Try again.",

@@ -1,0 +1,123 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/users/user_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/auth/application/email_otp_signup.dart';
+import 'package:pawid/features/auth/presentation/create_account_screen.dart';
+import 'package:pawid/features/auth/presentation/set_password_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeOtpAuth implements EmailOtpAuth {
+  final sent = <String>[];
+  String? savedPassword;
+
+  @override
+  Future<void> sendSignUpLink(String email) async => sent.add(email);
+
+  @override
+  Future<void> setPassword(String password) async => savedPassword = password;
+}
+
+class _NoopUsers implements UserRepository {
+  @override
+  Future<void> ensureProfile(AppUser user) async {}
+
+  @override
+  Future<String?> displayNameOf(String uid) async => null;
+
+  @override
+  Future<void> updateDisplayName(String uid, String displayName) async {}
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('email sign-up sends OTP link and shows check-your-email screen',
+      (tester) async {
+    final otp = _FakeOtpAuth();
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      emailOtpAuthProvider.overrideWithValue(otp),
+    ]);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: buildLightTheme(),
+        home: const CreateAccountScreen(),
+      ),
+    ));
+
+    await tester.enterText(find.byKey(const Key('otp-email')), 'asha@example.com');
+    await tester.tap(find.byKey(const Key('otp-send')));
+    await tester.pumpAndSettle();
+
+    expect(otp.sent, ['asha@example.com']);
+    expect(find.text('Check your email'), findsWidgets);
+    expect(container.read(pendingPasswordProvider), isTrue);
+
+    await tester.tap(find.byKey(const Key('otp-resend')));
+    await tester.pumpAndSettle();
+    expect(otp.sent, ['asha@example.com', 'asha@example.com']);
+  });
+
+  test('signing in another way drops the pending password step', () async {
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      userRepositoryProvider.overrideWithValue(_NoopUsers()),
+      pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signInWithGoogle();
+
+    expect(container.read(pendingPasswordProvider), isFalse);
+  });
+
+  testWidgets('SetPasswordScreen validates match and clears pending flag',
+      (tester) async {
+    final otp = _FakeOtpAuth();
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      emailOtpAuthProvider.overrideWithValue(otp),
+      pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
+    ]);
+    addTearDown(container.dispose);
+
+    final router = GoRouter(
+      initialLocation: '/set-password',
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+        GoRoute(path: '/set-password', builder: (_, _) => const SetPasswordScreen()),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: buildLightTheme(),
+        routerConfig: router,
+      ),
+    ));
+
+    await tester.enterText(find.byKey(const Key('set-password-field')), 'secret123');
+    await tester.enterText(find.byKey(const Key('set-password-again')), 'other123');
+    await tester.tap(find.byKey(const Key('set-password-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Passwords don’t match'), findsOneWidget);
+    expect(otp.savedPassword, isNull);
+
+    await tester.enterText(find.byKey(const Key('set-password-again')), 'secret123');
+    await tester.tap(find.byKey(const Key('set-password-save')));
+    await tester.pumpAndSettle();
+    expect(otp.savedPassword, 'secret123');
+    expect(container.read(pendingPasswordProvider), isFalse);
+  });
+}

@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'core/env/app_env.dart';
@@ -21,6 +22,8 @@ import 'data/supabase/native_google.dart';
 import 'data/supabase/secure_session_storage.dart';
 import 'data/supabase/supabase_auth_repository.dart';
 import 'features/auth/application/auth_controller.dart';
+import 'features/auth/application/email_link_handler.dart';
+import 'features/auth/application/email_otp_signup.dart';
 import 'features/auth/application/signed_out.dart';
 import 'features/welcome/application/intro_seen.dart';
 
@@ -42,6 +45,16 @@ Future<void> _main() async {
           .rpc<dynamic>('log_app_error', params: params)
           .timeout(const Duration(seconds: 10)),
     ));
+    try {
+      final info = await PackageInfo.fromPlatform()
+          .timeout(const Duration(seconds: 2));
+      crashReporter?.setAppInfo(
+        version: info.version,
+        build: info.buildNumber,
+      );
+    } on Object {
+      // Keep compile-time defaults (kAppVersion / kAppBuild).
+    }
   }
   configureNotebookFonts();
   // Which Firebase project this build talks to is decided here and nowhere
@@ -57,8 +70,11 @@ Future<void> _main() async {
       url: kSupabaseUrl,
       publishableKey: kSupabaseAnonKey,
       // The session in the Keychain / Keystore (security L2); the web keeps
-      // the browser's storage.
+      // the browser's storage. On mobile, email_link_handler.dart consumes
+      // com.snoutbook.app://login-callback links so supabase_flutter doesn't
+      // race it (T11 PR 2).
       authOptions: sb.FlutterAuthClientOptions(
+        detectSessionInUri: kIsWeb,
         localStorage: kIsWeb
             ? null
             : SecureSessionStorage(key: sessionKeyFor(kSupabaseUrl)),
@@ -86,6 +102,7 @@ Future<void> _main() async {
     await Firebase.initializeApp(options: firebaseOptionsFor(EnvConfig.fromEnvironment().env));
   }
   final introSeen = await readIntroSeen();
+  final pendingPassword = await readPendingPassword();
   runApp(
     ProviderScope(
       overrides: [
@@ -107,6 +124,8 @@ Future<void> _main() async {
         legacyClaimProvider.overrideWithValue(claim),
         signedOutBrowsingProvider.overrideWithValue(kSupabase),
         introSeenProvider.overrideWith(() => IntroSeen(introSeen)),
+        pendingPasswordProvider
+            .overrideWith(() => PendingPassword(pendingPassword)),
         if (kSupabase)
           sessionEndedProvider.overrideWithValue(sb
               .Supabase.instance.client.auth.onAuthStateChange
@@ -157,6 +176,7 @@ class PawIdApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    ref.watch(emailLinkListenerProvider);
     // Reports name the screen by its route's pattern (/dog/:dogId), never
     // an id.
     crashReporter?.route = () => router.routerDelegate.currentConfiguration.fullPath;

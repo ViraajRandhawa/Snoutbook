@@ -16,6 +16,13 @@ typedef PushKinds = ({bool nearNew, bool nearSeen, bool dogScanned});
 const PushKinds kPushOff = (nearNew: false, nearSeen: false, dogScanned: false);
 const PushKinds kPushAll = (nearNew: true, nearSeen: true, dogScanned: true);
 
+/// M3 optional notification groups: "Notes and replies" (`comments`) and
+/// "Weekly recap and check-ins" (`weekly`). Default on only once OS permission
+/// is granted.
+typedef PushExtraKinds = ({bool comments, bool weekly});
+
+const PushExtraKinds kPushExtraOff = (comments: false, weekly: false);
+
 extension PushKindsX on PushKinds {
   bool get any => nearNew || nearSeen || dogScanned;
 }
@@ -68,6 +75,41 @@ class PushService {
       nearSeen: on('nearSeen'),
       dogScanned: on('dogScanned'),
     );
+  }
+
+  /// Whether the backend stores the two M3 toggles.
+  bool get extras => _repo is PushPrefsWriter;
+
+  /// M3 toggles: default on only once OS notification permission is granted.
+  Future<PushExtraKinds> extraKinds(String uid) async {
+    if (!extras) return kPushExtraOff;
+    final p = await SharedPreferences.getInstance();
+    final savedComments = p.getBool(_kindKey(uid, 'comments'));
+    final savedWeekly = p.getBool(_kindKey(uid, 'weekly'));
+    final osOk =
+        (savedComments == null || savedWeekly == null) && await allowed();
+    return (
+      comments: savedComments ?? osOk,
+      weekly: savedWeekly ?? osOk,
+    );
+  }
+
+  /// Saves [next] for M3 toggles and syncs the device row. Prompts OS only
+  /// when turning a toggle on while notifications are not yet allowed.
+  Future<bool> chooseExtra(String uid, PushExtraKinds next) async {
+    final repo = _repo;
+    if (repo == null) return false;
+    final prev = await extraKinds(uid);
+    final turningOn =
+        (next.comments && !prev.comments) || (next.weekly && !prev.weekly);
+    if (turningOn && !await repo.allowed() && !await repo.requestPermission()) {
+      return false;
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kindKey(uid, 'comments'), next.comments);
+    await p.setBool(_kindKey(uid, 'weekly'), next.weekly);
+    await sync(uid).timeout(_patience, onTimeout: () {});
+    return true;
   }
 
   /// Whether the opt-in card has been answered for [uid] on this phone.
@@ -144,8 +186,9 @@ class PushService {
     final repo = _repo;
     if (repo == null) return;
     final k = await kinds(uid);
+    final extra = await extraKinds(uid);
     live();
-    if (!k.any) {
+    if (!k.any && !extra.comments && !extra.weekly) {
       await _clear(uid: uid);
       return;
     }
@@ -159,7 +202,7 @@ class PushService {
       if (old != null && old != token) {
         await _step(live, () => repo.removeToken(uid, old));
       }
-      final sig = '$token|${k.dogScanned}';
+      final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
       final saved = p.getString(_savedKey(uid))?.split('@');
       final fresh = saved != null &&
           saved.length == 2 &&
@@ -171,7 +214,18 @@ class PushService {
               0;
       if (!fresh) {
         live();
-        await repo.saveToken(uid, token, dogScanned: k.dogScanned);
+        // A pattern, not `is`: the two interfaces are unrelated.
+        if (repo case final PushPrefsWriter writer) {
+          await writer.savePrefs(
+            uid,
+            token,
+            dogScanned: k.dogScanned,
+            comments: extra.comments,
+            weekly: extra.weekly,
+          );
+        } else {
+          await repo.saveToken(uid, token, dogScanned: k.dogScanned);
+        }
         await p.setString(_tokenKey, token);
         await p.setString(
             _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
@@ -301,6 +355,11 @@ final pushKindsProvider =
   return ref.watch(pushServiceProvider).kinds(uid);
 });
 
+final pushExtraKindsProvider =
+    FutureProvider.autoDispose.family<PushExtraKinds, String>((ref, uid) {
+  return ref.watch(pushServiceProvider).extraKinds(uid);
+});
+
 /// Whether the phone lets Snoutbook notify. Settings shows "Allow
 /// notifications" while this is false.
 final pushAllowedProvider = FutureProvider.autoDispose<bool>((ref) {
@@ -326,9 +385,9 @@ final pushSyncProvider = FutureProvider<void>((ref) async {
   await push.sync(uid);
 });
 
-/// One tapped notification: the dog it is about. [n] tells two taps on the
-/// same dog apart.
-typedef PushTap = ({String dogId, int n});
+/// One tapped notification: the dog or route it opens (e.g. `/you` for the
+/// Monday pack recap). [n] tells two taps on the same target apart.
+typedef PushTap = ({String? dogId, String? route, int n});
 
 /// Each notification tapped, in order. Read through [pendingPushTapProvider],
 /// which keeps a tap until the shell is there to open it.
@@ -337,8 +396,10 @@ final pushTapProvider = StreamProvider<PushTap>((ref) {
   if (repo == null) return const Stream<PushTap>.empty();
   var n = 0;
   return repo.taps().expand((data) => [
-        if (data['dogId'] case final String id when id.isNotEmpty)
-          (dogId: id, n: n++),
+        if (data['route'] case final String route when route.startsWith('/'))
+          (dogId: null, route: route, n: n++)
+        else if (data['dogId'] case final String id when id.isNotEmpty)
+          (dogId: id, route: null, n: n++),
       ]);
 });
 

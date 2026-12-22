@@ -512,6 +512,38 @@ void main() {
       expect(frame.h, closeTo(1, 1e-6));
     });
 
+    testWidgets('a Storage-backed non-key photo offers Frame (T9)',
+        (tester) async {
+      final repo = _FakeDogRepository([
+        _dog()
+      ], [
+        const DogPhotoDoc(
+            id: 'p1',
+            type: 'body',
+            uploadedBy: 'alice',
+            storagePath: 'dogs/d1/photos/p1.jpg',
+            // Framed, so the gallery takes the bytes and never asks Storage.
+            frame: KeyFrame(x: 0, y: 0, w: 1, h: 1)),
+        const DogPhotoDoc(
+            id: 'p2',
+            type: 'body',
+            uploadedBy: 'alice',
+            storagePath: 'dogs/d1/photos/p2.jpg',
+            frame: KeyFrame(x: 0, y: 0, w: 1, h: 1)),
+      ]);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice',
+              repo: repo,
+              photoBytes: (_) async =>
+                  img.encodeJpg(img.Image(width: 30, height: 40))));
+
+      await openEdit(tester);
+      await openPhoto(tester, 'p2');
+      expect(find.byKey(const Key('photo-frame')), findsOneWidget);
+    });
+
     // sb26: the owner adds and removes photos of a registered dog.
     group('add and remove photos', () {
       String jpeg(int w, int h) =>

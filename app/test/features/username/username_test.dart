@@ -304,21 +304,21 @@ void main() {
       expect(repo.claimed, isEmpty);
     });
 
-    testWidgets('a change within the week is not offered', (tester) async {
-      final at = DateTime.now().subtract(const Duration(days: 2));
+    testWidgets('a change within 30 days is not offered', (tester) async {
+      final at = DateTime.now().subtract(const Duration(days: 10));
       final repo = FakeUsernameRepository(names: {'me': 'asha'}, setAt: at);
       await open(tester, repo, current: MyUsername('asha', at));
       expect(find.text('Change your username'), findsOneWidget);
       expect(
           find.text('You can change it again on '
-              '${shortDate(at.add(const Duration(days: 7)))}.'),
+              '${shortDate(at.add(const Duration(days: 30)))}.'),
           findsOneWidget);
       expect(tester.widget<TextField>(_field).enabled, isFalse);
       expect(saveEnabled(tester), isFalse);
     });
 
-    testWidgets('a change after the week frees the old name', (tester) async {
-      final at = DateTime.now().subtract(const Duration(days: 8));
+    testWidgets('a change after 30 days frees the old name', (tester) async {
+      final at = DateTime.now().subtract(const Duration(days: 31));
       final repo = FakeUsernameRepository(names: {'me': 'asha'}, setAt: at);
       await open(tester, repo, current: MyUsername('asha', at));
       expect(find.textContaining('Your old one becomes free'), findsOneWidget);
