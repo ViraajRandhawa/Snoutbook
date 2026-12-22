@@ -70,4 +70,3 @@ def test_drain_clears_email_when_giving_up_at_max_attempts() -> None:
     assert params[2] == welcome.MAX_ATTEMPTS
     assert params[4] == welcome.MAX_ATTEMPTS
     assert params[5] == "42"
-
