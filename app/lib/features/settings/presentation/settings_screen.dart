@@ -94,7 +94,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   InsetRow(
                     key: const Key('settings-notifications'),
-                    label: 'Notifications',
+                    label: 'Dog updates',
                     onTap: () =>
                         unawaited(context.push('/settings/notifications')),
                   ),
