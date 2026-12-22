@@ -19,12 +19,28 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// told from the current one.
   int _attempt = 0;
 
+  /// A signed-in user whose initial [UserRepository.ensureProfile] failed
+  /// (for example, a dropped connection at sign-in). Retried on resume and by
+  /// a bounded timer so nobody is left without a profile row.
+  AppUser? _unensured;
+  bool _ensuring = false;
+  int _ensureTries = 0;
+  Timer? _ensureRetry;
+  static const _ensureDelays = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 45),
+  ];
+
   @override
   Future<AppUser?> build() async {
     final ended = ref
         .read(sessionEndedProvider)
         .listen((_) => _sessionEnded(), onError: (Object _) {});
-    ref.onDispose(ended.cancel);
+    ref.onDispose(() {
+      ended.cancel();
+      _ensureRetry?.cancel();
+    });
     final user = await ref.read(authRepositoryProvider).currentUser();
     // Not awaited: the first screen doesn't wait a round trip for it.
     unawaited(_ensureProfile(user));
@@ -101,6 +117,10 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// whoever signs in next.
   Future<void> signOut() async {
     cancelSignIn();
+    _unensured = null;
+    _ensureTries = 0;
+    _ensureRetry?.cancel();
+    _ensureRetry = null;
     Future<void> Function() serverPart = () async {};
     final uid = state.value?.uid;
     if (uid != null) {
@@ -163,29 +183,60 @@ class AuthController extends AsyncNotifier<AppUser?> {
     state = AsyncData<AppUser?>(user);
   }
 
-  /// Best-effort: a missing/failed profile write must never block sign-in —
-  /// build() re-runs this every app start, so a transient failure self-heals.
-  Future<void> _ensureProfile(AppUser? user) async {
-    if (user == null) return;
-    // The old app's account may be moving in, which replaces this one's
-    // rows (M30): never write alongside it. Still going after the wait:
-    // leave it to the next start.
-    // On a fresh sign-in the gate's run may start just after this check, so
-    // the upsert can race it; harmless, since the claim then replaces the
-    // row it made (sb15 N1 on #181).
-    final claim = ref.read(legacyClaimProvider)?.running;
-    if (claim != null) {
-      try {
-        await claim.timeout(const Duration(seconds: 60));
-      } on Object {
-        return;
-      }
-      if (!ref.mounted) return;
+  /// Retries a previously failed [_ensureProfile] (called on app resume and
+  /// by the bounded backoff timer).
+  Future<void> retryEnsureProfile() async {
+    final user = _unensured;
+    if (user == null || _ensuring) return;
+    if (state.value?.uid != user.uid) {
+      _unensured = null;
+      return;
     }
+    await _ensureProfile(user, isRetry: true);
+  }
+
+  /// Best-effort: a missing/failed profile write must never block sign-in —
+  /// failed attempts are retried on resume and by a bounded backoff timer so
+  /// nobody is left without a profile row.
+  Future<void> _ensureProfile(AppUser? user, {bool isRetry = false}) async {
+    if (user == null) return;
+    if (!isRetry) _ensureTries = 0;
+    _ensureRetry?.cancel();
+    _ensureRetry = null;
+    _ensuring = true;
     try {
+      // The old app's account may be moving in, which replaces this one's
+      // rows (M30): never write alongside it. Still going after the wait:
+      // leave it to the next start.
+      // On a fresh sign-in the gate's run may start just after this check, so
+      // the upsert can race it; harmless, since the claim then replaces the
+      // row it made (sb15 N1 on #181).
+      final claim = ref.read(legacyClaimProvider)?.running;
+      if (claim != null) {
+        try {
+          await claim.timeout(const Duration(seconds: 60));
+        } on Object {
+          _unensured = user;
+          return;
+        }
+        if (!ref.mounted) return;
+      }
       await ref.read(userRepositoryProvider).ensureProfile(user);
+      if (identical(_unensured, user) || _unensured?.uid == user.uid) {
+        _unensured = null;
+        _ensureTries = 0;
+      }
     } catch (e) {
+      _unensured = user;
       reportFailure('profile ensure failed', e); // no user id in logs (L3)
+      if (ref.mounted && _ensureTries < _ensureDelays.length) {
+        final delay = _ensureDelays[_ensureTries++];
+        _ensureRetry = Timer(delay, () {
+          if (ref.mounted) unawaited(retryEnsureProfile());
+        });
+      }
+    } finally {
+      _ensuring = false;
     }
   }
 }
