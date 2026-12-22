@@ -305,7 +305,8 @@ def test_notifier(db: Db, ids: dict[str, str]) -> None:
     n.dog_picked(ids["dog"])
     n.dog_picked(ids["dog"])
     kinds = [s[1].kind for s in sender.sent[2:]]
-    assert kinds == ["nearSeen", "dogScanned", "nearSeen", "dogScanned"]
+    # The owner's one device was dead at the first send and is gone by the second pick.
+    assert kinds == ["nearSeen", "dogScanned", "nearSeen"]
     assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0
 
 
