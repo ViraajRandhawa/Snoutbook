@@ -26,7 +26,9 @@ select throws_ok(
   null,
   'authenticated cannot read push_queue'
 );
+-- Claims too: left set, the comment trigger makes every comment below a1's.
 reset role;
+set local request.jwt.claims = '';
 
 select is(
   (select comments::text || '/' || weekly::text from push_devices where token = 'tok-owner-m3'),

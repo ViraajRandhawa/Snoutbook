@@ -197,26 +197,28 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: k.nearNew, nearSeen: k.nearSeen, dogScanned: v))
               : null,
         ),
-        const SizedBox(height: AppSpace.s),
-        ToggleRow(
-          switchKey: const Key('push-comments'),
-          label: 'Notes and replies',
-          value: e.comments,
-          busy: busy,
-          onChanged: canChange
-              ? (v) => _setExtra(uid, (comments: v, weekly: e.weekly))
-              : null,
-        ),
-        const SizedBox(height: AppSpace.s),
-        ToggleRow(
-          switchKey: const Key('push-weekly'),
-          label: 'Weekly recap and check-ins',
-          value: e.weekly,
-          busy: busy,
-          onChanged: canChange
-              ? (v) => _setExtra(uid, (comments: e.comments, weekly: v))
-              : null,
-        ),
+        if (push.extras) ...[
+          const SizedBox(height: AppSpace.s),
+          ToggleRow(
+            switchKey: const Key('push-comments'),
+            label: 'Notes and replies',
+            value: e.comments,
+            busy: busy,
+            onChanged: canChange
+                ? (v) => _setExtra(uid, (comments: v, weekly: e.weekly))
+                : null,
+          ),
+          const SizedBox(height: AppSpace.s),
+          ToggleRow(
+            switchKey: const Key('push-weekly'),
+            label: 'Weekly recap and check-ins',
+            value: e.weekly,
+            busy: busy,
+            onChanged: canChange
+                ? (v) => _setExtra(uid, (comments: e.comments, weekly: v))
+                : null,
+          ),
+        ],
       ],
     );
   }
