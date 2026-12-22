@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import 'core/env/app_env.dart';
@@ -42,6 +43,16 @@ Future<void> _main() async {
           .rpc<dynamic>('log_app_error', params: params)
           .timeout(const Duration(seconds: 10)),
     ));
+    try {
+      final info = await PackageInfo.fromPlatform()
+          .timeout(const Duration(seconds: 2));
+      crashReporter?.setAppInfo(
+        version: info.version,
+        build: info.buildNumber,
+      );
+    } on Object {
+      // Keep compile-time defaults (kAppVersion / kAppBuild).
+    }
   }
   configureNotebookFonts();
   // Which Firebase project this build talks to is decided here and nowhere
