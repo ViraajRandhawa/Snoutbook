@@ -77,8 +77,12 @@ class PushService {
     );
   }
 
+  /// Whether the backend stores the two M3 toggles.
+  bool get extras => _repo is PushPrefsWriter;
+
   /// M3 toggles: default on only once OS notification permission is granted.
   Future<PushExtraKinds> extraKinds(String uid) async {
+    if (!extras) return kPushExtraOff;
     final p = await SharedPreferences.getInstance();
     final savedComments = p.getBool(_kindKey(uid, 'comments'));
     final savedWeekly = p.getBool(_kindKey(uid, 'weekly'));
