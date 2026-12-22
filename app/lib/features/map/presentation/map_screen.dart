@@ -710,7 +710,7 @@ class _CountStrip extends StatelessWidget {
       _PinsState.finding => ('Finding you…', null),
       _PinsState.idle || _PinsState.loading => ('Looking for dogs…', null),
       _PinsState.tooWide => ('Zoom in to see dogs', null),
-      _PinsState.failed => ('You may be offline — couldn’t load dogs', null),
+      _PinsState.failed => ('Couldn’t load dogs. Are you offline?', null),
       _PinsState.ready when count == 0 => (
           'No dogs here yet',
           'Register a street dog and it shows up here.',

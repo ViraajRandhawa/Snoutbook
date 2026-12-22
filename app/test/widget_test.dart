@@ -997,6 +997,11 @@ void main() {
         _FailingAuthRepository(AuthFailureKind.network, failOnStartup: true),
       ),
     );
+    // The splash says offline while Riverpod retries (up to 6.4 s apart, ten
+    // times) and draws no frames meanwhile, so let the clock run the retries out.
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(seconds: 7));
+    }
     // Ends on sign-in, which has no shimmer, so this one can settle normally.
     await tester.pumpAndSettle();
 

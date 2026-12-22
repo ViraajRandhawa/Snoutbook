@@ -44,7 +44,8 @@ void main() {
       ],
       child: MaterialApp(theme: buildLightTheme(), home: const SplashScreen()),
     ));
-    await tester.pumpAndSettle();
+    // Zero-length pumps: no time passes, so Riverpod's own retry stays put.
+    await tester.pump();
 
     expect(find.byKey(const Key('splash-offline')), findsOneWidget);
     expect(find.text('You appear to be offline'), findsOneWidget);
@@ -52,7 +53,9 @@ void main() {
 
     auth.fail = false;
     await tester.tap(find.byKey(const Key('splash-retry')));
-    await tester.pumpAndSettle();
+    // Not pumpAndSettle: the skeleton's shimmer never stops.
+    await tester.pump();
+    await tester.pump();
     expect(auth.calls, 2);
     expect(find.byKey(const Key('splash-offline')), findsNothing);
   });

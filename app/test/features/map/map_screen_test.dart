@@ -278,7 +278,7 @@ void main() {
     props.onIdle(around('tdr1v'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('SORRY, WE COULDN’T LOAD THE DOGS HERE'), findsOneWidget);
+    expect(find.text('COULDN’T LOAD DOGS. ARE YOU OFFLINE?'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
     expect(find.byKey(mapKey), findsOneWidget);
     // The map keeps the screen; the strip only covers its top.
