@@ -10,4 +10,4 @@ revoke execute on function public.owns_dog(text) from anon;
 revoke execute on function public.over_daily_cap(bigint, int, text) from anon;
 
 alter table public.android_waitlist_tries
-  add column id bigint generated always as identity primary key;
+  add column if not exists id bigint generated always as identity primary key;
