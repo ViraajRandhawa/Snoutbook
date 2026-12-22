@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/inset_group.dart';
+import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/pencil_paw.dart';
 import '../../../core/widgets/toggle_row.dart';
@@ -138,7 +140,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: v, nearSeen: k.nearSeen, dogScanned: k.dogScanned))
               : null,
         ),
-        const SizedBox(height: AppSpace.s),
         ToggleRow(
           switchKey: const Key('push-nearSeen'),
           label: 'Dogs seen near you',
@@ -149,7 +150,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                   (nearNew: k.nearNew, nearSeen: v, dogScanned: k.dogScanned))
               : null,
         ),
-        const SizedBox(height: AppSpace.s),
         ToggleRow(
           switchKey: const Key('push-dogScanned'),
           label: 'Your dog was scanned',
@@ -159,6 +159,29 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
               ? (v) => _set(uid,
                   (nearNew: k.nearNew, nearSeen: k.nearSeen, dogScanned: v))
               : null,
+        ),
+      ],
+    );
+  }
+}
+
+/// Settings -> Notifications: its own page for the notification switches.
+class NotificationsSettingsScreen extends StatelessWidget {
+  const NotificationsSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return LargeTitleScaffold(
+      title: 'Notifications',
+      slivers: [
+        SliverList.list(
+          children: const [
+            InsetGroup(
+              seed: 'notifications',
+              padRows: true,
+              children: [PushSettingsSection()],
+            ),
+          ],
         ),
       ],
     );

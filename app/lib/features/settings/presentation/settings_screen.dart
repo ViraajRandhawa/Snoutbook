@@ -11,8 +11,6 @@ import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../confirmations/presentation/sightings_review.dart';
-import '../../notifications/presentation/push_settings.dart';
-import '../../scan/presentation/training_choice_switch.dart';
 import '../../shell/application/policy_notice.dart';
 import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
@@ -91,15 +89,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             if (user != null) ...[
-              const InsetGroup(
-                header: 'Notifications',
-                padRows: true,
-                children: [PushSettingsSection()],
-              ),
-              const InsetGroup(
-                header: 'Scans',
-                padRows: true,
-                children: [TrainingChoiceSwitch()],
+              InsetGroup(
+                seed: 'notifications',
+                children: [
+                  InsetRow(
+                    key: const Key('settings-notifications'),
+                    label: 'Notifications',
+                    onTap: () =>
+                        unawaited(context.push('/settings/notifications')),
+                  ),
+                ],
               ),
               const InsetGroup(
                 seed: 'sightings',

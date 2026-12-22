@@ -635,7 +635,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('teaching is said to be off for one account on one phone', (
+    testWidgets('a checked photo is said to teach Snoutbook', (
       tester,
     ) async {
       await pumpApp(tester, _app(FakeAuthRepository(initialUser: me)));
@@ -644,8 +644,7 @@ void main() {
       await settle(tester);
       expect(
         find.textContaining(
-          'stays to teach Snoutbook unless you turn that off in Settings, '
-          'under Scans, for this account on this phone (Privacy Policy, '
+          'stays to teach Snoutbook to recognise dogs (Privacy Policy, '
           'sections 5 and 7).',
         ),
         findsOneWidget,

@@ -17,7 +17,6 @@ import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/dogs/dog.dart';
 import '../../dog_profile/presentation/remove_dog.dart';
-import '../../notifications/presentation/push_settings.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../application/my_dogs_providers.dart';
@@ -136,8 +135,6 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             ];
           }
           return [
-            // The notifications ask: "someone spots yours" matters most here.
-            const SliverToBoxAdapter(child: PushOptInCard()),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.xl),

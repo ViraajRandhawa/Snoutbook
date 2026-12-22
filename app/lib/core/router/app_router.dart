@@ -19,6 +19,7 @@ import '../../features/map/presentation/map_screen.dart';
 import '../../features/near_you/presentation/near_you_screen.dart';
 import '../../features/my_dogs/presentation/my_dogs_screen.dart';
 import '../../features/notifications/application/push_service.dart';
+import '../../features/notifications/presentation/push_settings.dart';
 import '../../features/register/presentation/register_screen.dart';
 import '../../features/scan/presentation/scan_screen.dart';
 import '../../features/settings/presentation/about_page.dart';
@@ -227,6 +228,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/notifications',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const NotificationsSettingsScreen(),
       ),
       GoRoute(
         path: '/settings/about/:page',
