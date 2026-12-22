@@ -196,7 +196,7 @@ void main() {
         ]);
         addTearDown(container.dispose);
         await container.read(authControllerProvider.future);
-        await container.read(accountDeletionControllerProvider.notifier).confirm();
+        await container.read(accountDeletionControllerProvider.notifier).deleteAccount();
         final state = container.read(accountDeletionControllerProvider);
         expect(state, isA<DeletionFailed>());
         expect((state as DeletionFailed).message, contains('couldn’t connect'));
