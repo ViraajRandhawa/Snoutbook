@@ -490,7 +490,7 @@ void main() {
     await tester.pumpWidget(_app(user: _me, pinsFail: true));
     await wait(3000);
     router().go('/map');
-    await strip('Sorry, we couldn’t load the dogs here');
+    await strip('load dogs. Are you offline');
     await shot('06c-map-load-failed');
     await tester.pumpWidget(_app(user: _me));
     await wait(3000);
