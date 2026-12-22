@@ -292,7 +292,7 @@ void main() {
         tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
   });
 
-  testWidgets('a recap tapped while a dog is being added keeps that page (sb43)',
+  testWidgets('a recap tapped with a page open waits for the tabs (sb43)',
       (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository(
         initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
@@ -306,11 +306,20 @@ void main() {
         (dogId: null, route: '/you', n: 1);
     await settle(tester);
     expect(tester.takeException(), isNull);
-    expect(find.byType(YouScreen), findsOneWidget);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+    expect(find.byType(YouScreen), findsNothing);
+
+    // Done adding, on to the new dog's page: still not over the tabs' heads.
+    router.pop();
+    unawaited(router.push('/dog/new-id'));
+    await settle(tester);
+    expect(find.byType(YouScreen), findsNothing);
+    expect(container.read(pendingPushTapProvider), isNotNull);
 
     router.pop();
     await settle(tester);
-    expect(find.byType(RegisterScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(YouScreen), findsOneWidget);
   });
 
   group('signed out, looking around (ADR-0051)', () {

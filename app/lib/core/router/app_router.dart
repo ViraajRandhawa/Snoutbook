@@ -58,8 +58,8 @@ const _outsideApp = {
   '/confirm-age',
 };
 
-/// The tabs' own pages: from a tab, a link to one switches to that tab. Pushed,
-/// it would sit on top of the tab the person was on.
+/// The tabs' own pages: a link to one switches to that tab. Pushed, it would sit
+/// on top of the tab the person was on, and with a page open it crashes.
 const _tabPages = {'/scan', '/map', '/my-dogs', '/you'};
 
 bool _needsAccount(String location) =>
@@ -310,18 +310,31 @@ final routerProvider = Provider<GoRouter>((ref) {
   // signed in, past the 18+ question, not on sign-in (L19). Taps are kept
   // from launch (pendingPushTapProvider) and checked again on every move.
   var gone = false;
-  void openTap() {
+  void openTap({bool settled = false}) {
     if (gone || ref.read(pendingPushTapProvider) == null) return;
     if (ref.read(authControllerProvider).value == null) return;
     final now = router.routerDelegate.currentConfiguration;
     if (now.isEmpty || _outsideApp.contains(now.uri.path)) return;
+    final toTab = _tabPages.contains(ref.read(pendingPushTapProvider)?.route);
+    if (toTab) {
+      // Switching closes a page open over the tabs, and a dog half added or
+      // edited with it: wait until they are back on a tab.
+      if (now.matches.length != 1 || now.matches.first is! ShellRouteMatch) {
+        return;
+      }
+      // One page may be closing for the next (a new dog's page): look again
+      // once that is done.
+      if (!settled) {
+        WidgetsBinding.instance
+          ..addPostFrameCallback((_) => openTap(settled: true))
+          ..scheduleFrame();
+        return;
+      }
+    }
     final tap = ref.read(pendingPushTapProvider.notifier).take();
     if (tap == null) return;
     final target = tap.route ?? '/dog/${tap.dogId}';
-    // With a page open over the tabs, switching would close it, and a dog half
-    // added or edited with it: then it opens on top, and Back returns there.
-    final onTab = now.matches.length == 1 && now.matches.first is ShellRouteMatch;
-    if (onTab && _tabPages.contains(target)) {
+    if (toTab) {
       router.go(target);
     } else {
       unawaited(router.push(target));
