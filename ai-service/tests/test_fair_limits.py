@@ -111,7 +111,9 @@ def test_which_calls_are_heavy(method: str, path: str, heavy: bool) -> None:
 
 def guard() -> LoadGuard:
     settings = Settings(shed_enabled=True, shed_max_inflight=1, shed_max_queued=1)
-    return LoadGuard(settings, load=lambda: 0.1, mem_psi=lambda: 0.0, viewers=lambda: 0)
+    return LoadGuard(
+        settings, load=lambda: 0.1, mem_psi=lambda: 0.0, viewers=lambda: 0, cpu_psi=lambda: 0.0
+    )
 
 
 def test_one_account_has_one_call_in_and_another_still_gets_in() -> None:
