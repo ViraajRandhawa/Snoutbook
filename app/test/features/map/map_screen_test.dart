@@ -27,7 +27,7 @@ class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
 
   MapAccess result;
-  final ({double lat, double lon})? at;
+  ({double lat, double lon})? at;
   final asks = <bool>[];
 
   /// When set, the fix waits for it.
@@ -363,6 +363,23 @@ void main() {
     await open(tester, _FakeLocation(MapAccess.granted, at: null));
     expect(props.start, (lat: 22.5, lon: 79.0));
     expect(props.startZoom, lessThan(12));
+  });
+
+  testWidgets('no fix at first: tapping Map again looks again and goes there, '
+      'not to all of India (sb43)', (tester) async {
+    final location = _FakeLocation(MapAccess.granted, at: null);
+    await open(tester, location);
+    expect(props.startZoom, lessThan(12));
+
+    location.at = (lat: 12.9716, lon: 77.5946); // outdoors now
+    final before = props.recentre;
+    ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+        .read(tabResetProvider.notifier)
+        .reset(ShellTab.map);
+    await tester.pumpAndSettle();
+    expect(props.start, (lat: 12.9716, lon: 77.5946));
+    expect(props.startZoom, greaterThan(12));
+    expect(props.recentre, greaterThan(before));
   });
 
   group('tapping a pin', () {

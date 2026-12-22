@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pawid/data/account/account_deletion_repository.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -178,6 +179,29 @@ void main() {
       await notifier.deleteAccount();
       expect(repo.completed, DeletionStep.values);
       expect(auth.accountDeleted, isTrue);
+    });
+
+    test('offline: says it could not connect, not that a deletion is half done (sb43)',
+        () async {
+      for (final error in <Object>[
+        http.ClientException('no route to host'),
+        TimeoutException('slow'),
+      ]) {
+        final container = ProviderContainer(overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+              initialUser: const AppUser(uid: 'u1', displayName: 'Asha'))),
+          userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
+          accountDeletionRepositoryProvider.overrideWithValue(
+              _SigningOutDeletionRepository(() async => throw error)),
+        ]);
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+        await container.read(accountDeletionControllerProvider.notifier).confirm();
+        final state = container.read(accountDeletionControllerProvider);
+        expect(state, isA<DeletionFailed>());
+        expect((state as DeletionFailed).message, contains('couldn’t connect'));
+        expect(state.message, isNot(contains('continue where it stopped')));
+      }
     });
 
     test('a stale session asks for re-auth, then finishes on retry', () async {

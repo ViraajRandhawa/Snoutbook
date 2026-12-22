@@ -271,6 +271,23 @@ void main() {
     });
   });
 
+  testWidgets('tapping the weekly recap goes to the You tab, not a page over '
+      'this one (sb43)', (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
+    expect(find.byType(ScanScreen), findsOneWidget);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+    container.read(pendingPushTapProvider.notifier).state =
+        (dogId: null, route: '/you', n: 1);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(YouScreen), findsOneWidget);
+    expect(container.read(routerProvider).canPop(), isFalse);
+    expect(
+        tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
+  });
+
   group('signed out, looking around (ADR-0051)', () {
     Future<void> browse(WidgetTester tester, FakeAuthRepository auth,
         {AgeConfirmationRepository? age}) async {

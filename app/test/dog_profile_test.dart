@@ -288,6 +288,24 @@ void main() {
     expect(sameTyped('Ollie', "Ollie's"), isFalse);
   });
 
+  testWidgets('after I change my name, my dog page says the new one (sb43)',
+      (tester) async {
+    final names = {'me': 'Asha'};
+    var me = const AppUser(uid: 'me', displayName: 'Asha');
+    final container = ProviderContainer(overrides: [
+      currentUserProvider.overrideWith((ref) => me),
+      userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(registrantNameProvider('me'), (_, _) {});
+    expect(await container.read(registrantNameProvider('me').future), 'Asha');
+
+    names['me'] = 'Asha Rao';
+    me = const AppUser(uid: 'me', displayName: 'Asha Rao');
+    container.invalidate(currentUserProvider);
+    expect(await container.read(registrantNameProvider('me').future), 'Asha Rao');
+  });
+
   group('identityLine', () {
     test('composes known fields with separators', () {
       expect(
