@@ -99,13 +99,13 @@ select is((select count(*) from profiles where id = '00000000-0000-0000-0000-000
 select throws_ok($$update profiles set username = 'stolen' where id = '00000000-0000-0000-0000-0000000001a1'$$,
   '42501', null, 'b cannot write a''s');
 
--- ---------------------------------------------------------------- a week later, a changes it
+-- ---------------------------------------------------------------- 30 days later, a changes it
 reset role; set local request.jwt.claims = '';
-update profiles set username_set_at = now() - interval '7 days 1 minute'
+update profiles set username_set_at = now() - interval '30 days 1 minute'
  where id = '00000000-0000-0000-0000-0000000001a1';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000001a1","role":"authenticated"}';
-select is(set_username('asha_two'), 'ok', 'a changes it after 7 days');
+select is(set_username('asha_two'), 'ok', 'a changes it after 30 days');
 select is(set_username('asha_three'), 'too_soon', 'and then waits again');
 
 -- c, with no profile row yet, takes a's old name
