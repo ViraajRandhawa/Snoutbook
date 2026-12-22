@@ -291,8 +291,7 @@ void main() {
     expect(sameTyped('Ollie', "Ollie's"), isFalse);
   });
 
-  testWidgets('after I change my name, my dog page says the new one (sb43)',
-      (tester) async {
+  test('after I change my name, my dog page says the new one (sb43)', () async {
     final names = {'me': 'Asha'};
     var me = const AppUser(uid: 'me', displayName: 'Asha');
     final container = ProviderContainer(overrides: [

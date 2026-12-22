@@ -376,7 +376,9 @@ void main() {
     ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
         .read(tabResetProvider.notifier)
         .reset(ShellTab.map);
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
     expect(props.start, (lat: 12.9716, lon: 77.5946));
     expect(props.startZoom, greaterThan(12));
     expect(props.recentre, greaterThan(before));
