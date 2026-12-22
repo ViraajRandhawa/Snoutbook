@@ -179,6 +179,17 @@ def test_a_change_during_a_rebuild_is_not_undone_by_it() -> None:
     assert p._index.dog_of("p-old") is None  # and the deleted dog is not back
 
 
+def test_a_scan_that_waited_for_a_rebuild_does_not_repeat_it() -> None:
+    store = WatchingStore()
+    p = _pipeline(store)
+    p.rebuild_index()
+    before = p._index_built_at
+    p.rebuild_index()  # another scan's, finished meanwhile
+    reads = store.full_reads
+    p.rebuild_index(unless_newer_than=before)
+    assert store.full_reads == reads
+
+
 def test_failed_background_rebuild_retries_after_the_retry_interval() -> None:
     store = WatchingStore()
     p = _pipeline(store, index_listen_ttl_seconds=60, index_listen_retry_seconds=3600)

@@ -17,7 +17,12 @@ from app.admin.supa import auth
 from app.admin.supa.board import SupabaseBoard
 from app.admin.supa.push import ApnsSender
 from app.admin.supa.storage import object_name
-from app.admin.supa.store import ChangeLogWatch, confirmation_doc, dog_meta_from_row
+from app.admin.supa.store import (
+    APPLY_TRIES,
+    ChangeLogWatch,
+    confirmation_doc,
+    dog_meta_from_row,
+)
 from app.search.sync import DogChange, PhotoChange
 
 URL = "https://example.supabase.co"
@@ -152,6 +157,27 @@ def test_poll_a_change_whose_read_failed_comes_back() -> None:
     broken = False
     assert w.poll_once() == 1
     assert seen["photos"] == [PhotoChange("p1", "d1", [0.5, 0.5])]
+
+
+def test_poll_a_change_that_never_applies_does_not_hold_up_the_rest() -> None:
+    seen: dict[str, list[Any]] = {}
+    bad = (5, "dog_photos", "p1", "d1")
+    db = FakeDb([[bad]] * APPLY_TRIES + [[bad, (6, "dogs", "d2", "d2")], []])
+    w = _watch(db, seen)
+    read = db.all
+
+    def broken(sql: str, params: Any = ()) -> Any:
+        if "from dog_photos" in sql:
+            raise ValueError("bad row")
+        return read(sql, params)
+
+    db.all = broken  # type: ignore[method-assign]
+    for _ in range(APPLY_TRIES - 1):
+        with pytest.raises(ValueError):
+            w.poll_once()
+    w.poll_once()  # given up on
+    assert w.poll_once() == 1
+    assert seen["dogs"] == [DogChange("d2", None)]
 
 
 def test_poll_late_commit_inside_the_window_is_not_lost() -> None:

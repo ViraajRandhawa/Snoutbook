@@ -95,6 +95,17 @@ def test_merge_leaves_the_password_of_an_unconfirmed_account(cur: Any) -> None: 
     assert not _one(cur, "select encrypted_password from auth.users where id = %s", keep)
 
 
+def test_merge_drops_an_unconfirmed_password_on_the_account_that_stays(cur: Any) -> None:  # noqa: ANN401
+    keep, gone, _ = _setup(cur)
+    cur.execute(
+        "update auth.users set encrypted_password = 'stranger', email_confirmed_at = null"
+        " where id = %s",
+        (keep,),
+    )
+    merge.merge(cur, gone, keep)
+    assert _one(cur, "select encrypted_password from auth.users where id = %s", keep) == "hash"
+
+
 def test_merge_moves_everything_and_deletes_the_other(cur: Any) -> None:  # noqa: ANN401
     keep, gone, email = _setup(cur)
     assert merge.merge(cur, gone, keep) > 0

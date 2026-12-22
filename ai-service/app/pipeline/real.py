@@ -166,15 +166,18 @@ class RealPipeline:
                 out[dog_id].append(vector)
         return dict(out)
 
-    def rebuild_index(self) -> None:
+    def rebuild_index(self, *, unless_newer_than: float | None = None) -> None:
         """Rebuild the index from every active-model vector in Firestore.
 
         Only photos of dogs that exist and are active go in: an archived dog, or
         one whose document is gone (deleted, or mid-purge), is never a match
         (ADR-0029). The dog meta read here also feeds ranking, so a scan reads
-        nothing from Firestore.
+        nothing from Firestore. ``unless_newer_than``: skip it when another scan's
+        rebuild finished after that time, while this one waited its turn.
         """
         with self._rebuilding:
+            if unless_newer_than is not None and self._index_built_at > unless_newer_than:
+                return
             with self._lock:
                 self._meanwhile = []
             try:
@@ -507,14 +510,15 @@ class RealPipeline:
                 self.start_listening()
         if ttl <= 0:
             return
-        age = monotonic() - self._index_built_at
+        built_at = self._index_built_at
+        age = monotonic() - built_at
         if age < ttl:
             return
         if background:
             self._rebuild_in_background(age)
             return
         before = self._index.size
-        self.rebuild_index()
+        self.rebuild_index(unless_newer_than=built_at)
         if before != self._index.size:
             logger.info(
                 "index reconciled from Firestore",

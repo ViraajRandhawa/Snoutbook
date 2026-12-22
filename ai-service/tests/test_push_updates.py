@@ -167,6 +167,27 @@ def test_a_queued_push_that_did_not_go_out_is_tried_again(failure: str) -> None:
     assert db.sent_ids == [1]
 
 
+def test_a_phone_out_of_reach_does_not_cost_the_owner_theirs() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = request.url.path.rsplit("/", 1)[1]
+        return httpx.Response({"tok-own": 200, "tok-gone": 410}.get(token, 503))
+
+    asked: list[str] = []
+
+    def seen(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path.rsplit("/", 1)[1])
+        return handler(request)
+
+    db = _FakeDb(
+        dog=("Biscuit", "owner-1", "tdr1v", None),
+        cell_rows=[("u2", "tok-u2"), ("u2", "tok-gone")],
+        owner_tokens=["tok-own"],
+    )
+    SupabaseNotifier(db, _apns(seen)).dog_picked("d1", by="picker")
+    assert asked == ["tok-u2", "tok-gone", "tok-own"]
+    assert db.deleted_tokens == ["tok-gone"]
+
+
 def test_a_push_that_reached_one_phone_is_not_sent_twice() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200 if request.url.path.endswith("/good") else 503)

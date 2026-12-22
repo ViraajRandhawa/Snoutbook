@@ -38,7 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 class PushNotSent(RuntimeError):
-    """No phone got it and at least one might have: worth another try."""
+    """No phone got it and at least one might have: worth another try. ``dead``:
+    the tokens APNs said are gone meanwhile."""
+
+    def __init__(self, why: str, dead: list[str]) -> None:
+        super().__init__(why)
+        self.dead = dead
 
 
 class ApnsSender:
@@ -132,7 +137,7 @@ class ApnsSender:
                 failed = f"{r.status_code} {reason}"
                 logger.warning("apns: %s", failed)
         if failed and not delivered:
-            raise PushNotSent(failed)
+            raise PushNotSent(failed, dead)
         return dead
 
 
@@ -195,7 +200,11 @@ class SupabaseNotifier:
     def _send(self, tokens: list[str], push: Push) -> None:
         if not tokens:
             return
-        dead = self._sender.to_tokens(tokens, push)
+        try:
+            dead = self._sender.to_tokens(tokens, push)
+        except PushNotSent as exc:  # no queue here: whoever is next still gets theirs
+            logger.warning("push: %s not sent (%s)", push.kind, exc)
+            dead = exc.dead
         if dead:
             self._db.one("delete from push_devices where token = any(%s)", (dead,))
             logger.info("push: removed %d dead token(s)", len(dead))
@@ -409,14 +418,20 @@ def drain_queue(
         if not tokens or not (attempts or _take_queue_cap(db, kind, user_id, dog_id, now=at)):
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             continue
+        # Counted before it goes: a row can't be sent without using up a try.
+        db.one("update push_queue set attempts = attempts + 1 where id = %s", (qid,))
+        delivered = True
         try:
             dead = sender.to_tokens(tokens, push)
+        except PushNotSent as exc:  # retry on next sweep
+            logger.warning("push_queue: send failed for id=%s (%s)", qid, exc)
+            dead, delivered = exc.dead, False
         except Exception:  # noqa: BLE001 — retry on next sweep
             logger.warning("push_queue: send failed for id=%s", qid, exc_info=True)
-            db.one("update push_queue set attempts = attempts + 1 where id = %s", (qid,))
             continue
         if dead:
             db.one("delete from push_devices where token = any(%s)", (dead,))
-        db.one("update push_queue set sent_at = now() where id = %s", (qid,))
-        sent += 1
+        if delivered:
+            db.one("update push_queue set sent_at = now() where id = %s", (qid,))
+            sent += 1
     return sent
