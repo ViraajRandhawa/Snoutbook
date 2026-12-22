@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/shell/presentation/main_shell.dart' show ShellTab;
@@ -186,6 +188,8 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   late final AnimationController _flight = AnimationController(vsync: this);
   final GlobalKey _bodyKey = GlobalKey();
   final GlobalKey _viewfinderKey = GlobalKey();
+  final GlobalKey _previewBoundaryKey = GlobalKey();
+  ui.Image? _frozenFrame;
   /// Shots that arrived by flight, each with a key on its print that stays
   /// put (a key that came and went would rebuild the print and blink it).
   final Map<CameraShot, GlobalKey> _flown = {};
@@ -196,13 +200,16 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   @override
   void initState() {
     super.initState();
+    session.onBeforeLensSwitch = _snapshotPreview;
     session.addListener(_changed);
     unawaited(_loadGalleryThumb());
   }
 
   @override
   void dispose() {
+    session.onBeforeLensSwitch = null;
     session.removeListener(_changed);
+    _clearFrozenFrame();
     session.dispose();
     _whiteFlash.dispose();
     _flight.dispose();
@@ -210,7 +217,35 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   }
 
   void _changed() {
+    if (!session.switching && _frozenFrame != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !session.switching && _frozenFrame != null) {
+          setState(_clearFrozenFrame);
+        }
+      });
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _snapshotPreview() async {
+    final boundary = _previewBoundaryKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary || !boundary.hasSize) return;
+    try {
+      final image = await boundary.toImage(pixelRatio: 0.5);
+      if (!mounted) {
+        image.dispose();
+        return;
+      }
+      _clearFrozenFrame();
+      setState(() => _frozenFrame = image);
+    } catch (_) {
+      // Best-effort: if the texture can't be snapshotted, fall back to the swap.
+    }
+  }
+
+  void _clearFrozenFrame() {
+    _frozenFrame?.dispose();
+    _frozenFrame = null;
   }
 
   Future<void> _loadGalleryThumb() async {
@@ -606,9 +641,19 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
           session.pinch(d.scale);
         },
         onScaleEnd: (_) => setState(() => _pinching = false),
-        child: controller == null || !controller.value.isInitialized
-            ? const SizedBox.expand()
-            : CameraCoverPreview(controller: controller),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              key: _previewBoundaryKey,
+              child: controller == null || !controller.value.isInitialized
+                  ? const SizedBox.expand()
+                  : CameraCoverPreview(controller: controller),
+            ),
+            if (_frozenFrame != null)
+              RawImage(image: _frozenFrame, fit: BoxFit.cover),
+          ],
+        ),
       );
     });
   }
