@@ -262,10 +262,10 @@ class _DogCardPreview extends StatelessWidget {
         seed: 'intro-dog-card',
         color: t.ink,
         radius: 4,
-        child: Container(
-          width: 292,
-          padding: const EdgeInsets.all(14),
-          color: t.raised,
+        fill: t.raised,
+        padding: const EdgeInsets.all(14),
+        child: SizedBox(
+          width: 264,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -504,10 +504,10 @@ class _MapPreview extends StatelessWidget {
       seed: 'intro-map',
       color: t.ink,
       radius: 4,
-      child: Container(
+      fill: t.grid,
+      child: SizedBox(
         width: 300,
         height: 220,
-        color: t.grid,
         child: Stack(
           children: [
             Positioned(
@@ -571,10 +571,10 @@ class _DogUpdatesPreview extends StatelessWidget {
       seed: 'intro-updates',
       color: t.ink,
       radius: 4,
-      child: Container(
-        width: 300,
-        padding: const EdgeInsets.all(14),
-        color: t.raised,
+      fill: t.raised,
+      padding: const EdgeInsets.all(14),
+      child: SizedBox(
+        width: 272,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
