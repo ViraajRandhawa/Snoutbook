@@ -132,7 +132,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     final wait = widget.current?.nextChange;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 24, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,

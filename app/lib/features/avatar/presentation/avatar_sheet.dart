@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/images/image_pipeline.dart';
+import '../../../core/images/pick_failed.dart';
 import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
@@ -94,8 +96,14 @@ Future<void> runAvatarAction(BuildContext context, String action) async {
       final fetch = container.read(googlePhotoFetchProvider);
       error = await edit.set(() => fetch(url));
     case 'library' || 'camera':
-      final bytes = await container.read(imageCaptureProvider)(
-          action == 'camera' ? ImageSource.camera : ImageSource.gallery);
+      final Uint8List? bytes;
+      try {
+        bytes = await container.read(imageCaptureProvider)(
+            action == 'camera' ? ImageSource.camera : ImageSource.gallery);
+      } on Object catch (e) {
+        messenger?.showSnackBar(SnackBar(content: Text(pickFailedText(e))));
+        return;
+      }
       if (bytes == null) return;
       error = await edit.set(() async => bytes);
     default:

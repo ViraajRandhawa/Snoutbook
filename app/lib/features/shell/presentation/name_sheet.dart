@@ -200,7 +200,9 @@ class _NameSheetState extends ConsumerState<NameSheet> {
     final hint = typed && _name == null ? 'Pick a name of your own.' : null;
     return PopScope(
       canPop: false,
-      child: Padding(
+      // Scrolls when a small phone, the keyboard and large text leave less room
+      // than it needs: this sheet can't be closed, so Save must be reachable.
+      child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           20,
           24,

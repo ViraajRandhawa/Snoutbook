@@ -1,7 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +12,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/dog_vision.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/key_frame.dart';
+import '../../../core/images/pick_failed.dart';
 import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
@@ -202,18 +203,9 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
           picked.add(bytes);
         }
       }
-    } on PlatformException catch (e) {
+    } catch (e) {
       // Camera or photos turned off for Snoutbook: say so, not nothing (M7).
-      _warn(switch (e.code) {
-        'camera_access_denied' => 'Snoutbook can’t use the camera. Allow it '
-            'in Settings › Snoutbook, or choose from your library.',
-        'photo_access_denied' => 'Snoutbook can’t see your photos. Allow it '
-            'in Settings › Snoutbook, or take a photo.',
-        _ => 'Couldn’t open that. Try again.',
-      });
-      return;
-    } catch (_) {
-      _warn('Couldn’t open that. Try again.');
+      _warn(pickFailedText(e));
       return;
     }
     if (picked.isEmpty || !mounted) return;

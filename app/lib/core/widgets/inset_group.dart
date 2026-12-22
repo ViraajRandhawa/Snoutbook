@@ -106,6 +106,7 @@ class InsetRow extends StatelessWidget {
     this.destructive = false,
     this.caret = true,
     this.leading,
+    this.detailBelow = false,
   });
 
   final String label;
@@ -114,6 +115,10 @@ class InsetRow extends StatelessWidget {
   final bool destructive;
   final bool caret;
   final Widget? leading;
+
+  /// Puts [detail] under the label, in full, instead of on the right in one
+  /// line: for something that must be readable, such as an address.
+  final bool detailBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -129,14 +134,24 @@ class InsetRow extends StatelessWidget {
             children: [
               if (leading != null) ...[leading!, const SizedBox(width: 10)],
               Expanded(
-                child: Text(
-                  label,
-                  style: text.bodyLarge?.copyWith(
-                    color: destructive ? t.tomatoInk : t.ink,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: text.bodyLarge?.copyWith(
+                        color: destructive ? t.tomatoInk : t.ink,
+                      ),
+                    ),
+                    if (detail != null && detailBelow)
+                      Text(
+                        detail!,
+                        style: text.bodyMedium?.copyWith(color: t.inkMuted),
+                      ),
+                  ],
                 ),
               ),
-              if (detail != null)
+              if (detail != null && !detailBelow)
                 Flexible(
                   child: Padding(
                     padding: const EdgeInsets.only(left: 8),

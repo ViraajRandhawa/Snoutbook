@@ -19,6 +19,10 @@ final _png = Uint8List.fromList(base64Decode(
 CameraShot _shot({ShotSource source = ShotSource.library}) =>
     CameraShot(bytes: _png, source: source);
 
+/// A photo unlike the others: bytes after the PNG's end don't change it.
+CameraShot _photo(int n) =>
+    CameraShot(bytes: Uint8List.fromList([..._png, n]), source: ShotSource.library);
+
 class _RecordingLibrary extends FakeDogLibrary {
   _RecordingLibrary({super.picked});
 
@@ -72,13 +76,20 @@ Future<_Harness> _pump(
   return h;
 }
 
-FilledButton _nextButton(WidgetTester tester) =>
-    tester.widget<FilledButton>(find.byKey(const Key('add-dog-next')));
+bool _nextDimmed(WidgetTester tester) =>
+    tester
+        .widget<Opacity>(find
+            .ancestor(
+                of: find.byKey(const Key('add-dog-next')),
+                matching: find.byType(Opacity))
+            .first)
+        .opacity <
+    1;
 
 void main() {
-  testWidgets('Next is disabled with 1 photo and enabled with 2; no step label',
+  testWidgets('Next is dimmed with 1 photo and not with 2; no step label',
       (tester) async {
-    final a = _shot(), b = _shot();
+    final a = _photo(1), b = _photo(2);
     final lib = _RecordingLibrary(picked: [b]);
     final h = await _pump(tester, library: lib, initial: [a]);
 
@@ -87,13 +98,13 @@ void main() {
     expect(find.textContaining('Step 1'), findsNothing);
     expect(find.text('Optional'), findsNWidgets(3));
     expect(find.text('1 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNull);
+    expect(_nextDimmed(tester), isTrue);
 
     await tester.tap(find.byKey(const Key('add-dog-library')));
     await tester.pumpAndSettle();
 
     expect(find.text('2 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNotNull);
+    expect(_nextDimmed(tester), isFalse);
 
     await tester.tap(find.byKey(const Key('add-dog-next')));
     await tester.pumpAndSettle();
@@ -103,8 +114,8 @@ void main() {
   });
 
   testWidgets('Library pick is capped at remaining slots', (tester) async {
-    final initial = [_shot(), _shot(), _shot()];
-    final extras = [_shot(), _shot(), _shot(), _shot()];
+    final initial = [_photo(1), _photo(2), _photo(3)];
+    final extras = [_photo(4), _photo(5), _photo(6), _photo(7)];
     final lib = _RecordingLibrary(picked: extras);
     final h = await _pump(tester, library: lib, initial: initial);
 
@@ -140,7 +151,7 @@ void main() {
 
     expect(h.changes.last, [a]);
     expect(find.text('1 / 5'), findsOneWidget);
-    expect(_nextButton(tester).onPressed, isNull);
+    expect(_nextDimmed(tester), isTrue);
   });
 
   testWidgets('Cancel calls onCancel directly, or confirms when photos added',
