@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -79,7 +80,8 @@ ProviderScope _scope(FakeAvatars repo, Widget child,
         List<String>? fetched,
         AppUser? user = _me,
         Key? key,
-        bool adult = true}) =>
+        bool adult = true,
+        Object? captureFails}) =>
     ProviderScope(
       key: key,
       overrides: [
@@ -91,7 +93,10 @@ ProviderScope _scope(FakeAvatars repo, Widget child,
           fetched?.add(url);
           return _jpeg;
         }),
-        imageCaptureProvider.overrideWithValue((_) async => _jpeg),
+        imageCaptureProvider.overrideWithValue((_) async {
+          if (captureFails != null) throw captureFails;
+          return _jpeg;
+        }),
         avatarMakerProvider.overrideWithValue((b) async => b),
       ],
       child: MaterialApp(theme: buildLightTheme(), home: child),
@@ -156,6 +161,25 @@ void main() {
       expect(repo.uploads, hasLength(2));
       expect(find.byKey(const Key('avatar-local')), findsOneWidget);
       expect(find.text('Change'), findsOneWidget);
+    });
+
+    testWidgets('camera or photos turned off: says so instead of nothing (sb43)',
+        (tester) async {
+      for (final (action, code, words) in [
+        ('library', 'photo_access_denied', 'can’t see your photos'),
+        ('camera', 'camera_access_denied', 'can’t use the camera'),
+      ]) {
+        await tester.pumpWidget(_scope(
+          FakeAvatars(),
+          const Scaffold(body: InsetGroup(children: [AvatarRow(user: _me)])),
+          key: ValueKey(action),
+          captureFails: PlatformException(code: code),
+        ));
+        await tester.pumpAndSettle();
+        await _choose(tester, action);
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining(words), findsOneWidget);
+      }
     });
 
     testWidgets('a photo the filter refuses is not offered again', (tester) async {

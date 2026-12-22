@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
@@ -29,6 +30,13 @@ class _RecordingLibrary extends FakeDogLibrary {
     limits.add(limit);
     return super.pick(limit);
   }
+}
+
+/// Photos are turned off for Snoutbook.
+class _DeniedLibrary extends FakeDogLibrary {
+  @override
+  Stream<CameraShot> pick(int limit) =>
+      Stream.error(PlatformException(code: 'photo_access_denied'));
 }
 
 class _Harness {
@@ -209,5 +217,32 @@ void main() {
       onChanged: (_) {},
     );
     expect(overrideWidget, same(fake));
+  });
+
+  testWidgets('photos turned off: the library button says so (sb43)', (tester) async {
+    await _pump(tester, library: _DeniedLibrary());
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('can’t see your photos'), findsOneWidget);
+  });
+
+  testWidgets('Next with one photo says what is missing (sb43)', (tester) async {
+    final h = await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
+    await tester.tap(find.byKey(const Key('add-dog-next')));
+    await tester.pumpAndSettle();
+    expect(find.text(CameraWords.tooFew(1)), findsOneWidget);
+    expect(h.next, isNull);
+  });
+
+  testWidgets('the same photo picked again is left out, and said (sb43)', (tester) async {
+    final a = _shot();
+    final h = await _pump(tester,
+        library: _RecordingLibrary(picked: [_shot()]), initial: [a]);
+    await tester.tap(find.byKey(const Key('add-dog-library')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 5'), findsOneWidget);
+    expect(find.textContaining('already here'), findsOneWidget);
+    expect(h.changes, isEmpty);
   });
 }

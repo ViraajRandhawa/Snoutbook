@@ -592,4 +592,41 @@ void main() {
       expect(find.byType(InkWell), findsNothing);
     });
   });
+
+  // An iPhone SE with the keyboard up and the largest ordinary text size:
+  // neither sheet may push Save out of reach (the name sheet can't be closed).
+  for (final (name, sheet, save) in [
+    ('name', const NameSheet(uid: 'me', askUsername: true, note: kUsernameSheetNote), 'name-sheet-save'),
+    ('username', const UsernameSheet(uid: 'me', optional: true), 'username-sheet-save'),
+  ]) {
+    testWidgets('small phone, large text, keyboard: Save on the $name sheet can be reached (sb43)',
+        (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1
+        ..viewInsets = const FakeViewPadding(bottom: 260);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+          usernameRepositoryProvider.overrideWithValue(FakeUsernameRepository()),
+          currentUserProvider.overrideWithValue(_asha),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: Align(alignment: Alignment.bottomCenter, child: sheet),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.byKey(Key(save)));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(Key(save))).bottom, lessThanOrEqualTo(568 - 260));
+    });
+  }
 }

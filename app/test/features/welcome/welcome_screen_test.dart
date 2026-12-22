@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
+import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/features/welcome/application/intro_seen.dart';
 import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -125,5 +127,30 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Dog updates'), findsOneWidget);
+  });
+
+  testWidgets('Settings shows both contact addresses in full on a small phone (sb43)',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 3000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
+          ),
+        ),
+        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    for (final address in [kGrievanceEmail, kSupportEmail]) {
+      final text = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text(address), matching: find.byType(RichText)));
+      expect(text.didExceedMaxLines, isFalse, reason: address);
+    }
   });
 }
