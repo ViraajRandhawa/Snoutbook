@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,7 @@ import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
+import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
@@ -31,6 +34,7 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/application/email_otp_signup.dart';
 import 'package:pawid/features/auth/application/signed_out.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 import 'package:pawid/main.dart';
 import 'package:pawid/features/welcome/application/intro_seen.dart';
@@ -283,6 +287,53 @@ void main() {
       expect(find.byType(ScanScreen), findsOneWidget);
       expect(await stored(), isNull);
     });
+  });
+
+  testWidgets('tapping the weekly recap goes to the You tab, not a page over '
+      'this one (sb43)', (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
+    expect(find.byType(ScanScreen), findsOneWidget);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+    container.read(pendingPushTapProvider.notifier).state =
+        (dogId: null, route: '/you', n: 1);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(YouScreen), findsOneWidget);
+    expect(container.read(routerProvider).canPop(), isFalse);
+    expect(
+        tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
+  });
+
+  testWidgets('a recap tapped with a page open waits for the tabs (sb43)',
+      (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+    final router = container.read(routerProvider);
+    unawaited(router.push('/register'));
+    await settle(tester);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+    container.read(pendingPushTapProvider.notifier).state =
+        (dogId: null, route: '/you', n: 1);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+    expect(find.byType(YouScreen), findsNothing);
+
+    // Done adding, on to the new dog's page: still not over the tabs' heads.
+    router.pop();
+    unawaited(router.push('/dog/new-id'));
+    await settle(tester);
+    expect(find.byType(YouScreen), findsNothing);
+    expect(container.read(pendingPushTapProvider), isNotNull);
+
+    router.pop();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(YouScreen), findsOneWidget);
   });
 
   group('signed out, looking around (ADR-0051)', () {

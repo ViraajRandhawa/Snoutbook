@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' show ClientException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthRetryableFetchException;
 
 import '../../../data/account/account_deletion_repository.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -58,6 +63,11 @@ class AccountDeletionController extends Notifier<DeletionState> {
     }
   }
 
+  /// No answer from the server. The deletion is one step there, so it either
+  /// happened or it didn't, and trying again is safe both ways.
+  static const _noAnswer = DeletionFailed(
+      'Sorry, we couldn’t connect. Check your connection and try again.');
+
   Future<void> _delete() async {
     final user = ref.read(authControllerProvider).value;
     if (user == null) {
@@ -96,6 +106,13 @@ class AccountDeletionController extends Notifier<DeletionState> {
             'again.',
           ),
       };
+    } on ClientException {
+      state = _noAnswer;
+    } on TimeoutException {
+      state = _noAnswer;
+    } on AuthRetryableFetchException {
+      // The session had to be renewed first, and that didn't get through.
+      state = _noAnswer;
     } catch (_) {
       // A Firestore/Storage failure mid-sequence. Saying "not fully deleted" is
       // the honest phrasing: some steps may have succeeded, and retrying is

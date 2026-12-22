@@ -111,10 +111,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// person's own picks, and Clear is one tap away.
   void _onTabReset() {
     if (!mounted) return;
+    // Allowed, but no fix came when the map opened: look again and fly there
+    // once one comes, rather than out to all of India.
+    final lookAgain = _noFix && _access == MapAccess.granted;
     setState(() {
       _open = null;
-      _recentre++;
+      if (!lookAgain) _recentre++;
     });
+    if (lookAgain) unawaited(_checkAccess(ask: false));
   }
 
   DateTime _now() => widget.clock?.call() ?? DateTime.now();

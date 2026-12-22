@@ -18,6 +18,9 @@ class FakeCommentsRepository implements CommentsRepository {
   /// When true, every write throws, as a failed network write would.
   bool fail = false;
 
+  /// What every write throws while [fail] is on.
+  Object failure = Exception('write failed');
+
   final List<({String dogId, String body, String authorId, String authorName})>
       posted = [];
   final List<String> deleted = [];
@@ -26,7 +29,7 @@ class FakeCommentsRepository implements CommentsRepository {
   final List<String> blocks = [];
 
   void _maybeFail() {
-    if (fail) throw Exception('write failed');
+    if (fail) throw failure;
   }
 
   @override

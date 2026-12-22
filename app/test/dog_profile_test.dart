@@ -92,6 +92,7 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<Dog?> getDog(String id) async {
+    if (getFails) throw Exception('offline');
     for (final dog in _dogs) {
       if (dog.id == id) return dog;
     }
@@ -104,6 +105,8 @@ class _FakeDogRepository implements DogRepository {
 
   /// Stands in for the photo list when a test controls when it arrives.
   Stream<List<DogPhotoDoc>>? photoStream;
+
+  bool getFails = false;
 
   /// What updateDetails throws, if anything.
   Object? updateFails;
@@ -286,6 +289,54 @@ void main() {
     expect(sameTyped('Mini – Moo', 'Mini - Moo'), isTrue);
     expect(sameTyped('Mini  Moo', 'Mini Moo'), isTrue);
     expect(sameTyped('Ollie', "Ollie's"), isFalse);
+  });
+
+  test('after I change my name, my dog page says the new one (sb43)', () async {
+    final names = {'me': 'Asha'};
+    var me = const AppUser(uid: 'me', displayName: 'Asha');
+    final container = ProviderContainer(overrides: [
+      currentUserProvider.overrideWith((ref) => me),
+      userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(registrantNameProvider('me'), (_, _) {});
+    expect(await container.read(registrantNameProvider('me').future), 'Asha');
+
+    names['me'] = 'Asha Rao';
+    me = const AppUser(uid: 'me', displayName: 'Asha Rao');
+    container.invalidate(currentUserProvider);
+    expect(await container.read(registrantNameProvider('me').future), 'Asha Rao');
+  });
+
+  testWidgets('a dog that could not load has a Try again that works (sb43)',
+      (tester) async {
+    final repo = _FakeDogRepository([_dog()])..getFails = true;
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        dogRepositoryProvider.overrideWithValue(repo),
+        userRepositoryProvider.overrideWithValue(_NamedUserRepository(const {})),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
+        confirmationRepositoryProvider
+            .overrideWithValue(FakeConfirmationRepository()),
+      ],
+      child: MaterialApp(
+          theme: buildLightTheme(), home: DogProfileScreen(dogId: _dog().id)),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('dog-retry')), findsOneWidget);
+
+    repo.getFails = false;
+    await tester.tap(find.byKey(const Key('dog-retry')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('dog-retry')), findsNothing);
+    expect(find.text(_dog().name), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2)); // the page's keep-alive
   });
 
   group('identityLine', () {

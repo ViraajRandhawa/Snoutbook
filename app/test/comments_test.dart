@@ -18,6 +18,7 @@ import 'package:pawid/features/comments/application/comments_controller.dart';
 import 'package:pawid/features/comments/presentation/comment_rules_sheet.dart';
 import 'package:pawid/features/comments/presentation/dog_comments_section.dart';
 import 'package:pawid/features/comments/presentation/report_sheet.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_username_repository.dart';
@@ -260,6 +261,20 @@ void main() {
       final c = await _container(repo, user: null);
       expect(await c.read(commentsControllerProvider('d1')).post('Hello'),
           PostResult.invalid);
+    });
+
+    test('a refusal is told apart from a lost connection (sb43)', () async {
+      for (final (code, message, result) in [
+        ('P0429', 'daily limit reached for comments', PostResult.dailyLimit),
+        ('23514', 'dog is not active', PostResult.closed),
+        ('23514', 'some other check', PostResult.failed),
+      ]) {
+        final repo = FakeCommentsRepository()
+          ..fail = true
+          ..failure = PostgrestException(message: message, code: code);
+        final c = await _container(repo);
+        expect(await c.read(commentsControllerProvider('d1')).post('Hello'), result);
+      }
     });
 
     test('a failed write is reported as failed', () async {

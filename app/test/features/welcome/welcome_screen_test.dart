@@ -97,6 +97,46 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
+  testWidgets('dark mode: the drawn tag and the picked pin can be read (sb43)',
+      (tester) async {
+    double contrast(Color a, Color b) {
+      final (x, y) = (a.computeLuminance(), b.computeLuminance());
+      return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+    }
+
+    final router = GoRouter(
+      initialLocation: '/welcome',
+      routes: [GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen())],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
+        introSeenProvider.overrideWith(() => IntroSeen(false)),
+      ],
+      child: MaterialApp.router(theme: buildDarkTheme(), routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+
+    void readable(String label) {
+      final text = find.text(label);
+      final box = tester.widget<Container>(
+          find.ancestor(of: text, matching: find.byType(Container)).first);
+      final fill = (box.decoration! as BoxDecoration).color!;
+      final ink = tester.widget<Text>(text).style!.color!;
+      expect(contrast(ink, fill), greaterThan(4.5), reason: label);
+    }
+
+    readable('EAR NOTCH');
+    readable('FRIENDLY');
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    readable('B');
+    readable('M');
+  });
+
   testWidgets('Turn on notifications on page 4 requests permission once',
       (tester) async {
     final push = _SpyPushRepo();
