@@ -174,14 +174,14 @@ def test_token_field_paths_quote_what_firestore_cannot_read_bare() -> None:
 # --- new dog nearby: the area's daily limit and the name filter -------------------
 
 
-def test_an_area_hears_of_at_most_three_new_dogs_a_day() -> None:
+def test_an_area_hears_of_at_most_two_new_dogs_a_day() -> None:
     db, sender = world(), FakeSender()
     for i in range(5):
         db.docs[f"dogs/n{i}"] = dict(db.docs["dogs/d1"])
         db.docs[f"mapPins/n{i}"] = dict(db.docs["mapPins/d1"])
     sent = [dog_added(db, sender, f"n{i}", now=NOW) for i in range(5)]
-    assert sent == ["nearNew_tdr1w"] * 3 + [None, None]
-    assert len(sender.topics) == 3
+    assert sent == ["nearNew_tdr1w"] * 2 + [None] * 3
+    assert len(sender.topics) == 2
     assert dog_added(db, sender, "n4", now=NOW + dt.timedelta(days=1)) == "nearNew_tdr1w"
 
 

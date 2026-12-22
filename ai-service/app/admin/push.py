@@ -62,10 +62,24 @@ logger = logging.getLogger(__name__)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30), "IST")
 NEAR_NEW, NEAR_SEEN, DOG_SCANNED = "nearNew", "nearSeen", "dogScanned"
-NEAR_NEW_PER_DAY = 3  # "New dog nearby" pushes per area topic per day (India time)
+DOG_NOTE, NOTE_REPLY = "dogNote", "noteReply"
+CHECK_IN, WEEKLY_RECAP = "checkIn", "weeklyRecap"
+NEAR_NEW_PER_DAY = 2  # "New page near you" pushes per user per day (India time)
+NEAR_SEEN_PER_DAY = 2  # "Dog seen nearby" pushes per user per day (India time)
+DOG_SCANNED_PER_DAY = 3  # "Your dog was scanned" pushes per user per day (India time)
+DOG_NOTE_PER_DAY = 3  # "New note on your dog" pushes per dog per day (India time)
+NOTE_REPLY_PER_DAY = 1  # "Update on <dog>" pushes per user per dog per day (India time)
 UNNAMED = "A dog"
 # Android notification channels the app creates (one per settings switch group).
-CHANNEL = {NEAR_NEW: "nearby", NEAR_SEEN: "nearby", DOG_SCANNED: "dogs"}
+CHANNEL = {
+    NEAR_NEW: "nearby",
+    NEAR_SEEN: "nearby",
+    DOG_SCANNED: "dogs",
+    DOG_NOTE: "notes",
+    NOTE_REPLY: "notes",
+    CHECK_IN: "weekly",
+    WEEKLY_RECAP: "weekly",
+}
 _CELL = re.compile(r"^[0-9b-hjkmnp-z]{5}")  # geohash alphabet: FCM-topic safe
 _SIMPLE_FIELD = re.compile(r"^[_a-zA-Z][_a-zA-Z0-9]*$")
 
@@ -76,9 +90,12 @@ class Push:
     dog_id: str
     title: str
     body: str
+    route: str | None = None
 
     @property
     def data(self) -> dict[str, str]:
+        if self.route:
+            return {"type": self.kind, "route": self.route}
         return {"type": self.kind, "dogId": self.dog_id}
 
     @property
