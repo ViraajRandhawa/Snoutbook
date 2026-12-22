@@ -198,7 +198,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
               : null,
         ),
         if (push.extras) ...[
-          const SizedBox(height: AppSpace.s),
           ToggleRow(
             switchKey: const Key('push-comments'),
             label: 'Notes and replies',
@@ -208,7 +207,6 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
                 ? (v) => _setExtra(uid, (comments: v, weekly: e.weekly))
                 : null,
           ),
-          const SizedBox(height: AppSpace.s),
           ToggleRow(
             switchKey: const Key('push-weekly'),
             label: 'Weekly recap and check-ins',
