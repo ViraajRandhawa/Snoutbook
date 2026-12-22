@@ -113,9 +113,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
         _set([..._shots, shot]);
       }
       if (repeats > 0) {
-        _say(repeats == 1
-            ? 'That photo is already here, so it was left out.'
-            : 'Some photos were already here, so they were left out.');
+        _say(repeatedPhotosText(repeats));
       }
     } on Object catch (e) {
       // Photos turned off for Snoutbook, most likely: say so, not nothing.
@@ -285,16 +283,18 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                   child: SizedBox(
                     width: double.infinity,
                     // Dimmed below two photos, but a tap says what's missing.
-                    child: Semantics(
-                      hint: _enough ? null : CameraWords.tooFew(_shots.length),
-                      child: Opacity(
-                        opacity: _enough ? 1 : 0.4,
-                        child: FilledButton(
-                          key: const Key('add-dog-next'),
-                          onPressed: _enough
-                              ? _next
-                              : () => showTooFewPhotos(context, _shots.length),
-                          child: const Text(AddDogPhotosWords.next),
+                    child: MergeSemantics(
+                      child: Semantics(
+                        hint: _enough ? null : CameraWords.tooFew(_shots.length),
+                        child: Opacity(
+                          opacity: _enough ? 1 : 0.4,
+                          child: FilledButton(
+                            key: const Key('add-dog-next'),
+                            onPressed: _enough
+                                ? _next
+                                : () => showTooFewPhotos(context, _shots.length),
+                            child: const Text(AddDogPhotosWords.next),
+                          ),
                         ),
                       ),
                     ),

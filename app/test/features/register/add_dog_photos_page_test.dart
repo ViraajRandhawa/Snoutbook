@@ -237,6 +237,45 @@ void main() {
     expect(find.textContaining('can’t see your photos'), findsOneWidget);
   });
 
+  testWidgets('a screen reader hears on Next what is missing (sb43)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
+    final next = tester.getSemantics(find.byKey(const Key('add-dog-next')));
+    expect(next.label, 'Next');
+    expect(next.hint, CameraWords.tooFew(1));
+    semantics.dispose();
+  });
+
+  testWidgets('the camera page leaves out a repeated library photo too (sb43)',
+      (tester) async {
+    final a = _photo(1);
+    final b = _photo(2);
+    final changes = <List<CameraShot>>[];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        dogLibraryProvider.overrideWithValue(_RecordingLibrary(picked: [_photo(1), b])),
+      ],
+      child: MaterialApp(
+        theme: buildLightTheme(),
+        home: DogCameraPage(
+          initial: [a],
+          onNext: (_) {},
+          onCancel: () {},
+          onChanged: changes.add,
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.tap(find.byType(GalleryThumb));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(changes.last, [a, b]);
+    expect(find.text('That photo is already here, so it was left out.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('Next with one photo says what is missing (sb43)', (tester) async {
     final h = await _pump(tester, library: _RecordingLibrary(), initial: [_shot()]);
     await tester.tap(find.byKey(const Key('add-dog-next')));

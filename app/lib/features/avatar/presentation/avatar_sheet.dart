@@ -101,7 +101,10 @@ Future<void> runAvatarAction(BuildContext context, String action) async {
         bytes = await container.read(imageCaptureProvider)(
             action == 'camera' ? ImageSource.camera : ImageSource.gallery);
       } on Object catch (e) {
-        messenger?.showSnackBar(SnackBar(content: Text(pickFailedText(e))));
+        // Not behind an older "didn't upload" bar, which stays until closed.
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(pickFailedText(e))));
         return;
       }
       if (bytes == null) return;
