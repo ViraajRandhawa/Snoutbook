@@ -44,6 +44,9 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
+import 'package:pawid/data/push/push_repository.dart';
+import 'package:pawid/core/camera/camera_shot.dart';
+import 'package:pawid/features/register/presentation/add_dog_photos_page.dart';
 import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -236,6 +239,28 @@ class _Age implements AgeConfirmationRepository {
   Future<void> confirm(String uid) async {}
 }
 
+/// Push as an iPhone has it (the Android tour's own has no switches to save),
+/// so Dog updates shows every toggle, allowed.
+class _Push implements PushRepository, PushPrefsWriter {
+  @override
+  Future<bool> requestPermission() async => true;
+  @override
+  Future<bool> allowed() async => true;
+  @override
+  Future<bool> canAsk() async => false;
+  @override
+  Future<String?> token() async => 'tour';
+  @override
+  Stream<Map<String, Object?>> taps() => const Stream.empty();
+  @override
+  Future<void> savePrefs(String uid, String token,
+      {required bool dogScanned,
+      required bool comments,
+      required bool weekly}) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
 Widget _app(
         {AppUser? user,
         bool adult = true,
@@ -243,7 +268,8 @@ Widget _app(
         bool pinsFail = false,
         FakeAuthRepository? auth,
         bool browsing = false,
-        bool intro = false}) =>
+        bool intro = false,
+        bool push = false}) =>
     ProviderScope(
       key: UniqueKey(),
       overrides: [
@@ -251,6 +277,7 @@ Widget _app(
             .overrideWithValue(auth ?? FakeAuthRepository(initialUser: user)),
         if (browsing) signedOutBrowsingProvider.overrideWithValue(true),
         introSeenProvider.overrideWith(() => IntroSeen(!intro)),
+        if (push) pushRepositoryProvider.overrideWithValue(_Push()),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
         mapPinRepositoryProvider.overrideWithValue(_Pins(fails: pinsFail)),
         mapLocationProvider.overrideWithValue(_Here()),
@@ -560,6 +587,29 @@ void main() {
     )));
     await shot('23-register-map-switch');
 
+    // Add dog's first page with photos in it (08-register is the empty one).
+    await tester.pumpWidget(_pick(
+        page: AddDogPhotosPage(
+      initial: [
+        for (var i = 0; i < 3; i++)
+          CameraShot(bytes: _photo, source: ShotSource.values.first),
+      ],
+      onNext: (_) {},
+      onCancel: () {},
+    )));
+    await shot('24-add-dog-photos', settle: 3000);
+
+    // Settings -> Dog updates.
+    await tester.pumpWidget(_app(user: _me, push: true));
+    await wait(3000);
+    router().go('/settings');
+    await wait(1500);
+    unawaited(router().push('/settings/notifications'));
+    await shot('25-dog-updates', settle: 4000);
+    await night(true);
+    await shot('25b-dark-dog-updates');
+    await night(false);
+
     // The sign-up guide's pictures (sb40): the first-run intro, then signing
     // up from My dogs as an iPhone shows it (Sign in with Apple first), the
     // check-your-email note and the 18+ question.
@@ -572,7 +622,8 @@ void main() {
         await tester.tap(find.byKey(const Key('intro-next')));
       }
     }
-    await tester.tap(find.byKey(const Key('intro-next')));
+    // Not now: the button above it raises Android's own permission dialog.
+    await tester.tap(find.byKey(const Key('intro-not-now')));
     await shot('30-intro-done', settle: 8000);
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
