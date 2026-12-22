@@ -37,8 +37,14 @@ from app.admin.supa.db import Db
 logger = logging.getLogger(__name__)
 
 
+class PushNotSent(RuntimeError):
+    """No phone got it and at least one might have: worth another try."""
+
+
 class ApnsSender:
-    """``to_tokens`` over HTTP/2 to APNs; returns the tokens APNs says are gone."""
+    """``to_tokens`` over HTTP/2 to APNs; returns the tokens APNs says are gone, or
+    raises ``PushNotSent``. Once one phone has it, it counts as sent: a second try
+    would show it there twice."""
 
     HOSTS = {False: "https://api.push.apple.com", True: "https://api.sandbox.push.apple.com"}
     TOKEN_SECONDS = 50 * 60  # APNs wants a fresh provider token at least hourly
@@ -104,13 +110,16 @@ class ApnsSender:
             "apns-collapse-id": f"{push.kind}_{push.dog_id or 'you'}"[:64],
         }
         dead = []
+        delivered, failed = False, ""
         for t in tokens:
             try:
                 r = self._http.post(f"{self._host}/3/device/{t}", json=body, headers=headers)
             except Exception as exc:  # noqa: BLE001 — one device, logged
-                logger.warning("apns: send failed (%s)", type(exc).__name__)
+                failed = type(exc).__name__
+                logger.warning("apns: send failed (%s)", failed)
                 continue
             if r.status_code == 200:
+                delivered = True
                 continue
             reason = _reason(r)
             if r.status_code == 410 or reason in (
@@ -120,7 +129,10 @@ class ApnsSender:
             ):
                 dead.append(t)
             else:
-                logger.warning("apns: %s %s", r.status_code, reason)
+                failed = f"{r.status_code} {reason}"
+                logger.warning("apns: %s", failed)
+        if failed and not delivered:
+            raise PushNotSent(failed)
         return dead
 
 
@@ -141,9 +153,9 @@ class SupabaseNotifier:
         except Exception:  # noqa: BLE001 — logged, never fatal
             logger.warning("push: new-dog push not sent", exc_info=True)
 
-    def dog_picked(self, dog_id: str) -> None:
+    def dog_picked(self, dog_id: str, by: str | None = None) -> None:
         try:
-            self._dog_picked(dog_id)
+            self._dog_picked(dog_id, by)
         except Exception:  # noqa: BLE001 — logged, never fatal
             logger.warning("push: pick push not sent", exc_info=True)
 
@@ -165,7 +177,10 @@ class SupabaseNotifier:
     def _take(self, key: str, limit: int = 1) -> bool:
         return bool(self._db.one("select public.push_take(%s, %s)", (key, limit)))
 
-    def _cell_user_tokens(self, kind: str, cell: str) -> dict[str, list[str]]:
+    def _cell_user_tokens(
+        self, kind: str, cell: str, but: str | None = None
+    ) -> dict[str, list[str]]:
+        """Who asked for ``kind`` around ``cell``, without ``but``: whoever did it."""
         rows = self._db.all(
             "select d.user_id::text, c.token from push_cells c join push_devices d using (token)"
             " where c.kind = %s and c.cell = %s and d.platform = 'ios' order by 1, 2",
@@ -173,7 +188,8 @@ class SupabaseNotifier:
         )
         by_user: dict[str, list[str]] = {}
         for uid, token in rows:
-            by_user.setdefault(uid, []).append(token)
+            if uid != but:
+                by_user.setdefault(uid, []).append(token)
         return by_user
 
     def _send(self, tokens: list[str], push: Push) -> None:
@@ -188,7 +204,7 @@ class SupabaseNotifier:
         found = self._dog(dog_id)
         if found is None or found[2] is None:
             return None
-        dog, _, cell = found
+        dog, owner, cell = found
         assert cell is not None
         name = _name(dog)
         area = str(dog.get("area_label") or "").strip()
@@ -200,7 +216,7 @@ class SupabaseNotifier:
         )
         push = Push(NEAR_NEW, dog_id, title, body)
         tokens: list[str] = []
-        for uid, user_tokens in self._cell_user_tokens(NEAR_NEW, cell).items():
+        for uid, user_tokens in self._cell_user_tokens(NEAR_NEW, cell, owner).items():
             if self._take(f"{NEAR_NEW}_u_{uid}", NEAR_NEW_PER_DAY):
                 tokens.extend(user_tokens)
         if not tokens:
@@ -208,7 +224,7 @@ class SupabaseNotifier:
         self._send(tokens, push)
         return f"{NEAR_NEW}_{cell}"
 
-    def _dog_picked(self, dog_id: str) -> list[str]:
+    def _dog_picked(self, dog_id: str, by: str | None = None) -> list[str]:
         found = self._dog(dog_id)
         if found is None:
             return []
@@ -216,7 +232,7 @@ class SupabaseNotifier:
         name, sent = _name(dog), []
         if cell is not None:
             tokens: list[str] = []
-            for uid, user_tokens in self._cell_user_tokens(NEAR_SEEN, cell).items():
+            for uid, user_tokens in self._cell_user_tokens(NEAR_SEEN, cell, by).items():
                 if self._take(f"{NEAR_SEEN}_u_{uid}", NEAR_SEEN_PER_DAY):
                     tokens.extend(user_tokens)
             if tokens:
@@ -363,14 +379,14 @@ def drain_queue(
     at = now or dt.datetime.now(dt.UTC)
     defer_to = next_allowed_ist(at)
     rows = db.all(
-        "select id, kind, user_id::text, dog_id, payload"
+        "select id, kind, user_id::text, dog_id, payload, attempts"
         " from push_queue"
         " where sent_at is null and attempts < 3 and not_before <= now()"
         " order by id limit %s",
         (limit,),
     )
     sent = 0
-    for qid, kind, user_id, dog_id, payload in rows:
+    for qid, kind, user_id, dog_id, payload, attempts in rows:
         if kind in NON_URGENT_KINDS and defer_to is not None:
             db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
             continue
@@ -389,7 +405,8 @@ def drain_queue(
                 (user_id,),
             )
         ]
-        if not tokens or not _take_queue_cap(db, kind, user_id, dog_id, now=at):
+        # A second try has its place under the cap from the first.
+        if not tokens or not (attempts or _take_queue_cap(db, kind, user_id, dog_id, now=at)):
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             continue
         try:

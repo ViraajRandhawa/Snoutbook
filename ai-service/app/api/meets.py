@@ -155,7 +155,7 @@ def confirm_meet(
     if board.area_picked(uid, body.dog_id, offer.scan_id):
         response = _area_pick(board, uid, body.dog_id, owner, offer.scan_id)
         if response.dog is not None:  # counted: "spotted near you" + the owner's push
-            background.add_task(notifier.dog_picked, body.dog_id)
+            background.add_task(notifier.dog_picked, body.dog_id, uid)
         return response
     if not board.picked(uid, body.dog_id, offer.scan_id, NEAR_COPY):
         return MeetResponse(meet=None)

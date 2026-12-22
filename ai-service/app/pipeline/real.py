@@ -139,6 +139,10 @@ class RealPipeline:
         # Guards the index, the meta and the vectors: the listener applies
         # changes from its own thread while scans search (ADR-0032).
         self._lock = threading.RLock()
+        # One rebuild at a time, and what changed while it was reading: applied
+        # again on top of it, or the older read would undo it until the next one.
+        self._rebuilding = threading.Lock()
+        self._meanwhile: list[Callable[[], object]] | None = None
         self._watch: WatchHandle | None = None
         self._watch_started_at: float | None = None
         # The listener-mode safety-net rebuild, off the scan path.
@@ -170,6 +174,21 @@ class RealPipeline:
         (ADR-0029). The dog meta read here also feeds ranking, so a scan reads
         nothing from Firestore.
         """
+        with self._rebuilding:
+            with self._lock:
+                self._meanwhile = []
+            try:
+                self._rebuild()
+            finally:
+                with self._lock:
+                    self._meanwhile = None
+
+    def _also_after_rebuild(self, change: Callable[[], object]) -> None:
+        """Call under the lock, with a change to the index just being made."""
+        if self._meanwhile is not None:
+            self._meanwhile.append(change)
+
+    def _rebuild(self) -> None:
         meta = dict(self._store.iter_dog_meta())
         vectors = {
             photo_id: (dog_id, list(vector))
@@ -193,6 +212,9 @@ class RealPipeline:
                 if dog_id in meta and meta[dog_id].active
             )
             self._index_built_at = monotonic()
+            meanwhile, self._meanwhile = self._meanwhile or [], None
+            for change in meanwhile:
+                change()
         self.sync.record_full_read(len(meta) + len(vectors) + len(pins or ()))
         for record in to_embed:
             self._queue_learning(record)
@@ -265,6 +287,7 @@ class RealPipeline:
         model = self._embedder.model_id
         to_embed: list[ConfirmationRecord] = []
         with self._lock:
+            self._also_after_rebuild(lambda: self.apply_confirmation_changes(records))
             touched: set[str] = set()
             for record in records:
                 vector = None if record.removed else learned_vector(record.learned, model)
@@ -415,6 +438,7 @@ class RealPipeline:
     def apply_photo_changes(self, changes: list[PhotoChange]) -> None:
         """Apply photo documents the listener saw added, changed or removed."""
         with self._lock:
+            self._also_after_rebuild(lambda: self.apply_photo_changes(changes))
             for change in changes:
                 if change.vector is None:
                     self._vectors.pop(change.photo_id, None)
@@ -432,6 +456,7 @@ class RealPipeline:
         """Apply dog documents the listener saw: an archived or deleted dog
         leaves FAISS, a new or restored one comes in with the vectors held."""
         with self._lock:
+            self._also_after_rebuild(lambda: self.apply_dog_changes(changes))
             for change in changes:
                 if change.meta is None:
                     self._dog_meta.pop(change.dog_id, None)
@@ -1062,11 +1087,8 @@ class RealPipeline:
         # The dog's ranking meta, read once here so a new dog ranks by its area and
         # breed before the next rebuild; an archived dog stays out of the index.
         meta = self._store.get_dog_meta([dog_id]).get(dog_id, DogMeta())
-        with self._lock:
-            self._dog_meta[dog_id] = meta
-            self._vectors[photo_id] = (dog_id, vector.tolist())
-            if meta.active:
-                self._index.add(photo_id, dog_id, vector.tolist())
+        self.apply_dog_changes([DogChange(dog_id, meta)])
+        self.apply_photo_changes([PhotoChange(photo_id, dog_id, vector.tolist())])
 
         breed_written = False
         if not self._store.has_other_indexed_photo(dog_id, photo_id):
@@ -1079,6 +1101,7 @@ class RealPipeline:
     def delete_photo(self, dog_id: str, photo_id: str) -> DeleteResponse:
         # Missing vectors still return removed=True — the index converges on rebuild.
         with self._lock:
+            self._also_after_rebuild(lambda: self.delete_photo(dog_id, photo_id))
             held = self._vectors.get(photo_id)
             filed = self._index.dog_of(photo_id)
             if filed not in (None, dog_id) or (held is not None and held[0] != dog_id):
@@ -1096,6 +1119,7 @@ class RealPipeline:
         Firestore: still archived or gone stays out, restored comes back.
         """
         with self._lock:
+            self._also_after_rebuild(lambda: self.remove_dog(dog_id))
             self._index.remove_dog(dog_id)
             meta = self._dog_meta.get(dog_id, DogMeta())
             meta.active = False

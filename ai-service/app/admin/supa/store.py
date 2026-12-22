@@ -444,16 +444,16 @@ class ChangeLogWatch:
             (self._cursor, WINDOW_SECONDS),
         )
         fresh = [r for r in rows if r[0] not in self._seen]
-        self._seen = {r[0] for r in rows}
-        if rows:
-            self._cursor = max(self._cursor, max(r[0] for r in rows))
-        if not fresh:
-            return 0
         by_table: dict[str, dict[str, str | None]] = {}
         for _, tbl, id_, dog_id in fresh:
             by_table.setdefault(tbl, {})[id_] = dog_id
-        self._apply(by_table)
-        if self._stats is not None:
+        if fresh:
+            self._apply(by_table)
+        # Only now: a change whose read failed comes back with the next poll.
+        self._seen = {r[0] for r in rows}
+        if rows:
+            self._cursor = max(self._cursor, max(r[0] for r in rows))
+        if fresh and self._stats is not None:
             self._stats.record_snapshot(len(fresh))
         return len(fresh)
 

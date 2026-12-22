@@ -15,9 +15,10 @@ logger = logging.getLogger(__name__)
 
 
 class Notifier(Protocol):
+    # ``by``: who picked. Postgres leaves them out; an FCM topic can't.
     def dog_added(self, dog_id: str) -> None: ...
 
-    def dog_picked(self, dog_id: str) -> None: ...
+    def dog_picked(self, dog_id: str, by: str | None = None) -> None: ...
 
 
 class FirestoreNotifier:
@@ -35,7 +36,7 @@ class FirestoreNotifier:
         except Exception:  # noqa: BLE001 — logged, never fatal
             logger.warning("push: new-dog push not sent", exc_info=True)
 
-    def dog_picked(self, dog_id: str) -> None:
+    def dog_picked(self, dog_id: str, by: str | None = None) -> None:
         try:
             dog_picked(self._db, self._sender, dog_id)
         except Exception:  # noqa: BLE001 — logged, never fatal
@@ -50,7 +51,7 @@ class RecordingNotifier:
     def dog_added(self, dog_id: str) -> None:
         self.added.append(dog_id)
 
-    def dog_picked(self, dog_id: str) -> None:
+    def dog_picked(self, dog_id: str, by: str | None = None) -> None:
         self.picked.append(dog_id)
 
 
@@ -60,5 +61,5 @@ class NoNotifier:
     def dog_added(self, dog_id: str) -> None:
         pass
 
-    def dog_picked(self, dog_id: str) -> None:
+    def dog_picked(self, dog_id: str, by: str | None = None) -> None:
         pass
