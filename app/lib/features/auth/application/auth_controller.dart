@@ -9,6 +9,7 @@ import '../../notifications/application/push_service.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/supabase/legacy_claim.dart';
 import '../../../core/errors/crash_reporter.dart';
+import 'email_otp_signup.dart';
 
 /// Owns authentication state for the UI as an [AsyncValue], so loading/error
 /// states cannot be forgotten (ADR-0016 / Screens). All of F-002's entry
@@ -138,6 +139,11 @@ class AuthController extends AsyncNotifier<AppUser?> {
       final user = await attempt();
       if (ticket != _attempt) return await _reconcile();
       unawaited(_ensureProfile(user));
+      // Signed in another way: an unopened email link must not send them to
+      // set a password (T11). Cleared before the router sees the user.
+      if (ref.read(pendingPasswordProvider)) {
+        unawaited(ref.read(pendingPasswordProvider.notifier).set(false));
+      }
       state = AsyncData<AppUser?>(user);
     } on AuthFailure catch (e, stack) {
       if (ticket != _attempt) return await _reconcile();
