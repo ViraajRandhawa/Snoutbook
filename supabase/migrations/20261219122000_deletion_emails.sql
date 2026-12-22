@@ -3,7 +3,7 @@
 -- The sender clears `email` to NULL as soon as the message is sent (or after
 -- max attempts) so no deleted user's address is retained.
 
-create table public.deletion_emails (
+create table if not exists public.deletion_emails (
   id          bigint generated always as identity primary key,
   email       text,
   queued_at   timestamptz not null default now(),
