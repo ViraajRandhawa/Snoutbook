@@ -147,6 +147,38 @@ def test_listening_safety_net_rebuild_runs_off_the_scan_path() -> None:
     assert store.full_reads == reads + 1
 
 
+def test_a_change_during_a_rebuild_is_not_undone_by_it() -> None:
+    class SlowStore(WatchingStore):
+        during: Any = None
+
+        def iter_active_embeddings(self, model_id: str) -> Any:
+            rows = list(super().iter_active_embeddings(model_id))
+            if self.during is not None:
+                self.during()  # the listener, after this read and before the swap
+            return rows
+
+    store = SlowStore()
+    p = _pipeline(store)
+    p.apply_dog_changes([DogChange("old", DogMeta())])
+    p.apply_photo_changes([PhotoChange("p-old", "old", _vec(0))])
+
+    def during() -> None:
+        p.apply_dog_changes([DogChange("new", DogMeta()), DogChange("old", None)])
+        p.apply_photo_changes([PhotoChange("p-new", "new", _vec(1))])
+
+    store.write_photo_embedding(
+        "old",
+        "p-old",
+        embedding=_vec(0),
+        embedding_model_id=FakeEmbedder.model_id,
+        quality=None,  # type: ignore[arg-type]
+    )
+    store.during = during
+    p.rebuild_index()
+    assert p._index.dog_of("p-new") == "new"  # not missing until the next rebuild
+    assert p._index.dog_of("p-old") is None  # and the deleted dog is not back
+
+
 def test_failed_background_rebuild_retries_after_the_retry_interval() -> None:
     store = WatchingStore()
     p = _pipeline(store, index_listen_ttl_seconds=60, index_listen_retry_seconds=3600)

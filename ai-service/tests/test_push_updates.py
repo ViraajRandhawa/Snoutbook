@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 from typing import Any
+
+import httpx
+import pytest
 
 from app.admin.push import (
     CHECK_IN,
@@ -16,7 +20,7 @@ from app.admin.push import (
     WEEKLY_RECAP,
     Push,
 )
-from app.admin.supa.push import SupabaseNotifier, drain_queue, next_allowed_ist
+from app.admin.supa.push import ApnsSender, SupabaseNotifier, drain_queue, next_allowed_ist
 
 
 class _FakeSender:
@@ -58,7 +62,8 @@ class _FakeDb:
         if "and dog_scanned" in sql:
             return [(t,) for t in self.owner_tokens]
         if "from push_queue" in sql:
-            return self.queue_rows
+            # A row's 6th value: the tries it already had.
+            return [r if len(r) > 5 else (*r, 0) for r in self.queue_rows]
         if "and comments and" in sql or "and weekly and" in sql:
             return [(t,) for t in self.comment_tokens.get(str(params[0]), [])]
         return []
@@ -113,6 +118,60 @@ def test_types_1_to_3_copy_and_per_user_caps() -> None:
     assert scanned[0][1].title == "Someone met Biscuit"
     assert scanned[0][1].body == "A neighbour checked in on Biscuit’s page."
     assert "owner" not in scanned[0][1].body.lower()
+
+
+def test_nobody_is_told_about_their_own_pick_or_their_own_new_dog() -> None:
+    db = _FakeDb(
+        dog=("Biscuit", "owner-1", "tdr1v", "Indiranagar"),
+        cell_rows=[("owner-1", "tok-own"), ("picker", "tok-picker"), ("u2", "tok-u2")],
+    )
+    sender = _FakeSender()
+    n = SupabaseNotifier(db, sender)
+
+    n.dog_added("d1")
+    assert sender.sent[-1][0] == ["tok-picker", "tok-u2"]  # not the person who added it
+
+    n.dog_picked("d1", by="picker")
+    assert [t for t, p in sender.sent if p.kind == NEAR_SEEN] == [["tok-own", "tok-u2"]]
+
+
+def _apns(handler: Any) -> ApnsSender:
+    sender = ApnsSender(
+        "", "KID", "TEAM", "t", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    sender._jwt = ("token", time.time())  # signing has its own test
+    return sender
+
+
+@pytest.mark.parametrize("failure", ["offline", "503"])
+def test_a_queued_push_that_did_not_go_out_is_tried_again(failure: str) -> None:
+    up = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if up:
+            return httpx.Response(200)
+        if failure == "offline":
+            raise httpx.ConnectError("no network")
+        return httpx.Response(503, json={"reason": "ServiceUnavailable"})
+
+    now = dt.datetime(2026, 12, 21, 6, 0, tzinfo=dt.UTC)  # 11:30 in India
+    recap = (1, WEEKLY_RECAP, "u1", None, {"spotted": 2})
+    db = _FakeDb(queue_rows=[recap], comment_tokens={"u1": ["tok"]})
+    sender = _apns(handler)
+    assert drain_queue(db, sender, now=now) == 0
+    assert (db.sent_ids, db.failed_ids) == ([], [1])
+
+    up = True
+    db.queue_rows = [(*recap, 1)]  # the next sweep reads it with one try behind it
+    assert drain_queue(db, sender, now=now) == 1  # its once-a-week turn is still its own
+    assert db.sent_ids == [1]
+
+
+def test_a_push_that_reached_one_phone_is_not_sent_twice() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200 if request.url.path.endswith("/good") else 503)
+
+    assert _apns(handler).to_tokens(["bad", "good"], Push(DOG_NOTE, "d1", "t", "b")) == []
 
 
 def test_drain_queue_dog_note_and_note_reply_caps() -> None:

@@ -134,6 +134,26 @@ def test_poll_applies_each_change_once_and_reads_rows_as_they_are_now() -> None:
     assert db.calls[-1][1][0] == 6  # the cursor moved past both
 
 
+def test_poll_a_change_whose_read_failed_comes_back() -> None:
+    seen: dict[str, list[Any]] = {}
+    change = [(5, "dog_photos", "p1", "d1")]
+    db = FakeDb([change, change, [("p1", "d1", [0.5, 0.5])]])
+    w = _watch(db, seen)
+    read, broken = db.all, True
+
+    def flaky(sql: str, params: Any = ()) -> Any:
+        if broken and "from dog_photos" in sql:
+            raise OSError("connection lost")
+        return read(sql, params)
+
+    db.all = flaky  # type: ignore[method-assign]
+    with pytest.raises(OSError):
+        w.poll_once()
+    broken = False
+    assert w.poll_once() == 1
+    assert seen["photos"] == [PhotoChange("p1", "d1", [0.5, 0.5])]
+
+
 def test_poll_late_commit_inside_the_window_is_not_lost() -> None:
     seen: dict[str, list[Any]] = {}
     db = FakeDb(
