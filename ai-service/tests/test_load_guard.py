@@ -165,6 +165,8 @@ def test_shedding_logs_at_info_not_error(caplog: pytest.LogCaptureFixture) -> No
         log.removeHandler(caplog.handler)
     busy = [r for r in caplog.records if "SERVER_BUSY" in r.getMessage()]
     assert busy and all(r.levelname == "INFO" for r in busy)
+    # The reason is logged too, so a week of logs shows which rule shed (#185).
+    assert all(getattr(r, "reason", None) == "cpu" for r in busy)
 
 
 def test_heavy_requests_touch_the_busy_marker_at_most_every_30s(tmp_path: Path) -> None:

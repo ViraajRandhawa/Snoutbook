@@ -109,7 +109,11 @@ def register_error_handlers(app: FastAPI) -> None:
         level = getattr(exc, "log_level", None) or (
             logging.ERROR if exc.status >= 500 else logging.INFO
         )
-        logger.log(level, "%s: %s", exc.code, exc.message, extra=_log_context(request))
+        extra = _log_context(request)
+        reason = getattr(exc, "reason", None)
+        if reason:  # which rule shed it (cpu, load, memory...): the log alone can say
+            extra["reason"] = reason
+        logger.log(level, "%s: %s", exc.code, exc.message, extra=extra)
         return JSONResponse(
             status_code=exc.status,
             content=exc.envelope(),
