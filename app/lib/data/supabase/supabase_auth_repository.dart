@@ -11,13 +11,14 @@ import '../../core/errors/crash_reporter.dart';
 import '../../core/format/text_limits.dart';
 import '../auth/app_user.dart';
 import '../auth/auth_repository.dart';
+import '../../features/auth/application/email_otp_signup.dart';
 import 'native_google.dart';
 
 /// Supabase Auth behind the same [AuthRepository] the Firebase build uses
 /// (ADR-0049). Apple and, on a phone, Google are native: an ID token with a
 /// hashed nonce, handed to `signInWithIdToken` (sb31). Only the web build
 /// still signs in to Google through the browser.
-class SupabaseAuthRepository implements AuthRepository {
+class SupabaseAuthRepository implements AuthRepository, EmailOtpAuth {
   SupabaseAuthRepository(
     this._client, {
     this.redirect = 'com.snoutbook.app://login-callback',
@@ -104,6 +105,16 @@ class SupabaseAuthRepository implements AuthRepository {
           throw AuthFailure(AuthFailureKind.confirmEmail, email: email.trim());
         }
       });
+
+  @override
+  Future<void> sendSignUpLink(String email) => _run(() => _auth.signInWithOtp(
+        email: email.trim(),
+        emailRedirectTo: kIsWeb ? null : redirect,
+      ));
+
+  @override
+  Future<void> setPassword(String password) =>
+      _run(() => _auth.updateUser(sb.UserAttributes(password: password)));
 
   @override
   Future<AppUser> createAccount({
