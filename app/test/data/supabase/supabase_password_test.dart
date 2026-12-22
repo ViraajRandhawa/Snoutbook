@@ -32,7 +32,9 @@ void main() {
     final client = sb.SupabaseClient(
       'https://x.supabase.co',
       'anon',
-      authOptions: const sb.AuthClientOptions(autoRefreshToken: false),
+      // No storage in a test, so no PKCE; the answers are the same.
+      authOptions: const sb.AuthClientOptions(
+          autoRefreshToken: false, authFlowType: sb.AuthFlowType.implicit),
       httpClient: MockClient((req) async {
         http.Response refuse(int status, String code) => http.Response(
             jsonEncode({'code': status, 'error_code': code, 'msg': code}), status);
@@ -71,11 +73,11 @@ void main() {
     );
   });
 
-  test('a second link within the minute is not an unknown failure', () async {
+  test('a second link within the minute is "too soon"', () async {
     updateError = '';
     await expectLater(
       (await signedIn()).sendSignUpLink('asha@example.com'),
-      throwsA(isA<AuthFailure>().having((e) => e.kind, 'kind', isNot(AuthFailureKind.unknown))),
+      throwsA(isA<AuthFailure>().having((e) => e.kind, 'kind', AuthFailureKind.tooSoon)),
     );
   });
 }
