@@ -365,6 +365,10 @@ class AuthErrorCard extends StatelessWidget {
           PhosphorIcons.envelope(),
           'Open the link we emailed you, then sign in.',
         ),
+      AuthFailureKind.tooSoon => (
+          PhosphorIcons.clock(),
+          'That was a bit quick. Wait a minute, then try again.',
+        ),
       AuthFailureKind.unknown => (
           PhosphorIcons.warning(),
           'Sorry, something went wrong signing in. Try again.',

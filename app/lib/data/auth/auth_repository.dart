@@ -46,6 +46,9 @@ enum AuthFailureKind {
   /// [AuthFailure.email]'s inbox. Not an error to show in red.
   confirmEmail,
 
+  /// Asked again too soon: Supabase sends one mail a minute per address.
+  tooSoon,
+
   unknown,
 }
 

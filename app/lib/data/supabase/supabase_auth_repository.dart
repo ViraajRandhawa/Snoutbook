@@ -114,7 +114,14 @@ class SupabaseAuthRepository implements AuthRepository, EmailOtpAuth {
 
   @override
   Future<void> setPassword(String password) =>
-      _run(() => _auth.updateUser(sb.UserAttributes(password: password)));
+      _run(() async {
+        try {
+          await _auth.updateUser(sb.UserAttributes(password: password));
+        } on sb.AuthException catch (e) {
+          // The account has this password already: nothing left to do.
+          if (e.code != 'same_password') rethrow;
+        }
+      });
 
   @override
   Future<AppUser> createAccount({
@@ -283,6 +290,9 @@ AuthFailure authFailureFromSupabase(sb.AuthException e) {
     'signup_disabled' ||
     'email_provider_disabled' =>
       AuthFailureKind.signInDisabled,
+    'over_email_send_rate_limit' ||
+    'over_request_rate_limit' =>
+      AuthFailureKind.tooSoon,
     'session_expired' || 'reauthentication_needed' => AuthFailureKind.requiresRecentLogin,
     _ => e.statusCode == null ? AuthFailureKind.network : AuthFailureKind.unknown,
   };

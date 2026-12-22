@@ -16,11 +16,20 @@ class _FakeOtpAuth implements EmailOtpAuth {
   final sent = <String>[];
   String? savedPassword;
 
-  @override
-  Future<void> sendSignUpLink(String email) async => sent.add(email);
+  /// Thrown by the next calls.
+  Object? fail;
 
   @override
-  Future<void> setPassword(String password) async => savedPassword = password;
+  Future<void> sendSignUpLink(String email) async {
+    if (fail case final e?) throw e;
+    sent.add(email);
+  }
+
+  @override
+  Future<void> setPassword(String password) async {
+    if (fail case final e?) throw e;
+    savedPassword = password;
+  }
 }
 
 class _NoopUsers implements UserRepository {
@@ -119,5 +128,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(otp.savedPassword, 'secret123');
     expect(container.read(pendingPasswordProvider), isFalse);
+  });
+
+  testWidgets('Resend too soon says to wait, not to check the connection (sb43)',
+      (tester) async {
+    final otp = _FakeOtpAuth();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        emailOtpAuthProvider.overrideWithValue(otp),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const CreateAccountScreen()),
+    ));
+    await tester.enterText(find.byKey(const Key('otp-email')), 'asha@example.com');
+
+    // Refused the first time: no link went out, so none is claimed.
+    otp.fail = const AuthFailure(AuthFailureKind.tooSoon);
+    await tester.tap(find.byKey(const Key('otp-send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Too many tries'), findsOneWidget);
+    expect(find.textContaining('just sent'), findsNothing);
+
+    otp.fail = null;
+    await tester.tap(find.byKey(const Key('otp-send')));
+    await tester.pumpAndSettle();
+
+    otp.fail = const AuthFailure(AuthFailureKind.tooSoon);
+    await tester.tap(find.byKey(const Key('otp-resend')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Wait a minute'), findsOneWidget);
+    expect(find.textContaining('Check your connection'), findsNothing);
+  });
+
+  testWidgets('a password the server calls weak is said to be weak (sb43)', (tester) async {
+    final otp = _FakeOtpAuth()..fail = const AuthFailure(AuthFailureKind.weakPassword);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        emailOtpAuthProvider.overrideWithValue(otp),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SetPasswordScreen()),
+    ));
+    await tester.enterText(find.byKey(const Key('set-password-field')), 'password');
+    await tester.enterText(find.byKey(const Key('set-password-again')), 'password');
+    await tester.tap(find.byKey(const Key('set-password-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('too easy to guess'), findsOneWidget);
+    expect(find.textContaining('Check your connection'), findsNothing);
   });
 }

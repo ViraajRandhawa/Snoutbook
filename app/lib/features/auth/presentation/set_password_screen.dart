@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
+import '../../../data/auth/auth_repository.dart';
 import '../application/email_otp_signup.dart';
+import '../application/signed_out.dart';
 
 /// Shown right after a person opens their email sign-up link in the app (T11):
 /// asks them to set a password inside Snoutbook instead of on the website.
@@ -41,12 +43,15 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
     try {
       await otp.setPassword(_password.text);
       await ref.read(pendingPasswordProvider.notifier).set(false);
-      if (mounted) context.go('/');
-    } on Object {
+      // In the account sheet the next step takes this one's place.
+      if (mounted && !ref.read(signingInPlaceProvider)) context.go('/');
+    } on Object catch (e) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = 'Couldn’t save your password. Check your connection and try again.';
+          _error = e is AuthFailure && e.kind == AuthFailureKind.weakPassword
+              ? 'That password is too easy to guess. Choose a different one.'
+              : 'Couldn’t save your password. Check your connection and try again.';
         });
       }
     }

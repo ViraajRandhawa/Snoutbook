@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/auth/application/email_link_handler.dart';
 import 'package:pawid/features/auth/presentation/email_link_error_screen.dart';
@@ -124,5 +125,94 @@ void main() {
       isFalse,
     );
     expect((ok, expired), (1, 1));
+  });
+
+  test('a verified sign-up link asks for the password before it signs in; a '
+      'sign-in link does not (sb43)', () async {
+    // Supabase keeps the password of the first sign-up with an address, which
+    // may be somebody else's.
+    Future<List<String>> open(String type) async {
+      final log = <String>[];
+      await handleEmailAuthUri(
+        Uri.parse('com.snoutbook.app://login-callback#token_hash=t&type=$type'),
+        verify: (_, _) async => log.add('verify'),
+        onSignUp: () async => log.add('password'),
+        onSuccess: () => log.add('in'),
+        onExpired: () => log.add('expired'),
+      );
+      return log;
+    }
+
+    expect(await open('signup'), ['verify', 'password', 'in']);
+    expect(await open('magiclink'), ['verify', 'in']);
+  });
+
+  test('a link that worked is never called expired, whatever fails after it '
+      '(sb43)', () async {
+    var signedIn = false;
+    await handleEmailAuthUri(
+      Uri.parse('com.snoutbook.app://login-callback#token_hash=t&type=signup'),
+      verify: (_, _) async {},
+      onSignUp: () async => throw Exception('storage full'),
+      onSuccess: () => signedIn = true,
+      onExpired: () => fail('the link worked'),
+    );
+    expect(signedIn, isTrue);
+  });
+
+  test('a refused sign-up link never asks for a password', () async {
+    var asked = false;
+    await handleEmailAuthUri(
+      Uri.parse('com.snoutbook.app://login-callback#token_hash=t&type=signup'),
+      verify: (_, _) async => throw const sb.AuthException('expired'),
+      onSignUp: () async => asked = true,
+      onSuccess: () => fail('not signed in'),
+      onExpired: () {},
+    );
+    expect(asked, isFalse);
+  });
+
+  test('a link opened without a connection is not called expired (sb43)', () async {
+    for (final error in <Object>[
+      ClientException('no route'),
+      sb.AuthRetryableFetchException(),
+    ]) {
+      final log = <String>[];
+      await handleEmailAuthUri(
+        Uri.parse('com.snoutbook.app://login-callback#token_hash=t&type=signup'),
+        verify: (_, _) async => throw error,
+        onSuccess: () => log.add('in'),
+        onExpired: () => log.add('expired'),
+        onOffline: () => log.add('offline'),
+      );
+      expect(log, ['offline'], reason: '$error');
+    }
+  });
+
+  testWidgets('the link error screens lead back to sign in (sb43)', (tester) async {
+    for (final at in ['/email-link-error', '/email-link-error?offline=1']) {
+      final router = GoRouter(
+        initialLocation: at,
+        routes: [
+          GoRoute(
+              path: '/email-link-error',
+              builder: (_, s) => EmailLinkErrorScreen(
+                  offline: s.uri.queryParameters['offline'] == '1')),
+          GoRoute(path: '/signin', builder: (_, _) => const Scaffold(body: Text('signin'))),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(
+        key: ValueKey(at),
+        theme: buildLightTheme(),
+        routerConfig: router,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('This link has expired'),
+          at.contains('offline') ? findsNothing : findsOneWidget);
+      await tester.tap(find.byKey(const Key('email-link-sign-in')));
+      await tester.pumpAndSettle();
+      expect(find.text('signin'), findsOneWidget);
+    }
   });
 }
