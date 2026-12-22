@@ -95,38 +95,6 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
-  testWidgets('Turn on notifications on page 4 requests permission once',
-      (tester) async {
-    final push = _SpyPushRepo();
-    await pumpWelcome(tester, push);
-
-    for (var i = 0; i < 3; i++) {
-      await tester.tap(find.byKey(const Key('intro-next')));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.byKey(const Key('intro-next')));
-    await tester.pumpAndSettle();
-
-    expect(push.requests, 1);
-    expect(find.text('home'), findsOneWidget);
-  });
-
-  testWidgets('Settings shows Dog updates row', (tester) async {
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        authRepositoryProvider.overrideWithValue(
-          FakeAuthRepository(
-            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
-          ),
-        ),
-        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
-      ],
-      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.text('Dog updates'), findsOneWidget);
-  });
-
   testWidgets('dark mode: the drawn tag and the picked pin can be read (sb43)',
       (tester) async {
     double contrast(Color a, Color b) {
@@ -165,5 +133,37 @@ void main() {
     }
     readable('B');
     readable('M');
+  });
+
+  testWidgets('Turn on notifications on page 4 requests permission once',
+      (tester) async {
+    final push = _SpyPushRepo();
+    await pumpWelcome(tester, push);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('intro-next')));
+    await tester.pumpAndSettle();
+
+    expect(push.requests, 1);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('Settings shows Dog updates row', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
+          ),
+        ),
+        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Dog updates'), findsOneWidget);
   });
 }
