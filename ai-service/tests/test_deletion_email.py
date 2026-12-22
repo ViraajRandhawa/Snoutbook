@@ -64,7 +64,8 @@ def test_drain_clears_email_when_giving_up_at_max_attempts() -> None:
         kind=welcome.DELETION,
     )
     assert sent == 0
-    update_sql, params = db.queries[-1]
+    # Not the last query: drain goes on to claim the next row.
+    update_sql, params = next(q for q in db.queries if "set last_error" in q[0])
     assert "update deletion_emails set last_error" in update_sql
     assert "email = case when %s or attempts >= %s then null else email end" in update_sql
     assert params[2] == welcome.MAX_ATTEMPTS
