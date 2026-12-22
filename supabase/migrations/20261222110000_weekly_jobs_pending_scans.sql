@@ -1,8 +1,9 @@
 -- sb43: the weekly jobs counted only scans with status 'approved', but submit_pick
 -- (20261209000200_rpc.sql) stores every pick as 'pending' until an admin reviews it.
 -- So a dog scanned yesterday got "not seen in 14 days", and the Monday recap counted
--- no scans. Both now count everything except 'rejected'; the rest of the two functions
--- is unchanged from 20261219131000_push_weekly_jobs.sql, and so are the cron entries.
+-- no scans. Both now count everything except 'rejected'. The recap says "3 dogs spotted",
+-- so it counts dogs, not scans, and only ones still active, as "added" does. The rest is
+-- unchanged from 20261219131000_push_weekly_jobs.sql, and so are the cron entries.
 
 -- Type 6: one dog per user per week whose last scan AND comment are
 -- both older than 14 days (and dog itself is at least 14 days old).
@@ -86,8 +87,9 @@ begin
     select
       u.user_id,
       (
-        select count(*)::int
+        select count(distinct sc.dog_id)::int
           from scan_confirmations sc
+          join dogs d on d.id = sc.dog_id and d.status = 'active' and d.archived_at is null
           left join map_pins mp on mp.dog_id = sc.dog_id
          where sc.answer = 'yes'
            and sc.status <> 'rejected'
