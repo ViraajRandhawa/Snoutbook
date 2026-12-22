@@ -40,8 +40,9 @@ def _one(cur: Any, sql: str, *params: Any) -> Any:  # noqa: ANN401
 def _user(cur: Any, email: str, provider: str, legacy: str | None = None) -> str:  # noqa: ANN401
     uid = str(uuid.uuid4())
     cur.execute(
-        "insert into auth.users (id, email, raw_app_meta_data, encrypted_password) values"
-        " (%s, %s, jsonb_strip_nulls(jsonb_build_object('legacy_uid', %s::text)), %s)",
+        "insert into auth.users"
+        " (id, email, raw_app_meta_data, encrypted_password, email_confirmed_at) values"
+        " (%s, %s, jsonb_strip_nulls(jsonb_build_object('legacy_uid', %s::text)), %s, now())",
         (uid, email, legacy, "hash" if provider == "email" else ""),
     )
     cur.execute(
@@ -85,6 +86,24 @@ def test_duplicates_are_found_whatever_the_case(cur: Any) -> None:  # noqa: ANN4
     found = dict(merge.duplicates(cur))
     assert sorted(a.split()[0] for a in found[email]) == sorted([keep, gone])
     assert any(a.endswith("email dogs=1") for a in found[email])
+
+
+def test_merge_leaves_the_password_of_an_unconfirmed_account(cur: Any) -> None:  # noqa: ANN401
+    keep, gone, _ = _setup(cur)
+    cur.execute("update auth.users set email_confirmed_at = null where id = %s", (gone,))
+    merge.merge(cur, gone, keep)
+    assert not _one(cur, "select encrypted_password from auth.users where id = %s", keep)
+
+
+def test_merge_drops_an_unconfirmed_password_on_the_account_that_stays(cur: Any) -> None:  # noqa: ANN401
+    keep, gone, _ = _setup(cur)
+    cur.execute(
+        "update auth.users set encrypted_password = 'stranger', email_confirmed_at = null"
+        " where id = %s",
+        (keep,),
+    )
+    merge.merge(cur, gone, keep)
+    assert _one(cur, "select encrypted_password from auth.users where id = %s", keep) == "hash"
 
 
 def test_merge_moves_everything_and_deletes_the_other(cur: Any) -> None:  # noqa: ANN401

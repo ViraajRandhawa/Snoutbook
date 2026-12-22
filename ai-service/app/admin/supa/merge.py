@@ -122,9 +122,18 @@ def merge(cur: Any, source: str, into: str, *, any_email: bool = False) -> int: 
         ids,
     )
     cur.execute("update auth.identities set user_id = %(into)s where user_id = %(from)s", ids)
+    # A password on an address nobody confirmed may be a stranger's: it neither stays
+    # nor comes along.
+    cur.execute(
+        "update auth.users set encrypted_password = ''"
+        " where id = %(into)s and email_confirmed_at is null"
+        " and coalesce(encrypted_password, '') <> ''",
+        ids,
+    )
     cur.execute(
         "update auth.users t set encrypted_password = f.encrypted_password from auth.users f"
         " where t.id = %(into)s and f.id = %(from)s and coalesce(t.encrypted_password, '') = ''"
+        " and f.email_confirmed_at is not null"
         " and coalesce(f.encrypted_password, '') <> ''",
         ids,
     )

@@ -327,6 +327,8 @@ class SupabaseAdminStore:
 WINDOW_SECONDS = 60
 # Polls failing this long: give up, the pipeline reopens with a full read.
 GIVE_UP_SECONDS = 3600
+# Changes that can't be applied this often in a row are left to the next full read.
+APPLY_TRIES = 5
 
 
 class ChangeLogWatch:
@@ -360,6 +362,7 @@ class ChangeLogWatch:
         self._dead = False
         self._cursor = 0
         self._seen: set[int] = set()
+        self._tries = 0
         self._thread = threading.Thread(target=self._run, name="change-log-watch", daemon=True)
 
     def start(self) -> None:
@@ -444,16 +447,24 @@ class ChangeLogWatch:
             (self._cursor, WINDOW_SECONDS),
         )
         fresh = [r for r in rows if r[0] not in self._seen]
-        self._seen = {r[0] for r in rows}
-        if rows:
-            self._cursor = max(self._cursor, max(r[0] for r in rows))
-        if not fresh:
-            return 0
         by_table: dict[str, dict[str, str | None]] = {}
         for _, tbl, id_, dog_id in fresh:
             by_table.setdefault(tbl, {})[id_] = dog_id
-        self._apply(by_table)
-        if self._stats is not None:
+        if fresh:
+            try:
+                self._apply(by_table)
+            except Exception:
+                self._tries += 1
+                if self._tries < APPLY_TRIES:
+                    raise
+                # Not the connection: don't let it hold up every later change.
+                logger.exception("change_log: gave up on %d change(s)", len(fresh))
+            self._tries = 0
+        # Only now: a change whose read failed comes back with the next poll.
+        self._seen = {r[0] for r in rows}
+        if rows:
+            self._cursor = max(self._cursor, max(r[0] for r in rows))
+        if fresh and self._stats is not None:
             self._stats.record_snapshot(len(fresh))
         return len(fresh)
 
