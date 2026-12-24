@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -71,6 +72,27 @@ void main() {
       (await signedIn()).setPassword('password'),
       throwsA(isA<AuthFailure>().having((e) => e.kind, 'kind', AuthFailureKind.weakPassword)),
     );
+  });
+
+  test('an answer the app has no words for is reported with its code (BUG-038)',
+      () async {
+    updateError = 'something_new';
+    final repo = await signedIn();
+    final logged = <String?>[];
+    final old = debugPrint;
+    debugPrint = (m, {wrapWidth}) => logged.add(m);
+    addTearDown(() => debugPrint = old);
+    await expectLater(
+      repo.setPassword('secret123'),
+      throwsA(isA<AuthFailure>().having((e) => e.kind, 'kind', AuthFailureKind.unknown)),
+    );
+    expect(logged.join(), contains('something_new'));
+
+    // One it does have words for is not.
+    logged.clear();
+    updateError = 'weak_password';
+    await expectLater(repo.setPassword('password'), throwsA(isA<AuthFailure>()));
+    expect(logged, isEmpty);
   });
 
   test('a second link within the minute is "too soon"', () async {
