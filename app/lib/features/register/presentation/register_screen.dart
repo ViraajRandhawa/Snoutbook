@@ -144,6 +144,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   void _celebrate(AddedDog dog) {
+    if (!mounted) return; // Add dog was closed while the dog was being saved
     final router = GoRouter.of(context);
     unawaited(_nav.push(PageRouteBuilder<void>(
       settings: const RouteSettings(name: 'add-dog-celebration'),

@@ -674,10 +674,3 @@ class AddDogPrefillNotifier extends Notifier<AddDogPrefill?> {
 final addDogPrefillProvider =
     NotifierProvider<AddDogPrefillNotifier, AddDogPrefill?>(
         AddDogPrefillNotifier.new);
-
-/// Starts Add dog over: no prefill, empty, with a new draft id. The same
-/// reset [RegisterController] does after an Add.
-void resetAddDog(WidgetRef ref) {
-  ref.read(addDogPrefillProvider.notifier).set(null);
-  ref.invalidate(registerWizardProvider);
-}
