@@ -16,7 +16,7 @@ A session picks up here.
 |---|---|
 | Play Console shows **"Closed testing required"** on the dashboard | Phase 3 → 4 → 5. Start the 14-day clock *today*; everything else can proceed beside it |
 | Play Console has no such banner (org account) | Phase 3 → 4 → 6. Internal testing, then straight to production |
-| The Android release artifact is named `…-debug-signed` | Stop. The `ANDROID_UPLOAD_*` repo secrets are missing ([release-signing.md](release-signing.md)); Play refuses a debug-signed bundle |
+| The Android release run stops at "Upload key" | The `ANDROID_UPLOAD_*` repo secrets are missing ([release-signing.md](release-signing.md)) |
 | The three site URLs 404 | Phase 2. Play blocks the Data Safety form without them |
 
 ---
@@ -126,7 +126,7 @@ Play Console → **Grow users → Store presence → Main store listing**. Text:
 
 ### 5.1 Build the signed bundle
 
-GitHub → Actions → **Android release** → **Run workflow** on `main`: `env` **dev**, `backend` **supabase**. The public test builds run on dev, as on iOS. When it is green, download the artifact `snoutbook-android-dev-<build>-upload-signed` and take `app-release.aab` from it.
+GitHub → Actions → **Android release** → **Run workflow** on `main`: `env` **dev**, `backend` **supabase**. The public test builds run on dev, as on iOS. It waits for your approval first (the `release` environment). When it is green, download the artifact `snoutbook-android-dev-<build>-upload-signed` the same day (it is deleted after a day) and take `app-release.aab` from it.
 
 The run's summary prints the package, version, permissions and signer. CI fails the run on a wrong package, a targetSdk below 36, a banned permission, 16 KB alignment or a debug signature.
 

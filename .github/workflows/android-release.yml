@@ -5,11 +5,11 @@
 # artifacts are kept only when the workflow is started by hand
 # (Actions → "Android release" → Run workflow).
 #
-# Signing: the upload key comes from repository secrets (ANDROID_UPLOAD_*,
-# procedure in docs/06-operations/store-submission/release-signing.md). On a
-# PR, or if the secrets are absent, build.gradle.kts falls back to the debug
-# key; such a build is fine to look at and never fine to upload, so the
-# artifact name and the run summary say "debug-signed".
+# Signing: only a run started by hand reads the upload key (secrets
+# ANDROID_UPLOAD_*, procedure in
+# docs/06-operations/store-submission/release-signing.md), after the approval
+# the "release" Environment asks for. Without the key that run stops. PRs and
+# pushes to main are signed with the debug key and keep no artifact.
 #
 # `analyze + test` is not repeated here: ios-testflight.yml runs it on the same
 # PRs.
@@ -59,6 +59,7 @@ jobs:
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       PACKAGE: com.snoutbook.app
+      SIGNED_WITH: ${{ github.event_name == 'workflow_dispatch' && 'upload' || 'debug' }}
       # Google Play, measured 2026-11-25: new apps and updates must target
       # API 36 (Android 16) since 2026-08-31, and native code must be 16 KB
       # page aligned on 64-bit (hard block for updates from 2027-02-01).
@@ -83,7 +84,8 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Upload key (from secrets, if set)
+      - name: Upload key (runs started by hand only)
+        if: github.event_name == 'workflow_dispatch'
         env:
           KS_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
@@ -91,20 +93,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "SIGNED_WITH=debug" >> "$GITHUB_ENV"
-            echo "::warning::No upload key for this run: the release build is debug-signed and must not be uploaded anywhere."
-            exit 0
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::The upload key secrets (ANDROID_UPLOAD_*) are missing, so this run can't make a bundle Play accepts. See release-signing.md."
+            exit 1
           fi
-          printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          (umask 077; printf '%s' "$KS_B64" | base64 --decode > "$RUNNER_TEMP/upload.jks")
           # key.properties is gitignored; build.gradle.kts reads it.
-          {
+          (umask 077; {
             echo "storeFile=$RUNNER_TEMP/upload.jks"
             echo "storePassword=$KS_PASS"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=${KEY_PASS:-$KS_PASS}"
-          } > android/key.properties
-          echo "SIGNED_WITH=upload" >> "$GITHUB_ENV"
+          } > android/key.properties)
 
       - name: The Privacy Policy date is set (kPolicyDate)
         if: github.event_name == 'workflow_dispatch'

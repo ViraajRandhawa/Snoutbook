@@ -24,7 +24,7 @@ SHA-1   70:F3:0F:FA:22:E9:F5:38:D1:59:E0:78:59:76:65:25:15:B2:11:67
 SHA-256 BD:DE:17:9E:70:2F:14:8D:CF:67:09:5C:32:7F:07:F9:4D:14:A6:72:D9:53:49:FB:F7:22:56:9B:B8:CE:2F:0F
 ```
 
-`app/android/app/build.gradle.kts` reads `app/android/key.properties` (gitignored) and signs `release` with it; CI writes that file from the secrets and deletes it after the build. **If it is absent** (a PR build, a fresh clone) the release build falls back to the *debug* key. The workflow names such artifacts `…-debug-signed` and fails if a run that should be upload-signed comes out debug-signed.
+`app/android/app/build.gradle.kts` reads `app/android/key.properties` (gitignored) and signs `release` with it; CI writes that file from the secrets and deletes it after the build. **If it is absent** (a PR or `main` build, a fresh clone) the release build falls back to the *debug* key. Only a run started by hand reads the upload key (since 2026-12-24); it needs the `release` environment's approval, stops if the secrets are missing, and fails if the bundle comes out debug-signed.
 
 > ⚠️ **A debug-signed build must never be uploaded.** Play rejects it permanently.
 
@@ -47,7 +47,7 @@ Full sequence and the rest of the Play submission: [play-store-runbook.md](play-
 
 ### Build a signed bundle
 
-Actions → **Android release** → *Run workflow* (env `dev` for the test builds on dev2, `prod` once prod has a backend). The run checks package, versionCode, targetSdk ≥ 36, permissions, 16 KB alignment and the signer, and keeps the AAB and APK as an artifact for 14 days. The versionCode is `run_number × 10 + attempt`, so it only grows.
+Actions → **Android release** → *Run workflow* (env `dev` for the test builds on dev2, `prod` once prod has a backend). The run checks package, versionCode, targetSdk ≥ 36, permissions, 16 KB alignment and the signer, and keeps the AAB and APK as an artifact for 1 day. The versionCode is `run_number × 10 + attempt`, so it only grows.
 
 The Windows build steps below are history: a local build signs with whatever `key.properties` that machine has, and only the berry key above may go to Play.
 
