@@ -19,12 +19,14 @@ abstract class CommentsRepository {
   Stream<List<DogComment>> watchComments(String dogId);
 
   /// [authorId] must be the caller's own uid; `firestore.rules` rejects
-  /// anything else.
+  /// anything else. The same [id] again is the same comment: a retry whose
+  /// first try was saved after all posts nothing twice (Supabase only).
   Future<void> postComment({
     required String dogId,
     required String body,
     required String authorId,
     required String authorName,
+    String? id,
   });
 
   /// Tombstones the caller's own comment (rules: author only).
@@ -85,6 +87,7 @@ class FirestoreCommentsRepository implements CommentsRepository {
     required String body,
     required String authorId,
     required String authorName,
+    String? id,
   }) async {
     await _comments(dogId).add({
       'body': body,
