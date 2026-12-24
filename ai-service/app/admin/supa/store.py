@@ -191,10 +191,13 @@ class SupabaseAdminStore:
     def iter_active_embeddings(
         self, embedding_model_id: str
     ) -> Iterable[tuple[str, str, list[float]]]:
+        # Binary: exact whatever extra_float_digits says, and 3 KB a photo, not 8.
+        # Every reload sends them all, out of the free plan's 5 GB a month.
         rows = self._db.all(
-            "select id, dog_id, embedding::float8[] from dog_photos where embedding_model_id = %s"
+            "select id, dog_id, embedding from dog_photos where embedding_model_id = %s"
             " and embedding is not null" + not_held(self._db),
             (embedding_model_id,),
+            binary=True,
         )
         for photo_id, dog_id, vector in rows:
             if vector:
@@ -391,9 +394,10 @@ class ChangeLogWatch:
             cur.execute("select to_regclass('public.photo_holds') is not null")
             held = NOT_HELD if cur.fetchone()[0] else ""
             cur.execute(
-                "select id, dog_id, embedding::float8[] from dog_photos"
+                "select id, dog_id, embedding from dog_photos"
                 " where embedding_model_id = %s and embedding is not null" + held,
                 (self._model,),
+                binary=True,  # as iter_active_embeddings
             )
             photos = cur.fetchall()
             confs: list[Any] = []
