@@ -86,7 +86,7 @@ void main() {
       repo.setPassword('secret123'),
       throwsA(isA<AuthFailure>().having((e) => e.kind, 'kind', AuthFailureKind.unknown)),
     );
-    expect(logged.join(), contains('something_new'));
+    expect(logged.join(), contains('auth: something_new'));
 
     // One it does have words for is not.
     logged.clear();
