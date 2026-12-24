@@ -1,0 +1,9 @@
+[Unit]
+Description=Snoutbook: read the open database alerts every 5 minutes
+
+[Timer]
+OnCalendar=*:2/5
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target

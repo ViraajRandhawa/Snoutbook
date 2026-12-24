@@ -1,0 +1,9 @@
+# A user unit (vortex): Snoutbook's database alerts to berry-alert (sb45, 2026-12-24).
+# Install and remove: README.md in this folder.
+[Unit]
+Description=Snoutbook: hand the open database alerts to berry-alert
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120
+ExecStart=/usr/bin/python3 -I %h/PawID/deploy/berry/ops-bridge/ops_bridge.py
