@@ -10,6 +10,7 @@ import '../../../data/ai_client/ai_client.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../auth/application/auth_controller.dart';
 import 'area_round.dart';
 import 'pick_round.dart';
 
@@ -82,11 +83,20 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
       // Only a head start for the round, which reads what it lacks itself:
-      // a list that doesn't come is no reason to fail the scan (H7).
+      // a list that doesn't come is no reason to fail the scan (H7). The
+      // area's round needs the person's own dogs (one without a pin is found
+      // no other way), never the whole list: 200 dogs with a photo each, on
+      // every scan (BUG-015).
       List<Dog> dogs;
       try {
+        final uid = ref.read(currentUserProvider)?.uid;
+        final list = kAiMatching
+            ? repo.watchDogs()
+            : uid == null
+                ? Stream.value(const <Dog>[])
+                : repo.watchMyDogs(uid);
         // Timing out the stream, not the future, cancels its subscription.
-        dogs = await repo.watchDogs().timeout(_dogsWait).first;
+        dogs = await list.timeout(_dogsWait).first;
       } on Object {
         dogs = const [];
       }
