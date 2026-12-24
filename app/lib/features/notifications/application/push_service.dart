@@ -76,7 +76,7 @@ class PushService {
   /// idea of the cells, and a kind turned off meanwhile stayed on (sb44). An
   /// older one stops after the request it is on.
   int _turn = 0;
-  Future<void> _last = Future.value();
+  Future<void>? _last;
 
   /// Cells whose request got through after its time was up.
   final _late = <String>{};
@@ -194,7 +194,7 @@ class PushService {
     final epoch = _epoch, turn = ++_turn, before = _last;
     Future<void> run() async {
       try {
-        await before;
+        if (before != null) await before;
       } on Object {
         // Told to whoever asked for that one.
       }
@@ -405,7 +405,7 @@ class PushService {
   /// Whoever is next doesn't wait for, or hear of, the syncs before.
   void _newEpoch() {
     _epoch++;
-    _last = Future.value();
+    _last = null;
     _late.clear();
   }
 
