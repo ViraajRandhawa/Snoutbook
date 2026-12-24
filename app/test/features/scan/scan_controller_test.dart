@@ -11,10 +11,12 @@ import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/location/location_service.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/scan/scan_result.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/scan/application/area_round.dart';
 import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/application/scan_controller.dart';
@@ -39,10 +41,21 @@ class _Auth implements AuthRepository {
 class _Dogs implements DogRepository {
   _Dogs([this.list]);
 
+  /// The person's own dogs.
   final Stream<List<Dog>>? list;
 
+  /// Reads of the whole list: 200 dogs, each with its photo.
+  int wholeListReads = 0;
+
   @override
-  Stream<List<Dog>> watchDogs() => list ?? Stream.value(const []);
+  Stream<List<Dog>> watchDogs() {
+    wholeListReads++;
+    return Stream.value(const []);
+  }
+
+  @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      uid == 'me' ? list ?? Stream.value(const []) : Stream.value(const []);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -76,7 +89,8 @@ class _Harness {
       LocationService? location,
       bool picks = false,
       Stream<List<Dog>>? dogs})
-      : vision = FakeDogVision(check) {
+      : vision = FakeDogVision(check),
+        repo = _Dogs(dogs) {
     container = ProviderContainer(
       overrides: [
         dogVisionProvider.overrideWithValue(vision),
@@ -85,7 +99,9 @@ class _Harness {
           return crop;
         }),
         locationServiceProvider.overrideWithValue(location ?? _NoLocation()),
-        dogRepositoryProvider.overrideWithValue(_Dogs(dogs)),
+        dogRepositoryProvider.overrideWithValue(repo),
+        currentUserProvider
+            .overrideWithValue(const AppUser(uid: 'me', displayName: 'Asha')),
         pickRoundProvider.overrideWithValue((offer, place, known) async {
           rounds.add(place);
           return PickRound(offer: offer, options: const [], place: place);
@@ -95,6 +111,7 @@ class _Harness {
         // what puts the upload in [sent].
         areaRoundProvider.overrideWithValue((place, known, ticketLater) async {
           rounds.add(place);
+          this.known = known;
           await ticketLater;
           return PickRound(
             offer: const PickOffer(area: {}, candidates: [], modelId: ''),
@@ -126,6 +143,10 @@ class _Harness {
   }
 
   final FakeDogVision vision;
+  final _Dogs repo;
+
+  /// The dogs the round was handed.
+  List<Dog>? known;
   late final ProviderContainer container;
   final List<String> sent = [];
   final List<ScanPlace?> rounds = [];
@@ -209,6 +230,27 @@ void main() {
     final result = await h.scan();
     expect(result?.round, isNotNull);
     expect(h.container.read(scanControllerProvider).hasError, isFalse);
+  });
+
+  test('a scan reads the person\'s own dogs, never the whole list (BUG-015)',
+      () async {
+    const mine = Dog(
+      id: 'mine',
+      name: 'Fofo',
+      status: 'active',
+      sex: 'unknown',
+      ageBand: 'adult',
+      earNotch: 'unsure',
+      collar: 'unsure',
+      temperamentTags: [],
+      registeredBy: 'me',
+    );
+    final h = _Harness(const DogCheck.unavailable(),
+        dogs: Stream.value(const [mine]));
+    addTearDown(h.container.dispose);
+    await h.scan();
+    expect(h.repo.wholeListReads, 0);
+    expect(h.known?.map((d) => d.id), ['mine']);
   });
 
   test('unavailable (Android, old iOS, Vision error) is the old path', () async {
