@@ -106,7 +106,7 @@ class WalkStop {
 }
 
 /// A planned walk: from where you are, past each dog, in the best order
-/// found. Straight lines between stops; turn-by-turn is Apple Maps' job
+/// found. Straight lines between stops; turn-by-turn is the maps app's job
 /// ([ADR-0028]: no free street routing allows an app to use it).
 class DogWalk {
   DogWalk._(this.start, this.stops);

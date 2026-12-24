@@ -27,6 +27,15 @@ bool get _appleMaps =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 String get _mapsApp => _appleMaps ? 'Apple Maps' : 'Google Maps';
 
+/// Google Maps in a phone's browser takes three waypoints, its app nine. A
+/// longer walk opens only in the app, so no stop is dropped without a word;
+/// without the app the person is told it couldn't open.
+@visibleForTesting
+LaunchMode walkLaunchMode(int stops, {required bool apple}) =>
+    !apple && stops > 4
+        ? LaunchMode.externalNonBrowserApplication
+        : LaunchMode.externalApplication;
+
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
 /// pets by their area if their owner chose to show it.
 ///
@@ -62,7 +71,7 @@ class MapScreen extends ConsumerStatefulWidget {
   final Widget Function(String dogId, ScrollController controller)?
       sheetBodyBuilder;
 
-  /// Opens Apple Maps; tests watch the link instead.
+  /// Opens the maps app; tests watch the link instead.
   final Future<bool> Function(Uri url)? openUrl;
 
   @override
@@ -329,7 +338,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final walk = _walk;
     if (walk == null) return;
     final open = widget.openUrl ??
-        ((Uri url) => launchUrl(url, mode: LaunchMode.externalApplication));
+        ((Uri url) => launchUrl(url,
+            mode: walkLaunchMode(walk.stops.length, apple: _appleMaps)));
     final messenger = ScaffoldMessenger.maybeOf(context);
     var ok = false;
     try {
@@ -528,7 +538,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 }
 
 /// The dog walk, under the count strip: the dogs picked so far, then the
-/// planned walk's length and time and the way to Apple Maps. Every stop is a
+/// planned walk's length and time and the way to the maps app. Every stop is a
 /// coarse cell, and the card says so.
 class _WalkCard extends StatelessWidget {
   const _WalkCard({
