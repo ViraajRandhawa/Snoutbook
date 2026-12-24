@@ -51,11 +51,17 @@ class PushService {
   static String _askedKey(String uid) => 'push.$uid.asked';
   static String _savedKey(String uid) => 'push.$uid.saved';
 
-  /// Every cell the server may have for this phone.
+  /// The cells the server has for this phone; while [_unsureKey] is set, the
+  /// ones it may have.
   static const _topicsKey = 'push.topics';
 
-  /// Those of them it may not have: the write failed, or was cut short.
+  /// The cells it should have.
   static const _wantedKey = 'push.wanted';
+
+  /// Set while the server's cells change, and left set when that didn't end
+  /// well: the next [sync] then takes the phone's row away, its cells with
+  /// it, and makes it new.
+  static const _unsureKey = 'push.unsure';
   static const _tokenKey = 'push.token';
 
   /// How long a screen waits for FCM and Firestore.
@@ -77,8 +83,9 @@ class PushService {
   /// The [_turn] that may write. One given up on ([_stuck]) no longer may.
   int _running = 0;
 
-  /// Cells written by a sync after it was given up on.
-  final _late = <String>{};
+  /// A sync given up on got through after all: nobody knows which of its
+  /// writes and the newer one's the server heard last ([_unsureKey]).
+  bool _late = false;
 
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
@@ -204,9 +211,12 @@ class PushService {
       try {
         await _sync(uid, () => epoch == _epoch && turn == _running);
       } on PushSignedOut {
-        // Nothing to do until someone signs in, unless this one was given up
-        // on and got through after all: the newer choices go again.
-        if (epoch == _epoch && turn != _running) sync(uid).ignore();
+        // Nothing to do until someone signs in.
+      } finally {
+        if (epoch == _epoch && turn != _running) {
+          _late = true;
+          sync(uid).ignore();
+        }
       }
     }
 
@@ -224,29 +234,35 @@ class PushService {
     final k = await kinds(uid);
     final extra = await extraKinds(uid);
     live();
+    final p = await SharedPreferences.getInstance();
+    live();
+    if (_late) {
+      _late = false;
+      await p.setBool(_unsureKey, true);
+      live();
+    }
     if (!k.any && !extra.comments && !extra.weekly) {
-      await _clear(uid: uid);
+      await _clear(live, uid: uid);
       return;
     }
     if (!await repo.allowed()) return;
-    final p = await SharedPreferences.getInstance();
 
-    final late = {..._late};
-    final unsure = {...?p.getStringList(_wantedKey), ...late};
-    var may = {...?p.getStringList(_topicsKey), ...unsure};
-    var sure = may.difference(unsure);
-    var moved = false;
+    final had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
     final token = await repo.token();
     live();
+    // The row is to be made new, and has no cells then.
+    var anew = p.getBool(_unsureKey) ?? false;
     if (token != null) {
       final old = p.getString(_tokenKey);
       if (old != null && old != token) {
-        // A new token has no cells: they went with the old one's row.
-        await p.setStringList(_wantedKey, may.toList()..sort());
-        sure = {};
-        moved = true;
+        anew = true;
+        await p.setBool(_unsureKey, true);
         await _step(live, () => repo.removeToken(uid, old));
+      } else if (anew) {
+        await repo.removeToken(uid, token);
       }
+      live();
+      if (anew) await p.remove(_savedKey(uid));
       final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
       final saved = p.getString(_savedKey(uid))?.split('@');
       final fresh = saved != null &&
@@ -271,7 +287,9 @@ class PushService {
         } else {
           await repo.saveToken(uid, token, dogScanned: k.dogScanned);
         }
-        await p.setString(_tokenKey, token);
+        // Given up on or not, the row is there now; after a sign-out it isn't.
+        if (epoch == _epoch) await p.setString(_tokenKey, token);
+        live();
         await p.setString(
             _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
       }
@@ -282,9 +300,9 @@ class PushService {
     final Set<String> want;
     if (cell == null) {
       // Not knowing where the phone is now isn't a move: keep the cells it
-      // has, minus any kind turned off.
+      // should have, minus any kind turned off.
       want = {
-        for (final t in may)
+        for (final t in p.getStringList(_wantedKey) ?? had)
           if ((k.nearNew && t.startsWith('nearNew_')) ||
               (k.nearSeen && t.startsWith('nearSeen_')))
             t,
@@ -297,46 +315,30 @@ class PushService {
         ],
       };
     }
-    final gone = may.difference(want);
-    final retried = moved ? const <String>{} : may.difference(sure);
-    may = {...may, ...want};
-    // Cut short, nobody knows which of these are off already.
-    sure = sure.difference(gone);
-    // Both at once: a sign-out in between would clear only one.
-    Future<void> remember() => Future.wait([
-          p.setStringList(_topicsKey, may.toList()..sort()),
-          p.setStringList(_wantedKey, may.difference(sure).toList()..sort()),
+    final gone = had.difference(want);
+    final missing = anew ? want : want.difference(had);
+    // All at once: a sign-out in between would clear only some.
+    Future<void> note(Set<String> topics, {required bool unsure}) =>
+        Future.wait([
+          p.setStringList(_topicsKey, topics.toList()..sort()),
+          p.setStringList(_wantedKey, want.toList()..sort()),
+          unsure ? p.setBool(_unsureKey, true) : p.remove(_unsureKey),
         ]);
 
-    // One cell's write. Given up on meanwhile, nobody knows which of the two
-    // syncs the server heard last: the next one settles that cell.
-    Future<bool> write(String t, Future<void> Function() step) async {
-      final done = await _step(live, step);
-      if (!ok()) {
-        if (epoch == _epoch) _late.add(t); // not after a sign-out
-        throw const PushSignedOut();
-      }
-      return done;
-    }
-
-    // Before the writes: a sync cut short must not leave cells on the server
-    // that this phone has no note of, or their switch can't turn them off.
-    await remember();
-    _late.removeAll(late);
+    final now = anew ? <String>{} : {...had};
+    await note({...had, ...want}, unsure: true);
     try {
       for (final t in gone) {
-        if (moved || await write(t, () => repo.unsubscribe(t))) {
-          may.remove(t);
-        }
+        if (await _step(live, () => repo.unsubscribe(t))) now.remove(t);
       }
-      for (final t in want.difference(sure)) {
-        // Off first if it may be there: the server refuses a tenth cell of a
-        // kind, and counts one it already has.
-        if (retried.contains(t)) await write(t, () => repo.unsubscribe(t));
-        if (await write(t, () => repo.subscribe(t))) sure.add(t);
+      for (final t in missing) {
+        if (await _step(live, () => repo.subscribe(t))) now.add(t);
       }
     } finally {
-      if (ok()) await remember();
+      if (ok()) {
+        final done = now.length == want.length && now.containsAll(want);
+        await note(now, unsure: !done);
+      }
     }
   }
 
@@ -345,33 +347,32 @@ class PushService {
   static Future<bool> _step(
       void Function() live, Future<void> Function() step) async {
     live();
+    var done = true;
     try {
       await step();
-      return true;
     } on PushSignedOut {
       rethrow;
     } on Object {
-      return false;
+      done = false;
     }
+    live();
+    return done;
   }
 
   /// Before the session goes. Quick on Supabase (nothing waits for the
   /// network); returns the server's part, to run once signed out. The choices
   /// stay, for the next sign-in on this phone.
   Future<Future<void> Function()> signOut(String uid) async {
-    _epoch++;
-    _late.clear();
+    _newEpoch();
     Future<void> nothing() async {}
     final repo = _repo;
     if (repo == null) return nothing;
     final p = await SharedPreferences.getInstance();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
-    await p.remove(_wantedKey);
+    await _forgetCells(p);
     if (topics.isEmpty && token == null) return nothing;
     await p.remove(_savedKey(uid));
-    await p.remove(_topicsKey);
-    await p.remove(_tokenKey);
     return repo
         .detach(uid, token, topics)
         .timeout(_patience, onTimeout: () => nothing);
@@ -379,31 +380,51 @@ class PushService {
 
   /// After the account's data is gone (its token doc with it).
   Future<void> forget() {
-    _epoch++;
-    _late.clear();
-    return _clear();
+    _newEpoch();
+    final epoch = _epoch;
+    return _clear(() {
+      if (epoch != _epoch) throw const PushSignedOut();
+    });
   }
+
+  /// Whoever is next doesn't wait for, or hear of, the syncs before.
+  void _newEpoch() {
+    _epoch++;
+    _last = Future.value();
+    _late = false;
+  }
+
+  Future<void> _forgetCells(SharedPreferences p) => Future.wait([
+        for (final key in [_topicsKey, _wantedKey, _unsureKey, _tokenKey])
+          p.remove(key),
+      ]);
 
   /// Unsubscribes every topic, takes the token off [uid]'s doc when given,
   /// and deletes it. The choices stay, for the next sign-in on this phone.
-  Future<void> _clear({String? uid}) async {
+  /// [live] throws once someone else has taken over.
+  Future<void> _clear(void Function() live, {String? uid}) async {
     final repo = _repo;
     if (repo == null) return;
     final p = await SharedPreferences.getInstance();
+    live();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
-    await p.remove(_wantedKey);
-    if (topics.isEmpty && token == null) return;
+    if (topics.isEmpty && token == null) return _forgetCells(p);
+    await p.setBool(_unsureKey, true);
     for (final t in topics) {
+      live();
       await _try(() => repo.unsubscribe(t));
     }
+    live();
     if (uid != null && token != null) {
       await _try(() => repo.removeToken(uid, token));
+      live();
       await p.remove(_savedKey(uid));
     }
+    live();
     await _try(repo.deleteToken);
-    await p.remove(_topicsKey);
-    await p.remove(_tokenKey);
+    live();
+    await _forgetCells(p);
   }
 
   static Future<bool> _try(Future<void> Function() step) async {

@@ -84,8 +84,10 @@ class _Push implements PushRepository {
   }
 
   @override
-  Future<void> removeToken(String uid, String token) async =>
-      removed.add((uid, token));
+  Future<void> removeToken(String uid, String token) async {
+    removed.add((uid, token));
+    if (token == tok) topics.clear(); // the row goes, its cells with it
+  }
 
   /// Server-side work [detach] leaves for after the session is gone.
   int serverParts = 0;
@@ -427,6 +429,59 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(fake.topics, all);
+  });
+
+  testWidgets('everything off and on again, stuck halfway, gets it all back '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    expect(all, hasLength(18));
+
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[(all.toList()..sort())[5]] = stuck;
+    unawaited(push.choose('u1', kPushOff));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+    expect(fake.saved.last, ('u1', 'tok-1', true));
+  });
+
+  test('a move cut short ends in the new place, also without location (sb44)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    cell = 'tdr4k';
+    fake.subscribeGates['nearSeen_tdr4k'] = Completer<void>();
+    unawaited(push.sync('u1'));
+    await pumpEventQueue();
+    // The app is killed there, and opened again with location off.
+    push = PushService(fake, () async => null);
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr4k'),
+      ..._topics('nearSeen', 'tdr4k'),
+    });
+  });
+
+  test('the next account does not wait for the last one\'s stuck sync (sb44)',
+      () async {
+    fake.asked = true;
+    fake.tokenGate = Completer<void>();
+    unawaited(push.sync('u1'));
+    await pumpEventQueue();
+    await push.signOut('u1');
+    fake.tokenGate = null;
+    await push.sync('u2').timeout(const Duration(seconds: 5));
+    expect(fake.saved.single.$1, 'u2');
   });
 
   test('signing out halfway leaves no cell for the next account (sb44)',
