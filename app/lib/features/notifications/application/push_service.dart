@@ -231,9 +231,7 @@ class PushService {
 
     // Longer than the repository's own wait, which falls back on the token it
     // had before.
-    final token = await repo
-        .token()
-        .timeout(_request + _patience, onTimeout: () => null);
+    final token = await _orNull(repo.token(), _request + _patience);
     live();
     // Nothing can be written without it; the next sync finds the difference.
     if (token == null) return;
@@ -268,18 +266,20 @@ class PushService {
               weekly: extra.weekly,
             )
           : repo.saveToken(uid, token, dogScanned: k.dogScanned);
-      await save.timeout(_request, onTimeout: () {
+      try {
+        await save.timeout(_request);
+      } on TimeoutException {
         // Should it get through later, these may be old choices by then:
         // the next sync sends them again.
         save.then((_) => p.remove(_savedKey(uid))).ignore();
-        throw TimeoutException('push: not saved', _request);
-      });
+        rethrow;
+      }
       if (epoch != _epoch) throw const PushSignedOut();
       await p.setString(
           _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
     }
 
-    final cell = await _cell().timeout(_request, onTimeout: () => null);
+    final cell = await _orNull(_cell(), _request);
     live();
     final late = {..._late};
     final may = {...?p.getStringList(_topicsKey), ...late};
@@ -334,6 +334,16 @@ class PushService {
     } finally {
       // Also when a newer sync took over: it waits, and goes on from here.
       if (epoch == _epoch) await note(may, open);
+    }
+  }
+
+  /// Null when [answer] takes longer than [limit]. Not `onTimeout: () => null`:
+  /// that throws when the future at hand is one of a non-null type.
+  static Future<String?> _orNull(Future<String?> answer, Duration limit) async {
+    try {
+      return await answer.timeout(limit);
+    } on TimeoutException {
+      return null;
     }
   }
 
