@@ -68,6 +68,9 @@ class AccountDeletionController extends Notifier<DeletionState> {
   static const _noAnswer = DeletionFailed(
       'Sorry, we couldn’t connect. Check your connection and try again.');
 
+  /// How long the sign-out waits for push to be taken off the phone.
+  static const _pushLimit = Duration(seconds: 5);
+
   Future<void> _delete() async {
     final user = ref.read(authControllerProvider).value;
     if (user == null) {
@@ -84,9 +87,10 @@ class AccountDeletionController extends Notifier<DeletionState> {
       // `pushTokens/{uid}` went with the data; the phone's topics and token
       // go now.
       try {
-        await ref.read(pushServiceProvider).forget();
+        await ref.read(pushServiceProvider).forget().timeout(_pushLimit);
       } on Object {
-        // Push is best effort.
+        // Push is best effort, and a slow network must not keep a deleted
+        // account on screen: the sign-out below hands over what is left.
       }
       // Drop the auth state so the router's redirect returns to sign-in.
       await ref.read(authControllerProvider.notifier).signOut();

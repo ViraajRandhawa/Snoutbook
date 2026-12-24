@@ -9,6 +9,7 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:pawid/features/settings/application/account_deletion_controller.dart';
 import 'package:pawid/features/settings/presentation/delete_account_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
@@ -75,6 +76,14 @@ class _StuckDeletion extends AccountDeletionController {
   DeletionState build() => DeletionRunning(_step);
 }
 
+/// Push whose server never answers.
+class _StuckPush extends PushService {
+  _StuckPush() : super(null, () async => null);
+
+  @override
+  Future<void> forget() => Completer<void>().future;
+}
+
 class _NoopUserRepository implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -90,6 +99,7 @@ ProviderContainer _container(
   FakeAuthRepository auth,
   AccountDeletionRepository deletion, {
   Stream<void>? sessionEnded,
+  PushService? push,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -98,6 +108,7 @@ ProviderContainer _container(
         sessionEndedProvider.overrideWithValue(sessionEnded),
       userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
       accountDeletionRepositoryProvider.overrideWithValue(deletion),
+      if (push != null) pushServiceProvider.overrideWithValue(push),
     ],
   );
   addTearDown(container.dispose);
@@ -153,6 +164,33 @@ void main() {
           .deleteAccount();
 
       expect(during?.uid, 'u1', reason: 'the deletion flow ends it itself');
+      expect(container.read(accountDeletionControllerProvider),
+          isA<DeletionDone>());
+      expect(container.read(authControllerProvider).value, isNull);
+    });
+
+    testWidgets('push that never answers holds the sign-out for 5 s, no longer',
+        (tester) async {
+      final auth = FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Priya'),
+      );
+      final container = _container(auth, _RecordingDeletionRepository(auth),
+          push: _StuckPush());
+      container.listen(authControllerProvider, (_, _) {});
+      await tester.pump();
+
+      var finished = false;
+      unawaited(container
+          .read(accountDeletionControllerProvider.notifier)
+          .deleteAccount()
+          .then((_) => finished = true));
+      await tester.pump(const Duration(seconds: 4));
+      expect(auth.accountDeleted, isTrue);
+      expect(finished, isFalse);
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(finished, isTrue);
       expect(container.read(accountDeletionControllerProvider),
           isA<DeletionDone>());
       expect(container.read(authControllerProvider).value, isNull);
