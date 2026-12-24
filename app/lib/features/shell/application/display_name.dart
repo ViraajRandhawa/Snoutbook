@@ -81,18 +81,15 @@ class DisplayNames {
       return user.name == null ? NameStatus.unknown : NameStatus.named;
     }
     var auth = user.name;
-    if (auth != null && doc != auth) {
+    final Object repo = _auth; // Object, so the `is` below can promote
+    if (auth != null && doc != null && doc != auth && repo is ServerUser) {
       // This phone's copy of the Auth name may be the old one: changed on
       // another phone, it would be put back here (sb44). The server's decides.
-      final AppUser? now;
       try {
-        await _auth.idToken(forceRefresh: true);
-        now = await _auth.currentUser();
+        auth = (await repo.serverUser()).name;
       } on Object {
         return NameStatus.named; // offline: the next launch checks again
       }
-      if (now?.uid != uid) return NameStatus.unknown; // signed out meanwhile
-      auth = now?.name ?? auth;
     }
     if (auth != null) {
       if (doc != auth) {

@@ -10,16 +10,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _old = AppUser(uid: 'me', displayName: 'Asha');
 
 /// This phone's session: what it remembers, until it asks the server.
-class _Session extends FakeAuthRepository {
+class _Session extends FakeAuthRepository implements ServerUser {
   _Session(this.onServer) : super(initialUser: _old);
-  final String onServer;
+  final String? onServer;
   bool offline = false;
 
   @override
-  Future<String?> idToken({bool forceRefresh = false}) async {
+  Future<AppUser> serverUser() async {
     if (offline) throw const AuthFailure(AuthFailureKind.network);
-    if (forceRefresh) await updateDisplayName(onServer);
-    return super.idToken();
+    return AppUser(uid: 'me', displayName: onServer ?? '');
   }
 }
 
@@ -46,6 +45,14 @@ void main() {
 
   test('a phone with the old name does not put it back', () async {
     final auth = _Session('Asha Kaur');
+    final users = _Users('Asha Kaur');
+    expect(await names(auth, users).check(_old), NameStatus.named);
+    expect(users.name, 'Asha Kaur');
+  });
+
+  test('no name on the server: the profile keeps its own, and Auth gets it',
+      () async {
+    final auth = _Session(null);
     final users = _Users('Asha Kaur');
     expect(await names(auth, users).check(_old), NameStatus.named);
     expect(users.name, 'Asha Kaur');
