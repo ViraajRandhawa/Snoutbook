@@ -22,6 +22,7 @@ import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
@@ -603,7 +604,26 @@ void main() {
       expect(opened.single.host, 'maps.apple.com');
       expect(opened.single.queryParameters['mode'], 'walking');
       expect(opened.single.queryParameters.containsKey('source'), isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    test('a walk too long for Google Maps in a browser needs its app', () {
+      expect(walkLaunchMode(4, apple: false), LaunchMode.externalApplication);
+      expect(walkLaunchMode(5, apple: false),
+          LaunchMode.externalNonBrowserApplication);
+      expect(walkLaunchMode(10, apple: true), LaunchMode.externalApplication);
     });
+
+    testWidgets('Android: the walk opens in Google Maps', (tester) async {
+      await openWalk(tester);
+      await add(tester, 'near');
+      await tester.tap(find.text('Walk to this dog'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open in Apple Maps'), findsNothing);
+      await tester.tap(find.text('Open in Google Maps'));
+      await tester.pump();
+      expect(opened.single.host, 'www.google.com');
+      expect(opened.single.queryParameters['travelmode'], 'walking');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('taking a dog off replans; Clear ends the walk',
         (tester) async {

@@ -11,6 +11,7 @@ import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../confirmations/presentation/sightings_review.dart';
+import '../../notifications/application/push_service.dart';
 import '../../shell/application/policy_notice.dart';
 import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
@@ -107,17 +108,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             if (user != null) ...[
-              InsetGroup(
-                seed: 'notifications',
-                children: [
-                  InsetRow(
-                    key: const Key('settings-notifications'),
-                    label: 'Dog updates',
-                    onTap: () =>
-                        unawaited(context.push('/settings/notifications')),
-                  ),
-                ],
-              ),
+              // Android has no push yet: no row to switches that can't move.
+              if (ref.watch(pushServiceProvider).available)
+                InsetGroup(
+                  seed: 'notifications',
+                  children: [
+                    InsetRow(
+                      key: const Key('settings-notifications'),
+                      label: 'Dog updates',
+                      onTap: () =>
+                          unawaited(context.push('/settings/notifications')),
+                    ),
+                  ],
+                ),
               const InsetGroup(
                 seed: 'sightings',
                 padRows: true,

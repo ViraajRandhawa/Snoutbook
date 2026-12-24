@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_settings/app_settings.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +22,20 @@ import 'map_attribution.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
 
+/// Which maps app takes the walk's directions.
+bool get _appleMaps =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+String get _mapsApp => _appleMaps ? 'Apple Maps' : 'Google Maps';
+
+/// Google Maps in a phone's browser takes three waypoints, its app nine. A
+/// longer walk opens only in the app, so no stop is dropped without a word;
+/// without the app the person is told it couldn't open.
+@visibleForTesting
+LaunchMode walkLaunchMode(int stops, {required bool apple}) =>
+    !apple && stops > 4
+        ? LaunchMode.externalNonBrowserApplication
+        : LaunchMode.externalApplication;
+
 /// The dog map ([ADR-0023]): the dogs around you, street dogs by their street,
 /// pets by their area if their owner chose to show it.
 ///
@@ -30,7 +45,8 @@ import '../../shell/presentation/main_shell.dart';
 ///
 /// The dog walk ([ADR-0028]): add street dogs from their sheets, and the map
 /// orders them into a short walk from where you are, draws it as a trail of
-/// paw stamps and hands turn-by-turn directions to Apple Maps.
+/// paw stamps and hands turn-by-turn directions to Apple Maps (iPhone) or
+/// Google Maps (Android).
 /// Draws the map. The app's is MapLibre's platform view; widget tests that
 /// open the Map tab put a stand-in here (the map shows without location since
 /// M17, so a test can't avoid it by denying location).
@@ -55,7 +71,7 @@ class MapScreen extends ConsumerStatefulWidget {
   final Widget Function(String dogId, ScrollController controller)?
       sheetBodyBuilder;
 
-  /// Opens Apple Maps; tests watch the link instead.
+  /// Opens the maps app; tests watch the link instead.
   final Future<bool> Function(Uri url)? openUrl;
 
   @override
@@ -322,17 +338,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final walk = _walk;
     if (walk == null) return;
     final open = widget.openUrl ??
-        ((Uri url) => launchUrl(url, mode: LaunchMode.externalApplication));
+        ((Uri url) => launchUrl(url,
+            mode: walkLaunchMode(walk.stops.length, apple: _appleMaps)));
     final messenger = ScaffoldMessenger.maybeOf(context);
     var ok = false;
     try {
-      ok = await open(walk.appleMapsUri());
+      ok = await open(_appleMaps ? walk.appleMapsUri() : walk.googleMapsUri());
     } catch (_) {
       ok = false;
     }
     if (!ok) {
-      messenger?.showSnackBar(const SnackBar(
-        content: Text('Couldn’t open Apple Maps. The walk is still drawn '
+      messenger?.showSnackBar(SnackBar(
+        content: Text('Couldn’t open $_mapsApp. The walk is still drawn '
             'on this map.'),
       ));
     }
@@ -521,7 +538,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 }
 
 /// The dog walk, under the count strip: the dogs picked so far, then the
-/// planned walk's length and time and the way to Apple Maps. Every stop is a
+/// planned walk's length and time and the way to the maps app. Every stop is a
 /// coarse cell, and the card says so.
 class _WalkCard extends StatelessWidget {
   const _WalkCard({
@@ -615,8 +632,10 @@ class _WalkCard extends StatelessWidget {
               const SizedBox(height: 6),
               FilledButton.icon(
                 onPressed: onOpenInMaps,
-                icon: Icon(PhosphorIcons.appleLogo()),
-                label: const Text('Open in Apple Maps'),
+                icon: Icon(_appleMaps
+                    ? PhosphorIcons.appleLogo()
+                    : PhosphorIcons.mapTrifold()),
+                label: Text('Open in $_mapsApp'),
               ),
             ],
           ],

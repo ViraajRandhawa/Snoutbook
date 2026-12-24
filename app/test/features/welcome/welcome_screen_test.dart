@@ -58,7 +58,7 @@ class _SpyPushRepo implements PushRepository {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<void> pumpWelcome(WidgetTester tester, _SpyPushRepo push) async {
+  Future<void> pumpWelcome(WidgetTester tester, _SpyPushRepo? push) async {
     final router = GoRouter(
       initialLocation: '/welcome',
       routes: [
@@ -151,6 +151,37 @@ void main() {
 
     expect(push.requests, 1);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('no push here (Android): no notifications page, no switch row',
+      (tester) async {
+    await pumpWelcome(tester, null);
+    expect(find.text('FIELD NOTEBOOK · 1 / 3'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Look around first'), findsOneWidget);
+    expect(find.byKey(const Key('intro-not-now')), findsNothing);
+    await tester.tap(find.text('Look around'));
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+
+    await tester.pumpWidget(ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
+          ),
+        ),
+        pushRepositoryProvider.overrideWithValue(null),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('Dog updates'), findsNothing);
   });
 
   testWidgets('Settings shows Dog updates row', (tester) async {

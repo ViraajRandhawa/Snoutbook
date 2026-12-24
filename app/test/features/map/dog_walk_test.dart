@@ -123,6 +123,27 @@ void main() {
     expect(uri.toString(), isNot(contains(_home.lat.toStringAsFixed(4))));
   });
 
+  test('Google Maps: the same walk, no origin', () {
+    final walk = DogWalk.plan(_home, [
+      _stop('a', _north(300)),
+      _stop('b', _north(600)),
+      _stop('c', _north(900)),
+    ]);
+    final uri = walk.googleMapsUri();
+    expect(uri.host, 'www.google.com');
+    expect(uri.path, '/maps/dir/');
+    final q = uri.queryParameters;
+    expect(q['api'], '1');
+    expect(q['travelmode'], 'walking');
+    expect(q['waypoints']!.split('|'), hasLength(2));
+    expect(q['destination'], startsWith(_north(900).lat.toStringAsFixed(5)));
+    expect(q.containsKey('origin'), isFalse);
+    expect(uri.toString(), isNot(contains(_home.lat.toStringAsFixed(4))));
+
+    final one = DogWalk.plan(_home, [_stop('a', _north(300))]).googleMapsUri();
+    expect(one.queryParameters.containsKey('waypoints'), isFalse);
+  });
+
   test('one dog: just a destination', () {
     final uri = DogWalk.plan(_home, [_stop('a', _north(300))]).appleMapsUri();
     expect(uri.queryParametersAll['waypoint'], isNull);

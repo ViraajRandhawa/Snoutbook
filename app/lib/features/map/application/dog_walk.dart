@@ -106,7 +106,7 @@ class WalkStop {
 }
 
 /// A planned walk: from where you are, past each dog, in the best order
-/// found. Straight lines between stops; turn-by-turn is Apple Maps' job
+/// found. Straight lines between stops; turn-by-turn is the maps app's job
 /// ([ADR-0028]: no free street routing allows an app to use it).
 class DogWalk {
   DogWalk._(this.start, this.stops);
@@ -155,6 +155,21 @@ class DogWalk {
       if (stops.length > 1)
         'waypoint': [for (final s in stops.take(stops.length - 1)) ll(s.at)],
       'mode': 'walking',
+    });
+  }
+
+  /// The same walk in Google Maps, for Android, where an Apple Maps link only
+  /// opens a web page. No origin either: Maps starts from where the phone is.
+  Uri googleMapsUri() {
+    String ll(WalkPoint p) =>
+        '${p.lat.toStringAsFixed(5)},${p.lon.toStringAsFixed(5)}';
+    return Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': ll(stops.last.at),
+      if (stops.length > 1)
+        'waypoints':
+            [for (final s in stops.take(stops.length - 1)) ll(s.at)].join('|'),
+      'travelmode': 'walking',
     });
   }
 }
