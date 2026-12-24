@@ -1,7 +1,7 @@
 # Deploy snoutbook.in (site/) to Vercel with the Vercel CLI.
 #
 # Why not Vercel's Git integration: Vercel's GitHub login is DefectiveVortex and its
-# GitHub app is installed only on that account; this repo is owned by ViraajRandhawa,
+# GitHub app is installed only on that account; this repo is owned by viraaj-randhawa,
 # and Vercel can't use another personal account's install. So the deploy runs here.
 #
 # - push to main touching site/**: production (snoutbook.in, www.snoutbook.in);
