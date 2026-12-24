@@ -156,7 +156,10 @@ class _NameSheetState extends ConsumerState<NameSheet> {
       if (_withUsername && wanted.isNotEmpty) {
         UsernameStatus s;
         try {
-          s = await claimUsername(ref, widget.uid, wanted);
+          s = await claimUsername(
+              ProviderScope.containerOf(context, listen: false),
+              widget.uid,
+              wanted);
         } on Object catch (e) {
           debugPrint('name sheet: username not claimed: $e');
           s = UsernameStatus.unknown;
