@@ -32,16 +32,7 @@ SHA-256 BD:DE:17:9E:70:2F:14:8D:CF:67:09:5C:32:7F:07:F9:4D:14:A6:72:D9:53:49:FB:
 
 ### 🔴 Play App Signing changes which fingerprint your users carry
 
-With Play App Signing on, Google **re-signs** the bundle before shipping it. Everything installed from Play is signed by the *app signing* key, not the upload key — so Firebase, which only trusts fingerprints it has been told about, rejects Google Sign-In for every Play install while working perfectly in your local release build.
-
-After the first upload, take the app-signing SHA-1 **and** SHA-256 from Play Console → *Test and release → Setup → App integrity → App signing* and register both:
-
-```bash
-firebase apps:android:sha:create \
-  1:91690328901:android:df04f5886c60fbb5c4d42c <sha-no-colons> --project pawid-app-prod2
-```
-
-> Pass the fingerprint **without colons**. The colon-separated form fails for SHA-1 with a misleading `Creating Android SHA certificate undefined…` error, while the same form succeeds for SHA-256 — measured 2026-08-01, not inferred.
+With Play App Signing on, Google **re-signs** the bundle before shipping it. Everything installed from Play carries Google's *app signing* key, not the upload key, and new apps can have up to three of them. Each one's SHA-1 needs its own Android OAuth client in `pawid-app-dev2`, or Google sign-in fails for those installs while it works in a build signed with the upload key. Steps: [play-store-runbook.md § 5.3](play-store-runbook.md#53--after-the-first-upload-give-google-sign-in-plays-app-signing-sha-1). (Until 2026-12-24 this section registered them in Firebase; sign-in no longer goes through it.)
 
 Full sequence and the rest of the Play submission: [play-store-runbook.md](play-store-runbook.md).
 
