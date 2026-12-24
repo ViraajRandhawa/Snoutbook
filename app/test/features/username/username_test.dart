@@ -489,7 +489,9 @@ void main() {
       await tester.tap(save);
       await tester.pump();
       await tester.binding.handlePopRoute();
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(NameSheet), findsNothing);
       repo.delay = Duration.zero;
       await tester.pump(const Duration(seconds: 2));
@@ -606,7 +608,9 @@ void main() {
       await tester.tap(find.byKey(const Key('username-sheet-save')));
       await tester.pump();
       await tester.tapAt(const Offset(10, 10)); // beside the sheet
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(UsernameSheet), findsNothing);
       repo.delay = Duration.zero;
       await tester.pump(const Duration(seconds: 2));
