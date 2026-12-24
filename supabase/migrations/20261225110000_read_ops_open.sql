@@ -1,8 +1,11 @@
 -- berry's alert bridge (deploy/berry/ops-bridge) reads the open alerts through the ops-alert edge
--- function, so that it needs no service_role key: a leaked bridge key shows alert titles, nothing else.
+-- function, so that it needs no service_role key. It has a key of its own, bound to the source
+-- 'bridge', which ingest_ops_alert refuses for every other source: a leaked bridge key shows alert
+-- titles and can't post or clear anything.
 --
--- A webhook key may read only when its row says so. No key can until someone sets it by hand:
---   update public.ops_webhook_keys set can_read = true where key_hash = '<sha256 of the key>';
+-- A webhook key may read only when its row says so. No key can until someone adds one by hand:
+--   insert into public.ops_webhook_keys (name, key_hash, source, can_read)
+--   values ('bridge-2026-12', '<sha256 of the key>', 'bridge', true);
 alter table public.ops_webhook_keys add column can_read boolean not null default false;
 
 -- One line of text without addresses or ids, in case a title ever holds one.

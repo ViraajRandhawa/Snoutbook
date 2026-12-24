@@ -5,20 +5,26 @@ Every 5 minutes (snoutbook-ops-bridge.timer, a user unit) this asks the ops-aler
 edge function for the open alerts and gives berry-alert the whole list
 (`berry-alert sync`). berry-alert sends each one once, sends "fixed" when it is
 gone from the list, and keeps its memory over a reboot. Crash reports and other
-events without a state go to `berry-alert event`: one push per kind a day.
+events without a state go to `berry-alert event`: one push per kind, and the next
+only after 24 hours without a new one of that kind.
 
     snoutbook-db:now:<alert>    urgent
     snoutbook-db:you:<alert>    high
     snoutbook-db:fyi:<alert>    info, only in the daily digest
     snoutbook-event:<kind>      new crash reports, a storage warning
+    snoutbook-bridge            this script gets no good answer
 
 An alert that becomes urgent keeps its first key and gets the `now` one as well, or
 berry-alert would say it is fixed. So "fixed" comes once for each of the two.
 
-The key can read alert titles and counts, nothing else (read_ops_open). It is read
-from ~/.config/snoutbook-ops/ops-alert-key and never printed. No internet, a
-timeout or a 5xx: exit 0 without a word and without touching any alert. A refused
-key or an answer to a wrong request: exit 1, one line in the journal.
+The bridge's own key can read alert titles and counts, nothing else (read_ops_open).
+It is read from ~/.config/snoutbook-ops/bridge-key and never printed. No internet, a
+timeout or a 5xx: exit 0 without a word and without touching any alert; after 3 hours
+of that it raises snoutbook-bridge (held while berry itself is offline). A refused key
+or an answer to a wrong request raises it at once, with exit 1 and one line in the
+journal. The next good answer clears it.
+
+Installing it: README.md, next to this file.
 
     ops_bridge.py          run once (what the timer does)
     ops_bridge.py --dry    print what berry-alert would get; send and record nothing
@@ -34,15 +40,17 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
 E = os.environ.get
 URL = E("OPS_BRIDGE_URL", "https://lyjpasohztmhrnvsmomr.supabase.co/functions/v1/ops-alert")
-KEY_FILE = pathlib.Path(E("OPS_BRIDGE_KEY_FILE", pathlib.Path.home() / ".config/snoutbook-ops/ops-alert-key"))
+KEY_FILE = pathlib.Path(E("OPS_BRIDGE_KEY_FILE", pathlib.Path.home() / ".config/snoutbook-ops/bridge-key"))
 STATE = pathlib.Path(E("OPS_BRIDGE_STATE", pathlib.Path.home() / ".local/state/snoutbook-ops-bridge/state.json"))
 BERRY_ALERT = shlex.split(E("OPS_BRIDGE_BERRY_ALERT", "sudo -n /usr/local/bin/berry-alert"))
 LEVEL = {"urgent": "now", "high": "you", "info": "fyi"}
+QUIET_S = 3 * 3600  # without a good answer this long, say so
 # berry's own watch tells these (snoutbook:ai, snoutbook:ai-public).
 SKIP = ("berry:", "watch:down:ai")
 EVENTS = {
@@ -105,13 +113,31 @@ def lines(d: dict, levels: dict[str, list[str]]) -> tuple[list[str], dict[str, l
 def load() -> dict:
     try:
         s = json.loads(STATE.read_text())
-        return {"after": s["after"], "levels": s["levels"]}
+        return {"after": s["after"], "levels": s["levels"], "bad": s.get("bad")}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"after": None, "levels": {}}  # the first run tells open alerts, not old events
+        return {"after": None, "levels": {}, "bad": None}  # the first run tells open alerts, not old events
+
+
+def save(new: dict, old: dict) -> None:
+    if new == old:  # the SD card: most runs change nothing
+        return
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(new))
+    tmp.replace(STATE)
 
 
 def tell(args: list[str], stdin: str = "") -> None:
     subprocess.run([*BERRY_ALERT, *args], input=stdin, text=True, check=True, timeout=30, stdout=subprocess.DEVNULL)
+
+
+def no_answer(old: dict, refused: str) -> None:
+    """Remember since when, and tell berry-alert when it is refused or has lasted. Raising it again is no new push."""
+    bad = old["bad"] or time.time()
+    save({**old, "bad": bad}, old)
+    if refused or time.time() - bad >= QUIET_S:
+        why = refused or f"no good answer since {time.strftime('%d %b %H:%M', time.localtime(bad))}"
+        tell(["raise", "snoutbook-bridge", "--source", "snoutbook-bridge", "--msg", why])
 
 
 def main(argv: list[str]) -> int:
@@ -119,16 +145,25 @@ def main(argv: list[str]) -> int:
     if argv and not dry:
         print(__doc__)
         return 2
-    old = load()
+    old, refused, d = load(), "", None
     try:
         d = fetch(old["after"])
-    except (PermissionError, FileNotFoundError) as e:
-        print(f"not read: {e}", file=sys.stderr)
-        return 1
+    except PermissionError as e:
+        refused = str(e)
+    except FileNotFoundError:
+        refused = "its key file is missing"
+    if refused:
+        print(f"not read: {refused}", file=sys.stderr)
     if d is None:
         if dry:
-            print("no answer from ops-alert: nothing would change")
-        return 0
+            print("no good answer from ops-alert: no alert would change")
+            return 1 if refused else 0
+        try:
+            no_answer(old, refused)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"berry-alert: {type(e).__name__}", file=sys.stderr)
+            return 1
+        return 1 if refused else 0
     out, levels = lines(d, old["levels"])
     events = [(slug(k), f"{EVENTS.get(k, 'messages of kind ' + slug(k))} ({int(n)})") for k, n in d["events"].items()]
     if dry:
@@ -138,15 +173,12 @@ def main(argv: list[str]) -> int:
         tell(["sync", "snoutbook-db"], "".join(f"{x}\n" for x in out))
         for k, m in events:
             tell(["event", f"snoutbook-event:{k}", "--source", "snoutbook-event", "--msg", m])
+        if old["bad"]:
+            tell(["clear", "snoutbook-bridge"])
     except (OSError, subprocess.SubprocessError) as e:  # the state stays: the next run hands over the same
         print(f"berry-alert: {type(e).__name__}", file=sys.stderr)
         return 1
-    new = {"after": d["last"], "levels": levels}
-    if new != old:
-        STATE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(new))
-        tmp.replace(STATE)
+    save({"after": d["last"], "levels": levels, "bad": None}, old)
     return 0
 
 

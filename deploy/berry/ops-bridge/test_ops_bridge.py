@@ -7,6 +7,7 @@ import json
 import pathlib
 import sys
 import threading
+import time
 
 import ops_bridge
 import pytest
@@ -15,6 +16,9 @@ FAKE = """import json, sys
 with open(sys.argv[1], 'a') as f:
     f.write(json.dumps([sys.argv[2:], sys.stdin.read()]) + '\\n')
 """
+
+
+RAISE = ["raise", "snoutbook-bridge", "--source", "snoutbook-bridge", "--msg"]
 
 
 class World:
@@ -110,7 +114,9 @@ def test_events_are_asked_for_once(world: World) -> None:
 def test_no_real_answer_changes_nothing(world: World, capfd: pytest.CaptureFixture, status: int, body: bytes) -> None:
     world.status, world.body = status, body
     assert world.run() == (0, [])
-    assert capfd.readouterr() == ("", "") and not world.state.exists()
+    assert capfd.readouterr() == ("", "")
+    state = json.loads(world.state.read_text())
+    assert (state["after"], state["levels"]) == (None, {})
 
 
 def test_offline_is_quiet(world: World, capfd: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,9 +128,44 @@ def test_offline_is_quiet(world: World, capfd: pytest.CaptureFixture, monkeypatc
 
 def test_a_refused_key_shows_in_the_journal_without_the_key(world: World, capfd: pytest.CaptureFixture) -> None:
     world.status = 403
-    assert world.run() == (1, [])
+    assert world.run() == (1, [[RAISE + ["ops-alert answered 403"], ""]])
     err = capfd.readouterr().err
     assert "403" in err and "k-secret" not in err
+
+
+def test_a_missing_key_file_is_told_too(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ops_bridge, "KEY_FILE", world.log.parent / "nothing")
+    assert world.run() == (1, [[RAISE + ["its key file is missing"], ""]])
+
+
+def test_hours_without_a_good_answer_are_told_and_the_next_good_one_clears_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = time.time()
+    monkeypatch.setattr(ops_bridge.time, "time", lambda: now)
+    world.answer(("a", "high", "b"), last=5)
+    world.run()
+    good, world.status = world.body, 500
+    for hours, calls in ((0, 0), (2.9, 0), (3, 1), (3.1, 1)):
+        monkeypatch.setattr(ops_bridge.time, "time", lambda h=hours: now + h * 3600)
+        code, got = world.run()
+        assert (code, len(got)) == (0, calls)
+    assert got[0][0][:-1] == RAISE and got[0][0][-1].startswith("no good answer since ")
+    state = json.loads(world.state.read_text())
+    assert state == {"after": 5, "levels": {"a": ["you"]}, "bad": now}
+    world.status, world.body = 200, good
+    assert [c[0] for c in world.run()[1]] == [["sync", "snoutbook-db"], ["clear", "snoutbook-bridge"]]
+    assert [c[0] for c in world.run()[1]] == [["sync", "snoutbook-db"]]
+    world.status = 500
+    assert world.run() == (0, [])  # a new failure starts a new count
+
+
+def test_a_quiet_run_does_not_write_the_state(world: World) -> None:
+    world.answer(("a", "high", "b"))
+    world.run()
+    before = world.state.stat().st_ino
+    world.run()
+    assert world.state.stat().st_ino == before
 
 
 def test_when_berry_alert_fails_the_next_run_hands_over_the_same(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

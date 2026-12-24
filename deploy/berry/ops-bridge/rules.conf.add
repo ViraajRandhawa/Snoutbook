@@ -2,4 +2,5 @@
 snoutbook-db:now:*  | now | 0   | - | Snoutbook: {msg} | Snoutbook app users, now or soon | ask Claude to look at Snoutbook's alert {name}
 snoutbook-db:you:*  | you | 10m | - | Snoutbook: {msg} | Snoutbook | ask Claude to look at Snoutbook's alert {name}
 snoutbook-db:fyi:*  | fyi | -   | - | Snoutbook: {msg} | - | -
+snoutbook-bridge    | you | 30m | net:offline boot | berry can't read Snoutbook's database alerts ({msg}) | new problems in Snoutbook's database would go unnoticed | ask Claude to look at the ops bridge
 snoutbook-event:*   | you | 0   | - | Snoutbook: {msg} | Snoutbook | nothing, unless it keeps coming

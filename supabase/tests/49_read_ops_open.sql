@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(16);
+select plan(18);
 
 delete from ops_alerts;
 insert into ops_webhook_keys (name, key_hash, source) values
@@ -23,6 +23,9 @@ set local role service_role;
 select is(read_ops_open('k-watch'), null, 'a key that only writes reads nothing');
 select is(read_ops_open('k-wrong'), null, 'nor does a wrong key');
 select is(read_ops_open(null), null, 'nor no key');
+select ok(not ingest_ops_alert('k-bridge', 'down:site', '{"source":"watch","status":"resolved"}'),
+  'the bridge''s key can''t post as the watch');
+select ok(not ingest_ops_alert('k-bridge', 'external', '{"source":"external"}'), 'nor as anyone else');
 select is(read_ops_open('k-bridge') ->> 'open', '2', 'the resolved alert is not open');
 select is(read_ops_open('k-bridge') #>> '{alerts,0,key}', 'cap:db', 'oldest first');
 select is(read_ops_open('k-bridge') #>> '{alerts,0,title}', 'Database at 72 %', 'with its title');
