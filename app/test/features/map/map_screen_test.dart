@@ -603,7 +603,19 @@ void main() {
       expect(opened.single.host, 'maps.apple.com');
       expect(opened.single.queryParameters['mode'], 'walking');
       expect(opened.single.queryParameters.containsKey('source'), isFalse);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('Android: the walk opens in Google Maps', (tester) async {
+      await openWalk(tester);
+      await add(tester, 'near');
+      await tester.tap(find.text('Plan the walk'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open in Apple Maps'), findsNothing);
+      await tester.tap(find.text('Open in Google Maps'));
+      await tester.pump();
+      expect(opened.single.host, 'www.google.com');
+      expect(opened.single.queryParameters['travelmode'], 'walking');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('taking a dog off replans; Clear ends the walk',
         (tester) async {

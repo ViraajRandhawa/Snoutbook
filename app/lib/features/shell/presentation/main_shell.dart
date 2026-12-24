@@ -110,11 +110,11 @@ class _MainShellState extends ConsumerState<MainShell> {
     // Starts the one-time fix-up of older dogs' places when the app opens
     // (round 3); My Dogs shows any it couldn't place.
     ref.watch(homeFixupProvider);
-    // A camera photo that came back after Android stopped the app goes to
-    // Register, where it was taken.
     // Push follows the signed-in person's choices; the router opens a tapped
     // notification's dog (routerProvider).
     ref.watch(pushSyncProvider);
+    // An Add dog photo that came back after Android stopped the app reopens
+    // Add dog.
     ref.listen(lostPhotoProvider, (_, photo) {
       if (photo != null) unawaited(GoRouter.of(context).push('/register'));
     });

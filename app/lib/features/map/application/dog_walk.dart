@@ -157,6 +157,21 @@ class DogWalk {
       'mode': 'walking',
     });
   }
+
+  /// The same walk in Google Maps, for Android, where an Apple Maps link only
+  /// opens a web page. No origin either: Maps starts from where the phone is.
+  Uri googleMapsUri() {
+    String ll(WalkPoint p) =>
+        '${p.lat.toStringAsFixed(5)},${p.lon.toStringAsFixed(5)}';
+    return Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': ll(stops.last.at),
+      if (stops.length > 1)
+        'waypoints':
+            [for (final s in stops.take(stops.length - 1)) ll(s.at)].join('|'),
+      'travelmode': 'walking',
+    });
+  }
 }
 
 /// "about 650 m", "about 2.4 km".

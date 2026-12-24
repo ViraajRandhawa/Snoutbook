@@ -615,7 +615,12 @@ void main() {
     // check-your-email note and the 18+ question.
     final auth = FakeAuthRepository()..confirmEmails = true;
     await tester.pumpWidget(
-        _app(auth: auth, browsing: true, intro: true, adult: false));
+        _app(
+            auth: auth,
+            browsing: true,
+            intro: true,
+            adult: false,
+            push: true));
     for (var i = 1; i <= kIntroPages.length; i++) {
       await shot('30-intro-$i', settle: 3000);
       if (i < kIntroPages.length) {

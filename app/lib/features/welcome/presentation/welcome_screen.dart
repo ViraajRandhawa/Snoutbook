@@ -14,36 +14,44 @@ import '../application/intro_seen.dart';
 typedef IntroPage = ({String stamp, String title, String body, String? meta});
 
 /// The 4-page onboarding flow (M1 Option B, 2026-12-19).
+/// The last page only shows where push works ([introPagesProvider]).
 final kIntroPages = <IntroPage>[
   (
-    stamp: 'Field notebook · 1 / 4',
+    stamp: 'Field notebook',
     title: 'A notebook for street dogs',
     body: 'Give every dog on your street a page with photos, a name, and '
         'where it hangs out.',
     meta: null,
   ),
   (
-    stamp: 'Scan & match · 2 / 4',
+    stamp: 'Scan & match',
     title: 'Point at a dog to check',
     body: 'Snoutbook tries to match from nearby pages. Pick the dog you see, '
         'or add a new one.',
     meta: null,
   ),
   (
-    stamp: 'Explore · 3 / 4',
+    stamp: 'Explore',
     title: 'Look around first',
     body: 'Browse the map freely. Make an account whenever you want to scan, '
         'add a dog, or leave a note.',
     meta: '18+ REQUIRED TO CREATE AN ACCOUNT',
   ),
   (
-    stamp: 'Dog updates · 4 / 4',
+    stamp: 'Dog updates',
     title: 'Want updates near you?',
     body: 'We’ll only ask once. You can pick which updates you want later in '
         'Settings → Dog updates.',
     meta: 'NO SPAM · CHANGE ANYTIME',
   ),
 ];
+
+/// The pages this phone gets. Android has no push yet (ADR-0049 § 6), so the
+/// page that offers notifications is left out there.
+final introPagesProvider = Provider<List<IntroPage>>((ref) =>
+    ref.watch(pushRepositoryProvider) != null
+        ? kIntroPages
+        : kIntroPages.sublist(0, kIntroPages.length - 1));
 
 /// The first-run intro (M1 Option B): 4 notebook pages shown once per install
 /// at a signed-out launch. Notification permission is asked only here, when
@@ -82,8 +90,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 
   Future<void> _next() async {
-    if (_at == kIntroPages.length - 1) {
-      return _done(askNotifications: true);
+    if (_at == ref.read(introPagesProvider).length - 1) {
+      return _done(askNotifications: ref.read(pushRepositoryProvider) != null);
     }
     if (MediaQuery.disableAnimationsOf(context)) {
       _pages.jumpToPage(_at + 1);
@@ -97,8 +105,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = context.snout;
-    final last = _at == kIntroPages.length - 1;
-    final page = kIntroPages[_at];
+    final pages = ref.watch(introPagesProvider);
+    final push = ref.watch(pushRepositoryProvider) != null;
+    final last = _at == pages.length - 1;
+    final page = pages[_at];
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -112,7 +122,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          page.stamp.toUpperCase(),
+                          '${page.stamp} · ${_at + 1} / ${pages.length}'
+                              .toUpperCase(),
                           style: theme.textTheme.labelSmall
                               ?.copyWith(color: t.inkMuted),
                         ),
@@ -136,18 +147,18 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                     controller: _pages,
                     onPageChanged: (i) => setState(() => _at = i),
                     children: [
-                      for (var i = 0; i < kIntroPages.length; i++)
-                        _IntroSlide(index: i, page: kIntroPages[i]),
+                      for (var i = 0; i < pages.length; i++)
+                        _IntroSlide(index: i, page: pages[i]),
                     ],
                   ),
                 ),
                 Semantics(
-                  label: 'Page ${_at + 1} of ${kIntroPages.length}',
+                  label: 'Page ${_at + 1} of ${pages.length}',
                   excludeSemantics: true,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      for (var i = 0; i < kIntroPages.length; i++)
+                      for (var i = 0; i < pages.length; i++)
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
                           width: i == _at ? 22 : 8,
@@ -165,7 +176,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
-                      24, AppSpace.m, 24, last ? AppSpace.s : AppSpace.l),
+                      24, AppSpace.m, 24, last && push ? AppSpace.s : AppSpace.l),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -174,9 +185,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                         onPressed: _next,
                         style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(52)),
-                        child: Text(last ? 'Turn on notifications' : 'Next'),
+                        child: Text(!last
+                            ? 'Next'
+                            : push
+                                ? 'Turn on notifications'
+                                : 'Look around'),
                       ),
-                      if (last)
+                      if (last && push)
                         TextButton(
                           key: const Key('intro-not-now'),
                           onPressed: () => _done(askNotifications: false),

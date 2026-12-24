@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../images/dog_vision.dart' show kVisionMinDogConfidence;
 import '../images/image_pipeline.dart' show kPickEdge, normalizeImage;
+import '../images/lost_photo.dart' show addDogPick;
 import '../location/photo_location.dart';
 import '../location/scan_place.dart';
 import 'camera_shot.dart';
@@ -220,7 +221,7 @@ Stream<CameraShot> pickLibraryShots(int limit) async* {
   if (limit <= 0) return;
   final picker = ImagePicker();
   // pickMultiImage refuses a limit below 2.
-  final files = limit == 1
+  final files = await addDogPick(() async => limit == 1
       ? [
           ?await picker.pickImage(
               source: ImageSource.gallery,
@@ -228,7 +229,7 @@ Stream<CameraShot> pickLibraryShots(int limit) async* {
               maxHeight: kPickEdge),
         ]
       : await picker.pickMultiImage(
-          limit: limit, maxWidth: kPickEdge, maxHeight: kPickEdge);
+          limit: limit, maxWidth: kPickEdge, maxHeight: kPickEdge));
   for (final file in files.take(limit)) {
     try {
       final prepared = await compute(_prepare, await file.readAsBytes());

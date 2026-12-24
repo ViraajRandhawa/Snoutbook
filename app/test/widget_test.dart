@@ -266,7 +266,8 @@ void main() {
 
     testWidgets('Next walks every page; the last one ends it', (tester) async {
       await launch(tester);
-      for (final page in kIntroPages) {
+      // No push in a widget test, as on Android: no notifications page.
+      for (final page in kIntroPages.take(3)) {
         expect(find.text(page.title), findsOneWidget);
         await tester.tap(find.byKey(const Key('intro-next')));
         await settle(tester);
