@@ -63,10 +63,17 @@ class _Push implements PushRepository {
   @override
   Future<void> deleteToken() async => deletes++;
 
+  /// The next [saveToken] waits for [saveGate], or fails with [saveError].
+  Completer<void>? saveGate;
+  Object? saveError;
+
   @override
   Future<void> saveToken(String uid, String token,
-          {required bool dogScanned}) async =>
-      saved.add((uid, token, dogScanned));
+      {required bool dogScanned}) async {
+    if (saveError case final e?) throw e;
+    await saveGate?.future;
+    saved.add((uid, token, dogScanned));
+  }
 
   @override
   Future<void> removeToken(String uid, String token) async =>
@@ -305,6 +312,55 @@ void main() {
     // And what the phone remembers is what the server has.
     await push.choose('u1', kPushOff);
     expect(fake.topics, isEmpty);
+  });
+
+  test('a changed token that could not be saved still gets its cells later '
+      '(sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake
+      ..tok = 'tok-2'
+      ..topics.clear()
+      ..saveError = StateError('offline');
+    cell = null;
+    await expectLater(push.sync('u1'), throwsStateError);
+    // Back online, but every cell is refused once.
+    fake
+      ..saveError = null
+      ..refuse = StateError('offline');
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    fake.refuse = null;
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+  });
+
+  testWidgets('a sync stuck for over a minute does not undo a switch (sb44)',
+      (tester) async {
+    push = PushService(fake, () async => cell);
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..saveGate = stuck;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    fake.saveGate = null;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: false)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // The old request gets through after all.
+    stuck.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+    // Its old choices reached the server last, so the new ones went again.
+    expect(fake.saved.last, ('u1', 'tok-1', false));
   });
 
   testWidgets('Settings: three switches, each changes only its kind',
