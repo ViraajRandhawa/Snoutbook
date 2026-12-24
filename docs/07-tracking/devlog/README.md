@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-24 | 001 | [App bugs before the public release](2026-12-24-001-app-bugs-before-release.md) | sb44: 11 old bugs settled, fixes for Add dog, notifications, names, comments and sign-in errors (#238-#252) |
 | 2026-12-22 | 001 | [Bug hunt before the next TestFlight build](2026-12-22-001-bug-hunt.md) | sb43: 21 proven bugs fixed in #231-#236; two migrations and a berry deploy wait for General |
 | 2026-12-11 | 001 | [Modal is berry's fallback again](2026-12-11-001-modal-fallback.md) | sb34: Supabase builds fall back to Modal (BACKEND=supabase), photo routes too, watch timer vpings when the spend guard stops it (ADR-0053) |
 | 2026-12-10 | 008 | [Faster photo uploads](2026-12-10-008-faster-photo-uploads.md) | sb33: picker shrinks photos natively to 2048 px, early uploads one at a time, upload timing logs |
