@@ -21,6 +21,7 @@ import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
+import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:pawid/features/board/presentation/you_screen.dart';
@@ -304,6 +305,24 @@ void main() {
     expect(container.read(routerProvider).canPop(), isFalse);
     expect(
         tester.widget<ShellMenu>(find.byType(ShellMenu)).currentIndex, ShellTab.you);
+  });
+
+  testWidgets('Add dog starts empty after a scan was cancelled there (sb44)',
+      (tester) async {
+    await pumpApp(tester, _app(FakeAuthRepository(
+        initialUser: const AppUser(uid: 'u1', displayName: 'Meera'))));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+    // "None of these" on a scan, then Cancel in Add dog, leaves this behind.
+    container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: Uint8List.fromList([1, 2, 3]), cell: 'tdr1v9qp', scanId: 's1'));
+
+    await tester.tap(find.text('ADD DOG'));
+    await settle(tester);
+    expect(find.byType(RegisterScreen), findsOneWidget);
+    expect(container.read(addDogPrefillProvider), isNull);
+    expect(container.read(registerWizardProvider).shots, isEmpty);
+    expect(container.read(registerWizardProvider).homeCell, isNull);
   });
 
   testWidgets('a recap tapped with a page open waits for the tabs (sb43)',

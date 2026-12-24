@@ -777,6 +777,41 @@ void main() {
       expect(repo.registered, hasLength(1));
     });
 
+    test('a dog that lands late leaves the next dog\'s form alone (sb44)',
+        () async {
+      container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+        photo: _fakePhoto(3),
+        cell: 'tdr1v9qp',
+        source: HomeSource.here,
+        scanId: 'scan1',
+      ));
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto(4))
+        ..setName('Fofo');
+      final hold = Completer<void>();
+      repo.photoGate = (_) => hold.future;
+      final first = container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+
+      // A slow save: Add dog is closed and opened again for another dog.
+      container.read(addDogPrefillProvider.notifier).set(null);
+      container.invalidate(registerWizardProvider);
+      container.read(registerWizardProvider.notifier)
+        ..addBodyPhoto(_fakePhoto(5))
+        ..setName('Moti');
+      final next = container.read(registerWizardProvider);
+
+      hold.complete();
+      final id = await first;
+      final after = container.read(registerWizardProvider);
+      expect(after.draftId, next.draftId);
+      expect(after.name, 'Moti');
+      expect(after.bodyPhotos, hasLength(1));
+      // The scan is still linked to the dog it was of.
+      expect(confirmations.linked, [('scan1', id)]);
+    });
+
     test('a second submit while the first runs is refused', () async {
       final draft = fofo().toDraft();
       final register = container.read(registerControllerProvider.notifier);
