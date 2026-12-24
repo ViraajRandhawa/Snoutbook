@@ -56,8 +56,22 @@ class SupabaseCommentsRepository implements CommentsRepository {
     required String body,
     required String authorId,
     required String authorName,
+    String? id,
   }) async {
-    await _db.from('comments').insert({'dog_id': dogId, 'body': body, 'author_name': authorName});
+    try {
+      await _db.from('comments').insert(
+          {'id': ?id, 'dog_id': dogId, 'body': body, 'author_name': authorName});
+    } on sb.PostgrestException catch (e) {
+      // Saved by an earlier try, with only its answer lost? The daily limit
+      // and the dog's status are checked before the id, so those refuse a
+      // saved one too.
+      if (id == null || !const {'23505', 'P0429', '23514'}.contains(e.code)) {
+        rethrow;
+      }
+      final saved =
+          await _db.from('comments').select('id').eq('id', id).maybeSingle();
+      if (saved == null) rethrow;
+    }
   }
 
   /// An empty body is the tombstone; the trigger stamps `deleted_at`.

@@ -430,6 +430,30 @@ void main() {
       expect(repo.posted.map((p) => p.body), ['Fed him today', 'And again']);
     });
 
+    testWidgets('Post again after a failure is the same comment; other words '
+        'are a new one (sb44)', (tester) async {
+      final repo = FakeCommentsRepository()..fail = true;
+      final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
+      await tester.pumpWidget(_app(repo, _section(), rules: rules));
+      await tester.pumpAndSettle();
+      Future<void> post([String? words]) async {
+        if (words != null) await tester.enterText(find.byType(TextField), words);
+        await tester.tap(find.byKey(const Key('comment-post')));
+        await tester.pumpAndSettle();
+      }
+
+      await post('Fed him');
+      repo.fail = false;
+      await post();
+      expect(repo.ids, hasLength(2));
+      expect(repo.ids[0], isNotNull);
+      expect(repo.ids[1], repo.ids[0]);
+      // The same words later, typed again.
+      await post('Fed him');
+      expect(repo.ids[2], isNot(repo.ids[0]));
+      expect(repo.posted, hasLength(2));
+    });
+
     // IT Rules 3(1)(c): remind people of the rules at least once a year.
     testWidgets('the rules come back a year after agreeing', (tester) async {
       final now = DateTime(2027, 11, 20);
