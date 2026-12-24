@@ -50,9 +50,11 @@ class PushService {
   static String _kindKey(String uid, String kind) => 'push.$uid.$kind';
   static String _askedKey(String uid) => 'push.$uid.asked';
   static String _savedKey(String uid) => 'push.$uid.saved';
+
+  /// Every cell the server may have for this phone.
   static const _topicsKey = 'push.topics';
 
-  /// Cells this phone should have and could not get yet.
+  /// Those of them it may not have: the write failed, or was cut short.
   static const _wantedKey = 'push.wanted';
   static const _tokenKey = 'push.token';
 
@@ -74,6 +76,9 @@ class PushService {
 
   /// The [_turn] that may write. One given up on ([_stuck]) no longer may.
   int _running = 0;
+
+  /// Cells written by a sync after it was given up on.
+  final _late = <String>{};
 
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
@@ -225,18 +230,20 @@ class PushService {
     if (!await repo.allowed()) return;
     final p = await SharedPreferences.getInstance();
 
-    var had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
-    // With the ones an earlier sync could not get.
-    final kept = {...had, ...?p.getStringList(_wantedKey)};
+    final late = {..._late};
+    final unsure = {...?p.getStringList(_wantedKey), ...late};
+    var may = {...?p.getStringList(_topicsKey), ...unsure};
+    var sure = may.difference(unsure);
+    var moved = false;
     final token = await repo.token();
     live();
     if (token != null) {
       final old = p.getString(_tokenKey);
       if (old != null && old != token) {
         // A new token has no cells: they went with the old one's row.
-        await p.setStringList(_wantedKey, kept.toList()..sort());
-        await p.setStringList(_topicsKey, const []);
-        had = {};
+        await p.setStringList(_wantedKey, may.toList()..sort());
+        sure = {};
+        moved = true;
         await _step(live, () => repo.removeToken(uid, old));
       }
       final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
@@ -276,7 +283,7 @@ class PushService {
       // Not knowing where the phone is now isn't a move: keep the cells it
       // has, minus any kind turned off.
       want = {
-        for (final t in kept)
+        for (final t in may)
           if ((k.nearNew && t.startsWith('nearNew_')) ||
               (k.nearSeen && t.startsWith('nearSeen_')))
             t,
@@ -289,26 +296,44 @@ class PushService {
         ],
       };
     }
-    final now = {...had};
-    try {
-      for (final t in had.difference(want)) {
-        if (await _step(live, () => repo.unsubscribe(t))) now.remove(t);
+    final gone = may.difference(want);
+    final retried = moved ? const <String>{} : may.difference(sure);
+    may = {...may, ...want};
+    Future<void> remember() async {
+      await p.setStringList(_topicsKey, may.toList()..sort());
+      await p.setStringList(_wantedKey, may.difference(sure).toList()..sort());
+    }
+
+    // One cell's write. Given up on meanwhile, nobody knows which of the two
+    // syncs the server heard last: the next one settles that cell.
+    Future<bool> write(String t, Future<void> Function() step) async {
+      final done = await _step(live, step);
+      if (!ok()) {
+        _late.add(t);
+        throw const PushSignedOut();
       }
-      for (final t in want.difference(had)) {
-        if (await _step(live, () => repo.subscribe(t))) now.add(t);
+      return done;
+    }
+
+    // Before the writes: a sync cut short must not leave cells on the server
+    // that this phone has no note of, or their switch can't turn them off.
+    await remember();
+    _late.removeAll(late);
+    try {
+      for (final t in gone) {
+        if (moved || await write(t, () => repo.unsubscribe(t))) {
+          may.remove(t);
+          sure.remove(t);
+        }
+      }
+      for (final t in want.difference(sure)) {
+        // Off first if it may be there: the server refuses a tenth cell of a
+        // kind, and counts one it already has.
+        if (retried.contains(t)) await write(t, () => repo.unsubscribe(t));
+        if (await write(t, () => repo.subscribe(t))) sure.add(t);
       }
     } finally {
-      if (ok()) {
-        if (now.length != had.length || !now.containsAll(had)) {
-          await p.setStringList(_topicsKey, now.toList()..sort());
-        }
-        final missing = want.difference(now);
-        if (missing.isNotEmpty) {
-          await p.setStringList(_wantedKey, missing.toList()..sort());
-        } else if (p.containsKey(_wantedKey)) {
-          await p.remove(_wantedKey);
-        }
-      }
+      if (ok()) await remember();
     }
   }
 

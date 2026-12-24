@@ -42,6 +42,9 @@ class _Push implements PushRepository {
 
   /// Subscribes tried, failed ones too; [refuse] makes each one fail.
   int subscribeCalls = 0;
+
+  /// A topic here is only subscribed once its gate opens.
+  final subscribeGates = <String, Completer<void>>{};
   Object? refuse;
 
   @override
@@ -54,6 +57,7 @@ class _Push implements PushRepository {
   Future<void> subscribe(String topic) async {
     subscribeCalls++;
     if (refuse case final e?) throw e;
+    await subscribeGates.remove(topic)?.future;
     topics.add(topic);
   }
 
@@ -361,6 +365,32 @@ void main() {
     expect(fake.topics, _topics('nearSeen', 'tdr1v'));
     // Its old choices reached the server last, so the new ones went again.
     expect(fake.saved.last, ('u1', 'tok-1', false));
+  });
+
+  testWidgets('a sync stuck halfway through its cells leaves none behind '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    // The very first sync: the phone has no note of any cell yet.
+    final cells = _topics('nearNew', 'tdr1v').toList();
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..subscribeGates[cells.last] = stuck;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    expect(fake.topics, contains(cells.first));
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // The stuck one gets through after all.
+    stuck.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
   });
 
   testWidgets('Settings: three switches, each changes only its kind',
