@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
+import '../../core/errors/crash_reporter.dart';
 import '../auth/auth_repository.dart';
 
 /// The phone's own Google sign-in sheet (sb31). It replaces the browser flow,
@@ -80,8 +81,12 @@ class NativeGoogle implements GoogleIdTokens {
         throw const AuthFailure(AuthFailureKind.unknown);
       }
       return (token: token, nonce: nonce);
-    } on GoogleSignInException catch (e) {
-      throw AuthFailure(googleFailure(e.code, e.description));
+    } on GoogleSignInException catch (e, st) {
+      final kind = googleFailure(e.code, e.description);
+      if (kind == AuthFailureKind.unknown) {
+        reportFailure('auth: google', e, st); // BUG-038
+      }
+      throw AuthFailure(kind);
     }
   }
 

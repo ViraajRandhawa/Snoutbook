@@ -56,12 +56,20 @@ class SupabaseAuthRepository implements AuthRepository, EmailOtpAuth {
   Future<T> _run<T>(Future<T> Function() body) async {
     try {
       return await body();
-    } on sb.AuthException catch (e) {
-      throw authFailureFromSupabase(e);
-    } on SignInWithAppleAuthorizationException catch (e) {
-      throw e.code == AuthorizationErrorCode.canceled
-          ? const AuthFailure(AuthFailureKind.cancelled)
-          : const AuthFailure(AuthFailureKind.unknown);
+    } on sb.AuthException catch (e, st) {
+      final failure = authFailureFromSupabase(e);
+      // The person only sees "something went wrong": the code is for us
+      // (BUG-038).
+      if (failure.kind == AuthFailureKind.unknown) {
+        reportFailure('auth: unknown answer', e, st);
+      }
+      throw failure;
+    } on SignInWithAppleAuthorizationException catch (e, st) {
+      if (e.code == AuthorizationErrorCode.canceled) {
+        throw const AuthFailure(AuthFailureKind.cancelled);
+      }
+      reportFailure('auth: apple', e, st);
+      throw const AuthFailure(AuthFailureKind.unknown);
     }
   }
 
