@@ -24,10 +24,10 @@ final kIntroPages = <IntroPage>[
     meta: null,
   ),
   (
-    stamp: 'Scan & match',
-    title: 'Point at a dog to check',
-    body: 'Snoutbook tries to match from nearby pages. Pick the dog you see, '
-        'or add a new one.',
+    stamp: 'Scan',
+    title: 'Which dog is it?',
+    body: 'Take a photo of a dog. Snoutbook shows you the dogs that live '
+        'nearby. Pick the one you see, or add a new one.',
     meta: null,
   ),
   (
@@ -455,8 +455,8 @@ class _ScanPreview extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Maybe Biscuit?', style: text.titleLarge),
-                      Text('120 M AWAY · PICK TO CHECK',
+                      Text('Biscuit', style: text.titleLarge),
+                      Text('120 M AWAY',
                           style: text.labelSmall
                               ?.copyWith(fontSize: 10, color: t.inkMuted)),
                     ],
@@ -469,7 +469,7 @@ class _ScanPreview extends StatelessWidget {
                     color: t.highlighter,
                     border: Border.all(color: t.ink),
                   ),
-                  child: Text('Check',
+                  child: Text('Pick',
                       style: text.labelSmall
                           ?.copyWith(fontSize: 10, color: t.onHighlighter)),
                 ),

@@ -36,6 +36,7 @@ class RegisterController extends AsyncNotifier<void> {
     }
 
     _busy = true;
+    final prefill = ref.read(addDogPrefillProvider);
     final progress = ref.read(registerProgressProvider.notifier);
     progress.set((saved: 0, total: draft.bodyPhotos.length));
     state = const AsyncLoading<void>();
@@ -52,7 +53,7 @@ class RegisterController extends AsyncNotifier<void> {
           await dogs.getDog(draftId) != null) {
         state = const AsyncData<void>(null);
         uploads.registered(draftId);
-        _finish(draft, draftId);
+        _finish(draft, draftId, prefill);
         return draftId;
       }
 
@@ -78,7 +79,7 @@ class RegisterController extends AsyncNotifier<void> {
       );
       state = const AsyncData<void>(null);
       uploads.registered(id);
-      _finish(draft, id);
+      _finish(draft, id, prefill);
       return id;
     } catch (error, stack) {
       // register_dog sent and not answered (timed out, or the connection
@@ -99,10 +100,10 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 
-  /// Links the scan this draft came from to the new dog, best effort, and
-  /// starts the next dog from an empty form with a new id.
-  void _finish(DogDraft draft, String dogId) {
-    final prefill = ref.read(addDogPrefillProvider);
+  /// Links the scan this draft came from ([prefill], as it was at the tap) to
+  /// the new dog, best effort, and starts the next dog from an empty form with
+  /// a new id.
+  void _finish(DogDraft draft, String dogId, AddDogPrefill? prefill) {
     final scanId = prefill?.scanId;
     // Only while the scan's photo is still one of this dog's.
     if (scanId != null &&
@@ -111,6 +112,12 @@ class RegisterController extends AsyncNotifier<void> {
           .read(confirmationRepositoryProvider)
           .linkNewDog(scanId: scanId, dogId: dogId)
           .ignore();
+    }
+    // Add dog was left while this ran, and another dog started: that form is
+    // not this dog's to clear.
+    if (ref.exists(registerWizardProvider) &&
+        ref.read(registerWizardProvider).draftId != draft.dogId) {
+      return;
     }
     ref.read(addDogPrefillProvider.notifier).set(null);
     ref.invalidate(registerWizardProvider);

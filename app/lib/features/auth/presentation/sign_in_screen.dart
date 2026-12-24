@@ -138,7 +138,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   const SizedBox(height: 6),
                   Center(
                     child: Text(
-                      'Register and identify community dogs.',
+                      'Add community dogs and see who lives near you.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge
                           ?.copyWith(color: context.snout.inkMuted),

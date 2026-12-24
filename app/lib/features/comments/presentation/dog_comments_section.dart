@@ -8,6 +8,7 @@ import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/comments/dog_comment.dart';
+import '../../../data/dogs/dog_repository.dart' show newDogId;
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comment_filter.dart';
@@ -41,6 +42,10 @@ class DogCommentsSection extends ConsumerStatefulWidget {
 class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
   final _input = TextEditingController();
   bool _posting = false;
+
+  /// The id of the comment in the box, kept while its text is: Post again
+  /// after "didn't go through" is then the same comment, not a second one.
+  String? _id;
   String? _error;
 
   @override
@@ -58,12 +63,16 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
       _error = null;
     });
     final result =
-        await ref.read(commentsControllerProvider(widget.dogId)).post(_input.text);
+        await ref.read(commentsControllerProvider(widget.dogId)).post(
+              _input.text,
+              id: _id ??= newDogId(),
+            );
     if (!mounted) return;
     setState(() => _posting = false);
     switch (result) {
       case PostResult.posted:
         _input.clear();
+        _id = null;
         FocusScope.of(context).unfocus();
       case PostResult.filtered:
         setState(() => _error = kFilteredCommentMessage);
@@ -152,7 +161,10 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   ],
                   textCapitalization: TextCapitalization.sentences,
                   // Every change: the counter shows near the limit.
-                  onChanged: (_) => setState(() => _error = null),
+                  onChanged: (_) => setState(() {
+                    _error = null;
+                    _id = null;
+                  }),
                   decoration: InputDecoration(
                     hintText: 'Add a comment',
                     errorText: _error,

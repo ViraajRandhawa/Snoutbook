@@ -58,6 +58,13 @@ class _SpyPushRepo implements PushRepository {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('the intro does not promise matching, which is off (sb44)', () {
+    for (final page in kIntroPages) {
+      expect('${page.stamp} ${page.title} ${page.body}'.toLowerCase(),
+          isNot(contains('match')));
+    }
+  });
+
   Future<void> pumpWelcome(WidgetTester tester, _SpyPushRepo? push) async {
     final router = GoRouter(
       initialLocation: '/welcome',

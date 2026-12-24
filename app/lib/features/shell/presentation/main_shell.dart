@@ -8,6 +8,7 @@ import '../../../core/images/lost_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../my_dogs/application/home_fixup.dart';
 import '../../notifications/application/push_service.dart';
+import '../../register/application/register_wizard_controller.dart';
 import '../application/tab_reset.dart';
 
 import '../application/policy_notice.dart';
@@ -67,6 +68,9 @@ Future<void> openAddDog(BuildContext context) async {
   if (!await requireAccount(context, 'add a dog') || !context.mounted) return;
   final container = ProviderScope.containerOf(context, listen: false);
   if (!await ensureDisplayNameIn(context, container)) return;
+  // What a scan handed Add dog, left behind when it was cancelled there, is
+  // not this dog's: its photo, its place and its scan.
+  container.read(addDogPrefillProvider.notifier).set(null);
   if (context.mounted) unawaited(GoRouter.of(context).push('/register'));
 }
 

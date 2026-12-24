@@ -467,6 +467,9 @@ def test_embeddings_read_exactly_under_hosted_float_output(db: Db, ids: dict[str
     )
     got = [v for p, _, v in store.iter_active_embeddings("m-f32") if p == ids["photo"]]
     assert [[f32(x) for x in v] for v in got] == [vec]  # the index keeps float32
+    seen: list[Any] = []
+    store.watch_index("m-f32", on_photos=seen.extend, on_dogs=lambda _: None).close()
+    assert [[f32(x) for x in c.vector] for c in seen if c.photo_id == ids["photo"]] == [vec]
 
 
 def _jpeg(colour: tuple[int, int, int]) -> bytes:

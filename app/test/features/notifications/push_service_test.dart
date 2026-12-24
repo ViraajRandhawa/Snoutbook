@@ -42,6 +42,16 @@ class _Push implements PushRepository {
 
   /// Subscribes tried, failed ones too; [refuse] makes each one fail.
   int subscribeCalls = 0;
+
+  /// A topic here is only subscribed once its gate opens.
+  final subscribeGates = <String, Completer<void>>{};
+  final unsubscribeGates = <String, Completer<void>>{};
+
+  /// Every unsubscribe and [removeToken] fails with this.
+  Object? refuseOff;
+
+  /// The next [removeToken] waits for it.
+  Completer<void>? removeGate;
   Object? refuse;
 
   @override
@@ -54,23 +64,41 @@ class _Push implements PushRepository {
   Future<void> subscribe(String topic) async {
     subscribeCalls++;
     if (refuse case final e?) throw e;
+    await subscribeGates.remove(topic)?.future;
     topics.add(topic);
   }
 
   @override
-  Future<void> unsubscribe(String topic) async => topics.remove(topic);
+  Future<void> unsubscribe(String topic) async {
+    if (refuseOff case final e?) throw e;
+    await unsubscribeGates.remove(topic)?.future;
+    topics.remove(topic);
+  }
 
   @override
   Future<void> deleteToken() async => deletes++;
 
-  @override
-  Future<void> saveToken(String uid, String token,
-          {required bool dogScanned}) async =>
-      saved.add((uid, token, dogScanned));
+  /// The next [saveToken] waits for [saveGate], or fails with [saveError].
+  Completer<void>? saveGate;
+  Object? saveError;
 
   @override
-  Future<void> removeToken(String uid, String token) async =>
-      removed.add((uid, token));
+  Future<void> saveToken(String uid, String token,
+      {required bool dogScanned}) async {
+    if (saveError case final e?) throw e;
+    await saveGate?.future;
+    saved.add((uid, token, dogScanned));
+  }
+
+  @override
+  Future<void> removeToken(String uid, String token) async {
+    if (refuseOff case final e?) throw e;
+    final gate = removeGate;
+    removeGate = null;
+    await gate?.future;
+    removed.add((uid, token));
+    if (token == tok) topics.clear(); // the row goes, its cells with it
+  }
 
   /// Server-side work [detach] leaves for after the session is gone.
   int serverParts = 0;
@@ -268,6 +296,344 @@ void main() {
     await push.sync('u1');
     expect(fake.removed, [('u1', 'tok-1')]);
     expect(fake.saved.last, ('u1', 'tok-2', true));
+  });
+
+  test('a changed token gets the cells too, not only the row (sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    // iOS gave the phone a new token; the old row went, its cells with it.
+    fake
+      ..tok = 'tok-2'
+      ..topics.clear();
+    cell = null; // and the phone doesn't know where it is just now
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+  });
+
+  test('a kind turned off during another sync stays off (sb44)', () async {
+    // The app opens and starts to sync; reading the place takes a while.
+    final place = Completer<String?>();
+    var reads = 0;
+    push = PushService(
+        fake, () => reads++ == 0 ? place.future : Future.value('tdr1v'));
+    fake.asked = true;
+    final opening = push.sync('u1');
+    await pumpEventQueue();
+    expect(reads, 1);
+
+    final turnedOff = push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    await pumpEventQueue();
+    place.complete('tdr1v');
+    await Future.wait([opening, turnedOff]);
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // And what the phone remembers is what the server has.
+    await push.choose('u1', kPushOff);
+    expect(fake.topics, isEmpty);
+  });
+
+  test('a changed token that could not be saved still gets its cells later '
+      '(sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake
+      ..tok = 'tok-2'
+      ..topics.clear()
+      ..saveError = StateError('offline');
+    cell = null;
+    await expectLater(push.sync('u1'), throwsStateError);
+    // Back online, but every cell is refused once.
+    fake
+      ..saveError = null
+      ..refuse = StateError('offline');
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    fake.refuse = null;
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+  });
+
+  testWidgets('a sync stuck for over a minute does not undo a switch (sb44)',
+      (tester) async {
+    push = PushService(fake, () async => cell);
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..saveGate = stuck;
+    push.sync('u1').ignore(); // told to nobody that it took too long
+    await tester.pump();
+    fake.saveGate = null;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: false)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // The old request gets through after all.
+    stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+    // Its old choices reached the server last, so the new ones went again.
+    expect(fake.saved.last, ('u1', 'tok-1', false));
+  });
+
+  testWidgets('a sync stuck halfway through its cells leaves none behind '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    // The very first sync: the phone has no note of any cell yet.
+    final cells = _topics('nearNew', 'tdr1v').toList();
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..subscribeGates[cells.last] = stuck;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    expect(fake.topics, contains(cells.first));
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // The stuck one gets through after all.
+    stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+  });
+
+  testWidgets('a switch turned off and on again, stuck halfway, gets every '
+      'cell back (sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    };
+    expect(fake.topics, all);
+
+    final cells = _topics('nearNew', 'tdr1v').toList()..sort();
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[cells[5]] = stuck;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    expect(fake.topics, isNot(contains(cells.first)));
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+
+    // The stuck one gets through after all.
+    stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+  });
+
+  testWidgets('everything off and on again, stuck halfway, gets it all back '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    expect(all, hasLength(18));
+
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[(all.toList()..sort())[5]] = stuck;
+    unawaited(push.choose('u1', kPushOff));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+    expect(fake.saved.last, ('u1', 'tok-1', true));
+  });
+
+  test('a move cut short ends in the new place, also without location (sb44)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    cell = 'tdr4k';
+    fake.subscribeGates['nearSeen_tdr4k'] = Completer<void>();
+    unawaited(push.sync('u1'));
+    await pumpEventQueue();
+    // The app is killed there, and opened again with location off.
+    push = PushService(fake, () async => null);
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr4k'),
+      ..._topics('nearSeen', 'tdr4k'),
+    });
+  });
+
+  testWidgets('a row deleted late, after everything is on again, comes back '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    final stuck = Completer<void>();
+    fake.removeGate = stuck;
+    unawaited(push.choose('u1', kPushOff));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    expect(fake.topics, isEmpty);
+    final saves = fake.saved.length;
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+    expect(fake.saved, hasLength(saves + 1));
+  });
+
+  testWidgets('a first save that comes through late is still undone by a '
+      'sign-out (sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..saveGate = stuck;
+    push.sync('u1').ignore();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21));
+    stuck.complete();
+    await tester.pump();
+    Future<void> Function()? serverPart;
+    unawaited(push.signOut('u1').then((part) => serverPart = part));
+    await tester.pump();
+    await serverPart!();
+    expect(fake.deletes, 1);
+    expect(fake.removed, [('u1', 'tok-1')]);
+  });
+
+  test('everything off while the server refuses: the phone is off at once, '
+      'the server at the next sync (sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.refuseOff = const PushSignedOut();
+    await push.choose('u1', kPushOff);
+    expect(fake.deletes, 1);
+    fake.refuseOff = null;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+  });
+
+  testWidgets('a late request is still put right after the app was closed '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    final x = (_topics('nearNew', 'tdr1v').toList()..sort()).first;
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[x] = stuck;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    expect(fake.topics, isNot(contains(x)));
+
+    push = PushService(fake, () async => cell); // closed and opened again
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+  });
+
+  test('no token yet: nothing changes, and the switch goes through later '
+      '(sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.tok = null;
+    await push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(fake.topics, hasLength(18));
+    fake.tok = 'tok-1';
+    await push.sync('u1');
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+  });
+
+  test('one refused cell is tried again alone, and the row stays (sb44)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.refuse = StateError('flaky');
+    cell = 'tdr1u'; // next door: some cells are shared
+    await push.sync('u1');
+    fake.refuse = null;
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1u'),
+      ..._topics('nearSeen', 'tdr1u'),
+    });
+    expect(fake.removed, isEmpty);
+    expect(fake.saved, hasLength(1));
+  });
+
+  test('the next account does not wait for the last one\'s stuck sync (sb44)',
+      () async {
+    fake.asked = true;
+    fake.tokenGate = Completer<void>();
+    unawaited(push.sync('u1'));
+    await pumpEventQueue();
+    await push.signOut('u1');
+    fake.tokenGate = null;
+    await push.sync('u2').timeout(const Duration(seconds: 5));
+    expect(fake.saved.single.$1, 'u2');
+  });
+
+  test('signing out halfway leaves no cell for the next account (sb44)',
+      () async {
+    fake.asked = true;
+    final stuck = Completer<void>();
+    fake.subscribeGates['nearNew_tdr1v'] = stuck;
+    final running = push.sync('u1');
+    await pumpEventQueue();
+    await (await push.signOut('u1'))();
+    stuck.complete();
+    await running;
+    fake.topics.clear(); // the first account's row is gone, cells with it
+
+    cell = null; // the next person has location off
+    await push.sync('u2');
+    expect(fake.topics, isEmpty);
   });
 
   testWidgets('Settings: three switches, each changes only its kind',
