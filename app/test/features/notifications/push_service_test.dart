@@ -270,6 +270,43 @@ void main() {
     expect(fake.saved.last, ('u1', 'tok-2', true));
   });
 
+  test('a changed token gets the cells too, not only the row (sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    // iOS gave the phone a new token; the old row went, its cells with it.
+    fake
+      ..tok = 'tok-2'
+      ..topics.clear();
+    cell = null; // and the phone doesn't know where it is just now
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    });
+  });
+
+  test('a kind turned off during another sync stays off (sb44)', () async {
+    // The app opens and starts to sync; reading the place takes a while.
+    final place = Completer<String?>();
+    var reads = 0;
+    push = PushService(
+        fake, () => reads++ == 0 ? place.future : Future.value('tdr1v'));
+    fake.asked = true;
+    final opening = push.sync('u1');
+    await pumpEventQueue();
+    expect(reads, 1);
+
+    final turnedOff = push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    await pumpEventQueue();
+    place.complete('tdr1v');
+    await Future.wait([opening, turnedOff]);
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+
+    // And what the phone remembers is what the server has.
+    await push.choose('u1', kPushOff);
+    expect(fake.topics, isEmpty);
+  });
+
   testWidgets('Settings: three switches, each changes only its kind',
       (tester) async {
     fake.asked = true; // the phone already allows push
