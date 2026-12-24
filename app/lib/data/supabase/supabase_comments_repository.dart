@@ -4,6 +4,7 @@ import '../comments/comments_repository.dart';
 import '../comments/dog_comment.dart';
 import '../comments/report.dart';
 import '../dogs/dog.dart';
+import '../dogs/dog_repository.dart' show newDogId;
 import 'rows.dart';
 
 /// `comments`, `reports` and `blocks` (ADR-0049). Server times, the author id
@@ -50,6 +51,10 @@ class SupabaseCommentsRepository implements CommentsRepository {
         shownKeys: (comments) => comments.map((c) => c.id),
       );
 
+  /// The ids of comments that didn't go through. One may be saved with only
+  /// its answer lost, so the same words go again under the same id.
+  final _unanswered = <(String, String, String), String>{};
+
   @override
   Future<void> postComment({
     required String dogId,
@@ -57,7 +62,17 @@ class SupabaseCommentsRepository implements CommentsRepository {
     required String authorId,
     required String authorName,
   }) async {
-    await _db.from('comments').insert({'dog_id': dogId, 'body': body, 'author_name': authorName});
+    final key = (authorId, dogId, body);
+    final again = _unanswered[key];
+    final id = _unanswered[key] = again ?? newDogId();
+    try {
+      await _db.from('comments').insert(
+          {'id': id, 'dog_id': dogId, 'body': body, 'author_name': authorName});
+    } on sb.PostgrestException catch (e) {
+      // Saved the first time; only its answer was lost.
+      if (again == null || e.code != '23505') rethrow;
+    }
+    _unanswered.remove(key);
   }
 
   /// An empty body is the tombstone; the trigger stamps `deleted_at`.
