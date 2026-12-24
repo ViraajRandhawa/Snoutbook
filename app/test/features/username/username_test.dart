@@ -479,6 +479,25 @@ void main() {
       expect(names.saved, ['Asha K']);
     });
 
+    testWidgets('closed with Back while the username saves: the name is saved '
+        'too (sb44)', (tester) async {
+      final repo = FakeUsernameRepository();
+      final names = await open(tester, repo);
+      await tester.enterText(nameField, 'Asha Kaur');
+      await _settleCheck(tester);
+      repo.delay = const Duration(seconds: 2);
+      await tester.tap(save);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(NameSheet), findsNothing);
+      repo.delay = Duration.zero;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(names.saved, ['Asha Kaur']);
+    });
+
     testWidgets('a name save that fails after the username is claimed: the '
         'retry saves the name and never claims again', (tester) async {
       final repo = FakeUsernameRepository();
@@ -573,6 +592,27 @@ void main() {
       await _settleCheck(tester);
       expect(find.byType(UsernameSheet), findsOneWidget);
       expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
+    });
+
+    testWidgets('a sheet closed while it saves: You shows the username (sb44)',
+        (tester) async {
+      final repo = FakeUsernameRepository();
+      await tester.pumpWidget(line(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('you-pick-username')));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      repo.delay = const Duration(seconds: 2);
+      await tester.tap(find.byKey(const Key('username-sheet-save')));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10)); // beside the sheet
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UsernameSheet), findsNothing);
+      repo.delay = Duration.zero;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(find.text('@asha_kaur'), findsOneWidget);
     });
 
     testWidgets('You shows @username once picked', (tester) async {
