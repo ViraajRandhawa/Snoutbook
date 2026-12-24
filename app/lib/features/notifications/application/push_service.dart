@@ -51,6 +51,9 @@ class PushService {
   static String _askedKey(String uid) => 'push.$uid.asked';
   static String _savedKey(String uid) => 'push.$uid.saved';
   static const _topicsKey = 'push.topics';
+
+  /// Cells this phone should have and could not get yet.
+  static const _wantedKey = 'push.wanted';
   static const _tokenKey = 'push.token';
 
   /// How long a screen waits for FCM and Firestore.
@@ -68,6 +71,9 @@ class PushService {
   /// idea of the cells, and a kind turned off meanwhile stayed on (sb44).
   int _turn = 0;
   Future<void> _last = Future.value();
+
+  /// The [_turn] that may write. One given up on ([_stuck]) no longer may.
+  int _running = 0;
 
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
@@ -189,10 +195,13 @@ class PushService {
       }
       // A newer one is waiting, and does all this one would.
       if (turn != _turn) return;
+      _running = turn;
       try {
-        await _sync(uid, () => epoch == _epoch);
+        await _sync(uid, () => epoch == _epoch && turn == _running);
       } on PushSignedOut {
-        // Nothing to do until someone signs in.
+        // Nothing to do until someone signs in, unless this one was given up
+        // on and got through after all: the newer choices go again.
+        if (epoch == _epoch && turn != _running) sync(uid).ignore();
       }
     }
 
@@ -216,16 +225,18 @@ class PushService {
     if (!await repo.allowed()) return;
     final p = await SharedPreferences.getInstance();
 
-    final kept = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
-    // A new token has no cells: they went with the old one's row.
-    var moved = false;
+    var had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
+    // With the ones an earlier sync could not get.
+    final kept = {...had, ...?p.getStringList(_wantedKey)};
     final token = await repo.token();
     live();
     if (token != null) {
       final old = p.getString(_tokenKey);
       if (old != null && old != token) {
-        moved = true;
+        // A new token has no cells: they went with the old one's row.
+        await p.setStringList(_wantedKey, kept.toList()..sort());
         await p.setStringList(_topicsKey, const []);
+        had = {};
         await _step(live, () => repo.removeToken(uid, old));
       }
       final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
@@ -258,7 +269,6 @@ class PushService {
       }
     }
 
-    final had = moved ? const <String>{} : kept;
     final cell = await _cell();
     live();
     final Set<String> want;
@@ -288,9 +298,16 @@ class PushService {
         if (await _step(live, () => repo.subscribe(t))) now.add(t);
       }
     } finally {
-      if (ok() &&
-          (moved || now.length != had.length || !now.containsAll(had))) {
-        await p.setStringList(_topicsKey, now.toList()..sort());
+      if (ok()) {
+        if (now.length != had.length || !now.containsAll(had)) {
+          await p.setStringList(_topicsKey, now.toList()..sort());
+        }
+        final missing = want.difference(now);
+        if (missing.isNotEmpty) {
+          await p.setStringList(_wantedKey, missing.toList()..sort());
+        } else if (p.containsKey(_wantedKey)) {
+          await p.remove(_wantedKey);
+        }
       }
     }
   }
@@ -321,6 +338,7 @@ class PushService {
     final p = await SharedPreferences.getInstance();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
+    await p.remove(_wantedKey);
     if (topics.isEmpty && token == null) return nothing;
     await p.remove(_savedKey(uid));
     await p.remove(_topicsKey);
@@ -344,6 +362,7 @@ class PushService {
     final p = await SharedPreferences.getInstance();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
+    await p.remove(_wantedKey);
     if (topics.isEmpty && token == null) return;
     for (final t in topics) {
       await _try(() => repo.unsubscribe(t));
