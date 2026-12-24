@@ -271,7 +271,11 @@ def test_export_writes_one_address_a_line() -> None:
     ],
 )
 def test_the_cli_refuses_only_invite_jobs_without_a_good_link(
-    monkeypatch: pytest.MonkeyPatch, url: str, argv: list[str], code: int
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    url: str,
+    argv: list[str],
+    code: int,
 ) -> None:
     import app.admin.supa as supa
     import app.config as config
@@ -285,9 +289,11 @@ def test_the_cli_refuses_only_invite_jobs_without_a_good_link(
             sql.append(q)
             return 0
 
-        def all(self, q: str, params: Any = ()) -> list[tuple[int, int, int]]:  # noqa: ANN401
-            return [(0, 0, 0)]
+        def all(self, q: str, params: Any = ()) -> list[tuple[int, ...]]:  # noqa: ANN401
+            return [(0, 7)] if "auth.users u cross join" in q else [(0, 0, 0)]
 
     monkeypatch.setattr(supa, "shared", lambda _s: (Db(), None))
     assert welcome.main(argv) == code
     assert not any("queue_waitlist_invites" in q for q in sql)
+    if argv == ["status"]:
+        assert "at least 7; ours stop at 60" in capsys.readouterr().out
