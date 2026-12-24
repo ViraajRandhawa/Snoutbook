@@ -354,7 +354,7 @@ void main() {
     fake
       ..asked = true
       ..saveGate = stuck;
-    unawaited(push.sync('u1'));
+    push.sync('u1').ignore(); // told to nobody that it took too long
     await tester.pump();
     fake.saveGate = null;
     unawaited(push.choose(
@@ -366,6 +366,8 @@ void main() {
 
     // The old request gets through after all.
     stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
     await tester.pump();
     await tester.pump();
     expect(fake.topics, _topics('nearSeen', 'tdr1v'));
@@ -394,6 +396,8 @@ void main() {
 
     // The stuck one gets through after all.
     stuck.complete();
+    await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
     await tester.pump();
     await tester.pump();
     expect(fake.topics, _topics('nearSeen', 'tdr1v'));
@@ -427,6 +431,8 @@ void main() {
     // The stuck one gets through after all.
     stuck.complete();
     await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
     await tester.pump();
     expect(fake.topics, all);
   });
@@ -451,6 +457,8 @@ void main() {
     expect(fake.topics, all);
     stuck.complete();
     await tester.pump();
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
     await tester.pump();
     expect(fake.topics, all);
     expect(fake.saved.last, ('u1', 'tok-1', true));
@@ -470,6 +478,34 @@ void main() {
       ..._topics('nearNew', 'tdr4k'),
       ..._topics('nearSeen', 'tdr4k'),
     });
+  });
+
+  test('no token yet: nothing changes, and the switch goes through later '
+      '(sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.tok = null;
+    await push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true));
+    expect(fake.topics, hasLength(18));
+    fake.tok = 'tok-1';
+    await push.sync('u1');
+    expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+  });
+
+  test('one refused cell is tried again alone, and the row stays (sb44)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.refuse = StateError('flaky');
+    cell = 'tdr1u'; // next door: some cells are shared
+    await push.sync('u1');
+    fake.refuse = null;
+    await push.sync('u1');
+    expect(fake.topics, {
+      ..._topics('nearNew', 'tdr1u'),
+      ..._topics('nearSeen', 'tdr1u'),
+    });
+    expect(fake.removed, isEmpty);
+    expect(fake.saved, hasLength(1));
   });
 
   test('the next account does not wait for the last one\'s stuck sync (sb44)',

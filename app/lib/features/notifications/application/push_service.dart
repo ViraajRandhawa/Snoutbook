@@ -51,24 +51,21 @@ class PushService {
   static String _askedKey(String uid) => 'push.$uid.asked';
   static String _savedKey(String uid) => 'push.$uid.saved';
 
-  /// The cells the server has for this phone; while [_unsureKey] is set, the
-  /// ones it may have.
+  /// Every cell the server may have for this phone.
   static const _topicsKey = 'push.topics';
+
+  /// Those of them it may not have: being written, or the write failed.
+  static const _unsureKey = 'push.unsure';
 
   /// The cells it should have.
   static const _wantedKey = 'push.wanted';
-
-  /// Set while the server's cells change, and left set when that didn't end
-  /// well: the next [sync] then takes the phone's row away, its cells with
-  /// it, and makes it new.
-  static const _unsureKey = 'push.unsure';
   static const _tokenKey = 'push.token';
 
   /// How long a screen waits for FCM and Firestore.
   static const _patience = Duration(seconds: 5);
 
-  /// How long a [sync] waits for the one before it.
-  static const _stuck = Duration(seconds: 60);
+  /// How long one request of a [sync] may take.
+  static const _request = Duration(seconds: 20);
 
   /// Moves on at every sign-out: a [sync] begun before it stops at its next
   /// step instead of writing for an account that is gone (sb31).
@@ -76,16 +73,13 @@ class PushService {
 
   /// The newest [sync] asked for, and the last one started. They run one at a
   /// time, each reading the choices afresh: two at once each wrote their own
-  /// idea of the cells, and a kind turned off meanwhile stayed on (sb44).
+  /// idea of the cells, and a kind turned off meanwhile stayed on (sb44). An
+  /// older one stops after the request it is on.
   int _turn = 0;
   Future<void> _last = Future.value();
 
-  /// The [_turn] that may write. One given up on ([_stuck]) no longer may.
-  int _running = 0;
-
-  /// A sync given up on got through after all: nobody knows which of its
-  /// writes and the newer one's the server heard last ([_unsureKey]).
-  bool _late = false;
+  /// Cells whose request got through after its time was up.
+  final _late = <String>{};
 
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
@@ -200,23 +194,16 @@ class PushService {
     final epoch = _epoch, turn = ++_turn, before = _last;
     Future<void> run() async {
       try {
-        // Bounded: one stuck request must not end syncing for good.
-        await before.timeout(_stuck);
+        await before;
       } on Object {
         // Told to whoever asked for that one.
       }
       // A newer one is waiting, and does all this one would.
       if (turn != _turn) return;
-      _running = turn;
       try {
-        await _sync(uid, () => epoch == _epoch && turn == _running);
+        await _sync(uid, () => epoch == _epoch && turn == _turn);
       } on PushSignedOut {
-        // Nothing to do until someone signs in.
-      } finally {
-        if (epoch == _epoch && turn != _running) {
-          _late = true;
-          sync(uid).ignore();
-        }
+        // Nothing to do until someone signs in, or a newer one took over.
       }
     }
 
@@ -236,73 +223,68 @@ class PushService {
     live();
     final p = await SharedPreferences.getInstance();
     live();
-    if (_late) {
-      _late = false;
-      await p.setBool(_unsureKey, true);
-      live();
-    }
     if (!k.any && !extra.comments && !extra.weekly) {
       await _clear(live, uid: uid);
       return;
     }
     if (!await repo.allowed()) return;
 
-    final had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
-    final token = await repo.token();
+    final token = await repo.token().timeout(_request, onTimeout: () => null);
     live();
-    // The row is to be made new, and has no cells then.
-    var anew = p.getBool(_unsureKey) ?? false;
-    if (token != null) {
-      final old = p.getString(_tokenKey);
-      if (old != null && old != token) {
-        anew = true;
-        await p.setBool(_unsureKey, true);
-        await _step(live, () => repo.removeToken(uid, old));
-      } else if (anew) {
-        await repo.removeToken(uid, token);
-      }
+    // Nothing can be written without it; the next sync finds the difference.
+    if (token == null) return;
+    final old = p.getString(_tokenKey);
+    if (old != null && old != token) {
+      // A new token has no cells: they went with the old one's row.
+      await p.setStringList(
+          _unsureKey, p.getStringList(_topicsKey) ?? const []);
+      await _step(live, () => repo.removeToken(uid, old));
+    }
+    final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
+    final saved = p.getString(_savedKey(uid))?.split('@');
+    final fresh = saved != null &&
+        saved.length == 2 &&
+        saved[0] == sig &&
+        DateTime.now()
+                .difference(DateTime.fromMillisecondsSinceEpoch(
+                    int.tryParse(saved[1]) ?? 0))
+                .compareTo(_rewriteAfter) <
+            0;
+    if (!fresh) {
       live();
-      if (anew) await p.remove(_savedKey(uid));
-      final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
-      final saved = p.getString(_savedKey(uid))?.split('@');
-      final fresh = saved != null &&
-          saved.length == 2 &&
-          saved[0] == sig &&
-          DateTime.now()
-                  .difference(DateTime.fromMillisecondsSinceEpoch(
-                      int.tryParse(saved[1]) ?? 0))
-                  .compareTo(_rewriteAfter) <
-              0;
-      if (!fresh) {
-        live();
-        // A pattern, not `is`: the two interfaces are unrelated.
-        if (repo case final PushPrefsWriter writer) {
-          await writer.savePrefs(
-            uid,
-            token,
-            dogScanned: k.dogScanned,
-            comments: extra.comments,
-            weekly: extra.weekly,
-          );
-        } else {
-          await repo.saveToken(uid, token, dogScanned: k.dogScanned);
-        }
-        // Given up on or not, the row is there now; after a sign-out it isn't.
-        if (epoch == _epoch) await p.setString(_tokenKey, token);
-        live();
-        await p.setString(
-            _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
-      }
+      // A pattern, not `is`: the two interfaces are unrelated.
+      final save = repo is PushPrefsWriter
+          ? (repo as PushPrefsWriter).savePrefs(
+              uid,
+              token,
+              dogScanned: k.dogScanned,
+              comments: extra.comments,
+              weekly: extra.weekly,
+            )
+          : repo.saveToken(uid, token, dogScanned: k.dogScanned);
+      await save.timeout(_request, onTimeout: () {
+        // Should it get through later, these may be old choices by then:
+        // the next sync sends them again.
+        save.then((_) => p.remove(_savedKey(uid))).ignore();
+        throw TimeoutException('push: not saved', _request);
+      });
+      if (epoch != _epoch) throw const PushSignedOut();
+      await p.setString(_tokenKey, token);
+      await p.setString(
+          _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
     }
 
-    final cell = await _cell();
+    final cell = await _cell().timeout(_request, onTimeout: () => null);
     live();
+    final late = {..._late};
+    final may = {...?p.getStringList(_topicsKey), ...late};
+    final unsure = {...?p.getStringList(_unsureKey), ...late};
     final Set<String> want;
     if (cell == null) {
       // Not knowing where the phone is now isn't a move: keep the cells it
       // should have, minus any kind turned off.
       want = {
-        for (final t in p.getStringList(_wantedKey) ?? had)
+        for (final t in p.getStringList(_wantedKey) ?? may)
           if ((k.nearNew && t.startsWith('nearNew_')) ||
               (k.nearSeen && t.startsWith('nearSeen_')))
             t,
@@ -315,48 +297,68 @@ class PushService {
         ],
       };
     }
-    final gone = had.difference(want);
-    final missing = anew ? want : want.difference(had);
+    final missing = want.difference(may.difference(unsure));
+    // Off first if it may be there: the server refuses a tenth cell of a kind,
+    // and counts one it already has.
+    final off = {...may.difference(want), ...missing.intersection(may)};
     // All at once: a sign-out in between would clear only some.
-    Future<void> note(Set<String> topics, {required bool unsure}) =>
-        Future.wait([
+    Future<void> note(Set<String> topics, Set<String> unsure) => Future.wait([
           p.setStringList(_topicsKey, topics.toList()..sort()),
+          p.setStringList(_unsureKey, unsure.toList()..sort()),
           p.setStringList(_wantedKey, want.toList()..sort()),
-          unsure ? p.setBool(_unsureKey, true) : p.remove(_unsureKey),
         ]);
 
-    final now = anew ? <String>{} : {...had};
-    await note({...had, ...want}, unsure: true);
+    // Before the writes, in case the app is closed halfway: a cell this phone
+    // has no note of could never be turned off.
+    await note({...may, ...want}, {...off, ...missing});
+    _late.removeAll(late);
+    final open = {...off};
     try {
-      for (final t in gone) {
-        if (await _step(live, () => repo.unsubscribe(t))) now.remove(t);
+      for (final t in off) {
+        if (await _write(live, t, () => repo.unsubscribe(t))) {
+          may.remove(t);
+          open.remove(t);
+        }
       }
       for (final t in missing) {
-        if (await _step(live, () => repo.subscribe(t))) now.add(t);
+        live();
+        may.add(t);
+        open.add(t);
+        if (await _write(live, t, () => repo.subscribe(t))) open.remove(t);
       }
     } finally {
-      if (ok()) {
-        final done = now.length == want.length && now.containsAll(want);
-        await note(now, unsure: !done);
-      }
+      // Also when a newer sync took over: it waits, and goes on from here.
+      if (epoch == _epoch) await note(may, open);
     }
   }
 
-  /// One write of [sync]: false when it failed and may be tried next time;
-  /// a [PushSignedOut] (or a sign-out since [sync] began) ends the sync.
-  static Future<bool> _step(
-      void Function() live, Future<void> Function() step) async {
+  /// One cell's request, see [_step].
+  Future<bool> _write(
+      void Function() live, String t, Future<void> Function() step) {
+    final epoch = _epoch;
+    return _step(live, step, onLate: () {
+      if (epoch == _epoch) _late.add(t);
+    });
+  }
+
+  /// One write of [sync]: false when it failed or took too long, and may be
+  /// tried next time ([onLate] runs if it gets through after that); a
+  /// [PushSignedOut] (or a sign-out or newer [sync] before it) ends the sync.
+  static Future<bool> _step(void Function() live, Future<void> Function() step,
+      {void Function()? onLate}) async {
     live();
-    var done = true;
+    final request = step();
     try {
-      await step();
+      await request.timeout(_request);
+      return true;
     } on PushSignedOut {
       rethrow;
+    } on TimeoutException {
+      request.then((_) => onLate?.call()).ignore();
+      return false;
     } on Object {
-      done = false;
+      return false;
     }
-    live();
-    return done;
   }
 
   /// Before the session goes. Quick on Supabase (nothing waits for the
@@ -391,7 +393,7 @@ class PushService {
   void _newEpoch() {
     _epoch++;
     _last = Future.value();
-    _late = false;
+    _late.clear();
   }
 
   Future<void> _forgetCells(SharedPreferences p) => Future.wait([
@@ -410,30 +412,19 @@ class PushService {
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
     if (topics.isEmpty && token == null) return _forgetCells(p);
-    await p.setBool(_unsureKey, true);
+    await p.setStringList(_unsureKey, topics);
     for (final t in topics) {
-      live();
-      await _try(() => repo.unsubscribe(t));
+      await _write(live, t, () => repo.unsubscribe(t));
     }
-    live();
     if (uid != null && token != null) {
-      await _try(() => repo.removeToken(uid, token));
       live();
+      // First: cut short after the row went, the next sync must save it again.
       await p.remove(_savedKey(uid));
+      await _step(live, () => repo.removeToken(uid, token));
     }
-    live();
-    await _try(repo.deleteToken);
+    await _step(live, repo.deleteToken);
     live();
     await _forgetCells(p);
-  }
-
-  static Future<bool> _try(Future<void> Function() step) async {
-    try {
-      await step();
-      return true;
-    } on Object {
-      return false;
-    }
   }
 }
 
