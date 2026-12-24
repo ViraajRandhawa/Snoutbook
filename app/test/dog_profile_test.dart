@@ -660,7 +660,7 @@ void main() {
 
         await act(tester, 'p1', 'remove-photo');
         expect(find.text('Remove this photo?'), findsOneWidget);
-        expect(find.textContaining('scans stop matching it'), findsOneWidget);
+        expect(find.textContaining('scans'), findsNothing); // matching is off
         expect(find.textContaining('becomes the key photo'), findsNothing);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
