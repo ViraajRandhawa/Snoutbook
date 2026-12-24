@@ -48,6 +48,8 @@ void main() {
     final users = _Users('Asha Kaur');
     expect(await names(auth, users).check(_old), NameStatus.named);
     expect(users.name, 'Asha Kaur');
+    // And this phone has the new one now, for Settings and its editor.
+    expect((await auth.currentUser())!.name, 'Asha Kaur');
   });
 
   test('no name on the server: the profile keeps its own, and Auth gets it',

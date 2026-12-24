@@ -90,6 +90,14 @@ class DisplayNames {
       } on Object {
         return NameStatus.named; // offline: the next launch checks again
       }
+      if (auth != null && auth != user.name) {
+        // Saved as it is, which brings this phone's own copy up to date.
+        try {
+          await _auth.updateDisplayName(auth);
+        } on Object catch (e) {
+          reportFailure('name check: old name left on this phone', e);
+        }
+      }
     }
     if (auth != null) {
       if (doc != auth) {
