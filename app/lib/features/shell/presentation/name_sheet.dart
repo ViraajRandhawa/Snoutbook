@@ -146,9 +146,6 @@ class _NameSheetState extends ConsumerState<NameSheet> {
   Future<void> _save() async {
     final name = _name;
     if (name == null || !_canSave) return;
-    // Not `ref`: closed with Back meanwhile, the name is saved all the same.
-    final app = ProviderScope.containerOf(context, listen: false);
-    final uid = widget.uid;
     setState(() {
       _saving = true;
       _error = null;
@@ -158,7 +155,10 @@ class _NameSheetState extends ConsumerState<NameSheet> {
       if (_withUsername && wanted.isNotEmpty) {
         UsernameStatus s;
         try {
-          s = await claimUsername(app, uid, wanted);
+          s = await claimUsername(
+              ProviderScope.containerOf(context, listen: false),
+              widget.uid,
+              wanted);
         } on Object catch (e) {
           debugPrint('name sheet: username not claimed: $e');
           s = UsernameStatus.unknown;
@@ -178,9 +178,9 @@ class _NameSheetState extends ConsumerState<NameSheet> {
         // gate or You asks for the username later.
         if (s == UsernameStatus.ok && mounted) setState(() => _withUsername = false);
       }
-      await app.read(displayNamesProvider).save(uid, name);
+      await ref.read(displayNamesProvider).save(widget.uid, name);
       Haptics.success();
-      app.invalidate(authControllerProvider);
+      ref.invalidate(authControllerProvider);
       if (mounted) Navigator.of(context).pop(true);
     } on Object catch (e) {
       Haptics.warning();

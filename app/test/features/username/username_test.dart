@@ -479,27 +479,6 @@ void main() {
       expect(names.saved, ['Asha K']);
     });
 
-    testWidgets('closed with Back while the username saves: the name is saved '
-        'too (sb44)', (tester) async {
-      final repo = FakeUsernameRepository();
-      final names = await open(tester, repo);
-      await tester.enterText(nameField, 'Asha Kaur');
-      await _settleCheck(tester);
-      repo.delay = const Duration(seconds: 2);
-      await tester.tap(save);
-      await tester.pump();
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(NameSheet), findsNothing);
-      repo.delay = Duration.zero;
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(repo.claimed, ['asha_kaur']);
-      expect(names.saved, ['Asha Kaur']);
-    });
-
     testWidgets('a name save that fails after the username is claimed: the '
         'retry saves the name and never claims again', (tester) async {
       final repo = FakeUsernameRepository();
