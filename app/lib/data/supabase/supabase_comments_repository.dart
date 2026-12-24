@@ -10,8 +10,10 @@ import 'rows.dart';
 /// `comments`, `reports` and `blocks` (ADR-0049). Server times, the author id
 /// and the daily caps are set by triggers, as the rules did on Firestore.
 class SupabaseCommentsRepository implements CommentsRepository {
-  SupabaseCommentsRepository(this._db);
+  SupabaseCommentsRepository(this._db, {DateTime Function()? now})
+      : _now = now ?? DateTime.now;
   final sb.SupabaseClient _db;
+  final DateTime Function() _now;
 
   static DogComment comment(Map<String, dynamic> r) {
     final author = r['author_id'] as String?;
@@ -51,9 +53,13 @@ class SupabaseCommentsRepository implements CommentsRepository {
         shownKeys: (comments) => comments.map((c) => c.id),
       );
 
-  /// The ids of comments that didn't go through. One may be saved with only
-  /// its answer lost, so the same words go again under the same id.
-  final _unanswered = <(String, String, String), String>{};
+  /// Comments that didn't go through. One may be saved with only its answer
+  /// lost, so the same words soon after go again under the same id.
+  final _unanswered =
+      <(String, String, String), ({String id, DateTime at})>{};
+
+  /// Later than this, the same words are a new comment.
+  static const _retryFor = Duration(minutes: 10);
 
   @override
   Future<void> postComment({
@@ -63,14 +69,31 @@ class SupabaseCommentsRepository implements CommentsRepository {
     required String authorName,
   }) async {
     final key = (authorId, dogId, body);
-    final again = _unanswered[key];
-    final id = _unanswered[key] = again ?? newDogId();
+    final before = _unanswered[key];
+    final again = before != null && _now().difference(before.at) < _retryFor;
+    final id = again ? before.id : newDogId();
+    _unanswered[key] = (id: id, at: _now());
     try {
       await _db.from('comments').insert(
           {'id': id, 'dog_id': dogId, 'body': body, 'author_name': authorName});
     } on sb.PostgrestException catch (e) {
-      // Saved the first time; only its answer was lost.
-      if (again == null || e.code != '23505') rethrow;
+      // Saved the first time, with only its answer lost? The daily limit and
+      // the dog's status are checked before the id, so those refuse it too.
+      if (!again || !const {'23505', 'P0429', '23514'}.contains(e.code)) {
+        rethrow;
+      }
+      final saved = await _db
+          .from('comments')
+          .select('body')
+          .eq('id', id)
+          .maybeSingle();
+      if (((saved?['body'] as String?) ?? '').isEmpty) {
+        if (e.code != '23505') rethrow;
+        // Saved and deleted since: this is a new one.
+        _unanswered.remove(key);
+        return postComment(
+            dogId: dogId, body: body, authorId: authorId, authorName: authorName);
+      }
     }
     _unanswered.remove(key);
   }
