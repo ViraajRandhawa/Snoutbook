@@ -22,12 +22,14 @@ const kUsernameSheetNote =
 String usernameAskedKey(String uid) => 'usernameAsked.$uid';
 
 /// Claims a username and refreshes what shows it. Returns the server's answer;
-/// throws when it can't be reached.
-Future<UsernameStatus> claimUsername(WidgetRef ref, String uid, String name) async {
-  final s = await ref.read(usernameRepositoryProvider).claim(name);
+/// throws when it can't be reached. Takes the app's container, not a sheet's
+/// ref: the sheet may be closed before the answer.
+Future<UsernameStatus> claimUsername(
+    ProviderContainer app, String uid, String name) async {
+  final s = await app.read(usernameRepositoryProvider).claim(name);
   if (s == UsernameStatus.ok) {
-    ref.invalidate(myUsernameProvider);
-    ref.invalidate(usernameOfProvider(uid));
+    app.invalidate(myUsernameProvider);
+    app.invalidate(usernameOfProvider(uid));
   }
   return s;
 }
@@ -95,13 +97,14 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
       Navigator.of(context).pop(false);
       return;
     }
+    final app = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _saving = true;
       _error = null;
     });
     UsernameStatus s;
     try {
-      s = await claimUsername(ref, widget.uid, name);
+      s = await claimUsername(app, widget.uid, name);
     } on Object {
       Haptics.warning();
       if (mounted) {
