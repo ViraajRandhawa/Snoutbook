@@ -214,6 +214,7 @@ class PushService {
   }
 
   Future<void> _sync(String uid, bool Function() ok) async {
+    final epoch = _epoch;
     void live() {
       if (!ok()) throw const PushSignedOut();
     }
@@ -299,17 +300,20 @@ class PushService {
     final gone = may.difference(want);
     final retried = moved ? const <String>{} : may.difference(sure);
     may = {...may, ...want};
-    Future<void> remember() async {
-      await p.setStringList(_topicsKey, may.toList()..sort());
-      await p.setStringList(_wantedKey, may.difference(sure).toList()..sort());
-    }
+    // Cut short, nobody knows which of these are off already.
+    sure = sure.difference(gone);
+    // Both at once: a sign-out in between would clear only one.
+    Future<void> remember() => Future.wait([
+          p.setStringList(_topicsKey, may.toList()..sort()),
+          p.setStringList(_wantedKey, may.difference(sure).toList()..sort()),
+        ]);
 
     // One cell's write. Given up on meanwhile, nobody knows which of the two
     // syncs the server heard last: the next one settles that cell.
     Future<bool> write(String t, Future<void> Function() step) async {
       final done = await _step(live, step);
       if (!ok()) {
-        _late.add(t);
+        if (epoch == _epoch) _late.add(t); // not after a sign-out
         throw const PushSignedOut();
       }
       return done;
@@ -323,7 +327,6 @@ class PushService {
       for (final t in gone) {
         if (moved || await write(t, () => repo.unsubscribe(t))) {
           may.remove(t);
-          sure.remove(t);
         }
       }
       for (final t in want.difference(sure)) {
@@ -357,6 +360,7 @@ class PushService {
   /// stay, for the next sign-in on this phone.
   Future<Future<void> Function()> signOut(String uid) async {
     _epoch++;
+    _late.clear();
     Future<void> nothing() async {}
     final repo = _repo;
     if (repo == null) return nothing;
@@ -376,6 +380,7 @@ class PushService {
   /// After the account's data is gone (its token doc with it).
   Future<void> forget() {
     _epoch++;
+    _late.clear();
     return _clear();
   }
 

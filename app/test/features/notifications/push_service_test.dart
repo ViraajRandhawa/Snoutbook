@@ -45,6 +45,7 @@ class _Push implements PushRepository {
 
   /// A topic here is only subscribed once its gate opens.
   final subscribeGates = <String, Completer<void>>{};
+  final unsubscribeGates = <String, Completer<void>>{};
   Object? refuse;
 
   @override
@@ -62,7 +63,10 @@ class _Push implements PushRepository {
   }
 
   @override
-  Future<void> unsubscribe(String topic) async => topics.remove(topic);
+  Future<void> unsubscribe(String topic) async {
+    await unsubscribeGates.remove(topic)?.future;
+    topics.remove(topic);
+  }
 
   @override
   Future<void> deleteToken() async => deletes++;
@@ -391,6 +395,55 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(fake.topics, _topics('nearSeen', 'tdr1v'));
+  });
+
+  testWidgets('a switch turned off and on again, stuck halfway, gets every '
+      'cell back (sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {
+      ..._topics('nearNew', 'tdr1v'),
+      ..._topics('nearSeen', 'tdr1v'),
+    };
+    expect(fake.topics, all);
+
+    final cells = _topics('nearNew', 'tdr1v').toList()..sort();
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[cells[5]] = stuck;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    expect(fake.topics, isNot(contains(cells.first)));
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+
+    // The stuck one gets through after all.
+    stuck.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+  });
+
+  test('signing out halfway leaves no cell for the next account (sb44)',
+      () async {
+    fake.asked = true;
+    final stuck = Completer<void>();
+    fake.subscribeGates['nearNew_tdr1v'] = stuck;
+    final running = push.sync('u1');
+    await pumpEventQueue();
+    await (await push.signOut('u1'))();
+    stuck.complete();
+    await running;
+    fake.topics.clear(); // the first account's row is gone, cells with it
+
+    cell = null; // the next person has location off
+    await push.sync('u2');
+    expect(fake.topics, isEmpty);
   });
 
   testWidgets('Settings: three switches, each changes only its kind',
