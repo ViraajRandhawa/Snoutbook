@@ -116,6 +116,8 @@ Every answer is in [data-declarations.md § Google Play: App content](data-decla
 
 The one value not in the repo is the demo account for App access (§ 2). General creates it and gives you the email and password.
 
+**Location permissions (new):** every app with `ACCESS_FINE_LOCATION` must fill in this form, mandatory from **2027-01-27** ([policy](https://support.google.com/googleplay/android-developer/answer/17033915?hl=en), read 2026-12-24). Answers: [data-declarations.md § Other forms](data-declarations.md#other-forms-the-console-may-show).
+
 ### 4.1 Store listing
 
 Play Console → **Grow users → Store presence → Main store listing**. Text: [listing-copy.md § Google Play](listing-copy.md#google-play) (name, short description, full description, category, contact email, website). Graphics and which of them are stale: [listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics). Play needs the icon, the feature graphic and at least 2 phone screenshots before it publishes even a closed test.
@@ -138,14 +140,14 @@ The run's summary prints the package, version, permissions and signer. CI fails 
 
 **Do this before you tell any tester to install.** What testers install is signed by Play's key. Google sign-in on Android only works when an **Android OAuth client** in the same Google Cloud project as the app's web client (`pawid-app-dev2`) has the app's package and the SHA-1 of the key that signed the install. Without it, "Continue with Google" fails on every Play install, and it looks like a bug in the app. Email sign-in is not affected.
 
-1. **Play Console** → Snoutbook → **Test and release → App integrity** → **Play app signing** → **Settings**. Under **App signing key certificate**, copy the **SHA-1** (not the one under "Upload key certificate").
+1. **Play Console** → Snoutbook → **Protected with Play** → **Play Store distribution** → **Go to Play app signing**. Under **App signing key**, copy **every SHA-1** (not the one under "Upload key certificate"). New apps get Google's hybrid signing, which can have three keys: two for newer Android versions and one for Android 16 and older. [Google says to register all of them](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en) (read 2026-12-24). With only one, sign-in works on some phones and fails on others.
 2. **Google Cloud console**: open <https://console.cloud.google.com/apis/credentials?project=pawid-app-dev2>, signed in with the Google account that owns the project.
 3. **+ Create credentials → OAuth client ID**.
 4. **Application type: Android**. Fill in:
    - Name: `Snoutbook Android (Play)`
    - Package name: `com.snoutbook.app`
    - SHA-1 certificate fingerprint: the SHA-1 from step 1
-5. **Create**. There's nothing to download, and nothing to change in the app or in Supabase. The app sends the **web** client id as the token's audience (`backend.dart`), and Supabase already accepts it. The Android client only tells Google that this package and key are allowed.
+5. **Create**, then repeat steps 3 and 4 for each other SHA-1 from step 1 (each Android client takes one). There's nothing to download, and nothing to change in the app or in Supabase. The app sends the **web** client id as the token's audience (`backend.dart`), and Supabase already accepts it. The Android client only tells Google that this package and key are allowed.
 6. Optional, for an APK installed straight from a CI artifact (not from Play): repeat steps 3 to 5 with the name `Snoutbook Android (upload key)` and the upload key's SHA-1 `70:F3:0F:FA:22:E9:F5:38:D1:59:E0:78:59:76:65:25:15:B2:11:67`. Each Android client takes one SHA-1.
 7. Check: **Google Auth Platform → Audience** (older consoles: **OAuth consent screen**) must say publishing status **In production**. If it says *Testing*, only the listed test users can sign in.
 

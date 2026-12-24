@@ -34,21 +34,23 @@ Choose **All or some functionality in my app is restricted**, then **Add instruc
 | No other information is required | leave unticked |
 
 ```
-The app opens without an account: tap "Look around first" to browse the map,
-dog pages, comments and the pack board. Scanning, adding a dog and commenting
-need an account. On the first screen, enter the demo email and password and
-tap "Sign in". The account has already confirmed it is 18 or over and has a
-username.
+The app opens without an account. After a short intro you see the map. You
+can open the map, dog pages, comments and the points board without signing
+in. Scanning, adding a dog and commenting need an account.
 
-Scan: tap the centre button, photograph any dog or pick a dog photo from the
-gallery. The app shows dogs added near where the photo was taken. The dogs
-added so far are in India, so elsewhere you will usually see "No dogs on file
-here" or only a few dogs. That is the designed outcome. "None of these" opens
-Add dog with the photo filled in.
+To sign in: open the You tab, tap the gear (Settings), tap "Create an account
+or sign in", then "I already have an account". Enter the demo email and
+password and tap "Sign in". The demo account is already confirmed as 18 or
+older and has a username.
 
-Location is optional. Declining it leaves every feature working.
+To scan: tap Scan, then photograph a dog or choose a dog photo from the
+gallery. The app shows up to six dogs that live near the phone, and you pick
+one. All dogs so far are in India, so elsewhere you will see "No dogs on file
+here". This is expected. "New dog" opens Add dog with the photo in it.
 
-Account deletion: You tab > Delete my account.
+Location is optional. If you decline it, you can choose a spot on the map.
+
+To delete the account: You tab, gear, "Delete my account".
 ```
 
 ### 3. Ads
@@ -142,7 +144,7 @@ Do this section last. It is the longest, and it checks the deletion URL.
 ### Other forms the console may show
 
 - **Photo and video permissions:** shouldn't appear. The merged manifest has no `READ_MEDIA_IMAGES` or `READ_MEDIA_VIDEO`, and CI fails the build if either appears (`android-release.yml`). The gallery opens the system picker, which needs no permission. If the form does appear, the permission came back with a plugin bump: remove it, don't justify it.
-- **Location permissions:** this form is only for background location. The app doesn't ask for it, and CI fails the build on `ACCESS_BACKGROUND_LOCATION`.
+- **Location permissions:** required for every app with `ACCESS_FINE_LOCATION`, mandatory from 2027-01-27 ([policy](https://support.google.com/googleplay/android-developer/answer/17033915?hl=en), read 2026-12-24). Tick *Location tagging by user* (a dog's pin) and *Search nearby* (a scan lists the nearest dogs first). Why approximate isn't enough: a pin is saved to a cell of about 38 × 19 m and the app refuses a fix worse than 100 m, while Android's approximate location is about 2 km wide; dogs a few hundred metres apart can't be put in order with it. Why not the location button: it is for apps that target API 37, and this one targets 36. **Moving to API 37 means moving to the button.** Background location is a separate form; the app doesn't ask for it, and CI fails the build on `ACCESS_BACKGROUND_LOCATION`.
 - **Foreground service, exact alarm, full-screen intent:** not used.
 
 ---
