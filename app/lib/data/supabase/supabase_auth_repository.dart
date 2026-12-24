@@ -18,7 +18,8 @@ import 'native_google.dart';
 /// (ADR-0049). Apple and, on a phone, Google are native: an ID token with a
 /// hashed nonce, handed to `signInWithIdToken` (sb31). Only the web build
 /// still signs in to Google through the browser.
-class SupabaseAuthRepository implements AuthRepository, EmailOtpAuth {
+class SupabaseAuthRepository
+    implements AuthRepository, EmailOtpAuth, ServerUser {
   SupabaseAuthRepository(
     this._client, {
     this.redirect = 'com.snoutbook.app://login-callback',
@@ -78,6 +79,14 @@ class SupabaseAuthRepository implements AuthRepository, EmailOtpAuth {
     }
     return null;
   }
+
+  /// Reads only: renewing the session instead could end it (a 429 does).
+  @override
+  Future<AppUser> serverUser() => _run(() async {
+        final user = map((await _auth.getUser()).user);
+        if (user == null) throw const AuthFailure(AuthFailureKind.unknown);
+        return user;
+      });
 
   @override
   Future<String?> idToken({bool forceRefresh = false}) async {
