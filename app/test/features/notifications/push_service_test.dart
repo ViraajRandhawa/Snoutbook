@@ -46,6 +46,12 @@ class _Push implements PushRepository {
   /// A topic here is only subscribed once its gate opens.
   final subscribeGates = <String, Completer<void>>{};
   final unsubscribeGates = <String, Completer<void>>{};
+
+  /// Every unsubscribe and [removeToken] fails with this.
+  Object? refuseOff;
+
+  /// The next [removeToken] waits for it.
+  Completer<void>? removeGate;
   Object? refuse;
 
   @override
@@ -64,6 +70,7 @@ class _Push implements PushRepository {
 
   @override
   Future<void> unsubscribe(String topic) async {
+    if (refuseOff case final e?) throw e;
     await unsubscribeGates.remove(topic)?.future;
     topics.remove(topic);
   }
@@ -85,6 +92,10 @@ class _Push implements PushRepository {
 
   @override
   Future<void> removeToken(String uid, String token) async {
+    if (refuseOff case final e?) throw e;
+    final gate = removeGate;
+    removeGate = null;
+    await gate?.future;
     removed.add((uid, token));
     if (token == tok) topics.clear(); // the row goes, its cells with it
   }
@@ -478,6 +489,65 @@ void main() {
       ..._topics('nearNew', 'tdr4k'),
       ..._topics('nearSeen', 'tdr4k'),
     });
+  });
+
+  testWidgets('a row deleted late, after everything is on again, comes back '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    final stuck = Completer<void>();
+    fake.removeGate = stuck;
+    unawaited(push.choose('u1', kPushOff));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    expect(fake.topics, isEmpty);
+    final saves = fake.saved.length;
+    unawaited(push.sync('u1')); // the app is opened again
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+    expect(fake.saved, hasLength(saves + 1));
+  });
+
+  testWidgets('a first save that comes through late is still undone by a '
+      'sign-out (sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    final stuck = Completer<void>();
+    fake
+      ..asked = true
+      ..saveGate = stuck;
+    push.sync('u1').ignore();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21));
+    stuck.complete();
+    await tester.pump();
+    Future<void> Function()? serverPart;
+    unawaited(push.signOut('u1').then((part) => serverPart = part));
+    await tester.pump();
+    await serverPart!();
+    expect(fake.deletes, 1);
+    expect(fake.removed, [('u1', 'tok-1')]);
+  });
+
+  test('everything off while the server refuses: the phone is off at once, '
+      'the server at the next sync (sb44)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.refuseOff = const PushSignedOut();
+    await push.choose('u1', kPushOff);
+    expect(fake.deletes, 1);
+    fake.refuseOff = null;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
   });
 
   test('no token yet: nothing changes, and the switch goes through later '

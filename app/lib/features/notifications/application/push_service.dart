@@ -252,7 +252,9 @@ class PushService {
             0;
     if (!fresh) {
       live();
-      // A pattern, not `is`: the two interfaces are unrelated.
+      // Noted first: a save that gets through late has a row to take away.
+      await p.setString(_tokenKey, token);
+      live();
       final save = repo is PushPrefsWriter
           ? (repo as PushPrefsWriter).savePrefs(
               uid,
@@ -269,7 +271,6 @@ class PushService {
         throw TimeoutException('push: not saved', _request);
       });
       if (epoch != _epoch) throw const PushSignedOut();
-      await p.setString(_tokenKey, token);
       await p.setString(
           _savedKey(uid), '$sig@${DateTime.now().millisecondsSinceEpoch}');
     }
@@ -413,18 +414,38 @@ class PushService {
     final token = p.getString(_tokenKey);
     if (topics.isEmpty && token == null) return _forgetCells(p);
     await p.setStringList(_unsureKey, topics);
-    for (final t in topics) {
-      await _write(live, t, () => repo.unsubscribe(t));
+    // A server that says nobody is signed in is no reason to leave the phone
+    // registered: only a sign-out or a newer sync stops this.
+    Future<bool> server(Future<bool> Function() step) async {
+      try {
+        return await step();
+      } on PushSignedOut {
+        live();
+        return false;
+      }
     }
+
+    for (final t in topics) {
+      await server(() => _write(live, t, () => repo.unsubscribe(t)));
+    }
+    var gone = true;
     if (uid != null && token != null) {
       live();
       // First: cut short after the row went, the next sync must save it again.
       await p.remove(_savedKey(uid));
-      await _step(live, () => repo.removeToken(uid, token));
+      final epoch = _epoch;
+      gone = await server(() => _step(live, () => repo.removeToken(uid, token),
+              onLate: () {
+            // It may have taken a newer row with it, cells and all.
+            if (epoch != _epoch) return;
+            _late.addAll(p.getStringList(_topicsKey) ?? const []);
+            p.remove(_savedKey(uid)).ignore();
+          }));
     }
     await _step(live, repo.deleteToken);
     live();
-    await _forgetCells(p);
+    // With the row still there, the next sync tries again.
+    if (gone) await _forgetCells(p);
   }
 }
 
