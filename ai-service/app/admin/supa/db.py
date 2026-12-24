@@ -111,9 +111,17 @@ class Db:
 
         return self.run(work)
 
-    def all(self, sql: str, params: tuple[Any, ...] | dict[str, Any] = ()) -> list[tuple[Any, ...]]:
+    def all(
+        self,
+        sql: str,
+        params: tuple[Any, ...] | dict[str, Any] = (),
+        *,
+        binary: bool = False,
+    ) -> list[tuple[Any, ...]]:
+        """Every row. ``binary``: values travel as bytes, not text (embeddings)."""
+
         def work(cur: Any) -> list[tuple[Any, ...]]:  # noqa: ANN401
-            cur.execute(sql, params)
+            cur.execute(sql, params, binary=binary)
             return list(cur.fetchall())
 
         return self.run(work)
