@@ -6,7 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
+import '../../core/errors/crash_reporter.dart';
 import '../auth/auth_repository.dart';
+
+/// "Something went wrong" for the person, and [what] happened for the crash
+/// reports (BUG-038).
+AuthFailure unknownAuthFailure(String what, [Object? error, StackTrace? stack]) {
+  reportFailure('auth: $what', error ?? StateError(what), stack);
+  return const AuthFailure(AuthFailureKind.unknown);
+}
 
 /// The phone's own Google sign-in sheet (sb31). It replaces the browser flow,
 /// which left the app for a Google page naming `<project>.supabase.co` and
@@ -70,18 +78,22 @@ class NativeGoogle implements GoogleIdTokens {
         ));
       } on GoogleSignInException {
         rethrow;
-      } on Object {
-        throw const AuthFailure(AuthFailureKind.unknown);
+      } on Object catch (e, st) {
+        throw unknownAuthFailure('google init', e, st);
       }
       final account = await GoogleSignIn.instance
           .authenticate(scopeHint: const ['email', 'profile']);
       final token = account.authentication.idToken;
       if (token == null || token.isEmpty) {
-        throw const AuthFailure(AuthFailureKind.unknown);
+        throw unknownAuthFailure('google gave no token');
       }
       return (token: token, nonce: nonce);
-    } on GoogleSignInException catch (e) {
-      throw AuthFailure(googleFailure(e.code, e.description));
+    } on GoogleSignInException catch (e, st) {
+      final kind = googleFailure(e.code, e.description);
+      if (kind == AuthFailureKind.unknown) {
+        throw unknownAuthFailure('google ${e.code.name}', e, st);
+      }
+      throw AuthFailure(kind);
     }
   }
 

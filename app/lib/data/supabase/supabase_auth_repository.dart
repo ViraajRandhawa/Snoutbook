@@ -57,12 +57,20 @@ class SupabaseAuthRepository
   Future<T> _run<T>(Future<T> Function() body) async {
     try {
       return await body();
-    } on sb.AuthException catch (e) {
-      throw authFailureFromSupabase(e);
-    } on SignInWithAppleAuthorizationException catch (e) {
-      throw e.code == AuthorizationErrorCode.canceled
-          ? const AuthFailure(AuthFailureKind.cancelled)
-          : const AuthFailure(AuthFailureKind.unknown);
+    } on sb.AuthException catch (e, st) {
+      final failure = authFailureFromSupabase(e);
+      // The person only sees "something went wrong": the code is for us
+      // (BUG-038). In the place's name, so two codes are two reports.
+      if (failure.kind == AuthFailureKind.unknown) {
+        reportFailure('auth: ${e.code ?? e.statusCode}', e, st);
+      }
+      throw failure;
+    } on SignInWithAppleAuthorizationException catch (e, st) {
+      if (e.code == AuthorizationErrorCode.canceled) {
+        throw const AuthFailure(AuthFailureKind.cancelled);
+      }
+      reportFailure('auth: apple ${e.code.name}', e, st);
+      throw const AuthFailure(AuthFailureKind.unknown);
     }
   }
 
@@ -146,7 +154,7 @@ class SupabaseAuthRepository
           data: {if (name.isNotEmpty) 'display_name': name},
         );
         final u = r.user;
-        if (u == null) throw const AuthFailure(AuthFailureKind.unknown);
+        if (u == null) throw unknownAuthFailure('sign-up gave no user');
         // Confirmation is on (ADR-0050): no session until the link is opened.
         // An address that already has an account gets this same answer and no
         // mail, so nobody can find out who has one.
@@ -181,7 +189,7 @@ class SupabaseAuthRepository
           );
         }
         final user = map(r.user);
-        if (user == null) throw const AuthFailure(AuthFailureKind.unknown);
+        if (user == null) throw unknownAuthFailure('google gave no user');
         return _signedIn(user);
       });
 
@@ -196,7 +204,7 @@ class SupabaseAuthRepository
         .firstWhere((s) => s.event == sb.AuthChangeEvent.signedIn)
         .timeout(const Duration(minutes: 5));
     final user = map(state.session?.user);
-    if (user == null) throw const AuthFailure(AuthFailureKind.unknown);
+    if (user == null) throw unknownAuthFailure('google page gave no user');
     return _signedIn(user);
   }
 
@@ -214,7 +222,7 @@ class SupabaseAuthRepository
           nonce: sha256.convert(utf8.encode(raw)).toString(),
         );
         final token = cred.identityToken;
-        if (token == null) throw const AuthFailure(AuthFailureKind.unknown);
+        if (token == null) throw unknownAuthFailure('apple gave no token');
         final r = await _auth.signInWithIdToken(
           provider: sb.OAuthProvider.apple,
           idToken: token,
