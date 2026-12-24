@@ -119,41 +119,49 @@ void main() {
     expect(await q.settle('dog', [photo]), ['p1']);
   });
 
-  test('photos that keep landing never trip the limit, however long in all',
-      () async {
+  // These two use testWidgets for its fake clock: on a real one, a slow machine
+  // could run past the limit too soon.
+  testWidgets('photos that keep landing never trip the limit, however long in all',
+      (tester) async {
     final q = PhotoUploadQueue(store,
         backoff: (_) => Duration.zero,
-        settleLimit: const Duration(milliseconds: 60));
+        settleLimit: const Duration(seconds: 60));
     addTearDown(q.dispose);
     final photos = [for (var i = 1; i <= 3; i++) _photo(i)];
     for (final p in photos) {
       q.start('dog', p, uploadedBy: 'me');
     }
-    await _settle();
-    final done = q.settle('dog', photos);
-    // 3 × 40 ms is past the 60 ms limit in all, but no gap is.
+    await tester.pump();
+    List<String?>? ids;
+    Object? error;
+    unawaited(q.settle('dog', photos).then<void>((v) => ids = v,
+        onError: (Object e) => error = e));
+    // 3 × 40 s is past the 60 s limit in all, but no gap is.
     for (var i = 0; i < 3; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(seconds: 40));
+      expect(error, isNull);
       store.ok(i);
-      await _settle();
+      await tester.pump();
     }
-    expect(await done, ['p1', 'p2', 'p3']);
+    expect(ids, ['p1', 'p2', 'p3']);
   });
 
-  test('an upload that never answers lets the next photo go after turnLimit',
-      () async {
+  testWidgets('an upload that never answers lets the next photo go after turnLimit',
+      (tester) async {
+    const limit = Duration(seconds: 20);
+    const tick = Duration(milliseconds: 1);
     final q = PhotoUploadQueue(store,
-        backoff: (_) => Duration.zero,
-        turnLimit: const Duration(milliseconds: 1));
+        backoff: (_) => Duration.zero, turnLimit: limit);
     addTearDown(q.dispose);
     q
       ..start('dog', _photo(1), uploadedBy: 'me')
       ..start('dog', _photo(2), uploadedBy: 'me');
-    await _settle();
-    expect(store.calls, hasLength(1));
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    await _settle();
+    await tester.pump(limit - tick);
+    expect(store.calls.map((c) => c.photoId), ['p1']);
+    await tester.pump(tick);
     expect(store.calls.map((c) => c.photoId), ['p1', 'p2']);
+    // The second photo's own limit runs out too, so no timer is left.
+    await tester.pump(limit);
   });
 
   test('photos go one at a time: the next is sent when the last is answered',
