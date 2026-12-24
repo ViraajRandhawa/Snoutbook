@@ -56,9 +56,18 @@ class PushService {
   /// How long a screen waits for FCM and Firestore.
   static const _patience = Duration(seconds: 5);
 
+  /// How long a [sync] waits for the one before it.
+  static const _stuck = Duration(seconds: 60);
+
   /// Moves on at every sign-out: a [sync] begun before it stops at its next
   /// step instead of writing for an account that is gone (sb31).
   int _epoch = 0;
+
+  /// The newest [sync] asked for, and the last one started. They run one at a
+  /// time, each reading the choices afresh: two at once each wrote their own
+  /// idea of the cells, and a kind turned off meanwhile stayed on (sb44).
+  int _turn = 0;
+  Future<void> _last = Future.value();
 
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
@@ -169,13 +178,25 @@ class PushService {
   /// phone is now. Safe to run often: it writes only what changed. Stops,
   /// without retrying, once the person signs out or the server says nobody
   /// is signed in ([PushSignedOut]); the next sign-in syncs again.
-  Future<void> sync(String uid) async {
-    final epoch = _epoch;
-    try {
-      await _sync(uid, () => epoch == _epoch);
-    } on PushSignedOut {
-      // Nothing to do until someone signs in.
+  Future<void> sync(String uid) {
+    final epoch = _epoch, turn = ++_turn, before = _last;
+    Future<void> run() async {
+      try {
+        // Bounded: one stuck request must not end syncing for good.
+        await before.timeout(_stuck);
+      } on Object {
+        // Told to whoever asked for that one.
+      }
+      // A newer one is waiting, and does all this one would.
+      if (turn != _turn) return;
+      try {
+        await _sync(uid, () => epoch == _epoch);
+      } on PushSignedOut {
+        // Nothing to do until someone signs in.
+      }
     }
+
+    return _last = run();
   }
 
   Future<void> _sync(String uid, bool Function() ok) async {
@@ -195,11 +216,16 @@ class PushService {
     if (!await repo.allowed()) return;
     final p = await SharedPreferences.getInstance();
 
+    final kept = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
+    // A new token has no cells: they went with the old one's row.
+    var moved = false;
     final token = await repo.token();
     live();
     if (token != null) {
       final old = p.getString(_tokenKey);
       if (old != null && old != token) {
+        moved = true;
+        await p.setStringList(_topicsKey, const []);
         await _step(live, () => repo.removeToken(uid, old));
       }
       final sig = '$token|${k.dogScanned}|${extra.comments}|${extra.weekly}';
@@ -232,7 +258,7 @@ class PushService {
       }
     }
 
-    final had = (p.getStringList(_topicsKey) ?? const <String>[]).toSet();
+    final had = moved ? const <String>{} : kept;
     final cell = await _cell();
     live();
     final Set<String> want;
@@ -240,7 +266,7 @@ class PushService {
       // Not knowing where the phone is now isn't a move: keep the cells it
       // has, minus any kind turned off.
       want = {
-        for (final t in had)
+        for (final t in kept)
           if ((k.nearNew && t.startsWith('nearNew_')) ||
               (k.nearSeen && t.startsWith('nearSeen_')))
             t,
@@ -262,7 +288,8 @@ class PushService {
         if (await _step(live, () => repo.subscribe(t))) now.add(t);
       }
     } finally {
-      if (ok() && (now.length != had.length || !now.containsAll(had))) {
+      if (ok() &&
+          (moved || now.length != had.length || !now.containsAll(had))) {
         await p.setStringList(_topicsKey, now.toList()..sort());
       }
     }
