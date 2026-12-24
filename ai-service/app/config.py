@@ -90,8 +90,9 @@ class Settings(BaseSettings):
     reports_to: str = ""
     signups_to: str = ""
     # The welcome email and the Android waitlist email (app.admin.supa.welcome).
-    # Each off until the deploy says so. The caps count both together and leave
-    # room for Auth's own mail (Resend free: 100 a day).
+    # Each off until the deploy says so. Ours stop for the day once all mail of the
+    # UTC day, sign-up confirmations included, reaches welcome_per_day: the other 40
+    # of Resend's free 100 are kept for confirmations.
     welcome_emails: bool = False
     waitlist_emails: bool = False
     # The Play closed-test invite: off until the test is open and its opt-in link,
@@ -99,7 +100,7 @@ class Settings(BaseSettings):
     play_invites: bool = False
     snoutbook_play_optin_url: str = ""
     welcome_per_hour: int = 30
-    welcome_per_day: int = 80
+    welcome_per_day: int = 60
     # Live deletes in the purge and draft jobs; off = log what they would do.
     upkeep_live: bool = False
 

@@ -6,9 +6,10 @@ A trigger on ``auth.users`` queues an account once its address is confirmed
 (migration ``..._welcome_emails.sql``); one on ``android_waitlist`` queues each
 address that joins (``..._waitlist_emails.sql``). With ``WELCOME_EMAILS=true``
 and ``WAITLIST_EMAILS=true`` the service looks at the queues every minute and
-sends through Resend, welcome first, within ``WELCOME_PER_HOUR`` and
-``WELCOME_PER_DAY``, which count both kinds together so that Auth's own mail
-always keeps the rest of Resend's daily allowance. A failed send is tried again
+sends through Resend, welcome first, within ``WELCOME_PER_HOUR``. Resend's free
+plan takes 100 emails a UTC day, sign-up confirmations included, so ours stop
+for the day once everything sent that day reaches ``WELCOME_PER_DAY``; what is
+queued goes after the next midnight UTC. A failed send is tried again
 with a doubling wait, ``MAX_ATTEMPTS`` times in all. Resend's idempotency key is
 the user (welcome) or a hash of the address (waitlist), so a crash between
 sending and recording does not send twice.
@@ -60,6 +61,9 @@ MAX_ATTEMPTS = 8  # waits of 2, 4 ... 128 min: inside Resend's 24 h key window
 BATCH = 10
 POLL_SECONDS = 60.0
 GAP_SECONDS = 0.6  # Resend allows a few requests a second
+# "Your account is deleted" may go this far past WELCOME_PER_DAY: it can't wait for
+# days, because the address is dropped after 7.
+DELETION_EXTRA = 20
 
 
 class RateLimited(RuntimeError):
@@ -70,7 +74,26 @@ class Rejected(RuntimeError):
     """Resend will never take this one."""
 
 
-Send = Callable[[str, str], None]  # (address, idempotency key)
+# (address, idempotency key) -> emails Resend counts today, when it says so
+Send = Callable[[str, str], int | None]
+
+
+class Day:
+    """Emails Resend counted today that the database can't show: a confirmation
+    asked for twice, one to an account deleted since, the upkeep's own mail."""
+
+    def __init__(self) -> None:
+        self._date, self._unseen = "", 0
+
+    def learn(self, used: int, counted: int) -> None:
+        self._date, self._unseen = _utc_date(), max(0, used - counted)
+
+    def unseen(self) -> int:
+        return self._unseen if self._date == _utc_date() else 0
+
+
+def _utc_date() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
 
 
 @dataclass(frozen=True)
@@ -161,7 +184,7 @@ def resend(api_key: str, build: Callable[[str], Email], *, client: Any = None) -
 
     http = client or httpx.Client(timeout=20.0)
 
-    def send(to: str, key: str) -> None:
+    def send(to: str, key: str) -> int | None:
         mail = build(to)
         r = http.post(
             RESEND_URL,
@@ -176,10 +199,11 @@ def resend(api_key: str, build: Callable[[str], Email], *, client: Any = None) -
             headers={"Authorization": f"Bearer {api_key}", "Idempotency-Key": key},
         )
         if r.status_code < 300:
-            return
+            used = r.headers.get("x-resend-daily-quota", "")  # free plan only
+            return int(used) if used.isdecimal() else None
         # This key was already accepted with an older wording: it has been sent.
         if r.status_code == 409 and "invalid_idempotent_request" in r.text:
-            return
+            return None
         why = f"Resend {r.status_code}: {r.text[:200]}".replace(to, "<address>")
         if r.status_code == 429:
             raise RateLimited(why)
@@ -190,16 +214,26 @@ def resend(api_key: str, build: Callable[[str], Email], *, client: Any = None) -
     return send
 
 
-def room(db: Db, *, per_hour: int, per_day: int) -> int:
-    """How many more may go out now, of all kinds together."""
-    recent = " union all ".join(
+# Auth keeps the time of each account's last email of a kind. A changed address
+# counts twice: Auth writes to the old one and the new one.
+_AUTH_TODAY = (
+    "(select coalesce(sum(s.n), 0) from auth.users u cross join lateral (values"
+    " (u.confirmation_sent_at, 1), (u.recovery_sent_at, 1), (u.email_change_sent_at, 2)"
+    ") s(at, n) where s.at >= date_trunc('day', now(), 'UTC'))"
+)
+
+
+def sent(db: Db) -> tuple[int, int]:
+    """(our emails of the last hour, everyone's of this UTC day: ours and Auth's)."""
+    ours = " union all ".join(
         f"select sent_at from {t} where sent_at > now() - interval '1 day'" for t in TABLES
     )
     hour, day = db.all(
-        "select count(*) filter (where sent_at > now() - interval '1 hour'), count(*)"
-        f" from ({recent}) s"
+        "select count(*) filter (where sent_at > now() - interval '1 hour'),"
+        f" count(*) filter (where sent_at >= date_trunc('day', now(), 'UTC')) + {_AUTH_TODAY}"
+        f" from ({ours}) s"
     )[0]
-    return max(0, min(per_hour - hour, per_day - day))
+    return int(hour), int(day)
 
 
 def claim(db: Db, kind: Kind = WELCOME) -> tuple[str, str | None] | None:
@@ -226,8 +260,10 @@ def drain(
     per_day: int,
     kind: Kind = WELCOME,
     sleep: Callable[[float], object] = time.sleep,
+    today: Day | None = None,
 ) -> int:
     """Send what is due, as far as the limits allow. Returns how many went."""
+    today = today or Day()
     t, k = kind.table, kind.key
     if kind.name == "deletion":
         # Never keep a deleted user's address past 7 days, whatever its state.
@@ -235,8 +271,12 @@ def drain(
             f"update {t} set email = null"
             " where email is not null and queued_at < now() - interval '7 days'"
         )
-    sent = 0
-    for _ in range(min(BATCH, room(db, per_hour=per_hour, per_day=per_day))):
+    stop = per_day + (DELETION_EXTRA if kind.name == "deletion" else 0)
+    hour, day = sent(db)
+    gone = 0
+    for _ in range(BATCH):
+        if hour + gone >= per_hour or day + gone + today.unseen() >= stop:
+            break
         row = claim(db, kind)
         if row is None:
             break
@@ -245,7 +285,7 @@ def drain(
             db.one(f"delete from {t} where {k} = %s and sent_at is null", (uid,))
             continue
         try:
-            send(to, kind.idem(uid, to))
+            used = send(to, kind.idem(uid, to))
         except RateLimited as e:
             db.one(
                 f"update {t} set attempts = attempts - 1, last_error = %s,"
@@ -291,9 +331,11 @@ def drain(
                     f"update {t} set sent_at = now(), last_error = null where {k} = %s",
                     (uid,),
                 )
-            sent += 1
+            gone += 1
+            if used is not None:
+                today.learn(used, day + gone)
             sleep(GAP_SECONDS)
-    return sent
+    return gone
 
 
 _MISSING = (
@@ -361,6 +403,7 @@ class Worker:
     ) -> None:
         self._db, self._jobs = db, list(jobs)
         self._limits = {"per_hour": per_hour, "per_day": per_day}
+        self._today = Day()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="welcome", daemon=True)
 
@@ -378,7 +421,14 @@ class Worker:
     def round(self) -> None:
         for kind, send in self._jobs:
             try:
-                n = drain(self._db, send, kind=kind, sleep=self._stop.wait, **self._limits)
+                n = drain(
+                    self._db,
+                    send,
+                    kind=kind,
+                    sleep=self._stop.wait,
+                    today=self._today,
+                    **self._limits,
+                )
                 if n:
                     logger.info("%s: %d sent", kind.name, n)
             except Exception:
@@ -474,7 +524,7 @@ def main(argv: list[str]) -> int:
         if not s.welcome_emails:
             print("WELCOME_EMAILS is off: run `drain` to send them.")
     elif job == "drain":
-        key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
+        key, today = read_secret(s.resend_key_file, "RESEND_KEY_FILE"), Day()
         for kind in (k for k in (WELCOME, invite, WAITLIST) if k is not None):
             n = drain(
                 db,
@@ -482,8 +532,10 @@ def main(argv: list[str]) -> int:
                 kind=kind,
                 per_hour=s.welcome_per_hour,
                 per_day=s.welcome_per_day,
+                today=today,
             )
             print(f"{kind.name}: sent {n}")
+    print(f"today, with Auth's: at least {sent(db)[1]}; ours stop at {s.welcome_per_day}")
     print(status(db))
     print(status(db, WAITLIST))
     print(status(db, invite or play_invite_kind(OPTIN_PREFIX + "x")))

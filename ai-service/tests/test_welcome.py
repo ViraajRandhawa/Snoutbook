@@ -26,7 +26,7 @@ class Queue:
 
 
 def run(q: Queue, send: welcome.Send, **limits: Any) -> int:  # noqa: ANN401
-    limits = {"per_hour": 30, "per_day": 80, **limits}
+    limits = {"per_hour": 30, "per_day": 60, **limits}
     return welcome.drain(q, send, sleep=lambda _: None, **limits)  # type: ignore[arg-type]
 
 
@@ -38,10 +38,38 @@ def test_sends_and_records_each_with_a_per_user_key() -> None:
     assert [p for s, p in q.writes if "set sent_at" in s] == [("u1",), ("u2",)]
 
 
-@pytest.mark.parametrize(("sent", "room"), [((30, 30), 0), ((0, 80), 0), ((29, 29), 1)])
+@pytest.mark.parametrize(
+    ("sent", "room"), [((30, 30), 0), ((0, 60), 0), ((0, 59), 1), ((29, 29), 1)]
+)
 def test_the_limits_hold(sent: tuple[int, int], room: int) -> None:
     q = Queue([("u1", "a@example.com"), ("u2", "b@example.com")], sent=sent)
     assert run(q, lambda *_: None) == room
+
+
+def test_a_deletion_mail_may_go_further_than_the_others() -> None:
+    q = Queue([("1", "a@example.com")], sent=(0, 79))
+    assert run(q, lambda *_: None, kind=welcome.DELETION) == 1
+    q = Queue([("1", "a@example.com")], sent=(0, 80))
+    assert run(q, lambda *_: None, kind=welcome.DELETION) == 0
+
+
+def test_resends_own_count_wins_when_it_is_higher() -> None:
+    today = welcome.Day()
+    due = [(f"u{i}", "a@example.com") for i in range(5)]
+    # The database knows of 10, Resend has counted 59, then 60: one more went, then stop.
+    counts = iter([59, 60])
+    assert run(Queue(due, sent=(0, 10)), lambda *_: next(counts), today=today) == 2
+    # The next round remembers the 48 the database can't see.
+    assert run(Queue(due, sent=(2, 12)), lambda *_: pytest.fail("sent"), today=today) == 0
+
+
+def test_a_new_day_starts_from_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    today = welcome.Day()
+    monkeypatch.setattr(welcome, "_utc_date", lambda: "2026-12-24")
+    today.learn(90, 10)
+    assert today.unseen() == 80
+    monkeypatch.setattr(welcome, "_utc_date", lambda: "2026-12-25")
+    assert today.unseen() == 0
 
 
 def test_a_rate_limit_stops_the_round_without_using_an_attempt() -> None:
@@ -72,8 +100,9 @@ def test_an_account_without_an_address_is_dropped() -> None:
 
 
 class Reply:
-    def __init__(self, status_code: int, text: str = "") -> None:
+    def __init__(self, status_code: int, text: str = "", used: str | None = None) -> None:
         self.status_code, self.text = status_code, text
+        self.headers = {} if used is None else {"x-resend-daily-quota": used}
 
 
 class Http:
@@ -95,6 +124,12 @@ def test_what_resend_gets() -> None:
     assert body["reply_to"] == "support@snoutbook.in"
     assert body["html"] and body["text"]
     assert http.calls[0]["headers"]["Idempotency-Key"] == "welcome-u1"
+
+
+@pytest.mark.parametrize(("header", "used"), [("61", 61), (None, None), ("", None), ("n/a", None)])
+def test_resends_count_of_the_day(header: str | None, used: int | None) -> None:
+    send = welcome.resend_welcome("secret", client=Http(Reply(200, used=header)))
+    assert send("a@example.com", "k") == used
 
 
 @pytest.mark.parametrize(
@@ -177,8 +212,9 @@ def test_the_limits_count_every_kind() -> None:
     q = Queue([], sent=(0, 0))
     seen: list[str] = []
     q.all = lambda sql, params=(): seen.append(sql) or [(0, 0)]  # type: ignore[method-assign]
-    welcome.room(q, per_hour=1, per_day=1)  # type: ignore[arg-type]
+    welcome.sent(q)  # type: ignore[arg-type]
     assert all(t in seen[0] for t in welcome.TABLES)
+    assert "confirmation_sent_at" in seen[0]
 
 
 class Settings:
@@ -186,7 +222,7 @@ class Settings:
     welcome_emails = True
     waitlist_emails = True
     welcome_per_hour = 30
-    welcome_per_day = 80
+    welcome_per_day = 60
 
     def __init__(self, invites: bool, url: str) -> None:
         self.play_invites, self.snoutbook_play_optin_url = invites, url
@@ -235,7 +271,11 @@ def test_export_writes_one_address_a_line() -> None:
     ],
 )
 def test_the_cli_refuses_only_invite_jobs_without_a_good_link(
-    monkeypatch: pytest.MonkeyPatch, url: str, argv: list[str], code: int
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    url: str,
+    argv: list[str],
+    code: int,
 ) -> None:
     import app.admin.supa as supa
     import app.config as config
@@ -249,9 +289,11 @@ def test_the_cli_refuses_only_invite_jobs_without_a_good_link(
             sql.append(q)
             return 0
 
-        def all(self, q: str, params: Any = ()) -> list[tuple[int, int, int]]:  # noqa: ANN401
-            return [(0, 0, 0)]
+        def all(self, q: str, params: Any = ()) -> list[tuple[int, ...]]:  # noqa: ANN401
+            return [(0, 7)] if "auth.users u cross join" in q else [(0, 0, 0)]
 
     monkeypatch.setattr(supa, "shared", lambda _s: (Db(), None))
     assert welcome.main(argv) == code
     assert not any("queue_waitlist_invites" in q for q in sql)
+    if argv == ["status"]:
+        assert "at least 7; ours stop at 60" in capsys.readouterr().out

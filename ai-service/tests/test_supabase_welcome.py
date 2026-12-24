@@ -58,6 +58,21 @@ def test_a_failure_waits_before_the_next_try(db: Db) -> None:
     assert row(db, uid) == (1, False)
 
 
+def test_auths_mail_of_today_holds_ours_back(db: Db) -> None:
+    uid = user(db)
+    before = welcome.sent(db)[1]
+    db.one(
+        "update auth.users set confirmation_sent_at = now(), email_change_sent_at = now(),"
+        " recovery_sent_at = date_trunc('day', now(), 'UTC') - interval '1 minute' where id = %s",
+        (uid,),
+    )
+    assert welcome.sent(db)[1] == before + 3  # the reset mail went yesterday
+    limits = {"per_hour": 30, "sleep": lambda _: None}
+    assert welcome.drain(db, lambda *_: None, per_day=before + 3, **limits) == 0
+    assert row(db, uid) == (0, False)  # still queued, no attempt used
+    assert welcome.drain(db, lambda *_: None, per_day=before + 4, **limits) == 1
+
+
 def test_backfill_queues_only_the_missing(db: Db) -> None:
     uid = user(db)
     db.one("delete from welcome_emails where user_id = %s", (uid,))
