@@ -1,0 +1,5 @@
+# ---- Snoutbook's database alerts (deploy/berry/ops-bridge in the Snoutbook repo, every 5 min) ----
+snoutbook-db:now:*  | now | 0   | - | Snoutbook: {msg} | Snoutbook app users, now or soon | ask Claude to look at Snoutbook's alert {name}
+snoutbook-db:you:*  | you | 10m | - | Snoutbook: {msg} | Snoutbook | ask Claude to look at Snoutbook's alert {name}
+snoutbook-db:fyi:*  | fyi | -   | - | Snoutbook: {msg} | - | -
+snoutbook-event:*   | you | 0   | - | Snoutbook: {msg} | Snoutbook | nothing, unless it keeps coming

@@ -4,6 +4,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // Receives alerts from outside monitors and stores them in public.ops_alerts through
 // ingest_ops_alert, which checks the key against ops_webhook_keys (a hash, never the key).
 //   POST /functions/v1/ops-alert?source=sentry|uptime|watch   header x-ops-key: <key>
+//   POST /functions/v1/ops-alert?source=bridge[&after=<id>]   the open alerts as JSON, for berry's
+//        bridge (deploy/berry/ops-bridge); only a key with can_read, see read_ops_open
 // ?key= still works until every caller has moved to the header, but it lands in request
 // logs. Deployed with verify_jwt off (config.toml): the key is the only gate.
 // First exported from live (version 1, Duet, 2026-12-13) by General on 2026-12-15.
@@ -66,6 +68,19 @@ Deno.serve(async (req) => {
   const key = req.headers.get("x-ops-key") ?? url.searchParams.get("key") ?? "";
   if (!key) return new Response("forbidden", { status: 403 });
   const source = (url.searchParams.get("source") ?? "external").slice(0, 20);
+
+  if (source === "bridge") {
+    const after = url.searchParams.get("after") ?? "";
+    const { data, error } = await db.rpc("read_ops_open", {
+      p_key: req.headers.get("x-ops-key") ?? "", // the header only: a query lands in request logs
+      p_after: /^\d{1,15}$/.test(after) ? Number(after) : null,
+    });
+    if (error) {
+      console.error("read_ops_open failed", error.code, error.message);
+      return new Response("error", { status: 500 });
+    }
+    return data === null ? new Response("forbidden", { status: 403 }) : Response.json(data);
+  }
 
   const text = await readBody(req);
   if (text === null) return new Response("too large", { status: 413 });
