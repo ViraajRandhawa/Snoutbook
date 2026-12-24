@@ -24,7 +24,11 @@ With ``shed_enabled`` (berry only) a request is refused with 503 SERVER_BUSY +
   a quiet spell always runs, and its own wait decides the next ones;
 - the 1-minute load is over ``shed_load`` regardless: a backstop for a host
   that is truly swamped (four runnable tasks a core), no longer the signal;
-- memory pressure (host PSI ``some avg10``) is over ``shed_mem_psi``.
+- this container's own memory pressure (its cgroup's ``memory.pressure``, ``some
+  avg10``) is over ``shed_mem_psi``: our threads are waiting for memory. The
+  host's own reading also counts every other container's swapping, so it shed
+  while ours waited 0 % (ADR-0055);
+- the host's memory pressure is over ``shed_host_mem_psi``: the backstop.
 
 The app treats that 503 like any other Pi failure and goes to Modal once.
 Viewers come from the idle gate's ``status.json`` (``app.cpu_policy``); a
@@ -80,6 +84,11 @@ def _read_cpu_psi(path: str = "/sys/fs/cgroup/cpu.pressure") -> float:
     return _read_mem_psi(path)
 
 
+def _read_own_mem_psi(path: str = "/sys/fs/cgroup/memory.pressure") -> float:
+    """This cgroup's memory ``some avg10``; 0.0 (rule off) where it isn't exposed."""
+    return _read_mem_psi(path)
+
+
 def _read_mem_psi(path: str = "/proc/pressure/memory") -> float:
     """``some avg10`` from PSI; 0.0 where the kernel doesn't expose it."""
     try:
@@ -119,7 +128,8 @@ class LoadGuard:
         settings: Settings,
         *,
         load: Callable[[], float] = _read_load,
-        mem_psi: Callable[[], float] = _read_mem_psi,
+        mem_psi: Callable[[], float] = _read_own_mem_psi,
+        host_mem_psi: Callable[[], float] = _read_mem_psi,
         viewers: Callable[[], int] | None = None,
         cpu_psi: Callable[[], float] = _read_cpu_psi,
     ) -> None:
@@ -127,6 +137,7 @@ class LoadGuard:
         self._sem = asyncio.Semaphore(max(1, settings.shed_max_inflight))
         self._load = load
         self._mem_psi = mem_psi
+        self._host_mem_psi = host_mem_psi
         self._cpu_psi = cpu_psi
         self._viewers = viewers or (lambda: _read_viewers(settings.idle_gate_status_path))
         self.inflight = 0
@@ -151,6 +162,8 @@ class LoadGuard:
             return "cpu"
         if self._mem_psi() > s.shed_mem_psi:
             return "memory"
+        if self._host_mem_psi() > s.shed_host_mem_psi:
+            return "memory_host"
         return None
 
     def _mark_busy(self) -> None:

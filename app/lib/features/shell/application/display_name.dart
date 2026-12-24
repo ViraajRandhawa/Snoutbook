@@ -80,7 +80,25 @@ class DisplayNames {
       reportFailure('name check: profile unread', e); // no user id in logs (L3)
       return user.name == null ? NameStatus.unknown : NameStatus.named;
     }
-    final auth = user.name;
+    var auth = user.name;
+    final Object repo = _auth; // Object, so the `is` below can promote
+    if (auth != null && doc != null && doc != auth && repo is ServerUser) {
+      // This phone's copy of the Auth name may be the old one: changed on
+      // another phone, it would be put back here (sb44). The server's decides.
+      try {
+        auth = (await repo.serverUser()).name;
+      } on Object {
+        return NameStatus.named; // offline: the next launch checks again
+      }
+      if (auth != null && auth != user.name) {
+        // Saved as it is, which brings this phone's own copy up to date.
+        try {
+          await _auth.updateDisplayName(auth);
+        } on Object catch (e) {
+          reportFailure('name check: old name left on this phone', e);
+        }
+      }
+    }
     if (auth != null) {
       if (doc != auth) {
         try {

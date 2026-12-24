@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../../../data/ai_client/ai_client.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/scan/scan_result.dart';
+import '../../my_dogs/application/my_dogs_providers.dart';
 import 'area_round.dart';
 import 'pick_round.dart';
 
@@ -82,11 +84,16 @@ class ScanController extends AsyncNotifier<ScanResult?> {
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
       // Only a head start for the round, which reads what it lacks itself:
-      // a list that doesn't come is no reason to fail the scan (H7).
+      // a list that doesn't come is no reason to fail the scan (H7). The
+      // area's round needs the person's own dogs (one without a pin is found
+      // no other way), never the whole list: 200 dogs with a photo each, on
+      // every scan (BUG-015).
       List<Dog> dogs;
       try {
-        // Timing out the stream, not the future, cancels its subscription.
-        dogs = await repo.watchDogs().timeout(_dogsWait).first;
+        dogs = kAiMatching
+            // Timing out the stream, not the future, cancels its subscription.
+            ? await repo.watchDogs().timeout(_dogsWait).first
+            : await _ownDogs();
       } on Object {
         dogs = const [];
       }
@@ -152,6 +159,17 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   }
 
   static const _dogsWait = Duration(seconds: 5);
+
+  /// The list My Dogs already holds, so a scan reads nothing again.
+  Future<List<Dog>> _ownDogs() {
+    final got = Completer<List<Dog>>();
+    final sub = ref.listen(myDogsProvider, (_, next) {
+      if (!got.isCompleted && (next.hasValue || next.hasError)) {
+        got.complete(next.value ?? const []);
+      }
+    }, fireImmediately: true);
+    return got.future.timeout(_dogsWait).whenComplete(sub.close);
+  }
 
   /// Counts scans and resets, so a late answer can't land on a fresh scan.
   int _run = 0;

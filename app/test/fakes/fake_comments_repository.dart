@@ -23,6 +23,8 @@ class FakeCommentsRepository implements CommentsRepository {
 
   final List<({String dogId, String body, String authorId, String authorName})>
       posted = [];
+  /// The id each try came with, failed ones too.
+  final List<String?> ids = [];
   final List<String> deleted = [];
   final List<({String? commentId, String dogId, ReportReason reason, String reporterId})>
       reports = [];
@@ -42,7 +44,9 @@ class FakeCommentsRepository implements CommentsRepository {
     required String body,
     required String authorId,
     required String authorName,
+    String? id,
   }) async {
+    ids.add(id);
     _maybeFail();
     posted.add(
         (dogId: dogId, body: body, authorId: authorId, authorName: authorName));

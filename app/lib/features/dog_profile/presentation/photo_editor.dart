@@ -884,9 +884,10 @@ class AddFlaggedPhotoDialog extends StatelessWidget {
       title: Text(one ? 'Add this photo?' : 'Add these photos?'),
       content: Text(one
           ? 'It may not show the dog clearly (${tags.first}). '
-              'Scans match best on clear photos.'
+              'People know a dog by its photos, so clear ones help.'
           : '${tags.length} of them may not show the dog clearly '
-              '(${tags.toSet().join(', ')}). Scans match best on clear photos.'),
+              '(${tags.toSet().join(', ')}). People know a dog by its '
+              'photos, so clear ones help.'),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -915,7 +916,7 @@ class RemovePhotoDialog extends StatelessWidget {
     return AlertDialog(
       title: const Text('Remove this photo?'),
       content: Text([
-        "It goes from $dogName's page, and scans stop matching it.",
+        "It goes from $dogName's page.",
         if (isKey) 'The next photo becomes the key photo.',
       ].join(' ')),
       actions: [

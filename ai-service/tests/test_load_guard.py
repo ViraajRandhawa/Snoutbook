@@ -16,18 +16,24 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.cpu_policy import _read_viewers
-from app.load_guard import LoadGuard, ServerBusy, _read_cpu_psi, _read_mem_psi
+from app.load_guard import LoadGuard, ServerBusy, _read_cpu_psi, _read_mem_psi, _read_own_mem_psi
 from app.main import create_app
 
 
 def _guard(
-    load: float = 0.5, psi: float = 0.0, viewers: int = 0, cpu: float = 0.0, **kw: Any
+    load: float = 0.5,
+    psi: float = 0.0,
+    viewers: int = 0,
+    cpu: float = 0.0,
+    host_psi: float = 0.0,
+    **kw: Any,
 ) -> LoadGuard:
     settings = Settings(shed_enabled=True, **kw)
     return LoadGuard(
         settings,
         load=lambda: load,
         mem_psi=lambda: psi,
+        host_mem_psi=lambda: host_psi,
         viewers=lambda: viewers,
         cpu_psi=lambda: cpu,
     )
@@ -109,6 +115,25 @@ def test_cpu_psi_reads_the_cgroup_file(tmp_path: Path) -> None:
     )
     assert _read_cpu_psi(str(f)) == 41.2
     assert _read_cpu_psi(str(tmp_path / "missing")) == 0.0  # no cgroup v2: rule off
+
+
+@pytest.mark.parametrize(
+    ("own", "host", "reason"),
+    [
+        (0.0, 15.0, None),  # another container swapping in, ours never waited (ADR-0055)
+        (0.0, 41.0, "memory_host"),  # the backstop
+        (12.0, 15.0, "memory"),
+    ],
+)
+def test_memory_sheds_on_our_own_wait(own: float, host: float, reason: str | None) -> None:
+    assert _guard(psi=own, host_psi=host).busy_reason() == reason
+
+
+def test_own_mem_psi_reads_the_cgroup_file(tmp_path: Path) -> None:
+    f = tmp_path / "memory.pressure"
+    f.write_text("some avg10=12.50 avg60=3.00 avg300=1.00 total=1\n")
+    assert _read_own_mem_psi(str(f)) == 12.5
+    assert _read_own_mem_psi(str(tmp_path / "missing")) == 0.0  # no cgroup v2: rule off
 
 
 def test_mem_psi(tmp_path: Path) -> None:

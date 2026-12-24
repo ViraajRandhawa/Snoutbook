@@ -129,6 +129,13 @@ abstract class AuthRepository {
   Future<void> reauthenticate({String? password});
 }
 
+/// A repository that can ask the server who is signed in. `currentUser` is
+/// what this phone remembers, which another phone may have changed since.
+abstract interface class ServerUser {
+  /// Throws when the server didn't answer.
+  Future<AppUser> serverUser();
+}
+
 /// In-memory fake used by widget tests (and only tests — `main()` wires the
 /// real `FirebaseAuthRepository`).
 class FakeAuthRepository implements AuthRepository {

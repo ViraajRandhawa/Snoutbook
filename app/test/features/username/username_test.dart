@@ -575,6 +575,29 @@ void main() {
       expect(tester.widget<TextField>(_field).controller!.text, 'asha_kaur');
     });
 
+    testWidgets('a sheet closed while it saves: You shows the username (sb44)',
+        (tester) async {
+      final repo = FakeUsernameRepository();
+      await tester.pumpWidget(line(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('you-pick-username')));
+      await tester.pumpAndSettle();
+      await _settleCheck(tester);
+      repo.delay = const Duration(seconds: 2);
+      await tester.tap(find.byKey(const Key('username-sheet-save')));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10)); // beside the sheet
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(UsernameSheet), findsNothing);
+      repo.delay = Duration.zero;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(repo.claimed, ['asha_kaur']);
+      expect(find.text('@asha_kaur'), findsOneWidget);
+    });
+
     testWidgets('You shows @username once picked', (tester) async {
       await tester.pumpWidget(line(FakeUsernameRepository(names: {'me': 'gurpreet'}),
           user: _gurpreet));

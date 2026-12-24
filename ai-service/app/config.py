@@ -210,7 +210,8 @@ class Settings(BaseSettings):
     # cgroup's CPU wait, since niced heavy-run work lifts the load without slowing us.
     shed_load: float = 16.0
     shed_cpu_psi: float = 40.0  # % of the last 10 s our threads waited for a CPU
-    shed_mem_psi: float = 10.0
+    shed_mem_psi: float = 10.0  # % of the last 10 s our threads waited for memory (ADR-0055)
+    shed_host_mem_psi: float = 40.0  # the whole host's: a backstop
     shed_retry_after_seconds: int = 60
     idle_gate_status_path: str = "/run/idle-gate/status.json"
     # Touched on each heavy request so the host's subfix pauses (berry only; "" = off).

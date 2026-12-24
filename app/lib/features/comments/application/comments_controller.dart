@@ -69,7 +69,8 @@ class CommentsController {
 
   CommentsRepository get _repo => _ref.read(commentsRepositoryProvider);
 
-  Future<PostResult> post(String body) async {
+  /// [id] is the comment's own; the same one again is a retry.
+  Future<PostResult> post(String body, {String? id}) async {
     final user = _ref.read(currentUserProvider);
     final trimmed = body.trim();
     if (user == null || trimmed.isEmpty || runeLength(trimmed) > kMaxCommentLength) {
@@ -82,6 +83,7 @@ class CommentsController {
         body: trimmed,
         authorId: user.uid,
         authorName: user.displayName,
+        id: id,
       );
       return PostResult.posted;
     } on PostgrestException catch (e) {

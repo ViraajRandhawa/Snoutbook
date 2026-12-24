@@ -41,7 +41,8 @@ class SupabasePushRepository implements PushRepository, PushPrefsWriter {
   final Duration retryAfter;
   final _taps = StreamController<Map<String, Object?>>.broadcast();
 
-  /// The token [token] last returned: [subscribe] needs it for the row.
+  /// The token [token] last returned: [subscribe] needs it for the row. It
+  /// stays good while iOS can't be asked (no network).
   String? _token;
 
   Future<T?> _invoke<T>(String method) async {
@@ -79,9 +80,9 @@ class SupabasePushRepository implements PushRepository, PushPrefsWriter {
     try {
       final t = await _invoke<String>('token').timeout(tokenWait);
       if (t != null && t.isNotEmpty) _token = t;
-      return t == null || t.isEmpty ? null : t;
+      return _token;
     } on TimeoutException {
-      return null;
+      return _token;
     }
   }
 

@@ -13,7 +13,7 @@
 # It refuses a commit that isn't on main or a build/ branch.
 set -euo pipefail
 
-REPO_URL=${REPO_URL:-https://github.com/ViraajRandhawa/Snoutbook.git}
+REPO_URL=${REPO_URL:-https://github.com/viraaj-randhawa/Snoutbook.git}
 TAG=berry-live
 CHECKOUT=${CHECKOUT:-$HOME/snoutbook-deploy}
 STATE=${STATE:-$HOME/.local/state/snoutbook-deploy}
