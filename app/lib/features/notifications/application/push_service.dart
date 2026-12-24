@@ -229,7 +229,11 @@ class PushService {
     }
     if (!await repo.allowed()) return;
 
-    final token = await repo.token().timeout(_request, onTimeout: () => null);
+    // Longer than the repository's own wait, which falls back on the token it
+    // had before.
+    final token = await repo
+        .token()
+        .timeout(_request + _patience, onTimeout: () => null);
     live();
     // Nothing can be written without it; the next sync finds the difference.
     if (token == null) return;
@@ -337,8 +341,16 @@ class PushService {
   Future<bool> _write(
       void Function() live, String t, Future<void> Function() step) {
     final epoch = _epoch;
-    return _step(live, step, onLate: () {
-      if (epoch == _epoch) _late.add(t);
+    return _step(live, step, onLate: () async {
+      if (epoch != _epoch) return;
+      _late.add(t);
+      // On disk too: the app may be closed before the next sync.
+      final p = await SharedPreferences.getInstance();
+      if (epoch != _epoch) return;
+      await Future.wait([
+        for (final key in [_topicsKey, _unsureKey])
+          p.setStringList(key, {...?p.getStringList(key), t}.toList()..sort()),
+      ]);
     });
   }
 

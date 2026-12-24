@@ -550,6 +550,35 @@ void main() {
     expect(fake.removed, [('u1', 'tok-1')]);
   });
 
+  testWidgets('a late request is still put right after the app was closed '
+      '(sb44)', (tester) async {
+    push = PushService(fake, () async => cell);
+    fake.asked = true;
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    final all = {...fake.topics};
+    final x = (_topics('nearNew', 'tdr1v').toList()..sort()).first;
+    final stuck = Completer<void>();
+    fake.unsubscribeGates[x] = stuck;
+    unawaited(push.choose(
+        'u1', (nearNew: false, nearSeen: true, dogScanned: true)));
+    await tester.pump();
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+    expect(fake.topics, all);
+    stuck.complete();
+    await tester.pump();
+    expect(fake.topics, isNot(contains(x)));
+
+    push = PushService(fake, () async => cell); // closed and opened again
+    unawaited(push.sync('u1'));
+    await tester.pump();
+    await tester.pump();
+    expect(fake.topics, all);
+  });
+
   test('no token yet: nothing changes, and the switch goes through later '
       '(sb44)', () async {
     await push.choose('u1', kPushAll, optIn: true);

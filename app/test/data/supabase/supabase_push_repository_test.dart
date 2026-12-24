@@ -76,6 +76,17 @@ void main() {
     expect(await repo.token(), isNull);
   });
 
+  test('the phone gives no token for a moment: the one from before is used, '
+      'until it is unregistered (sb44)', () async {
+    native({'token': 'ab12cd34ef'});
+    final repo = SupabasePushRepository(db);
+    expect(await repo.token(), 'ab12cd34ef');
+    native({'token': null});
+    expect(await repo.token(), 'ab12cd34ef');
+    await repo.deleteToken();
+    expect(await repo.token(), isNull);
+  });
+
   test('taps: the launch tap first, then each one native reports', () async {
     native({'launchTap': {'type': 'nearNew', 'dogId': 'd1'}});
     final repo = SupabasePushRepository(db);
