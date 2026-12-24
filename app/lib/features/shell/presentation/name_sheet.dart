@@ -8,6 +8,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
+import '../../../data/auth/auth_repository.dart';
 import '../../../data/board/board_repository.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/user_repository.dart';
@@ -316,15 +317,18 @@ class _NameGateState extends ConsumerState<NameGate> {
 
   Future<void> _check(AppUser user) async {
     final NameStatus status;
+    final String? name;
     try {
       status = await ref.read(displayNamesProvider).check(user);
+      name = (await ref.read(authRepositoryProvider).currentUser())?.name;
     } on Object catch (e) {
       debugPrint('name check failed: $e');
       return;
     }
     if (!mounted) return;
-    if (status == NameStatus.named && user.name == null) {
-      ref.invalidate(authControllerProvider); // the name came from users/{uid}
+    if (status == NameStatus.named && name != user.name) {
+      // It came from the profile, or was changed on another phone.
+      ref.invalidate(authControllerProvider);
     }
     if (status == NameStatus.missing) await _ask(user.uid, askUsername: true);
   }
