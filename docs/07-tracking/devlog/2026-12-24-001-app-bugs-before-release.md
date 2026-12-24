@@ -8,8 +8,10 @@ flaky test reliable, and look for bugs in Add dog, scanning, accounts and notifi
 - **Add dog (#241).** A slow save could wipe the form of the next dog, and a cancelled scan came back in a new form.
 - **Notifications (#242).** "Near you" notifications stopped after the phone got a new push token, and a switch turned off
   during a sync could stay on.
-- **Names (#243, #252).** A second phone put an old name back. A sheet closed while it saved could lose the name.
+- **Names (#243, #252).** A second phone put an old name back. A username saved after its sheet was
+  closed did not show.
 - **Comments (#244).** Trying again after a lost answer posted the comment twice.
+- **Texts (#256).** The intro, the sign-in screen and two photo dialogs no longer promise matching, which is off.
 - **Flaky test (#239)** in the photo upload queue now runs on a fake clock. **Old GitHub name (#238)** replaced in two files.
 
 Each fix was pushed after its failing test, so CI shows the test fail and then pass. The reviews found more than the tests did:
