@@ -574,6 +574,17 @@ void main() {
     expect(prefill.scanId, 'scan1');
   });
 
+  testWidgets('New dog: Add dog is told whether the camera took the photo (sb49)',
+      (tester) async {
+    for (final camera in [true, false]) {
+      await show(tester, _round(), camera: camera);
+      await pick(tester, 'New dog');
+      expect(container.read(addDogPrefillProvider)!.takenAt,
+          camera ? isNotNull : isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a new dog that could not be saved is still added, unlinked',
       (tester) async {
     repo.pickError = StateError('offline');

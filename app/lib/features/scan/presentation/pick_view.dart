@@ -59,6 +59,10 @@ final undoPickProvider = Provider<Future<bool> Function(String scanId)>(
 class _PickViewState extends ConsumerState<_PickView> {
   static const _none = -1;
 
+  /// About when a camera scan's photo was taken: its answer comes seconds
+  /// later.
+  final _shownAt = DateTime.now();
+
   /// The dog being saved, while it is: its tile shows a spinner.
   String? _saving;
   bool _busy = false;
@@ -408,6 +412,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               ? HomeSource.here
               : HomeSource.pin,
       scanId: _scanId,
+      takenAt: widget.onConfirmPick == null ? null : _shownAt,
     ));
     unawaited(context.push('/register'));
   }

@@ -548,6 +548,23 @@ void main() {
       expect(state().placeSource, PlaceSource.upload);
     });
 
+    test('a camera scan carried over is "here now" only while it is fresh (sb49)',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 10, fromPhone: true);
+      for (final (age, source) in [
+        (Duration.zero, PlaceSource.here),
+        // Scanned in the street, "New dog" tapped at home.
+        (const Duration(hours: 1), PlaceSource.upload),
+      ]) {
+        container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+            photo: _fakePhoto(3), takenAt: DateTime.now().subtract(age)));
+        wizard().openDetails();
+        await pumpEventQueue();
+        expect(state().placeSource, source, reason: '$age');
+      }
+    });
+
     test('camera shots and a sharp fix: HERE NOW, named on the phone',
         () async {
       phone.place = ScanPlace(
