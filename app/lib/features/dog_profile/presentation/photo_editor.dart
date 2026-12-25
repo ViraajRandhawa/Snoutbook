@@ -785,8 +785,9 @@ class _UploadTile extends StatelessWidget {
                       onTap: onDiscard,
                       // The mark stays small; the corner around it is the
                       // target, or a near miss would send the photo again.
+                      // Not a full 44: that would reach Retry in the middle.
                       child: SizedBox.square(
-                        dimension: 44,
+                        dimension: 34,
                         child: Align(
                           alignment: Alignment.topRight,
                           child: Padding(
