@@ -78,24 +78,47 @@ jobs:
         with:
           version: 3.6.0  # same pin as db.yml; `stack` is experimental, so move it on purpose
 
-      - name: Start the local backend (carries on while the app builds)
+      # A new runner's first simulator boot takes over three minutes.
+      - name: Start the local backend and the phone (they carry on while the app builds)
+        env:
+          DEVICE: ${{ inputs.device || 'iPhone 17' }}
         run: |
           mkdir -p "$STACK" "$OUT"
           nohup ./.github/scripts/ios-sim/stack.sh "$STACK" >"$STACK/stack.log" 2>&1 &
           echo $! >"$STACK/pid"
+          nohup python -u .github/scripts/ios-sim/run.py --boot --device "$DEVICE" >"$STACK/boot.log" 2>&1 &
+          echo $! >"$STACK/boot-pid"
+
+      - name: Wait for the backend's addresses
+        id: stack
+        run: |
+          until [ -f "$STACK/env.sh" ]; do
+            kill -0 "$(cat "$STACK/pid")" || { cat "$STACK/stack.log"; exit 1; }
+            sleep 1
+          done
+          . "$STACK/env.sh"
+          # The key is made up by the CLI and built into the app.
+          echo "key=$(printf %s "$SIM_PUBLISHABLE_KEY" | shasum -a 256 | cut -c1-12)" >>"$GITHUB_OUTPUT"
+
+      # The very same app is not built twice: any change under app/, to this
+      # file or to the key above is a new build.
+      - name: The app, if this exact one was built before
+        id: built
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: app/build/ios/iphonesimulator/Runner.app
+          key: ios-sim-app-${{ steps.stack.outputs.key }}-${{ hashFiles('app/**', '.github/workflows/ios-sim.yml') }}
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        if: steps.built.outputs.cache-hit != 'true'
         with:
           flutter-version: 3.44.6  # same pin as the other workflows
           channel: stable
           cache: true
 
       - name: Build the app
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
-          until [ -f "$STACK/env.sh" ]; do
-            kill -0 "$(cat "$STACK/pid")" || { cat "$STACK/stack.log"; exit 1; }
-            sleep 1
-          done
           . "$STACK/env.sh"
           cd app
           flutter pub get >/dev/null
@@ -117,14 +140,16 @@ jobs:
             kill -0 "$(cat "$STACK/pid")" || { cat "$STACK/stack.log"; exit 1; }
             sleep 1
           done
-          tail -5 "$STACK/stack.log"
+          tail -3 "$STACK/stack.log"
+          while kill -0 "$(cat "$STACK/boot-pid")" 2>/dev/null; do sleep 1; done
+          cat "$STACK/boot.log"
           "$STACK/venv/bin/python" -u .github/scripts/ios-sim/run.py --app app/build/ios/iphonesimulator/Runner.app \
             --state "$STACK" --out "$OUT" --device "$DEVICE" --only "$ONLY"
 
       - name: Keep the logs
         if: always()
         run: |
-          cp "$STACK/ai.log" "$STACK/stack.log" "$OUT/" 2>/dev/null || true
+          cp "$STACK"/{ai,stack,boot}.log "$OUT/" 2>/dev/null || true
           cp ~/Library/Logs/DiagnosticReports/Runner-*.ips "$OUT/" 2>/dev/null || true
           mv "$OUT" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

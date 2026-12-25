@@ -5,7 +5,8 @@ take a picture, cut the signal, open the link in the mail, kill the app.
 The test asks over HTTP on this machine (a simulator shares the Mac's
 network). Nothing is retried: a scenario that fails is a failure.
 
-Usage: run.py --app Runner.app --state <stack dir> --out <dir> [--device NAME] [--only a,b]
+Usage: run.py --boot [--device NAME]   (a fresh runner's first boot takes minutes)
+       run.py --app Runner.app --state <stack dir> --out <dir> [--device NAME] [--only a,b]
 """
 
 from __future__ import annotations
@@ -26,8 +27,6 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import psycopg
-
 BUNDLE = "com.snoutbook.app"
 CONTROL, SUPABASE, AI = 8702, 8700, 8701  # the ports the app is built with (ios-sim.yml)
 # In order. The second name is what runs after the first one kills the app.
@@ -45,11 +44,33 @@ SCENARIOS: list[tuple[str, ...]] = [
 TIMEOUT = 150  # seconds for one launch; the slowest is well under half of it
 
 
-def sim(*args: str, check: bool = True) -> str:
-    r = subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, timeout=180)
+def sim(*args: str, check: bool = True, timeout: int = 60) -> str:
+    r = subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, timeout=timeout)
     if check and r.returncode:
         raise RuntimeError(f"simctl {' '.join(args[:3])}: {r.stderr.strip()[:400]}")
     return r.stdout
+
+
+def device(name: str) -> str:
+    runtimes = json.loads(sim("list", "devices", "available", "-j", timeout=180))["devices"]
+    found = [(rt, d) for rt, ds in runtimes.items() if ".iOS-" in rt for d in ds if d["name"] == name]
+    if not found:
+        raise SystemExit(f"::error::no simulator called {name!r} on this runner")
+    rt, d = max(found, key=lambda x: [int(n) for n in re.findall(r"\d+", x[0].split("iOS-")[1])])
+    print(f"run: {name}, {rt.rsplit('.', 1)[1]}", flush=True)
+    return d["udid"]
+
+
+def boot(udid: str) -> None:
+    started = time.time()
+    # The on-screen keyboard, as on a phone, not the Mac's.
+    subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"])
+    sim("boot", udid, check=False, timeout=180)
+    sim("bootstatus", udid, "-b", timeout=900)
+    sim("status_bar", udid, "override", "--time", "9:41", "--batteryState", "charged",
+        "--batteryLevel", "100", "--wifiBars", "3", check=False)
+    sim("location", udid, "set", "28.6293,77.2335")
+    print(f"run: booted after {time.time() - started:.0f} s", flush=True)
 
 
 class Wire:
@@ -143,38 +164,20 @@ class Run:
             "supabase": Wire(SUPABASE, port(self.env["SIM_API_URL"])),
             "ai": Wire(AI, port(self.env["SIM_AI_URL"])),
         }
-        self.udid = self._device(args.device)
+        self.udid = device(args.device)
         self.scenario, self.shots, self.number = "", 0, 0
         self.answer: dict | None = None
         self.killed = threading.Event()
         self.done = threading.Event()
         self.pid = 0
 
-    def _device(self, name: str) -> str:
-        runtimes = json.loads(sim("list", "devices", "available", "-j"))["devices"]
-        found = [(rt, d) for rt, ds in runtimes.items() if ".iOS-" in rt for d in ds if d["name"] == name]
-        if not found:
-            raise SystemExit(f"::error::no simulator called {name!r} on this runner")
-        rt, d = max(found, key=lambda x: [int(n) for n in re.findall(r"\d+", x[0].split("iOS-")[1])])
-        print(f"run: {name}, {rt.rsplit('.', 1)[1]}", flush=True)
-        return d["udid"]
-
     # ---- the phone
-
-    def boot(self) -> None:
-        # The on-screen keyboard, as on a phone, not the Mac's.
-        subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"])
-        sim("boot", self.udid, check=False)
-        sim("bootstatus", self.udid, "-b")
-        sim("status_bar", self.udid, "override", "--time", "9:41", "--batteryState", "charged",
-            "--batteryLevel", "100", "--wifiBars", "3", check=False)
-        sim("location", self.udid, "set", "28.6293,77.2335")
 
     def install(self) -> None:
         sim("terminate", self.udid, BUNDLE, check=False)
         sim("uninstall", self.udid, BUNDLE, check=False)
         sim("keychain", self.udid, "reset")
-        sim("install", self.udid, self.app)
+        sim("install", self.udid, self.app, timeout=180)
         # Asking for these is Apple's dialog, which a Flutter test can't tap.
         for what in ("location", "photos"):
             sim("privacy", self.udid, "grant", what, BUNDLE)
@@ -232,6 +235,8 @@ class Run:
             self.killed.set()
             return None
         if path == "/sql":
+            import psycopg  # the stack's venv has it; --boot runs without
+
             with psycopg.connect(self.env["SIM_DB_URL"], autocommit=True) as db:
                 cur = db.execute(q["q"], q.get("args") or None)
                 names = [c.name for c in cur.description or []]
@@ -284,18 +289,21 @@ def serve(run: Run) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
+    p.add_argument("--boot", action="store_true")
     for name in ("--app", "--state", "--out"):
-        p.add_argument(name, required=True)
+        p.add_argument(name, default="")
     p.add_argument("--device", default="iPhone 17")
     p.add_argument("--only", default="")
     args = p.parse_args()
+    if args.boot:
+        return boot(device(args.device))
     only = [s for s in args.only.split(",") if s]
     todo = [s for s in SCENARIOS if not only or s[0] in only]
     if only and len(todo) != len(set(only)):
         raise SystemExit(f"::error::--only names something that isn't a scenario: {args.only}")
     run = Run(args)
     serve(run)
-    run.boot()
+    boot(run.udid)
     lines, failed = ["| Scenario | Result | Seconds |", "|---|---|---|"], 0
     for scenario in todo:
         for wire in run.wires.values():
