@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 
@@ -12,9 +13,11 @@ abstract class AreaGeocoder {
 }
 
 class PhoneGeocoder implements AreaGeocoder {
-  PhoneGeocoder();
+  PhoneGeocoder({
+    @visibleForTesting Future<List<Location>> Function(String query)? lookup,
+  }) : _lookup = lookup ?? Geocoding().locationFromAddress;
 
-  final _geocoding = Geocoding();
+  final Future<List<Location>> Function(String query) _lookup;
 
   static const _timeout = Duration(seconds: 8);
 
@@ -27,8 +30,7 @@ class PhoneGeocoder implements AreaGeocoder {
     // text finds nothing.
     for (final query in [q, if (!q.toLowerCase().contains('india')) '$q, India']) {
       try {
-        final hits =
-            await _geocoding.locationFromAddress(query).timeout(_timeout);
+        final hits = await _lookup(query).timeout(_timeout);
         if (hits.isNotEmpty) {
           return (lat: hits.first.latitude, lon: hits.first.longitude);
         }
