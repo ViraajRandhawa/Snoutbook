@@ -73,17 +73,24 @@ class DogMapProps {
   final bool showMe;
 }
 
+/// Around a planned walk: a pin stands on its place, so the topmost stop needs
+/// its height as well, the names go under the pins, and in less height than
+/// [_walkHeight] the stops run into one another.
+const _overStop = kPinHeight + 8;
+const _underStop = 24.0;
+const _walkHeight = 80.0;
+
+/// The map a planned walk needs below whatever covers the map's top.
+const kWalkRoom = _overStop + _underStop + _walkHeight;
+
 /// The margins above and below a planned walk on a map [height] tall whose top
-/// [covered] is under the strip and the card. A pin stands on its place, so the
-/// topmost stop needs its height as well; the names go under the pins.
+/// [covered] is under the strip and the card.
 ({double top, double bottom}) walkMargins(double height, double covered) {
-  // The least map the walk gets, and the least room for a name under a pin.
-  const least = 24.0;
-  final top = covered + kPinHeight + 8;
-  final bottom = (height - top - least).clamp(least, 64.0);
-  // A card that leaves less than that: MapLibre can't fit a walk into nothing.
+  final top = covered + _overStop;
+  final bottom = (height - top - _walkHeight).clamp(_underStop, 64.0);
+  // Less map than kWalkRoom: MapLibre can't fit a walk into nothing.
   return (
-    top: math.max(0.0, math.min(top, height - bottom - least)),
+    top: math.max(0.0, math.min(top, height - bottom - _underStop)),
     bottom: bottom,
   );
 }

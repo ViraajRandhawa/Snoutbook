@@ -445,7 +445,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         final MapAccess access => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (access != MapAccess.granted)
+              // Not above a walk: its card says where it starts, and a small
+              // phone has no room for both.
+              if (access != MapAccess.granted && _walkIds.isEmpty)
                 _NoLocation(
                   access: access,
                   onRetry: () => _checkAccess(ask: true),
@@ -485,10 +487,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   /// A long walk scrolls in its card: the card's button stays on the screen, and
-  /// under the card and the strip (116 with the largest text) the map [height]
-  /// keeps room for a pin, its name and some way (walkMargins).
-  double _walkCardMax(double height) => math.min(
-      MediaQuery.sizeOf(context).height / 2, math.max(200, height - 232));
+  /// under the strip and the card the map, [height] tall, has room for the walk.
+  double _walkCardMax(double height) {
+    // The strip, one line of small text at the normal size.
+    final strip = MediaQuery.textScalerOf(context).scale(10) * 3.8;
+    return math.min(MediaQuery.sizeOf(context).height / 2,
+        math.max(160, height - strip - kWalkRoom));
+  }
 
   Widget _map() {
     if (_open case final open?) _watchOpenDog(open.id, open.name);
