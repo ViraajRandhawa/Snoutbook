@@ -74,6 +74,15 @@ abstract final class CameraLock {
 
   @visibleForTesting
   static bool get hasHolder => _holder != null;
+
+  /// A widget test's clock stops with the test, so a camera job it left behind
+  /// would hold up the next test's.
+  @visibleForTesting
+  static void reset() {
+    _tail = Future<void>.value();
+    _holder = null;
+    _evict = null;
+  }
 }
 
 /// One live camera: the controller, its lenses and zoom, flash, focus, the
