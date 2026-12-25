@@ -80,7 +80,9 @@ class _PickViewState extends ConsumerState<_PickView> {
       if (e is! ScanLimitException || !mounted) return;
       setState(() {
         _limited = e.message;
-        if (_answer == null && !_busy) _problem = e.message;
+        if (_answer == null && !_busy) {
+          _problem = 'This scan won’t count. ${e.message}';
+        }
       });
     }).ignore();
   }

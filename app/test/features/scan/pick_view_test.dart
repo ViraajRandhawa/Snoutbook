@@ -227,7 +227,8 @@ void main() {
     await show(tester, _round(ticket: false, ticketLater: late.future));
     late.completeError(const ScanLimitException('Try again tomorrow.'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Try again tomorrow.'), findsOneWidget);
+    expect(find.text('This scan won’t count. Try again tomorrow.'),
+        findsOneWidget);
     expect(find.text('Bruno'), findsOneWidget);
     await tester.tap(find.text('Bruno'));
     await tester.pumpAndSettle();
