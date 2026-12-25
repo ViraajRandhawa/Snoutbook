@@ -177,6 +177,30 @@ void main() {
     expect(find.byType(CamPencil), findsNothing);
   });
 
+  for (final reduced in [false, true]) {
+    testWidgets('a new photo ${reduced ? 'fades in where it stays under Reduce Motion' : 'rises into the strip'}',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(),
+        builder: (context, app) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+          child: app!,
+        ),
+        home: Scaffold(
+          body: Filmstrip(
+            shots: [CameraShot(bytes: _png, source: ShotSource.camera)],
+            onTap: (_) {},
+          ),
+        ),
+      ));
+      final photo = find.byType(Image).first;
+      await tester.pump(const Duration(milliseconds: 40));
+      final onTheWay = tester.getRect(photo);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(photo) == onTheWay, reduced);
+    });
+  }
+
   testWidgets('a full strip has no empty slot', (tester) async {
     final shots = [
       for (var i = 0; i < kMaxDogPhotos; i++) CameraShot(bytes: _png, source: ShotSource.camera),
