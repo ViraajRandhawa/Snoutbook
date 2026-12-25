@@ -147,6 +147,24 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('My dogs that could not be read again stay, and say so (sb47)',
+      (tester) async {
+    final later = StreamController<List<Dog>>();
+    final dogs = _Dogs()
+      ..offline = false
+      ..own = [_bruno()]
+      ..later = later.stream;
+    await tester.pumpWidget(_app(const MyDogsScreen(), dogs: dogs));
+    await _settle(tester);
+    expect(find.byKey(const Key('my-dogs-retry')), findsNothing);
+    dogs.offline = true;
+    later.addError(Exception('no signal'));
+    await _settle(tester);
+    expect(find.text('Bruno'), findsOneWidget);
+    expect(find.byKey(const Key('my-dogs-retry')), findsOneWidget);
+    await _close(tester);
+  });
+
   test('My dogs: a list that was read stays when a later read fails (sb47)',
       () async {
     final later = StreamController<List<Dog>>();
