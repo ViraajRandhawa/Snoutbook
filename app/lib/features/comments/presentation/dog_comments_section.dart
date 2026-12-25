@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
@@ -239,9 +240,8 @@ class _CommentTile extends ConsumerWidget {
       container: true,
       // Holding a comment down is hard to find by ear: an action of its own.
       customSemanticsActions: {
-        if (actions != null)
-          CustomSemanticsAction(
-              label: isMine ? 'Delete comment' : 'Report or block'): actions,
+        CustomSemanticsAction(
+            label: isMine ? 'Delete comment' : 'Report or block'): ?actions,
       },
       child: InkWell(
         onLongPress: actions,

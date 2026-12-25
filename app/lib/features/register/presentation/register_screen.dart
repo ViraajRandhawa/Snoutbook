@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -826,8 +827,8 @@ class _StripPhoto extends StatelessWidget {
       label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
       // Holding a photo down is hard to find by ear: an action of its own.
       customSemanticsActions: {
-        if (onLongPress case final menu?)
-          const CustomSemanticsAction(label: 'Make key, frame or remove'): menu,
+        const CustomSemanticsAction(label: 'Make key, frame or remove'):
+            ?onLongPress,
       },
       // One node: the picture and its tags are in the label.
       excludeSemantics: true,
