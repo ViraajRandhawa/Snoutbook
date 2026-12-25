@@ -78,7 +78,7 @@ class LiveDogDetector {
       if (kDebugMode) _log(raw, at - sentAt);
       if (dog == null) return;
       if (_presence.frame(dogArea: dog.area, at: at)) onChanged(_presence.dogInFrame);
-      if (_aim.frame(aimOf(dog), at: at)) onAim?.call(_aim.said);
+      if (_aim.frame(dog, at: at)) onAim?.call(_aim.said);
       _armLetGo();
     } on MissingPluginException {
       _broken = true;
@@ -92,15 +92,16 @@ class LiveDogDetector {
   }
 
   /// If frames stop coming (Vision stalls, the stream stops), a shown dog still
-  /// goes once it is stale.
+  /// goes once it is stale, and so does what was said about it.
   void _armLetGo() {
     _letGo?.cancel();
-    if (!_presence.dogInFrame) return;
+    if (!_presence.dogInFrame && !_aim.waiting) return;
     _letGo = Timer(kDogChipDebounce + const Duration(milliseconds: 20), () {
       if (_active && _presence.tick(_clock.elapsed)) {
         onChanged(_presence.dogInFrame);
       }
-      _armLetGo();
+      if (_active && _aim.tick(_clock.elapsed)) onAim?.call(_aim.said);
+      if (_active) _armLetGo();
     });
   }
 

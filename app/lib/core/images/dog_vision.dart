@@ -249,14 +249,15 @@ double? _unit(Object? v) {
 }
 
 /// The largest dog in one live frame: its share of the frame (0 when there is
-/// none) and where its middle is, 0 to 1 from the left and from the top.
+/// none) and where its middle is, 0 to 1 from the left and from the top. The
+/// middle of the picture when that isn't known (a phone held sideways).
 typedef LiveDog = ({double area, double x, double y});
 
 /// The live chip's reading of one preview frame (Swift method `frame`): the
 /// largest dog box's share of the frame, 0 when there is no dog, or null when
 /// Vision wasn't there for this frame (so the chip neither turns on nor off).
 ///
-/// Expected shape: `{available: true, dogs: [{area, confidence, x, y}], ms}`. A dog
+/// Expected shape: `{available: true, dogs: [{area, confidence, x?, y?}], ms}`. A dog
 /// below [kVisionMinDogConfidence] doesn't count, as for a photo.
 double? liveDogArea(Map<String, Object?>? raw) => liveDog(raw)?.area;
 
