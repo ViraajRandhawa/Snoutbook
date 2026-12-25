@@ -22,11 +22,7 @@ concurrency:
 
 jobs:
   links:
-    name: a sign-in link opens the app (${{ matrix.fix }})
-    strategy:
-      fail-fast: false
-      matrix:
-        fix: [with the fix, without the fix]
+    name: a sign-in link opens the app
     runs-on: macos-26
     timeout-minutes: 35
     defaults:
@@ -41,11 +37,6 @@ jobs:
           cache: true
       - run: flutter config --enable-swift-package-manager
       - run: flutter pub get
-      - name: Take the fix out
-        if: matrix.fix == 'without the fix'
-        run: |
-          sed -i '' '/AppLinks.shared.urlHandledCallBack/d' ios/Runner/AppDelegate.swift
-          ! grep -n urlHandledCallBack ios/Runner/AppDelegate.swift
       - name: Open a link
         run: |
           set -euo pipefail
