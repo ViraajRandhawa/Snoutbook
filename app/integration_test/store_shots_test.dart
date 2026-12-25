@@ -548,7 +548,7 @@ void main() {
           .widget<DogMapView>(find.byType(DogMapView))
           .props
           .onPinTap(id);
-      for (final id in ['laali', 'biscuit', 'kalu', 'chai']) {
+      for (final id in ['laali', 'biscuit', 'moti', 'sheru']) {
         open(_dogId(id));
         await wait(1500);
         await tester.tap(find.byKey(const Key('walk-toggle')));
