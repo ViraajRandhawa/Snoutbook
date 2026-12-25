@@ -783,10 +783,18 @@ class _UploadTile extends StatelessWidget {
                     child: InkWell(
                       key: Key('upload-discard-${u.n}'),
                       onTap: onDiscard,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(PhosphorIcons.x(),
-                            color: Colors.white, size: 14),
+                      // The mark stays small; the corner around it is the
+                      // target, or a near miss would send the photo again.
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(PhosphorIcons.x(),
+                                color: Colors.white, size: 14),
+                          ),
+                        ),
                       ),
                     ),
                   ),

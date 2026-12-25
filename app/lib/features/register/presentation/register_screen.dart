@@ -824,7 +824,13 @@ class _StripPhoto extends StatelessWidget {
     return Semantics(
       image: true,
       label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
-      onLongPressHint: 'Make key, frame or remove',
+      // Holding a photo down is hard to find by ear: an action of its own.
+      customSemanticsActions: {
+        if (onLongPress case final menu?)
+          const CustomSemanticsAction(label: 'Make key, frame or remove'): menu,
+      },
+      // One node: the picture and its tags are in the label.
+      excludeSemantics: true,
       child: GestureDetector(
         onLongPress: onLongPress,
         child: SizedBox.square(
