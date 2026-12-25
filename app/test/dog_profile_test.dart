@@ -26,6 +26,8 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -203,6 +205,19 @@ class _FakeDogRepository implements DogRepository {
       .toList());
 }
 
+/// Whether the dog has a map pin; an error when that can't be read.
+class _Pins implements MapPinRepository {
+  _Pins(this.pin);
+  final Future<MapPin?> Function() pin;
+
+  @override
+  Stream<MapPin?> watchPin(String dogId) => Stream.fromFuture(pin());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 class _NamedUserRepository implements UserRepository {
   _NamedUserRepository(this.names);
   final Map<String, String> names;
@@ -232,6 +247,7 @@ Widget _app(
   Stream<Uint8List> Function(int limit)? galleryPick,
   Future<Uint8List?> Function(ImageSource)? capture,
   Future<Uint8List?> Function(DogPhotoDoc)? photoBytes,
+  MapPinRepository? pins,
 }) {
   return ProviderScope(
     overrides: [
@@ -248,6 +264,7 @@ Widget _app(
       if (galleryPick != null) galleryPickProvider.overrideWithValue(galleryPick),
       if (capture != null) imageCaptureProvider.overrideWithValue(capture),
       if (photoBytes != null) photoBytesProvider.overrideWithValue(photoBytes),
+      if (pins != null) mapPinRepositoryProvider.overrideWithValue(pins),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       if (usernames != null)
         usernameRepositoryProvider
@@ -1412,6 +1429,41 @@ void main() {
       // Its pin was only hidden: nothing to put on the map again (sb49).
       expect(find.textContaining('Put them on the map'), findsNothing);
     });
+
+    // Archiving keeps the pin since 11 December; before, it was deleted.
+    final pin = MapPin(
+      dogId: 'd1',
+      cell: 'tdr1wxyz',
+      kind: DogKind.street,
+      name: 'Bruno',
+      seenAt: DateTime.now(),
+    );
+    for (final (what, read, words) in [
+      ('its pin', () async => pin, 'Bruno is back, and on the map again.'),
+      (
+        'no pin left',
+        () async => null,
+        'Bruno is back. You can put them on the map from their page.'
+      ),
+      (
+        'a pin that can’t be read',
+        () async => throw Exception('offline'),
+        'Bruno is back.'
+      ),
+    ]) {
+      testWidgets('restored with $what: the message says so (sb49)',
+          (tester) async {
+        final dog = _dog(status: 'archived', archivedAt: twoDaysAgo);
+        await pump(
+            tester,
+            _app(dog,
+                viewerUid: 'alice',
+                repo: _FakeDogRepository([dog]),
+                pins: _Pins(read)));
+        await openMenuItem(tester, 'Restore dog');
+        expect(find.text(words), findsOneWidget);
+      });
+    }
 
     testWidgets('a dog archived long ago can still be restored (no 30-day limit)',
         (tester) async {
