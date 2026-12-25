@@ -11,6 +11,7 @@ import '../images/image_pipeline.dart' show normalizeImage;
 import 'camera_gate.dart';
 import 'camera_shot.dart';
 import 'camera_zoom.dart';
+import 'dog_aim.dart';
 import 'live_dog_detector.dart';
 
 /// Why there is no preview.
@@ -103,6 +104,7 @@ class CameraSession extends ChangeNotifier {
   FlashMode _flash = FlashMode.off;
   LiveDogDetector? _detector;
   bool _dog = false;
+  final ValueNotifier<DogAim> _aim = ValueNotifier(DogAim.none);
 
   bool _wanted = false;
   int _wantedEpoch = 0;
@@ -133,6 +135,10 @@ class CameraSession extends ChangeNotifier {
   /// The live chip: null when it isn't offered here (Android, tests), so the
   /// chip is hidden rather than stuck on "No dog yet".
   bool? get dogInFrame => _detectDogs ? _dog : null;
+
+  /// Where the dog is, for somebody who aims by ear. Apart from the rest, so
+  /// a new word rebuilds the chip's spoken label and nothing else.
+  ValueListenable<DogAim> get aim => _aim;
 
   bool get ready => controller?.value.isInitialized ?? false;
 
@@ -282,10 +288,15 @@ class CameraSession extends ChangeNotifier {
         controller.value.isStreamingImages) {
       return;
     }
-    final detector = _detector ??= LiveDogDetector(onChanged: (dog) {
-      _dog = dog;
-      _notify();
-    });
+    final detector = _detector ??= LiveDogDetector(
+      onChanged: (dog) {
+        _dog = dog;
+        _notify();
+      },
+      onAim: (aim) {
+        if (!_disposed) _aim.value = aim;
+      },
+    );
     detector.resume();
     _streaming = controller;
     try {
@@ -308,6 +319,7 @@ class CameraSession extends ChangeNotifier {
     _zoom = null;
     _detector?.pause();
     _dog = false;
+    if (!_disposed) _aim.value = DogAim.none;
     _notify();
     // Wait for the frame that drops the preview *inside* CameraLock so no
     // other session (or a quick restart of this one) can initialize the lens
@@ -327,6 +339,7 @@ class CameraSession extends ChangeNotifier {
       _zoom = null;
       _detector?.pause();
       _dog = false;
+      if (!_disposed) _aim.value = DogAim.none;
       _notify();
       await _waitForPreviewFrame();
     }
@@ -486,6 +499,7 @@ class CameraSession extends ChangeNotifier {
     _disposed = true;
     _wanted = false;
     _detector?.dispose();
+    _aim.dispose();
     final controller = _controller;
     _controller = null;
     if (controller != null) {
