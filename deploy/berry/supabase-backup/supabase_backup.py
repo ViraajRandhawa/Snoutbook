@@ -3,6 +3,7 @@
 
   supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
                               delete what is older than KEEP_DAYS
+  supabase_backup.py once     the same, but nothing is deleted (RESTORE.md)
   supabase_backup.py offsite  the newest good copy to Google Drive, locked with the public key in
                               RECIPIENT first; nothing without that file
   supabase_backup.py job      both, without a new copy if there is one of the last hours
@@ -546,7 +547,7 @@ def job() -> int:
 if __name__ == "__main__":
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the container goes too
-    todo = {"job": job, "nightly": nightly, "offsite": offsite}.get(" ".join(sys.argv[1:]))
+    todo = {"job": job, "nightly": nightly, "once": dump, "offsite": offsite}.get(" ".join(sys.argv[1:]))
     if sys.argv[1:] == ["watch"]:
         sys.exit(watch())
     if not todo:

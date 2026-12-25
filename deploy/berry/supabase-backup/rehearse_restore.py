@@ -175,7 +175,7 @@ def load(copy: pathlib.Path) -> bool:
     (new / "db-url").write_text(f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{DB}:5432/postgres?sslmode=disable")
     (new / "service-key").write_text("made-up")
     backup.NETWORK = NET
-    restore_project.refuse_live = lambda _new: None  # it reads the live address; tested on its own
+    restore_project.refuse_live = lambda *_a: None  # it reads the live address; tested on its own
     backup.write_service(new, (new / "db-url").read_text())
     try:
         restore_project.psql(new, copy, "sh /tool/load_rows.sh /out/db.dump")
@@ -263,15 +263,31 @@ def prove_the_rest(copy: pathlib.Path) -> None:
     ids["photos"].remove(photo)
     dog = next(x for x in ids["dogs"] if x != shown)
     ids["dogs"].remove(dog)
+    # Deleted by its owner too, but the copy still has an open report on it.
+    reported = next(x for x in ids["dogs"] if x != shown)
+    ids["dogs"].remove(reported)
+    sql("insert into public.reports (target_type, dog_id, body_snapshot, reason, reporter_id)"
+        f" values ('dog', '{reported}', 'x', 'other', null);")
     objs = [json.loads(x) for x in (copy / "photos.jsonl").read_text().splitlines()]
     for o in objs:  # whose photo it was; copies from before 26 December 2026 don't say
         o.setdefault("owner", "00000000-0000-4000-8000-000000000001")
-    # A copy of the copy, so that the real one is never written to.
+    # Someone who came after the list was written: missing from it, and not to be deleted.
+    young = sql("""update auth.users set created_at = now() where id = (select id from auth.users
+      where id <> (select id from auth.users order by created_at desc limit 1)
+      and encrypted_password is distinct from '' order by created_at desc limit 1) returning id;""")
+    ids["accounts"].remove(young)
+    # An account that had deleted a dog, and a pin with the small picture of the deleted photo.
+    sql(f"update public.dogs set deleted_by = '{last}' where id = '{shown}';"
+        f" update public.map_pins set thumb = 'x' where dog_id = '{shown}';")
+    # A folder like DEST, so that the real copy is never written to.
     mine = WORK / "new/db" / copy.name
     mine.mkdir(parents=True)
     (mine / "meta.json").write_text("{}")
     (mine / "photos.jsonl").write_text("".join(json.dumps(o) + "\n" for o in objs))
+    (WORK / "new/photos").symlink_to(DEST / "photos")
     (WORK / "new/list.json").write_text(json.dumps(ids))
+    then = time.time() - 60
+    os.utime(WORK / "new/list.json", (then, then))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Storage)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     (WORK / "new/url").write_text(f"http://127.0.0.1:{server.server_port}")
@@ -279,6 +295,7 @@ def prove_the_rest(copy: pathlib.Path) -> None:
         sorted({o["bucket"] for o in objs})) + "'::jsonb) x on conflict do nothing; insert into storage.objects"
         " (bucket_id, name) select x ->> 'bucket', x ->> 'name' from jsonb_array_elements('"
         + json.dumps(objs).replace("'", "''") + "'::jsonb) x;")
+    backup.DEST = WORK / "new"
     done = restore_project.main(["--go-on", str(WORK / "new"), str(mine), str(WORK / "new/list.json")])
     gone = {last, dog, photo}
     want = {f"{o['bucket']}/{o['name']}": hashlib.md5(backup.photo_file(o).read_bytes()).hexdigest()  # noqa: S324
@@ -296,12 +313,21 @@ def prove_the_rest(copy: pathlib.Path) -> None:
     check((a, g, q, left, still) == (accounts - 1, dogs - 1, 0, "0", 0),
           "one account, one dog and one photo deleted again, nothing else; no push waits")
     check(sql(f"""select count(*) from public.dogs d join public.dog_photos p on p.id = d.primary_photo_id
-      where d.id = '{shown}' and p.dog_id = d.id and p.id <> '{photo}' and d.photo_base64 is null;""") == "1",
+      where d.id = '{shown}' and p.dog_id = d.id and p.id <> '{photo}' and p.type <> 'nose' and d.photo_base64 is null
+      and d.key_photo_crop is null and d.deleted_by is null
+      and not exists (select 1 from public.map_pins m where m.dog_id = d.id and m.thumb is not null);""") == "1",
           "the dog of the deleted main photo is shown with another one")
-    r = run("docker", "exec", "-i", DB, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-h", "localhost",
-            input=restore_project.again_sql({**ids, "accounts": ids["accounts"][:1]}))
-    check(r.returncode != 0 and "after the trouble" in r.stderr and int(sql(n).split()[0]) == a,
-          "a list from after a data loss is refused")
+    check(sql(f"select status from public.dogs where id = '{reported}';") == "deleted",
+          "a dog with an open report stays, hidden")
+    check(sql(f"select count(*) from auth.users where id = '{young}';") == "1", "someone who came after the list stays")
+    for kind in ("accounts", "dogs", "photos"):
+        (WORK / "new/list.json").write_text(json.dumps({**ids, kind: ids[kind][:1]}))
+        try:
+            restore_project.main(["--go-on", str(WORK / "new"), str(mine), str(WORK / "new/list.json")])
+            said = "nothing"
+        except SystemExit as e:
+            said = str(e)
+        check("after the trouble" in said and int(sql(n).split()[0]) == a, f"a list that lost its {kind} is refused")
 
 
 def prove_sign_in() -> None:

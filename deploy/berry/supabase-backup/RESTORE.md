@@ -34,9 +34,11 @@ python3 -I /srv/docker/ops/snoutbook-backup/supabase_backup.py nightly
 ## First, in every case
 
 1. Stop what writes. On berry: `berry down snoutbook`, and `systemctl --user stop snoutbook-upkeep.timer snoutbook-waitlist-notify.timer`.
-2. Stop the backup, so that it can't age out the copy you need: `sudo systemctl stop snoutbook-backup.timer snoutbook-backup-watch.timer`.
+2. Stop the backup, so that it can't age out the copy you need: `sudo systemctl stop snoutbook-backup.timer snoutbook-backup-watch.timer`, then `sudo idle-gate disarm snoutbook-backup.service`. Without the second one a queued backup still starts by itself.
 3. Choose the copy in `/srv/backups/snoutbook/supabase/db`: the newest from before the trouble. Times are UTC.
-4. Choose the list of ids in `/srv/backups/snoutbook/supabase/ids`: **the last one from before the trouble**. People may have deleted accounts and dogs after the copy, and those must not come back. A list from after a data loss lacks everyone. The script refuses one that lacks more than a fifth.
+4. Choose the list of ids in `/srv/backups/snoutbook/supabase/ids`: **the last one from before the trouble**. People may have deleted accounts and dogs after the copy, and those must not come back. A list from after a data loss lacks everyone. The script refuses one that lacks more than three and more than a fifth of the accounts, dogs or photos. Use the file where it lies, or copy it with `cp -p`: its time says until when it was true, and whoever came later is not deleted.
+
+**These come back although people had deleted them,** because the lists don't hold them: comments, profile photos, scan answers, and addresses that had left the Android waitlist.
 
 berry gone too? Get a copy from Drive first (README.md, "Get one back").
 
@@ -44,7 +46,7 @@ berry gone too? Get a copy from Drive first (README.md, "Get one back").
 
 Don't restore over the live project. Put the copy in a throwaway Postgres, take out what is missing, and look at it before it goes back.
 
-1. Take a copy of the project as it is now, too.
+1. Take a copy of the project as it is now, too, with `python3 -I /srv/docker/ops/snoutbook-backup/supabase_backup.py once`. Not with `nightly`: that deletes old copies, maybe the one you chose.
 2. Start `supabase/postgres` (the version in `rehearse_restore.py`) on an `--internal` docker network and restore the chosen copy into it, as `rehearse_restore.py` does in `start` and `restore`.
 3. Write the lost rows back in one transaction, by hand, for the tables concerned. Leave out every account, dog and photo that the list of ids lacks.
 
@@ -63,15 +65,16 @@ Making a project, and anything that costs money, is for the owner.
    heavy-run -- python3 -I restore_project.py <folder from step 2> \
      /srv/backups/snoutbook/supabase/db/<copy> /srv/backups/snoutbook/supabase/ids/<list>
    ```
-   It refuses the project berry uses now, and a project that already has accounts. It loads the rows with triggers off, so nobody gets a mail or a push for a row that only comes back. Then it deletes again what people had deleted, drops waiting pushes, and uploads the photos. If it stops after "rows loaded", run it again with `--go-on`.
-5. **Look at the mail queues** before anything sends. Rows without `sent_at` in `welcome_emails`, `waitlist_emails`, `waitlist_invites` and `deletion_emails` go out as soon as berry runs. Some may have been sent after the copy was made.
+   It refuses the project berry uses now, and a project that already has accounts. On a machine without berry's own files, name the lost project: `--old-project <ref>`, the word in front of `.supabase.co`. It loads the rows with triggers off, so nobody gets a mail or a push for a row that only comes back. Then it deletes again what people had deleted, drops waiting pushes, and uploads the photos. If it stops after "rows loaded", run it again with `--go-on`. A dog with an open report on it stays hidden until the report is handled, even if its owner had deleted it. The script says how many there are. Handle those reports first (`app.admin` in the AI service), and the clean-up erases the dogs.
+5. **Look at the mail queues** before anything sends. Rows without `sent_at` in `welcome_emails`, `waitlist_emails`, `waitlist_invites` and `deletion_emails` go out as soon as berry runs. Some were sent after the copy was made, and some people had left the waitlist since. When in doubt, delete the waiting rows of the two waitlist tables: a missing mail is better than one to somebody who had asked to be removed.
 6. **Dashboard settings** from the list above, and the edge functions with their secrets.
 7. **berry:** the new `db-url` and `service-key` in `/srv/appdata/snoutbook-ai/supabase`, the new address as `SNOUTBOOK_SUPABASE_URL` in `/srv/docker/.env`, then `berry up snoutbook`. The Modal fallback has its own copies of these.
-8. **The app** has the project's address and public key built in. Phones reach the new project only after an app update. The website (`site/account-link.js`, `site/android.js`, `site/vercel.json`) and two scripts on berry (`ops_bridge.py`, `waitlist_notify.py`) have the address written in too.
-9. **Check:** sign in with a test account, open a dog with photos, scan one, delete a photo of your own.
-10. Start the timers again, and take a new copy.
+8. **GitHub settings**, before any build: the variable `SUPABASE_URL` and the secrets `SUPABASE_ANON_KEY` and `SUPABASE_DB_URL`. The release builds, the outside watch and the migration job read them. Services that call the old address, such as Sentry and UptimeRobot through `ops-alert`, need the new one.
+9. **The app** has the project's address and public key built in. Phones reach the new project only after an app update. The website (`site/account-link.js`, `site/android.js`, `site/vercel.json`) and two scripts on berry (`ops_bridge.py`, `waitlist_notify.py`) have the address written in too.
+10. **Check:** sign in with a test account, open a dog with photos, scan one, delete a photo of your own.
+11. Start the timers again, and take a new copy.
 
-A dog whose main photo was deleted after the copy gets its oldest remaining photo as the main one, and no small picture until its owner chooses again.
+A dog whose main photo was deleted after the copy gets its oldest remaining photo as the main one, and no small picture, also on the map, until its owner chooses again.
 
 ## Rehearse it
 
