@@ -7,10 +7,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pawid/core/env/app_env.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
+import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/supabase/supabase_map_pin_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
-import '../../fakes/fake_auth_repository.dart';
+class _NoAuth implements AuthRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
 
 void main() {
   late SupabaseMapPinRepository repo;
@@ -49,7 +54,7 @@ void main() {
         client,
         AiClient(MockClient((_) async => http.Response('', 500)),
             const EnvConfig(env: AppEnv.dev, aiBaseUrl: ''),
-            FakeAuthRepository()));
+            _NoAuth()));
   });
 
   test('my archived dog is not on my map (sb49)', () async {
