@@ -113,6 +113,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   DogWalk? _walk;
   bool _planning = false;
 
+  /// The strip and the walk's card over the map: how much they cover.
+  final _topKey = GlobalKey();
+
   /// No fix when the walk was planned: it starts at the first dog.
   bool _walkFromDog = false;
 
@@ -493,6 +496,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       selected: _open?.id,
       onPinTap: _openSheet,
       walk: _walk,
+      covered: () => _topKey.currentContext?.size?.height ?? 0,
       recentre: _recentre,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
@@ -509,6 +513,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
           left: 0,
           right: 0,
           child: Column(
+            key: _topKey,
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

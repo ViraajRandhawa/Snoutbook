@@ -37,6 +37,7 @@ class DogMapProps {
     required this.onReady,
     this.selected,
     this.walk,
+    this.covered,
     this.recentre = 0,
     this.showMe = true,
   });
@@ -58,6 +59,11 @@ class DogMapProps {
   /// you are past each dog, with each stop's number on its pin.
   final DogWalk? walk;
 
+  /// How much of the map's top is under the count strip and the walk's card.
+  /// Asked after layout: the card grows when the walk is planned, and with the
+  /// text size.
+  final double Function()? covered;
+
   /// Each time this goes up, the map flies back to where you are (or where
   /// it opened) at the start zoom: the Map tab tapped again (round 5).
   final int recentre;
@@ -65,6 +71,21 @@ class DogMapProps {
   /// Whether MapLibre draws the person's dot. Off without location
   /// permission: MapLibre asks for it itself, or fails, when it isn't given.
   final bool showMe;
+}
+
+/// The margins above and below a planned walk on a map [height] tall whose top
+/// [covered] is under the strip and the card. A pin stands on its place, so the
+/// topmost stop needs its height as well; the names go under the pins.
+({double top, double bottom}) walkMargins(double height, double covered) {
+  // The least map the walk gets, and the least room for a name under a pin.
+  const least = 24.0;
+  final top = covered + kPinHeight + 8;
+  final bottom = (height - top - least).clamp(least, 64.0);
+  // A card that leaves less than that: MapLibre can't fit a walk into nothing.
+  return (
+    top: math.max(0.0, math.min(top, height - bottom - least)),
+    bottom: bottom,
+  );
 }
 
 /// The MapLibre map: notebook style, your dot, the dogs.
@@ -125,7 +146,9 @@ class _DogMapViewState extends State<DogMapView> {
       unawaited(_syncPins());
     }
     if (_styleReady && old.props.walk != widget.props.walk) {
-      unawaited(_syncWalk());
+      // After this frame, when the walk's card has its new height.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => unawaited(_syncWalk()));
     }
     if (old.props.recentre != widget.props.recentre) unawaited(_recentre());
   }
@@ -161,6 +184,8 @@ class _DogMapViewState extends State<DogMapView> {
 
   Future<void> _drawWalk(MapLibreMapController c) async {
     if (!_styleReady) return;
+    final margins = walkMargins(
+        context.size?.height ?? 0, widget.props.covered?.call() ?? 0);
     await c.setGeoJsonSource(_walkSource, _walkFeatures());
     if (!_isOpen(c)) return;
     final walk = widget.props.walk;
@@ -173,11 +198,10 @@ class _DogMapViewState extends State<DogMapView> {
         southwest: LatLng(lats.reduce(math.min), lons.reduce(math.min)),
         northeast: LatLng(lats.reduce(math.max), lons.reduce(math.max)),
       ),
-      // Room for the pins above their places and the walk card on top.
       left: 48,
       right: 48,
-      top: 220,
-      bottom: 64,
+      top: margins.top,
+      bottom: margins.bottom,
     ));
   }
 

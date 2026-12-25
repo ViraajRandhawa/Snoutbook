@@ -84,16 +84,17 @@ const _tabs = 84.0;
 void main() {
   final now = DateTime.utc(2026, 12, 25, 12);
 
-  for (final (phone, size) in [
-    ('6.9" iPhone', const Size(440, 956)),
-    ('6.1" iPhone', const Size(393, 852)),
-    ('iPhone SE', const Size(375, 667)),
+  for (final (phone, size, statusBar) in [
+    ('6.9" iPhone', const Size(440, 956), 62.0),
+    ('6.1" iPhone', const Size(393, 852), 59.0),
+    ('iPhone SE', const Size(375, 667), 20.0),
   ]) {
     for (final text in [1.0, 2.0, 3.1]) {
       testWidgets('$phone, text at ${text}x: no stop is behind the walk card',
           (tester) async {
         tester.view
           ..physicalSize = size
+          ..padding = FakeViewPadding(top: statusBar)
           ..devicePixelRatio = 1;
         tester.platformDispatcher.textScaleFactorTestValue = text;
         addTearDown(tester.view.reset);
