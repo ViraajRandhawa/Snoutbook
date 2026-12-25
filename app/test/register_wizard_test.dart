@@ -534,6 +534,20 @@ void main() {
         source: ShotSource.library,
         photoPlace: ScanPlace(lat: at.lat, lon: at.lon));
 
+    // A scan of a photo from the library (a WhatsApp picture, say) with no
+    // place in it, then "New dog": the phone is only where the person is now.
+    test('a library photo carried over from a scan is not "here now" (sb49)',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 10, fromPhone: true);
+      container
+          .read(addDogPrefillProvider.notifier)
+          .set(AddDogPrefill(photo: _fakePhoto(3)));
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.upload);
+    });
+
     test('camera shots and a sharp fix: HERE NOW, named on the phone',
         () async {
       phone.place = ScanPlace(
