@@ -320,8 +320,10 @@ class _DogCardPreview extends StatelessWidget {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Text('Biscuit', style: text.headlineMedium),
-                  Text('NO. 014',
-                      style: text.labelSmall?.copyWith(color: t.inkMuted)),
+                  Flexible(
+                    child: Text('NO. 014',
+                        style: text.labelSmall?.copyWith(color: t.inkMuted)),
+                  ),
                 ],
               ),
               Text('INDIRANAGAR · 12TH MAIN',

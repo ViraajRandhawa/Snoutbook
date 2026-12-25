@@ -198,9 +198,11 @@ class _ScanWaitViewState extends State<ScanWaitView>
                           painter: _TickPainter(color: t.ink, seed: said),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          said.replaceAll('…', '').toUpperCase(),
-                          style: mono.copyWith(color: t.inkMuted, letterSpacing: 1.2),
+                        Flexible(
+                          child: Text(
+                            said.replaceAll('…', '').toUpperCase(),
+                            style: mono.copyWith(color: t.inkMuted, letterSpacing: 1.2),
+                          ),
                         ),
                       ],
                     ),

@@ -171,8 +171,8 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
                 style: text.bodySmall?.copyWith(color: t.tomatoInk)),
           ],
           const SizedBox(height: 12),
-          SizedBox(
-            height: 50,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
             child: FilledButton(
               key: const Key('username-sheet-save'),
               onPressed: _ready != null && !_saving && wait == null ? _save : null,
