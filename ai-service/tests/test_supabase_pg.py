@@ -18,7 +18,7 @@ from app.admin.supa.board import SupabaseBoard
 from app.admin.supa.claim import Claimer
 from app.admin.supa.db import Db
 from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
-from app.admin.supa.push import SupabaseNotifier
+from app.admin.supa.push import SupabaseNotifier, drain_queue
 from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET
 from app.admin.supa.store import SupabaseAdminStore
 from app.api.schemas import Quality
@@ -327,6 +327,26 @@ def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
     assert rid in mails[0][1] and "spam" in mails[0][0] and ids["other"] not in mails[0][1]
     send_reports(db, lambda *m: mails.append(m), "proj", now=now)
     assert all(rid not in m[1] for m in mails[1:])  # never twice
+
+
+def test_a_note_deleted_before_its_push_is_not_pushed(db: Db, ids: dict[str, str]) -> None:
+    dog, tag = ids["dog"], ids["dog"][1:]
+    db.one("delete from push_queue")
+    db.one(
+        "insert into push_devices (token, user_id, platform, comments) values (%s, %s, 'ios', true)",
+        (f"note-{tag}", ids["owner"]),
+    )
+    for note, body in ((f"a{tag}", "Asleep by the gate"), (f"b{tag}", "My number is 12345")):
+        db.one(
+            "insert into comments (id, dog_id, body, author_id, author_name)"
+            " values (%s, %s, %s, %s, 'Ravi')",
+            (note, dog, body, ids["other"]),
+        )
+    db.one("update comments set body = '', deleted_at = now() where id = %s", (f"b{tag}",))
+    sender = RecordingSender()
+    assert drain_queue(db, sender) == 1
+    assert [p.body for _, p in sender.sent] == ["“Asleep by the gate”"]
+    assert db.one("select count(*) from push_queue where sent_at is null") == 0
 
 
 def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
