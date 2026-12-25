@@ -64,23 +64,19 @@ void main() {
     expect(await after(tester, const Duration(seconds: 41), send), isA<TimeoutException>());
   });
 
-  testWidgets('an answer that stops halfway ends, a slow one goes on',
-      (tester) async {
+  // On the real clock: a cancelled stream answers outside the test's one.
+  test('an answer that stops halfway ends, a slow one goes on', () async {
     http.Client answering(Stream<List<int>> body) => LimitedClient(
-        MockClient.streaming((_, _) async => http.StreamedResponse(body, 200)));
+        MockClient.streaming((_, _) async => http.StreamedResponse(body, 200)),
+        limit: const Duration(milliseconds: 500));
 
     final stuck = StreamController<List<int>>()..add([1]);
-    expect(
-        await after(tester, const Duration(seconds: 25),
-            () => answering(stuck.stream).get(uri)),
-        isA<TimeoutException>());
+    await expectLater(
+        answering(stuck.stream).get(uri), throwsA(isA<TimeoutException>()));
 
-    expect(
-        await after(tester, const Duration(minutes: 2), () async {
-          final slow = Stream.periodic(const Duration(seconds: 15), (i) => [i])
-              .take(4);
-          return answering(slow).get(uri).then((r) => r.bodyBytes.length);
-        }),
-        4);
+    // Longer than the limit in all, never between two pieces.
+    final slow =
+        Stream.periodic(const Duration(milliseconds: 200), (i) => [i]).take(4);
+    expect((await answering(slow).get(uri)).bodyBytes, hasLength(4));
   });
 }
