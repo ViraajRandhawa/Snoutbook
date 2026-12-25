@@ -137,6 +137,23 @@ Safety
 The advice in Snoutbook is general. It is not veterinary or medical advice. Give a dog space if it is eating, sleeping, hurt or with puppies. If a dog bites or scratches you, wash the wound well and go to a doctor or an anti-rabies clinic straight away.
 ```
 
+**What's New** — not shown for a first version; leave it empty.
+
+| Field | Value |
+|---|---|
+| Support URL | `https://www.snoutbook.in/support` |
+| Marketing URL | `https://www.snoutbook.in` |
+| Privacy Policy URL (*app-level*) | `https://www.snoutbook.in/privacy` |
+| Copyright | `2026 Viraaj Randhawa` |
+| Primary / secondary category (*app-level*) | Lifestyle / Social Networking |
+| Price | Free, no in-app purchases |
+| Availability | India only for 1.0 (see [submission sheet § decisions](app-store-1.0.md#decisions)) |
+| Licence agreement | Apple's standard EULA. The site's own Terms still apply; a custom EULA would make Apple's minimum terms, including a postal address, apply to it |
+| Content rights | "No, it does not contain, show, or access third-party content" is **wrong**: map tiles come from OpenFreeMap/OpenStreetMap. Answer **Yes**, and that the app has the rights (ODbL attribution is shown on the map) |
+| Sign-in required | **No** for browsing; give the demo account anyway (a confirmed email and password account, kept out of this repo) so scanning and adding can be tried ([ADR-0051](../../02-architecture/decisions/ADR-0051-signed-out-read-only.md)) |
+
+`www.snoutbook.in` is the host Vercel serves (the bare domain redirects to it with a 308), so the URLs above are written with `www`. The site is deployed from `build/round5` and was READY on 2026-12-01 at 14:36, with the privacy policy of 25 November 2026.
+
 ### App Review notes (App Review Information → Notes)
 
 They describe three demo dogs near Apple Park and the word filter on dog names, so they are only true once both are live. The demo email and password go into the console's own fields, never here.
