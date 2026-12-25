@@ -202,7 +202,7 @@ class _Header extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
-      child: Column(
+      child: ReadApart(child: Column(
         children: [
           Container(
             width: 36,
@@ -256,7 +256,7 @@ class _Header extends StatelessWidget {
           if (action case final action?)
             Align(alignment: Alignment.centerLeft, child: action),
         ],
-      ),
+      )),
     );
   }
 
