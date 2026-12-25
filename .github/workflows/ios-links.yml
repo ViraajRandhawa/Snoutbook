@@ -64,7 +64,7 @@ jobs:
             ls ~/Library/Logs/DiagnosticReports/Runner* >/dev/null 2>&1 && break
             sleep 5
           done
-          python3 - <<'PY'
+          python3 - <<'PY' || true
           import glob, json, os
           files = glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/Runner*'))
           print(len(files), 'crash reports')
