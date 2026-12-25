@@ -34,6 +34,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
@@ -185,6 +186,12 @@ class _FakeDogRepository implements DogRepository {
 
   /// What the next registerDog throws, once (a refusal from the server).
   Object? registerFailsWith;
+
+  /// The next registerDog saves the dog, but its answer never comes.
+  bool loseAnswer = false;
+
+  /// What updateDetails was given.
+  final updates = <(DogDetails, HomePlace?)>[];
   final List<DogDraft> registered = [];
 
   /// Photos after this many are "lost" (a later write failed).
@@ -226,6 +233,10 @@ class _FakeDogRepository implements DogRepository {
     final id = draft.dogId ?? 'new-id-${registered.length}';
     if (!saved.contains(id)) registered.add(draft);
     saved.add(id);
+    if (loseAnswer) {
+      loseAnswer = false;
+      throw TimeoutException('no answer');
+    }
     return id;
   }
 
@@ -252,7 +263,8 @@ class _FakeDogRepository implements DogRepository {
 
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
-      {HomePlace? place}) async {}
+          {HomePlace? place}) async =>
+      updates.add((details, place));
 
   @override
   Future<void> fixHome(String dogId, HomePlace? place,
@@ -280,6 +292,24 @@ class _FakeDogRepository implements DogRepository {
   Future<bool> deleteDog(String dogId) async => false;
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
+}
+
+/// The map pins put down and taken off.
+class _FakePins implements MapPinRepository {
+  final placed = <(String, HomePlace)>[];
+  final removed = <String>[];
+
+  @override
+  Future<void> place(Dog dog, HomePlace place,
+          {String? areaLabel, String? city}) async =>
+      placed.add((dog.id, place));
+
+  @override
+  Future<void> remove(String dogId) async => removed.add(dogId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or
@@ -683,9 +713,11 @@ void main() {
     late ProviderContainer container;
     late _FakeDogRepository repo;
     late FakeConfirmationRepository confirmations;
+    late _FakePins pins;
 
     setUp(() async {
       repo = _FakeDogRepository();
+      pins = _FakePins();
       confirmations = FakeConfirmationRepository();
       container = ProviderContainer(overrides: [
         confirmationRepositoryProvider.overrideWithValue(confirmations),
@@ -693,6 +725,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider.overrideWithValue(pins),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         locationServiceProvider.overrideWithValue(const _NoLocation()),
       ]);
@@ -821,6 +854,56 @@ void main() {
       final second = await register.submit(draft);
       expect(second, first);
       expect(repo.registered, hasLength(1));
+    });
+
+    // The dog was saved, only the answer was lost: Add says it couldn't, the
+    // form is corrected, and Add is tapped again.
+    group('changed after an Add that got no answer (sb49):', () {
+      Future<String> lose() async {
+        final form = fofo();
+        container.read(registerWizardProvider.notifier).setKind(DogKind.street);
+        repo.loseAnswer = true;
+        await expectLater(
+            container
+                .read(registerControllerProvider.notifier)
+                .submit(container.read(registerWizardProvider).toDraft()),
+            throwsA(isA<TimeoutException>()));
+        expect(repo.registered.single.pinCell, isNotNull);
+        return form.draftId;
+      }
+
+      Future<void> addAgain() => container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+
+      test('the name and the place are saved', () async {
+        final id = await lose();
+        container.read(registerWizardProvider.notifier)
+          ..setName('Fofi')
+          ..setPlace(
+              areaLabel: 'Koramangala',
+              city: 'Bengaluru',
+              cell: 'tdr1tb2x',
+              source: PlaceSource.pinned);
+        await addAgain();
+        expect(repo.registered, hasLength(1));
+        final (details, place) = repo.updates.single;
+        expect(details.name, 'Fofi');
+        expect(details.areaLabel, 'Koramangala');
+        expect(place?.geohash, 'tdr1t');
+        final (dog, pin) = pins.placed.single;
+        expect((dog, pin.cell), (id, 'tdr1tb2x'));
+        expect(pins.removed, isEmpty);
+      });
+
+      test('a dog switched off the map is off the map', () async {
+        final id = await lose();
+        container.read(registerWizardProvider.notifier).setShowOnMap(false);
+        await addAgain();
+        expect(pins.removed, [id]);
+        expect(pins.placed, isEmpty);
+        expect(repo.updates.single.$2?.geohash, 'tdr1v');
+      });
     });
 
     test('a dog that lands late leaves the next dog\'s form alone (sb44)',
