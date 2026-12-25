@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,10 +29,27 @@ class _Pins implements MapPinRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
-class _Refused implements MapLocation {
+class _Location implements MapLocation {
+  _Location(this.answer);
+
+  final MapAccess answer;
+
+  /// What a look for the phone gives; none by default.
+  Future<WalkPoint?> Function() fix = () async => null;
+  var looks = 0;
+  var asked = 0;
+
   @override
-  Future<MapAccess> access({required bool ask}) async =>
-      MapAccess.deniedForever;
+  Future<MapAccess> access({required bool ask}) async {
+    if (ask) asked++;
+    return answer;
+  }
+
+  @override
+  Future<WalkPoint?> roughPosition() {
+    looks++;
+    return fix();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -53,6 +73,7 @@ Future<void> _pump(WidgetTester tester,
   await tester.pumpWidget(ProviderScope(
     overrides: [
       myPositionProvider.overrideWith((ref) async => here),
+      mapLocationProvider.overrideWithValue(_Location(MapAccess.denied)),
       mapPinRepositoryProvider.overrideWithValue(_Pins(pins)),
     ],
     child: MaterialApp(
@@ -107,7 +128,8 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         myPositionProvider.overrideWith((ref) async => null),
-        mapLocationProvider.overrideWithValue(_Refused()),
+        mapLocationProvider
+            .overrideWithValue(_Location(MapAccess.deniedForever)),
         openLocationSettingsProvider
             .overrideWithValue((access) async => opened.add(access)),
       ],
@@ -123,5 +145,42 @@ void main() {
     await _pump(tester);
     expect(find.byKey(const Key('near-allow-location')), findsOneWidget);
     expect(find.text('Register a dog'), findsOneWidget);
+  });
+
+  testWidgets('allowed but not found (indoors): Try again looks again (sb47)',
+      (tester) async {
+    final location = _Location(MapAccess.granted);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        mapLocationProvider.overrideWithValue(location),
+        mapPinRepositoryProvider.overrideWithValue(
+            _Pins([_pin('near', 'Kali', 28.6140, 77.2091, 0)])),
+      ],
+      child: MaterialApp(
+          theme: buildDarkTheme(), home: NearYouScreen(now: () => _now)),
+    ));
+    await tester.pumpAndSettle();
+    // It was allowed long ago: asking for it again would be a dead button.
+    expect(find.byKey(const Key('near-allow-location')), findsNothing);
+    expect(find.textContaining('couldn’t find where you are'), findsOneWidget);
+
+    final fix = Completer<WalkPoint?>();
+    location.fix = () => fix.future;
+    final before = location.looks;
+    await tester.tap(find.byKey(const Key('near-try-again')));
+    await tester.pump();
+    await tester.pump();
+    expect(location.looks, before + 1);
+    // The button waits with the person, and takes no second tap.
+    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+    await tester.tap(find.byKey(const Key('near-try-again')),
+        warnIfMissed: false);
+    await tester.pump();
+    expect(location.looks, before + 1);
+
+    fix.complete(_here);
+    await tester.pumpAndSettle();
+    expect(find.text('Kali'), findsOneWidget);
+    expect(location.asked, 0);
   });
 }
