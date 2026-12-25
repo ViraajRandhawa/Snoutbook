@@ -535,7 +535,7 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
               _PhotoTile(
                 key: Key('edit-photo-${photos[i].id}'),
                 doc: photos[i],
-                isKey: i == 0,
+                number: i + 1,
                 busy: _removing.contains(photos[i].id),
                 onTap: () => _actions(photos[i], isKey: i == 0),
               ),
@@ -586,14 +586,17 @@ class _PhotoTile extends StatefulWidget {
   const _PhotoTile(
       {super.key,
       required this.doc,
-      required this.isKey,
+      required this.number,
       required this.onTap,
       this.busy = false});
 
   static const size = 76.0;
 
   final DogPhotoDoc doc;
-  final bool isKey;
+
+  /// 1 is the key photo.
+  final int number;
+  bool get isKey => number == 1;
   final VoidCallback onTap;
 
   /// Being removed: dimmed, with a spinner, and taps wait.
@@ -624,7 +627,7 @@ class _PhotoTileState extends State<_PhotoTile> {
     const decode = 240;
     return Semantics(
       button: true,
-      label: widget.isKey ? 'Key photo' : 'Photo',
+      label: widget.isKey ? 'Key photo' : 'Photo ${widget.number}',
       child: InkWell(
         onTap: widget.busy ? null : widget.onTap,
         child: SizedBox(
@@ -661,6 +664,7 @@ class _PhotoTileState extends State<_PhotoTile> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Text('KEY',
+                            semanticsLabel: '',
                             style: theme.textTheme.labelSmall
                                 ?.copyWith(color: Colors.white)),
                       ),

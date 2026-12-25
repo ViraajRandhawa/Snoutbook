@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/field_name.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
@@ -224,7 +225,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               Text(note, style: text.bodySmall?.copyWith(color: t.inkMuted)),
             ],
             const SizedBox(height: 20),
-            TextField(
+            FieldName('Your name', child: TextField(
               key: const Key('name-sheet-field'),
               controller: _field,
               autofocus: true,
@@ -244,7 +245,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 counterText: runeCounterText(_field.text, kMaxNameLength),
                 errorText: _error ?? hint,
               ),
-            ),
+            )),
             if (_withUsername) ...[
               const SizedBox(height: 4),
               UsernameField(
