@@ -7,7 +7,7 @@ Without --new-project the whole copy is restored as it is. With it, the way back
 a NEW Supabase project is rehearsed: the auth and storage schemas are already there,
 our migrations build the rest, and only the rows are loaded, as the `postgres` role,
 which is no superuser there either (load_rows.sh, the same file restore_project.py
-uses). It also acts as if one account and one dog had been deleted after the copy.
+uses). It also acts as if an account, a dog and a photo had been deleted after the copy.
 
 Nothing here can reach the live project: the two containers sit on a docker
 network without a way out, and no secret of the project is read. The restored
@@ -21,18 +21,23 @@ import base64
 import collections
 import hashlib
 import hmac
+import http.server
 import json
 import os
 import pathlib
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out
 import restore_project  # noqa: E402
+import supabase_backup as backup  # noqa: E402
 
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
 WORK = pathlib.Path(os.environ.get("RESTORE_WORK", "/srv/backups/tmp-test/snoutbook/restore"))
@@ -75,6 +80,7 @@ def cleanup() -> None:
     if (WORK / "pg").exists():
         run("docker", "run", "--rm", "--network=none", "-v", f"{WORK}:/w", "--entrypoint", "rm", DB_IMAGE,
             "-rf", "/w/pg")
+    shutil.rmtree(WORK / "new", ignore_errors=True)
 
 
 def jwt(secret: str, role: str) -> str:
@@ -136,7 +142,7 @@ def sh(what: str, script: str) -> bool:
     return r.returncode == 0 and not errs
 
 
-def new_project() -> bool:
+def new_project(copy: pathlib.Path) -> bool:
     """What a new project has (auth, storage), then our migrations, then the rows."""
     sql("drop schema if exists auth, storage, supabase_migrations cascade;")
     os.environ["PGPASSWORD"] = os.environ["POSTGRES_PASSWORD"]
@@ -158,7 +164,26 @@ def new_project() -> bool:
            " for f in $files; do"
            " echo \"insert into supabase_migrations.schema_migrations values (left('$f', 14));\"; done; }"
            " | psql -XqU postgres -v ON_ERROR_STOP=1")
-        and sh("rows loaded, as postgres", "PGUSER=postgres sh /tool/load_rows.sh /copy/db.dump"))
+        and load(copy))
+
+
+def load(copy: pathlib.Path) -> bool:
+    """As restore_project.py does it: from its own container, as postgres."""
+    t = time.monotonic()
+    new = WORK / "new"
+    new.mkdir()
+    (new / "db-url").write_text(f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{DB}:5432/postgres?sslmode=disable")
+    (new / "service-key").write_text("made-up")
+    backup.NETWORK = NET
+    restore_project.refuse_live = lambda _new: None  # it reads the live address; tested on its own
+    backup.write_service(new, (new / "db-url").read_text())
+    try:
+        restore_project.psql(new, copy, "sh /tool/load_rows.sh /out/db.dump")
+    except SystemExit as e:
+        check(False, f"rows loaded, as postgres: {e}")
+        return False
+    check(True, f"rows loaded, as postgres ({time.monotonic() - t:.0f} s)")
+    return True
 
 
 def prove(copy: pathlib.Path, fresh: bool) -> None:
@@ -207,8 +232,23 @@ def prove(copy: pathlib.Path, fresh: bool) -> None:
     check(r.stdout.strip() == str(len(some)) and bool(some), f"photos opened: {r.stdout.strip()} of {len(some)}")
 
 
-def prove_deletions() -> None:
-    """One account and one dog are missing from a made-up list: they go, everything else stays."""
+class Storage(http.server.BaseHTTPRequestHandler):
+    """In place of Supabase Storage: remembers name and checksum of each upload."""
+
+    got: dict[str, str] = {}
+
+    def do_POST(self) -> None:  # noqa: N802
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.got[urllib.parse.unquote(self.path.removeprefix("/storage/v1/object/"))] = hashlib.md5(body).hexdigest()  # noqa: S324
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_a: object) -> None: ...
+
+
+def prove_the_rest(copy: pathlib.Path) -> None:
+    """Steps 2 and 3 of restore_project.py. One account, one dog and one photo are missing
+    from a made-up list: they go, everything else stays, and the other photos are uploaded."""
     n = "select (select count(*) from auth.users) || ' ' || (select count(*) from public.dogs) || ' ' || " \
         "(select count(*) from public.push_queue);"
     accounts, dogs, _ = map(int, sql(n).split())
@@ -223,11 +263,37 @@ def prove_deletions() -> None:
     ids["photos"].remove(photo)
     dog = next(x for x in ids["dogs"] if x != shown)
     ids["dogs"].remove(dog)
-    out = json.loads(sql("set role postgres;" + restore_project.again_sql(ids)).splitlines()[-1])
+    objs = [json.loads(x) for x in (copy / "photos.jsonl").read_text().splitlines()]
+    for o in objs:  # whose photo it was; copies from before 26 December 2026 don't say
+        o.setdefault("owner", "00000000-0000-4000-8000-000000000001")
+    # A copy of the copy, so that the real one is never written to.
+    mine = WORK / "new/db" / copy.name
+    mine.mkdir(parents=True)
+    (mine / "meta.json").write_text("{}")
+    (mine / "photos.jsonl").write_text("".join(json.dumps(o) + "\n" for o in objs))
+    (WORK / "new/list.json").write_text(json.dumps(ids))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Storage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    (WORK / "new/url").write_text(f"http://127.0.0.1:{server.server_port}")
+    sql("insert into storage.buckets (id, name) select x, x from jsonb_array_elements_text('" + json.dumps(
+        sorted({o["bucket"] for o in objs})) + "'::jsonb) x on conflict do nothing; insert into storage.objects"
+        " (bucket_id, name) select x ->> 'bucket', x ->> 'name' from jsonb_array_elements('"
+        + json.dumps(objs).replace("'", "''") + "'::jsonb) x;")
+    done = restore_project.main(["--go-on", str(WORK / "new"), str(mine), str(WORK / "new/list.json")])
+    gone = {last, dog, photo}
+    want = {f"{o['bucket']}/{o['name']}": hashlib.md5(backup.photo_file(o).read_bytes()).hexdigest()  # noqa: S324
+            for o in objs if not gone & {x.split(".")[0] for x in o["name"].split("/")}}
+    check(done == 0 and Storage.got == want and 0 < len(want) < len(objs),
+          f"photos uploaded: {len(Storage.got)} of {len(objs)}, without those of what was deleted")
+    owned = sql("select count(*) from storage.objects where owner_id is not null;")
+    check(int(owned) == sum(bool(o["owner"]) and f"{o['bucket']}/{o['name']}" in want for o in objs),
+          f"photos that have their owner again: {owned}")
     a, g, q = map(int, sql(n).split())
     left = sql(f"select count(*) from public.dog_photos where dog_id = '{dog}';")
-    check((a, g, q, left) == (accounts - 1, dogs - 1, 0, "0") and set(out["accounts"]) == {last}
-          and set(out["dogs"]) == {dog} and photo in out["photos"],
+    still = int(sql(f"""select (select count(*) from auth.users where id = '{last}')
+      + (select count(*) from public.dogs where id = '{dog}')
+      + (select count(*) from public.dog_photos where id = '{photo}');"""))
+    check((a, g, q, left, still) == (accounts - 1, dogs - 1, 0, "0", 0),
           "one account, one dog and one photo deleted again, nothing else; no push waits")
     check(sql(f"""select count(*) from public.dogs d join public.dog_photos p on p.id = d.primary_photo_id
       where d.id = '{shown}' and p.dog_id = d.id and p.id <> '{photo}' and d.photo_base64 is null;""") == "1",
@@ -297,17 +363,17 @@ def main() -> int:
     try:
         say("restoring", copy.name)
         start(copy, fresh)
-        if fresh and not new_project():
+        if fresh and not new_project(copy):
             return 1
         if not fresh:
             restore(copy)
         prove(copy, fresh)
         if fresh:
-            prove_deletions()
+            prove_the_rest(copy)
         prove_sign_in()
     finally:
         cleanup()
-        check(not (WORK / "pg").exists(), "restored copy deleted")
+        check(not (WORK / "pg").exists() and not (WORK / "new").exists(), "restored copy deleted")
     say(f"{'NOT PROVEN' if bad else 'PROVEN'} in {time.monotonic() - t0:.0f} s")
     return 1 if bad else 0
 

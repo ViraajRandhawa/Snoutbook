@@ -83,6 +83,7 @@ DRIVE = os.environ.get("BACKUP_DRIVE", "gdrive:berry-backups/snoutbook")
 RCLONE = shlex.split(os.environ.get(
     "BACKUP_RCLONE", "sudo -n /usr/local/bin/rclone --config /home/vortex/.config/rclone/rclone.conf"
     " --cache-dir /srv/backups/snoutbook/.rclone-cache --timeout 60s --contimeout 15s --low-level-retries 3"))
+NETWORK = "bridge"  # the rehearsal has its own, without a way out
 PART = "uploading"  # becomes the date once its checksum is right
 FRESH_HOURS = 6
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
@@ -129,8 +130,7 @@ def docker(work: pathlib.Path, *cmd: str, name: str = "", conf: pathlib.Path | N
          "--memory=512m", "--tmpfs", "/tmp", "-v", f"{work}:/out"]
     if name:
         a += ["--name", name]
-    if not net:
-        a += ["--network=none"]
+    a += [f"--network={NETWORK}" if net else "--network=none"]
     if conf:
         a += ["-v", f"{conf}:/conf:ro", "-e", "PGSERVICEFILE=/conf/service", "-e", "PGSERVICE=live"]
     return [*a, IMAGE, *cmd]
@@ -141,7 +141,8 @@ def write_service(conf: pathlib.Path, db_url: str) -> None:
     service = {
         "host": u.hostname, "port": u.port or 5432, "user": urllib.parse.unquote(u.username or ""),
         "password": urllib.parse.unquote(u.password or ""), "dbname": u.path.lstrip("/") or "postgres",
-        "sslmode": "require", "connect_timeout": 15,
+        "sslmode": "disable" if u.query == "sslmode=disable" else "require",  # only the rehearsal's own Postgres
+        "connect_timeout": 15,
     }
     (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
 
