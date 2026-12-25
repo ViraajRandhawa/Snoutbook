@@ -3,6 +3,8 @@
 
   supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
                               delete what is older than KEEP_DAYS (snoutbook-backup.service)
+  supabase_backup.py offsite  the newest good copy to Google Drive, locked with the public key in
+                              RECIPIENT first; nothing without that file (snoutbook-backup.service)
   supabase_backup.py watch    list the ids that exist now, and tell berry-alert when the newest good
                               copy is older than ALERT_HOURS (snoutbook-backup-watch.timer)
 
@@ -18,6 +20,11 @@ Read-only toward the project. Everything lands in DEST (mode 700, files 600):
                                     file only when that changed. For a restore: whatever the
                                     last list from BEFORE the trouble lacks was deleted by its
                                     owner and must be deleted again. Never use a later list.
+
+  DEST/offsite.json                 the newest copy seen on Drive with the right checksum
+
+On Drive each file is one whole copy (tar, then age), named by its date and nothing
+else. berry holds only the key that locks: what opens it is kept off berry (README.md).
 
 A copy is good only when every table in the dump holds as many rows as the
 project had in that snapshot, and every photo file has its recorded size and
@@ -44,7 +51,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -63,6 +72,14 @@ NO_DATA = (
     "auth.flow_state",
 )
 BERRY_ALERT = shlex.split(os.environ.get("BACKUP_BERRY_ALERT", "sudo -n /usr/local/bin/berry-alert"))
+RECIPIENT = pathlib.Path(os.environ.get("BACKUP_RECIPIENT", "/srv/backups/snoutbook/drive-recipient.txt"))
+# Nothing but this job writes or deletes here. It lies next to berry's own backups, outside
+# streamvault, which is all that the media jobs and Jellyfin look at.
+DRIVE = os.environ.get("BACKUP_DRIVE", "gdrive:berry-backups/snoutbook")
+RCLONE = shlex.split(os.environ.get(
+    "BACKUP_RCLONE", "sudo -n /usr/local/bin/rclone --config /home/vortex/.config/rclone/rclone.conf"
+    " --cache-dir /srv/backups/snoutbook/.rclone-cache --timeout 60s --contimeout 15s --low-level-retries 3"))
+DATE = re.compile(r"\d{4}-\d\d-\d\d")
 # 13, not 14: the job runs once a night, so what was deleted live is gone here by day 14.
 KEEP_DAYS = 13
 ALERT_HOURS = 36
@@ -313,6 +330,105 @@ select json_build_object(
 """
 
 
+def on_drive() -> dict[str, str]:
+    """Date -> MD5 of our files on Drive. Anything else in the folder is not ours and stays."""
+    r = subprocess.run([*RCLONE, "lsjson", "--files-only", "--hash", DRIVE], capture_output=True, timeout=300)
+    if r.returncode == 3:  # no such folder: the first upload makes it
+        return {}
+    if r.returncode:
+        raise SystemExit("Drive did not answer")
+    return {f["Name"]: f.get("Hashes", {}).get("md5", "") for f in json.loads(r.stdout)
+            if DATE.fullmatch(f["Name"])}
+
+
+def drop_from_drive(date: str) -> None:
+    if not DATE.fullmatch(date) or not re.fullmatch(r"[^:]*:?.+/snoutbook", DRIVE):
+        raise SystemExit("refusing to delete outside our folder on Drive")
+    # Past the trash: a deleted account must really be gone.
+    subprocess.run([*RCLONE, "deletefile", "--drive-use-trash=false", f"{DRIVE}/{date}"],
+                   check=True, capture_output=True, timeout=300)
+
+
+def send(copy: pathlib.Path, date: str) -> str:
+    """tar | age | rclone, without a file in between. The MD5 of what was sent."""
+    objs = [json.loads(x) for x in (copy / "photos.jsonl").read_text().splitlines()]
+    age = subprocess.Popen(["age", "-R", str(RECIPIENT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    up = subprocess.Popen([*RCLONE, "rcat", f"{DRIVE}/{date}"], stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    whole = []
+
+    def pack() -> None:
+        try:
+            with tarfile.open(fileobj=age.stdin, mode="w|") as tar:
+                tar.add(copy, f"db/{copy.name}")
+                tar.add(DEST / "ids", "ids")
+                for f in sorted({photo_file(o) for o in objs}):
+                    if f.exists():  # one deleted between the snapshot and the download never came
+                        tar.add(f, f"photos/{f.name}")
+            age.stdin.close()  # type: ignore[union-attr]
+            whole.append(True)
+        except (OSError, tarfile.TarError):
+            age.kill()  # or a shortened copy would look like a finished one
+
+    t = threading.Thread(target=pack)
+    t.start()
+    md5 = hashlib.md5()  # noqa: S324
+    try:
+        while data := age.stdout.read(1 << 20):  # type: ignore[union-attr]
+            md5.update(data)
+            up.stdin.write(data)  # type: ignore[union-attr]
+        t.join()
+        if age.wait() or not whole:
+            raise OSError("not packed")
+        up.stdin.close()  # type: ignore[union-attr]
+        if up.wait(timeout=1800):
+            raise OSError("not uploaded")
+    finally:
+        for p in (up, age):  # stopped or failed: rclone must not finish a half file
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        t.join()
+    return md5.hexdigest()
+
+
+def offsite() -> int:
+    if not RECIPIENT.exists():
+        say("no key to lock with: nothing goes to Drive")
+        return 0
+    copies = good_copies()
+    if not copies:
+        say("no good copy to send")
+        return 1
+    copy = copies[-1]
+    date = f"{copy.name[:4]}-{copy.name[4:6]}-{copy.name[6:8]}"
+    note = DEST / "offsite.json"
+    sent = json.loads(note.read_text()) if note.exists() else {}
+    there = on_drive()
+    if date in there and there[date] != sent.get("md5"):
+        drop_from_drive(date)  # half a file, or not ours. Overwriting would keep it as an old version
+        del there[date]
+    if date not in there:
+        try:
+            md5 = send(copy, date)
+        except (OSError, subprocess.SubprocessError) as e:
+            say(f"not on Drive: {e if type(e) is OSError else type(e).__name__}")
+            return 1
+        there = on_drive()
+        if there.get(date) != md5:
+            say("not on Drive: the checksum there differs")
+            return 1
+        sent = {"date": date, "copy": copy.name, "md5": md5}
+        note.write_text(json.dumps(sent))
+    os.utime(note)
+    today = datetime.datetime.now(datetime.UTC).date()
+    old = [d for d in there if d != date and (today - datetime.date.fromisoformat(d)).days > KEEP_DAYS]
+    for d in old:
+        drop_from_drive(d)
+    say(f"on Drive: {date}, checksum right; {len(there) - len(old)} copies there, {len(old)} deleted")
+    return 0
+
+
 def list_ids() -> None:
     box = DEST / "ids"
     box.mkdir(exist_ok=True)
@@ -332,9 +448,13 @@ def watch() -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         say(f"live ids not read: {type(e).__name__}")  # told below once the list is old
     copies, lists = good_copies(), sorted((DEST / "ids").glob("*Z.json"))
+    ages = [("good copy", taken(copies[-1]) if copies else 0),
+            ("list of live ids", lists[-1].stat().st_mtime if lists else 0)]
+    if RECIPIENT.exists():
+        note = DEST / "offsite.json"
+        ages.append(("copy on Drive", taken(pathlib.Path(json.loads(note.read_text())["copy"])) if note.exists() else 0))
     old = []
-    for what, at in (("good copy", taken(copies[-1]) if copies else 0),
-                     ("list of live ids", lists[-1].stat().st_mtime if lists else 0)):
+    for what, at in ages:
         if time.time() - at > ALERT_HOURS * 3600:
             old.append(f"newest {what}: " + (time.strftime("%d %b %H:%M", time.localtime(at)) if at else "none"))
     args = (["raise", "snoutbook-backup", "--source", "snoutbook-backup", "--msg", "; ".join(old)] if old
@@ -359,5 +479,5 @@ def nightly() -> int:
 if __name__ == "__main__":
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the container goes too
-    todo = {"nightly": nightly, "watch": watch}.get(" ".join(sys.argv[1:]))
+    todo = {"nightly": nightly, "offsite": offsite, "watch": watch}.get(" ".join(sys.argv[1:]))
     sys.exit(todo() if todo else __doc__)
