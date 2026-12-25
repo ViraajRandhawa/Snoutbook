@@ -584,25 +584,26 @@ class _WalkCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Icon(PhosphorIcons.mapTrifold(), size: 18, color: t.ink),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    (n == 1 ? 'Dog walk · 1 dog' : 'Dog walk · $n dogs')
-                        .toUpperCase(),
-                    style: theme.textTheme.labelSmall?.copyWith(color: t.ink),
-                  ),
-                ),
-                TextButton(onPressed: onClear, child: const Text('Clear')),
-              ],
-            ),
+            // All but the button, which stays on the screen.
             Flexible(
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Icon(PhosphorIcons.mapTrifold(), size: 18, color: t.ink),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            (n == 1 ? 'Dog walk · 1 dog' : 'Dog walk · $n dogs')
+                                .toUpperCase(),
+                            style: theme.textTheme.labelSmall?.copyWith(color: t.ink),
+                          ),
+                        ),
+                        TextButton(onPressed: onClear, child: const Text('Clear')),
+                      ],
+                    ),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,

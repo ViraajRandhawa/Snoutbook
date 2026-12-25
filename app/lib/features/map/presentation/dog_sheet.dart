@@ -120,7 +120,12 @@ class _DogSheetState extends State<DogSheet> {
               builder: (context, c) => OverflowBox(
                 alignment: Alignment.topCenter,
                 minHeight: 0,
-                maxHeight: math.max(c.maxHeight, _minHeight(context)),
+                // Never more than the sheet has when open: the end of the
+                // dog would stay below the screen.
+                maxHeight: math.max(
+                    c.maxHeight,
+                    math.min(
+                        _minHeight(context), box.maxHeight * DogSheet.full)),
                 child: NotebookPaper(
                   child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -132,11 +137,21 @@ class _DogSheetState extends State<DogSheet> {
                         behavior: HitTestBehavior.opaque,
                         onVerticalDragUpdate: (d) => _dragHeader(d, box.maxHeight),
                         onVerticalDragEnd: _settleHeader,
-                        child: _Header(
-                          name: widget.name,
-                          action: widget.action,
-                          onOpen: () => context.push('/dog/${widget.dogId}'),
-                          onClose: _close,
+                        // At the largest text sizes it scrolls, and leaves
+                        // the dog some of the sheet.
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxHeight: box.maxHeight * DogSheet.full * 0.7),
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: _Header(
+                              name: widget.name,
+                              action: widget.action,
+                              onOpen: () =>
+                                  context.push('/dog/${widget.dogId}'),
+                              onClose: _close,
+                            ),
+                          ),
                         ),
                       ),
                       Expanded(
