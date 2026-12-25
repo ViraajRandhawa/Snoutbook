@@ -33,6 +33,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
@@ -1272,6 +1273,30 @@ void main() {
           findsOneWidget);
       expect(find.textContaining('Check your connection'), findsNothing);
       expect(wizard().name, 'Laddu');
+    });
+
+    testWidgets('a slur in the name or the notes is refused before anything '
+        'is sent', (tester) async {
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      final notes = find.byKey(const Key('register-notes'));
+
+      await name(tester, 'B1tch');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.text(kDogWordsMessage), findsOneWidget);
+      expect(repo.registered, isEmpty);
+
+      await name(tester, 'Laddu');
+      await tester.enterText(notes, 'owned by a bastard');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(repo.registered, isEmpty);
+
+      await tester.enterText(notes, 'White socks');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(repo.registered.single.details.name, 'Laddu');
     });
 
     testWidgets('a key photo held for review is marked IN REVIEW (H3)',

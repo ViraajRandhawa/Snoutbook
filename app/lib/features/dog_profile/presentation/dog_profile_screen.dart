@@ -32,6 +32,7 @@ import '../../../data/supabase/refusal.dart';
 import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../comments/application/comment_filter.dart';
 import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../confirmations/presentation/sightings_review.dart'
@@ -943,6 +944,15 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       runeLength(_notes.trim()) <= kMaxNotesLength;
 
   Future<void> _save() async {
+    // Only what changed: a dog that already has such a word can still get
+    // its other details fixed, as on the server.
+    final name = _name.trim(), notes = _notes.trim();
+    if ((name != widget.dog.name && commentIsBlocked(name)) ||
+        (notes != (widget.dog.notes ?? '') && commentIsBlocked(notes))) {
+      Haptics.warning();
+      setState(() => _error = kDogWordsMessage);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;

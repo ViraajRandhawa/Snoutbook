@@ -18,6 +18,7 @@ void main() {
       pg('P0429', 'daily limit reached for answers'): 'today’s limit',
       pg('23514', 'new row violates check constraint "dogs_area_label_check"'):
           'Shorten',
+      pg('23514', 'words not allowed'): 'words we don’t allow',
       pg('23505', 'dog exists'): 'already added',
       pg('23503', 'photo abc was not uploaded'): 'didn’t reach',
       pg('23503', 'no such dog'): 'isn’t on Snoutbook',

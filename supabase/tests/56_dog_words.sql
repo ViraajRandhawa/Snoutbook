@@ -1,0 +1,34 @@
+-- 20261225170000: the word filter on a dog's name and notes.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+select plan(12);
+
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000056a1');
+-- stored before the filter, by berry's own key: allowed
+insert into dogs (id, name, status, sex, age_band, ear_notch, kind, registered_by) values
+  ('w-old', 'Bastard', 'active', 'male', 'adult', 'no', 'street', '00000000-0000-0000-0000-0000000056a1');
+select is((select name from dogs where id = 'w-old'), 'Bastard', 'a write with the service key is not checked');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000056a1","role":"authenticated"}';
+select throws_ok($$select register_dog('{"id":"w1","name":"B1tch","sex":"female","age_band":"adult","ear_notch":"no"}', '[]')$$,
+  '23514', 'words not allowed', 'a slur as a name is refused');
+select throws_ok($$select register_dog('{"id":"w1","name":"Moti","sex":"female","age_band":"adult","ear_notch":"no","notes":"owned by a madarchod"}', '[]')$$,
+  '23514', 'words not allowed', 'and in the notes');
+select is((select count(*) from dogs where id = 'w1'), 0::bigint, 'nothing was stored');
+select is(register_dog('{"id":"w1","name":"Kutti","sex":"female","age_band":"adult","ear_notch":"no","notes":"Sleeps by the temple. Shy."}', '[]'),
+  'w1', 'an ordinary name and note pass');
+select is(register_dog('{"id":"w2","name":"Kalu","sex":"male","age_band":"adult","ear_notch":"no","area_label":"Bhangi Colony"}', '[]'),
+  'w2', 'no notes is fine, and a real place is not checked');
+
+select throws_ok($$update dogs set name = 'Gandu' where id = 'w1'$$, '23514', 'words not allowed', 'an edit is checked');
+select throws_ok($$update dogs set notes = 'f u c k' where id = 'w1'$$, '23514', 'words not allowed', 'its notes too');
+select lives_ok($$update dogs set name = 'Laali', notes = null where id = 'w1'$$, 'an ordinary edit passes');
+select lives_ok($$update dogs set name = 'Bastard', notes = 'Limps a little' where id = 'w-old'$$,
+  'a dog that already has such a name can still be edited');
+select is((select notes from dogs where id = 'w-old'), 'Limps a little', 'and the edit is stored');
+select throws_ok($$update dogs set name = 'Bitch' where id = 'w-old'$$, '23514', 'words not allowed', 'but not to another one');
+
+select * from finish();
+rollback;

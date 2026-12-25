@@ -21,6 +21,10 @@ class Refusal {
   final bool retry;
 }
 
+/// A dog's name or notes hold a word the comment filter refuses.
+const kDogWordsMessage = 'The name or notes have words we don’t allow. '
+    'Please change them and try again.';
+
 /// What [error] means to the person, or null if it is no refusal.
 Refusal? refusalOf(Object error) {
   if (error is PhotoNotAllowedException) return Refusal(error.message);
@@ -48,6 +52,8 @@ Refusal? refusalOf(Object error) {
       return const Refusal('You’ve reached today’s limit for that. '
           'Try again tomorrow.');
     case '23514':
+      // tg_dog_words: the filter in the app misses what the server's catches.
+      if (m.contains('words not allowed')) return const Refusal(kDogWordsMessage);
       // A check constraint: a name, note or place too long, or a dog no
       // longer active.
       return const Refusal('Snoutbook couldn’t save that as it is. Shorten '

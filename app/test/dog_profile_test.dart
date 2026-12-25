@@ -26,6 +26,7 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -111,11 +112,15 @@ class _FakeDogRepository implements DogRepository {
   /// What updateDetails throws, if anything.
   Object? updateFails;
 
+  /// Every edit saved.
+  final edits = <DogDetails>[];
+
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
       {HomePlace? place}) async {
     final fails = updateFails;
     if (fails != null) throw fails;
+    edits.add(details);
   }
 
   @override
@@ -1095,6 +1100,32 @@ void main() {
         expect(find.textContaining('Shorten'), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
       });
+
+      for (final field in ['Name *', 'Notes']) {
+        testWidgets('Edit refuses a slur in $field and keeps the sheet open',
+            (tester) async {
+          final repo = withPhotos(3);
+          await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+          await openEdit(tester);
+          final box = find.widgetWithText(TextFormField, field);
+          await tester.ensureVisible(box);
+          await tester.enterText(box, 'what a b1tch');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Save'));
+          await tester.tap(find.text('Save'));
+          await tester.pumpAndSettle();
+          expect(repo.edits, isEmpty);
+          expect(find.text(kDogWordsMessage), findsOneWidget);
+
+          await tester.ensureVisible(box);
+          await tester.enterText(box, 'Moti');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Save'));
+          await tester.tap(find.text('Save'));
+          await tester.pumpAndSettle();
+          expect(repo.edits, hasLength(1));
+        });
+      }
     });
 
     // R9-6: a dog's photos show they swipe, without words.
