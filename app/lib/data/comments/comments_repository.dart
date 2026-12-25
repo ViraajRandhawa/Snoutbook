@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/state/keep_for.dart';
+import '../../core/state/no_retry.dart';
 import '../dogs/dog.dart';
 import '../dogs/dog_repository.dart' show firestoreProvider;
 import 'dog_comment.dart';
@@ -209,4 +210,5 @@ final dogCommentsProvider = StreamProvider.autoDispose.family<List<DogComment>, 
     keepFor(ref, kPageKeep);
     return ref.watch(commentsRepositoryProvider).watchComments(dogId);
   },
+  retry: noRetry,
 );

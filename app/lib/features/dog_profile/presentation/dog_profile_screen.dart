@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/state/no_retry.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/key_frame.dart';
@@ -64,15 +65,15 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
     keepFor(ref, kPageKeep);
     return ref.watch(dogRepositoryProvider).getDog(id);
   },
+  retry: noRetry,
 );
 
-/// The dog for its page: until the read answers, the copy the lists already
-/// hold, so the page opens at once. The read's answer wins, "gone" included.
+/// The dog for its page: until the read answers, or when it can't, the copy
+/// the lists already hold, so the page opens at once. The read's answer wins,
+/// "gone" included.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
-  if (!read.isLoading || read.hasValue || !ref.exists(dogsProvider)) {
-    return read;
-  }
+  if (read.hasValue || !ref.exists(dogsProvider)) return read;
   for (final dog in ref.read(dogsProvider).value ?? const <Dog>[]) {
     if (dog.id == id) return AsyncData<Dog?>(dog);
   }

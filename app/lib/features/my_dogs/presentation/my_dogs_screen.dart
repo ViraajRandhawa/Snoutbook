@@ -95,6 +95,8 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
       title: 'My dogs',
       controller: _scroll,
       slivers: dogs.when(
+        // Try again shows the grey rows while it reads.
+        skipLoadingOnRefresh: !dogs.hasError,
         loading: () => [
           SliverPadding(
             padding: const EdgeInsets.all(AppSpace.l),
@@ -114,7 +116,8 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             subtitle: 'Check your connection and try again.',
             action: TextButton(
               key: const Key('my-dogs-retry'),
-              onPressed: () => ref.invalidate(myDogsProvider),
+              onPressed: () =>
+                  refreshMyDogs(ProviderScope.containerOf(context)),
               child: const Text('Try again'),
             ),
           )),

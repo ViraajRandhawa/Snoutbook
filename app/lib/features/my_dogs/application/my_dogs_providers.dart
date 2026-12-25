@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/state/no_retry.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -28,7 +29,7 @@ final _ownDogsProvider = StreamProvider<List<Dog>>((ref) {
   final user = ref.watch(currentUserProvider);
   if (user == null) return Stream.value(const <Dog>[]);
   return ref.watch(dogRepositoryProvider).watchMyDogs(user.uid);
-});
+}, retry: noRetry);
 
 /// The signed-in user's removed dogs (round 2): restorable for 30 days.
 final removedDogsProvider = StreamProvider.autoDispose<List<Dog>>((ref) {
