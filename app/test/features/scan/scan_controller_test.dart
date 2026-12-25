@@ -87,6 +87,17 @@ class _Walking implements LocationService {
   Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell(_cells[asked++]);
 }
 
+/// A phone that can't tell where it is.
+class _Lost implements LocationService {
+  int asked = 0;
+
+  @override
+  Future<ScanPlace?> currentPlace() async {
+    asked++;
+    return null;
+  }
+}
+
 class _Exact implements LocationService {
   @override
   Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
@@ -380,6 +391,35 @@ void main() {
       await h.scanAt(); // "Try again": the same photo, from somewhere else
       expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'tdr1v']);
       expect(h.sent.last, isNot(contains('ttnfv')));
+    });
+
+    test('the spot the person put on the map stays too (sb49)', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      await h.scanAt(askPlace: () async => fail('asked twice'));
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'tdr1v']);
+    });
+
+    test('a place never found: the person is asked, not the phone (sb49)',
+        () async {
+      final phone = _Lost();
+      final h = _Harness(check, location: phone, picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => null);
+      await h.scanAt(askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      expect(phone.asked, 1);
+      expect(h.rounds.map((p) => p?.geohash), [null, 'tdr1v']);
+    });
+
+    test('the next photo asks the phone again (sb49)', () async {
+      final h = _Harness(check, location: _Walking(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await h.container.read(scanControllerProvider.notifier).analyze(
+          Uint8List.fromList(utf8.encode('ANOTHER')),
+          forceServer: true);
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'ttnfv']);
     });
 
     test('not asked about a photo the phone turned down', () async {
