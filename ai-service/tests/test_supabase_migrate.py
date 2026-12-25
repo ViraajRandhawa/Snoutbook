@@ -78,6 +78,7 @@ def export(run: str = "") -> dict[str, Any]:
                     "kind": "street",
                     "placeSource": "typed",
                     "placeConfidence": "medium",
+                    "placeEvidence": {"source": "photo", "geohash": "tdr1y"},
                     "keyPhotoCrop": {"x": 0, "y": 0, "w": 1, "h": 0.75},
                     "breedEstimate": {
                         "top": [{"label": "indie", "confidence": 0.8}],
@@ -371,6 +372,12 @@ def test_load_writes_checks_and_reruns(tmp_path: Path) -> None:
         with conn.cursor() as cur:
             cur.execute("select created_at from profiles where legacy_uid = %s", (f"fbAlice{run}",))
             assert cur.fetchone()[0] == T0  # the created_at trigger stayed off
+            cur.execute(  # the place check goes to its own table, never on the dog's row
+                "select d.place_evidence, c.evidence->>'geohash' from dogs d"
+                " join dog_place_checks c on c.dog_id = d.id where d.id = %s",
+                (f"dogA{run}",),
+            )
+            assert cur.fetchone() == (None, "tdr1y")
             cur.execute("select count(*) from change_log where id = %s", (f"dogA{run}",))
             assert cur.fetchone()[0] == 0
             cur.execute(
