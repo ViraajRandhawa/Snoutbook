@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/spring_sheet.dart';
@@ -39,6 +40,25 @@ double _offset(WidgetTester tester) =>
     tester.state<SpringSheetState>(find.byType(SpringSheet)).offset;
 
 void main() {
+  testWidgets('a screen reader closes it with a button, first in the sheet, '
+      'and scrolling never drags it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester, list: false);
+    final nodes = tester.semantics.simulatedAccessibilityTraversal().toList();
+    expect(nodes.first, isSemantics(label: 'Close', isButton: true, hasTapAction: true, hasDismissAction: true));
+    for (final n in nodes) {
+      expect(n.getSemanticsData().hasAction(SemanticsAction.scrollDown), isFalse,
+          reason: 'a scroll down would drag the sheet shut');
+    }
+    expect(find.semantics.byLabel('short sheet'), findsOne,
+        reason: 'the content is read on its own, not as part of the handle');
+
+    tester.semantics.tap(find.semantics.byLabel('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SpringSheet), findsNothing);
+    semantics.dispose();
+  });
+
   testWidgets('a fast swipe up on the handle leaves it open, in place',
       (tester) async {
     await _open(tester);

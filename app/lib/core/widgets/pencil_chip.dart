@@ -32,6 +32,12 @@ class PencilChip extends StatelessWidget {
     final t = context.snout;
     final enabled = onSelected != null;
     final s = seed ?? 'chip-$label';
+    final tap = enabled
+        ? () {
+            Haptics.selection();
+            onSelected!(!selected);
+          }
+        : null;
     final style = Theme.of(context).textTheme.labelLarge?.copyWith(
           color: selected ? t.onInk : (enabled ? t.ink : t.inkMuted),
         );
@@ -40,6 +46,7 @@ class PencilChip extends StatelessWidget {
       selected: selected,
       enabled: enabled,
       label: label,
+      onTap: tap,
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -47,12 +54,7 @@ class PencilChip extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: enabled
-                ? () {
-                    Haptics.selection();
-                    onSelected!(!selected);
-                  }
-                : null,
+            onTap: tap,
             child: CustomPaint(
               painter: PencilChipPainter(
                 seed: s,

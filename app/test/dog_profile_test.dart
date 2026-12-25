@@ -26,6 +26,7 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -40,11 +41,13 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/photo_editor.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/bad_names.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -113,11 +116,19 @@ class _FakeDogRepository implements DogRepository {
   /// What updateDetails throws, if anything.
   Object? updateFails;
 
+  /// Every edit saved.
+  final edits = <DogDetails>[];
+
+  /// Holds a Save until the test lets it go.
+  Completer<void>? updateGate;
+
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
       {HomePlace? place}) async {
+    await updateGate?.future;
     final fails = updateFails;
     if (fails != null) throw fails;
+    edits.add(details);
   }
 
   @override
@@ -669,6 +680,18 @@ void main() {
         expect(find.text('KEY'), findsOneWidget);
       });
 
+      testWidgets('every control in the Edit sheet has a name of its own',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        await openEdit(tester);
+        expect(badNames(tester), isEmpty, reason: 'the top');
+        await tester.drag(find.text('Sex'), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(badNames(tester), isEmpty, reason: 'further down');
+        semantics.dispose();
+      });
+
       testWidgets('remove asks first; Cancel keeps it, Remove deletes it',
           (tester) async {
         final repo = withPhotos(3);
@@ -1120,6 +1143,93 @@ void main() {
         expect(find.byKey(const Key('edit-error')), findsOneWidget);
         expect(find.textContaining('Shorten'), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
+      });
+
+      for (final field in ['Name *', 'Notes']) {
+        testWidgets('Edit refuses a slur in $field and keeps the sheet open',
+            (tester) async {
+          final repo = withPhotos(3);
+          await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+          await openEdit(tester);
+          final box = find.widgetWithText(TextFormField, field);
+          await tester.ensureVisible(box);
+          await tester.enterText(box, 'what a b1tch');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Save'));
+          await tester.tap(find.text('Save'));
+          await tester.pumpAndSettle();
+          expect(repo.edits, isEmpty);
+          expect(find.text(kDogWordsMessage), findsOneWidget);
+
+          await tester.ensureVisible(box);
+          await tester.enterText(box, 'Moti');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Save'));
+          await tester.tap(find.text('Save'));
+          await tester.pumpAndSettle();
+          expect(repo.edits, hasLength(1));
+        });
+      }
+
+      // Swiped away before the server answered.
+      Future<void> closeWhileSaving(WidgetTester tester) async {
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await frames(tester);
+        await tester.binding.handlePopRoute();
+        await frames(tester);
+        expect(find.byType(DogPhotoEditor), findsNothing);
+      }
+
+      testWidgets('closed while it saves: the page shows the change (sb49)',
+          (tester) async {
+        final repo = withPhotos(3)..updateGate = Completer<void>();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo._dogs[0] = _dog(name: 'Bruno the Second');
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('Bruno the Second'), findsOneWidget);
+      });
+
+      testWidgets('closed while it saves: a Save that fails still says so '
+          '(sb49)', (tester) async {
+        final repo = withPhotos(3)
+          ..updateGate = Completer<void>()
+          ..updateFails = Exception('offline');
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('didn’t save'), findsOneWidget);
+      });
+
+      // The pin carries the dog's name, kind, place and key photo, and the
+      // Map tab keeps what it loaded for ten minutes.
+      PinCache loadedMap(WidgetTester tester) => ProviderScope.containerOf(
+              tester.element(find.byType(DogProfileScreen)))
+          .read(pinCacheProvider)
+        ..put('tdr1v', const [], DateTime.now());
+
+      testWidgets('the map asks again after Save (sb49)', (tester) async {
+        await pump(
+            tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
+      });
+
+      testWidgets('the map asks again after a new key photo (sb49)',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await act(tester, 'p2', 'photo-make-key');
+        expect(repo.log, ['key:p2']);
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
       });
     });
 

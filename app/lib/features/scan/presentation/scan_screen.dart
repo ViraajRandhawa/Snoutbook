@@ -22,10 +22,20 @@ import 'scan_wait.dart';
 import '../../auth/presentation/account_sheet.dart';
 
 /// How a scan's photo is located and where it came from (ADR-0029, ADR-0031).
-typedef _Where = ({ScanPlace? place, bool askLocation, ScanSource source});
+/// [takenAt] is the shutter time of a camera shot, null for a gallery photo.
+typedef _Where = ({
+  ScanPlace? place,
+  bool askLocation,
+  ScanSource source,
+  DateTime? takenAt,
+});
 
-const _Where _camera =
-    (place: null, askLocation: true, source: ScanSource.camera);
+const _Where _camera = (
+  place: null,
+  askLocation: true,
+  source: ScanSource.camera,
+  takenAt: null,
+);
 
 /// SCAN (S-05/S-06). Fit the dog in the frame, tap the shutter, and the
 /// photo is scanned — the product's reason to exist.
@@ -100,16 +110,21 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
   /// Scanning needs an account (ADR-0051): signed out, the shutter offers one
   /// and then scans the picture just taken.
-  void _onCaptured(CameraShot shot) => unawaited(_scanCaptured(shot.bytes));
+  void _onCaptured(CameraShot shot) => unawaited(_scanCaptured(shot));
 
   /// A shot taken while a scan is already showing (a second tap on the
   /// shutter as the result page opens) is dropped: the page shows the first
   /// photo, so it must be the one scanned (L4).
-  Future<void> _scanCaptured(Uint8List bytes) async {
+  Future<void> _scanCaptured(CameraShot shot) async {
     if (_result != null) return;
     if (!await requireAccount(context, 'scan a dog') || !mounted) return;
     if (_result != null) return;
-    await _scan(bytes, _camera);
+    await _scan(shot.bytes, (
+      place: null,
+      askLocation: true,
+      source: ScanSource.camera,
+      takenAt: shot.takenAt,
+    ));
   }
 
   Future<void> _scan(
@@ -145,6 +160,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             body: SafeArea(
               child: _ScanBody(
                 photo: photo,
+                takenAt: _where.takenAt,
                 state: ref.watch(scanControllerProvider),
                 onReset: _closeResult,
                 onRetry: _retry,
@@ -200,6 +216,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       place: place,
       askLocation: false,
       source: _where.source,
+      takenAt: _where.takenAt,
     ));
   }
 
@@ -252,7 +269,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     if (picked == null) return;
     await _scan(
       picked.bytes,
-      (place: picked.place, askLocation: false, source: ScanSource.gallery),
+      (
+        place: picked.place,
+        askLocation: false,
+        source: ScanSource.gallery,
+        takenAt: null,
+      ),
     );
   }
 
@@ -302,12 +324,14 @@ class _ScanBody extends StatelessWidget {
     required this.onReset,
     required this.onRetry,
     required this.onCheckAnyway,
+    this.takenAt,
     this.onConfirmMeet,
     this.onConfirmPick,
     this.onChoosePlace,
   });
 
   final Uint8List photo;
+  final DateTime? takenAt;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
   final VoidCallback onRetry;
@@ -341,6 +365,7 @@ class _ScanBody extends StatelessWidget {
           ? ScanWaitView(photo: photo)
           : ScanResultView(
               photo: photo,
+              takenAt: takenAt,
               result: result,
               onReset: onReset,
               onConfirmMeet: onConfirmMeet,

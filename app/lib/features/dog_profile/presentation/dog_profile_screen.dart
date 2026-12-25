@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/state/told.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/key_frame.dart';
@@ -32,12 +33,15 @@ import '../../../data/supabase/refusal.dart';
 import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../comments/application/comment_filter.dart';
+import '../../my_dogs/application/my_dogs_providers.dart';
 import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../confirmations/presentation/sightings_review.dart'
     show LearnedPhotosSection;
 import '../../comments/presentation/report_sheet.dart';
 import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
+import '../../map/data/pin_cache.dart';
 import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
@@ -66,15 +70,20 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
   },
 );
 
-/// The dog for its page: until the read answers, the copy the lists already
-/// hold, so the page opens at once. The read's answer wins, "gone" included.
+/// The dog for its page: until the read answers, or when it can't, the copy
+/// My dogs already holds, so the page opens at once. The read's answer wins,
+/// "gone" included. A failed read keeps its error while it is tried again, so
+/// an old copy never looks as if an edit was lost; [AsyncValue.value] still
+/// has that copy.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
-  if (!read.isLoading || read.hasValue || !ref.exists(dogsProvider)) {
-    return read;
-  }
-  for (final dog in ref.read(dogsProvider).value ?? const <Dog>[]) {
-    if (dog.id == id) return AsyncData<Dog?>(dog);
+  if (!read.hasValue && ref.exists(myDogsProvider)) {
+    // With no answer to come, the copy follows the list: it is live.
+    final mine =
+        read.hasError ? ref.watch(myDogsProvider) : ref.read(myDogsProvider);
+    for (final dog in mine.value ?? const <Dog>[]) {
+      if (dog.id == id) return AsyncData<Dog?>(dog);
+    }
   }
   return read;
 }
@@ -212,6 +221,8 @@ class DogProfileBody extends ConsumerWidget {
     Widget scroll(Widget child) =>
         ListView(controller: scrollController, children: [child]);
     return dog.when(
+      // Told at once, not after the ten retries (sb47).
+      skipLoadingOnReload: true,
       loading: () => scroll(const Padding(
         padding: EdgeInsets.all(AppSpace.l),
         child: Column(
@@ -230,8 +241,8 @@ class DogProfileBody extends ConsumerWidget {
         subtitle: 'Check your connection and try again.',
         action: AsyncButton.outlined(
           buttonKey: const Key('dog-retry'),
-          busy: dog.isLoading,
-          onPressed: () async => ref.invalidate(dogByIdProvider(dogId)),
+          onPressed: () => readAgain(ref, dogByIdProvider(dogId),
+              () => ref.invalidate(dogByIdProvider(dogId))),
           child: const Text('Try again'),
         ),
       )),
@@ -951,13 +962,27 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       runeLength(_notes.trim()) <= kMaxNotesLength;
 
   Future<void> _save() async {
+    // Only what changed: a dog that already has such a word can still get
+    // its other details fixed, as on the server.
+    final name = _name.trim(), notes = _notes.trim();
+    if ((name != widget.dog.name && commentIsBlocked(name)) ||
+        (notes != (widget.dog.notes ?? '') && commentIsBlocked(notes))) {
+      Haptics.warning();
+      setState(() => _error = kDogWordsMessage);
+      return;
+    }
+    // Read before the await: the sheet can be swiped away while it saves, and
+    // the page behind it and the map must still hear how it went.
+    final app = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final dog = widget.dog;
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await ref.read(dogRepositoryProvider).updateDetails(
-            widget.dog.id,
+      await app.read(dogRepositoryProvider).updateDetails(
+            dog.id,
             DogDetails(
               name: _name.trim(),
               sex: _sex,
@@ -980,16 +1005,23 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
                 : null,
           );
       // Re-render from persisted truth, not local optimism (AC4).
-      ref.invalidate(dogByIdProvider(widget.dog.id));
+      app.invalidate(dogByIdProvider(dog.id));
+      app.read(pinCacheProvider).changed(dog.id);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
+      final why = refusalOf(e)?.message;
       if (mounted) {
         Haptics.warning();
         setState(() {
           _saving = false;
-          _error = refusalOf(e)?.message ??
+          _error = why ??
               'Sorry, that didn’t save. Check your connection and try again.';
         });
+      } else {
+        messenger?.showSnackBar(SnackBar(
+          content: Text('Your changes to ${dog.name} didn’t save. '
+              '${why ?? 'Check your connection and try again.'}'),
+        ));
       }
     }
   }

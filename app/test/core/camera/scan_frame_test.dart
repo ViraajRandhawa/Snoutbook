@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/camera/camera_pencil.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
+import 'package:pawid/core/camera/camera_zoom.dart';
 import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/widgets/notebook/notebook_paper.dart';
+
+import '../../fakes/bad_names.dart';
 
 // A 1x1 PNG, so prints decode like real photos.
 final _png = Uint8List.fromList(base64Decode(
@@ -43,6 +46,20 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('a zoom pill is said once', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(
+      theme: buildDarkTheme(),
+      home: Material(
+        child: ZoomPills(
+            zoom: CameraZoom(wide: (min: 1, max: 16)), onSelect: (_) {}),
+      ),
+    ));
+    expect(badNames(tester), isEmpty);
+    expect(find.bySemanticsLabel(RegExp(r'^Zoom [^\n]+$')), findsWidgets);
+    semantics.dispose();
+  });
+
   test('the stamp is round 7\'s: NEW ENTRY and the date in caps', () {
     expect(newEntryStamp(DateTime(2026, 12, 6)), 'NEW ENTRY · 6 DEC 2026');
     expect(newEntryStamp(DateTime(2027, 1, 31)), 'NEW ENTRY · 31 JAN 2027');
@@ -159,6 +176,30 @@ void main() {
     expect(find.text('Dog'), findsOneWidget);
     expect(find.byType(CamPencil), findsNothing);
   });
+
+  for (final reduced in [false, true]) {
+    testWidgets('a new photo ${reduced ? 'fades in where it stays under Reduce Motion' : 'rises into the strip'}',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(),
+        builder: (context, app) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+          child: app!,
+        ),
+        home: Scaffold(
+          body: Filmstrip(
+            shots: [CameraShot(bytes: _png, source: ShotSource.camera)],
+            onTap: (_) {},
+          ),
+        ),
+      ));
+      final photo = find.byType(Image).first;
+      await tester.pump(const Duration(milliseconds: 40));
+      final onTheWay = tester.getRect(photo);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(photo) == onTheWay, reduced);
+    });
+  }
 
   testWidgets('a full strip has no empty slot', (tester) async {
     final shots = [

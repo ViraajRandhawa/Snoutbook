@@ -121,13 +121,28 @@ class PinCache extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [dogId] is back (undo, restore): its pin may show again, and the areas
-  /// already loaded are asked for again on the next stop of the map.
+  /// [dogId] is back (undo, restore): its pin may show again. Asked for also
+  /// when this cache never heard it was gone: archived before the app was
+  /// started, or on another phone.
   void remember(String dogId) {
-    if (_forgotten.remove(dogId) == null) return;
+    _forgotten.remove(dogId);
+    changed(dogId);
+  }
+
+  /// [dogId] was added, moved, edited or, with [off], switched off the map on
+  /// this phone: what was loaded is from before that, and the map asks again
+  /// at once. An archived dog that is edited stays off the map.
+  void changed(String dogId, {bool off = false}) {
+    if (off) _pins.remove(dogId);
+    _changes++;
     expire();
     notifyListeners();
   }
+
+  /// How often something [changed]: an answer asked for before the last time
+  /// is out of date.
+  int get changes => _changes;
+  int _changes = 0;
 
   /// Forget when things were loaded (pull to retry); the pins stay drawn.
   void expire() {
