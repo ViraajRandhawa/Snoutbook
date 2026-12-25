@@ -78,6 +78,15 @@ class _Here implements LocationService {
   }
 }
 
+/// A phone that is in the street first, and at home when asked again.
+class _Walking implements LocationService {
+  static const _cells = ['tdr1v9qp', 'ttnfv0gs'];
+  int asked = 0;
+
+  @override
+  Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell(_cells[asked++]);
+}
+
 class _Exact implements LocationService {
   @override
   Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
@@ -361,6 +370,16 @@ void main() {
       await h.scanAt(askPlace: () async => fail('asked'));
       expect(h.sent.single, isNot(contains('tdr1v9')));
       expect(h.rounds.single?.isExact, isTrue);
+    });
+
+    test('tried again later, a photo is still where it was taken (sb49)',
+        () async {
+      final h = _Harness(check, location: _Walking(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await h.scanAt(); // "Try again": the same photo, from somewhere else
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'tdr1v']);
+      expect(h.sent.last, isNot(contains('ttnfv')));
     });
 
     test('not asked about a photo the phone turned down', () async {
