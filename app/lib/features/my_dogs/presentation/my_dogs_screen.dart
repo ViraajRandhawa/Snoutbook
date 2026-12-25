@@ -8,6 +8,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
@@ -95,8 +96,6 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
       title: 'My dogs',
       controller: _scroll,
       slivers: dogs.when(
-        // Try again shows the grey rows while it reads.
-        skipLoadingOnRefresh: !dogs.hasError,
         loading: () => [
           SliverPadding(
             padding: const EdgeInsets.all(AppSpace.l),
@@ -114,10 +113,9 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             error: true,
             title: 'Sorry, we couldn’t load your dogs',
             subtitle: 'Check your connection and try again.',
-            action: TextButton(
-              key: const Key('my-dogs-retry'),
-              onPressed: () =>
-                  refreshMyDogs(ProviderScope.containerOf(context)),
+            action: AsyncButton.text(
+              buttonKey: const Key('my-dogs-retry'),
+              onPressed: () => readMyDogsAgain(ref),
               child: const Text('Try again'),
             ),
           )),

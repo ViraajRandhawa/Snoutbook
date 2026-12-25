@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/state/no_retry.dart';
+import '../../../core/state/told.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/key_frame.dart';
@@ -65,7 +65,6 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
     keepFor(ref, kPageKeep);
     return ref.watch(dogRepositoryProvider).getDog(id);
   },
-  retry: noRetry,
 );
 
 /// The dog for its page: until the read answers, or when it can't, the copy
@@ -73,11 +72,15 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
 /// "gone" included.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
-  if (read.hasValue || !ref.exists(dogsProvider)) return read;
-  for (final dog in ref.read(dogsProvider).value ?? const <Dog>[]) {
-    if (dog.id == id) return AsyncData<Dog?>(dog);
+  if (!read.hasValue && ref.exists(dogsProvider)) {
+    // With no answer to come, the copy follows the lists: they are live.
+    final lists =
+        read.hasError ? ref.watch(dogsProvider) : ref.read(dogsProvider);
+    for (final dog in lists.value ?? const <Dog>[]) {
+      if (dog.id == id) return AsyncData<Dog?>(dog);
+    }
   }
-  return read;
+  return read.told;
 }
 
 /// "Registered by …" attribution. Null resolves to a fallback in the UI;
@@ -231,8 +234,8 @@ class DogProfileBody extends ConsumerWidget {
         subtitle: 'Check your connection and try again.',
         action: AsyncButton.outlined(
           buttonKey: const Key('dog-retry'),
-          busy: dog.isLoading,
-          onPressed: () async => ref.invalidate(dogByIdProvider(dogId)),
+          onPressed: () => readAgain(ref, dogByIdProvider(dogId),
+              () => ref.invalidate(dogByIdProvider(dogId))),
           child: const Text('Try again'),
         ),
       )),

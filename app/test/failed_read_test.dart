@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,12 +30,16 @@ class _Dogs implements DogRepository {
     return null;
   }
 
+  /// [uid]'s own dogs, and a later answer of the same live read.
+  List<Dog> own = const [];
+  Stream<List<Dog>>? later;
+
   @override
-  Stream<List<Dog>> watchMyDogs(String uid) {
+  Stream<List<Dog>> watchMyDogs(String uid) async* {
     reads++;
-    return offline
-        ? Stream.error(Exception('no signal'))
-        : Stream.value(const []);
+    if (offline) throw Exception('no signal');
+    yield own;
+    if (later case final more?) yield* more;
   }
 
   /// What the lists already hold.
@@ -51,10 +57,15 @@ class _Dogs implements DogRepository {
 }
 
 class _Comments extends FakeCommentsRepository {
+  bool offline = true;
+
   @override
-  Stream<List<DogComment>> watchComments(String dogId) =>
-      Stream.error(Exception('no signal'));
+  Stream<List<DogComment>> watchComments(String dogId) => offline
+      ? Stream.error(Exception('no signal'))
+      : super.watchComments(dogId);
 }
+
+Dog _bruno() => Dog.fromMap('a', {'name': 'Bruno', 'registeredBy': 'me'});
 
 /// As in main.dart: no `retry:` here. A scope that turns the retries off
 /// hides what these tests are for.
@@ -112,6 +123,58 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('My dogs comes back by itself with the signal (sb47)',
+      (tester) async {
+    final dogs = _Dogs();
+    await tester.pumpWidget(_app(const MyDogsScreen(), dogs: dogs));
+    await _settle(tester);
+    dogs.offline = false;
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('No dogs yet'), findsOneWidget);
+    await _close(tester);
+  });
+
+  test('My dogs: a list that was read stays when a later read fails (sb47)',
+      () async {
+    final later = StreamController<List<Dog>>();
+    final dogs = _Dogs()
+      ..offline = false
+      ..own = [_bruno()]
+      ..later = later.stream;
+    final container = ProviderContainer(overrides: [
+      currentUserProvider
+          .overrideWithValue(const AppUser(uid: 'me', displayName: 'Asha')),
+      dogRepositoryProvider.overrideWithValue(dogs),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(myDogsProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(myDogsProvider).value, hasLength(1));
+    later.addError(Exception('no signal'));
+    await pumpEventQueue();
+    expect(container.read(myDogsProvider), isA<AsyncData<List<Dog>>>());
+    expect(container.read(myDogsProvider).value, hasLength(1));
+  });
+
+  test('My dogs: just signed in with no signal is not "no dogs" (sb47)',
+      () async {
+    AppUser? me;
+    final container = ProviderContainer(overrides: [
+      currentUserProvider.overrideWith((_) => me),
+      dogRepositoryProvider.overrideWithValue(_Dogs()),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(myDogsProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(myDogsProvider).value, isEmpty);
+    me = const AppUser(uid: 'me', displayName: 'Asha');
+    container.invalidate(currentUserProvider);
+    await pumpEventQueue();
+    expect(container.read(myDogsProvider), isA<AsyncError<List<Dog>>>());
+  });
+
   testWidgets('a dog’s page says so once the read has failed (sb47)',
       (tester) async {
     await tester.pumpWidget(_app(const DogProfileScreen(dogId: 'a')));
@@ -123,9 +186,7 @@ void main() {
   testWidgets('a dog the lists hold stays on its page when the read fails '
       '(sb47)', (tester) async {
     final dogs = _Dogs()
-      ..held = [
-        Dog.fromMap('a', {'name': 'Bruno', 'registeredBy': 'x'}),
-      ];
+      ..held = [_bruno()];
     await tester.pumpWidget(_app(
       Consumer(builder: (_, ref, _) {
         ref.watch(dogsProvider);
@@ -142,15 +203,27 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('comments say so once the read has failed (sb47)',
-      (tester) async {
+  testWidgets('comments say so once the read has failed, with a Try again '
+      '(sb47)', (tester) async {
+    final comments = _Comments();
     await tester.pumpWidget(_app(
       const Scaffold(
           body: SingleChildScrollView(child: DogCommentsSection(dogId: 'a'))),
-      comments: _Comments(),
+      comments: comments,
     ));
     await _settle(tester);
-    expect(find.text('Sorry, we couldn’t load comments.'), findsOneWidget);
+    final words = find.text('Sorry, we couldn’t load comments.');
+    expect(words, findsOneWidget);
+    expect(tester.getTopLeft(find.text('Try again')).dx,
+        tester.getTopLeft(words).dx);
+    // Past every retry, so only the tap can bring them.
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    comments.offline = false;
+    await tester.tap(find.byKey(const Key('comments-retry')));
+    await _settle(tester);
+    expect(find.text('No comments yet.'), findsOneWidget);
     await _close(tester);
   });
 }

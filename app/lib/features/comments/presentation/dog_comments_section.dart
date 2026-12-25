@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
+import '../../../core/state/told.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
+import '../../../data/comments/comments_repository.dart'
+    show dogCommentsProvider;
 import '../../../data/comments/dog_comment.dart';
 import '../../../data/dogs/dog_repository.dart' show newDogId;
 import '../../../data/users/username_repository.dart';
@@ -119,7 +122,25 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               SkeletonBlock(height: 14, width: 140),
             ],
           ),
-          error: (_, _) => Text('Sorry, we couldn’t load comments.', style: quiet),
+          error: (_, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Sorry, we couldn’t load comments.', style: quiet),
+              AsyncButton.text(
+                buttonKey: const Key('comments-retry'),
+                // In line with the words above it.
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  alignment: AlignmentDirectional.centerStart,
+                ),
+                onPressed: () => readAgain(
+                    ref,
+                    dogCommentsProvider(widget.dogId),
+                    () => ref.invalidate(dogCommentsProvider(widget.dogId))),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
               : Column(
