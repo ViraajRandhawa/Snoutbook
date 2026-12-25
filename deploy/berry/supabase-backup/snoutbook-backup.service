@@ -1,0 +1,17 @@
+# System unit, started only by the idle gate (jobs.d/snoutbook-backup.job). Install: README.md.
+[Unit]
+Description=Snoutbook: nightly checked copy of the database and photos
+After=network-online.target
+Wants=network-online.target
+OnFailure=berry-notify@%n.service
+
+[Service]
+Type=oneshot
+User=vortex
+UMask=0077
+RuntimeDirectory=snoutbook-backup
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /home/vortex/PawID/deploy/berry/supabase-backup/supabase_backup.py nightly
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle

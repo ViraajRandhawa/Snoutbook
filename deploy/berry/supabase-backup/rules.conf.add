@@ -1,0 +1,2 @@
+# ---- Snoutbook's backup (deploy/berry/supabase-backup in the Snoutbook repo, checked every hour) ----
+snoutbook-backup    | you | 30m | net:offline boot | Snoutbook's backup is too old ({msg}) | if the database were lost now, everything since then would be gone | ask Claude to look at snoutbook-backup.service

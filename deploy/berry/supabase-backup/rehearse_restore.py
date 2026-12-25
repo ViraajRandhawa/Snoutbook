@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Restore a copy made by supabase_backup.py into a throwaway Postgres and prove it.
 
-  rehearse_restore.py [<stamp>]     newest good copy when no stamp is given
+  rehearse_restore.py [--new-project] [<stamp>]     newest good copy when no stamp is given
+
+Without --new-project the whole copy is restored as it is. With it, the way back into
+a NEW Supabase project is rehearsed: the auth and storage schemas are already there,
+our migrations build the rest, and only the rows are loaded, as the `postgres` role,
+which is no superuser there either (load_rows.sh, the same file the runbook uses).
 
 Nothing here can reach the live project: the two containers sit on a docker
 network without a way out, and no secret of the project is read. The restored
@@ -27,6 +32,7 @@ import urllib.request
 
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
 WORK = pathlib.Path(os.environ.get("RESTORE_WORK", "/srv/backups/tmp-test/snoutbook/restore"))
+HERE = pathlib.Path(__file__).resolve().parent
 DB_IMAGE = "supabase/postgres:17.6.1.178"
 AUTH_IMAGE = "supabase/gotrue:v2.200.0"
 AI_IMAGE = "snoutbook-ai:current"  # only for its Pillow, to open photos
@@ -81,13 +87,14 @@ def post(url: str, body: dict, token: str) -> dict:
         return json.load(r)
 
 
-def restore(copy: pathlib.Path) -> None:
+def start(copy: pathlib.Path) -> None:
     pw = secrets.token_hex(16)
     (WORK / "pg").mkdir(parents=True)
     os.environ["POSTGRES_PASSWORD"] = pw  # by name only, so it is on no command line
     run("docker", "network", "create", "--internal", NET)
     r = run("docker", "run", "-d", "--name", DB, "--network", NET, "--memory=1200m", "-e", "POSTGRES_PASSWORD",
-            "-v", f"{WORK}/pg:/var/lib/postgresql/data", "-v", f"{copy}:/copy:ro", DB_IMAGE)
+            "-v", f"{WORK}/pg:/var/lib/postgresql/data", "-v", f"{copy}:/copy:ro", "-v", f"{HERE}:/tool:ro",
+            "-v", f"{HERE.parents[2]}/supabase/migrations:/migrations:ro", DB_IMAGE)
     if r.returncode:
         raise SystemExit("no database container: " + r.stderr[-300:])
     for _ in range(90):
@@ -97,6 +104,9 @@ def restore(copy: pathlib.Path) -> None:
         time.sleep(2)
     else:
         raise SystemExit("the throwaway Postgres never came up")
+
+
+def restore(copy: pathlib.Path) -> None:
     t = time.monotonic()
     # The image brings empty auth/storage schemas; the copy has the real ones.
     sql("drop schema if exists auth, storage, public, supabase_migrations cascade;")
@@ -110,21 +120,50 @@ def restore(copy: pathlib.Path) -> None:
     check(not errs, "pg_restore without errors")
 
 
-def prove(copy: pathlib.Path) -> None:
+def sh(what: str, script: str) -> bool:
+    t = time.monotonic()
+    r = run("docker", "exec", "-i", "-e", "PGHOST=localhost", "-e", "PGDATABASE=postgres", "-e", "PGPASSWORD", DB,
+            "sh", "-c", script)
+    errs = [x for x in r.stderr.splitlines() if re.search("error:|ERROR:", x)]
+    for e in errs[:8]:
+        say("   ", e[:200])
+    check(r.returncode == 0 and not errs, f"{what} ({time.monotonic() - t:.0f} s)")
+    return r.returncode == 0 and not errs
+
+
+def new_project() -> bool:
+    """What a new project has (auth, storage), then our migrations, then the rows."""
+    sql("drop schema if exists auth, storage cascade;")
+    os.environ["PGPASSWORD"] = os.environ["POSTGRES_PASSWORD"]
+    return (
+        sh("stand-in for a new project's auth and storage",
+           "pg_restore -l --schema-only /copy/db.dump | grep -E ' (auth|storage) '"
+           " | grep -vE ' public | POLICY | TRIGGER auth ' > /tmp/managed.list"
+           " && pg_restore -U supabase_admin -d postgres -L /tmp/managed.list /copy/db.dump")
+        and sql("select rolsuper from pg_roles where rolname = 'postgres';") == "f"
+        and sh("all migrations, as postgres",
+               "psql -XqU postgres -v ON_ERROR_STOP=1 $(printf -- '-f %s ' /migrations/*.sql) >/dev/null")
+        and sh("rows loaded, as postgres", "PGUSER=postgres sh /tool/load_rows.sh /copy/db.dump"))
+
+
+def prove(copy: pathlib.Path, fresh: bool) -> None:
     want = dict(x.split("\t") for x in (copy / "counts.tsv").read_text().splitlines())
     left_out = {"auth.sessions", "auth.refresh_tokens", "auth.mfa_amr_claims", "auth.one_time_tokens",
                 "auth.flow_state"}
+    ns = "('public','auth','storage','supabase_migrations')"
+    if fresh:  # the platform keeps these itself, and uploads make storage's rows again
+        want = {t: n for t, n in want.items() if t.startswith(("public.", "auth.")) and t != "auth.schema_migrations"}
+        ns = "('public')"
     q = " union all ".join(
         "select '{0}', count(*) from {1}".format(t, ".".join(f'"{p}"' for p in t.split("."))) for t in want)
     got = dict(x.split("|") for x in sql(q + ";").splitlines())
     diff = [t for t in want if t not in left_out and got.get(t) != want[t]]
-    check(not diff, f"rows per table as live had them: {len(want) - len(left_out)} tables, "
+    check(not diff, f"rows per table as live had them: {len(want.keys() - left_out)} tables, "
                     f"{sum(int(got[t]) for t in got)} rows" + (f"; differ: {diff}" if diff else ""))
 
     toc = run("docker", "exec", DB, "pg_restore", "-l", "/copy/db.dump").stdout
     kinds = collections.Counter(m[1] for m in re.finditer(
-        r"^\d+; \d+ \d+ (POLICY|FUNCTION|TRIGGER|ROW SECURITY|FK CONSTRAINT) ", toc, re.M))
-    ns = "('public','auth','storage','supabase_migrations')"
+        r"^\d+; \d+ \d+ (POLICY|FUNCTION|TRIGGER|ROW SECURITY|FK CONSTRAINT) " + ("public " if fresh else ""), toc, re.M))
     have = dict(x.split("|") for x in sql(f"""
       select 'POLICY', count(*) from pg_policies where schemaname in {ns}
       union all select 'FUNCTION', count(*) from pg_proc where pronamespace::regnamespace::text in {ns} and prokind = 'f'
@@ -194,16 +233,23 @@ def prove_sign_in() -> None:
 
 
 def main() -> int:
+    args = sys.argv[1:]
+    fresh = "--new-project" in args
+    args = [a for a in args if a != "--new-project"]
     good = sorted(p.parent for p in (DEST / "db").glob("*Z/meta.json"))
-    copy = DEST / "db" / sys.argv[1] if len(sys.argv) > 1 else (good[-1] if good else None)
+    copy = DEST / "db" / args[0] if args else (good[-1] if good else None)
     if copy not in good:
         raise SystemExit("no good copy")
     t0 = time.monotonic()
     cleanup()
     try:
         say("restoring", copy.name)
-        restore(copy)
-        prove(copy)
+        start(copy)
+        if fresh and not new_project():
+            return 1
+        if not fresh:
+            restore(copy)
+        prove(copy, fresh)
         prove_sign_in()
     finally:
         cleanup()

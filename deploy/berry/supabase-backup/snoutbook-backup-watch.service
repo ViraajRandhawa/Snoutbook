@@ -1,0 +1,13 @@
+# Light (one query, one file of ids), so not a gated job. Install: README.md.
+[Unit]
+Description=Snoutbook: list of live ids, and an alert when the newest backup is too old
+
+[Service]
+Type=oneshot
+User=vortex
+UMask=0077
+RuntimeDirectory=snoutbook-backup-watch
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /home/vortex/PawID/deploy/berry/supabase-backup/supabase_backup.py watch
+TimeoutStartSec=5min
+Nice=10
