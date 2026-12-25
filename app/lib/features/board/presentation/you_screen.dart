@@ -20,7 +20,7 @@ import '../../../data/board/pack_board.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../shell/application/policy_notice.dart';
 import '../../shell/application/tab_reset.dart';
-import '../../shell/presentation/main_shell.dart' show ShellTab;
+import '../../shell/presentation/main_shell.dart' show ShellTab, ShellTabScope;
 import '../application/area_dogs.dart';
 import 'board_widgets.dart';
 import 'rank_ladder.dart';
@@ -83,19 +83,39 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       ? 'people/${_period.name}'
       : 'dogs/${_period.name}/${_scope.name}';
 
+  /// Whether You is the tab that shows; null until the first build.
+  bool? _shown;
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     unawaited(_reload());
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_shown ?? false) unawaited(_reload(quiet: true));
+    });
+  }
+
+  /// The page lives on while another tab shows, and the app for days: points
+  /// earned meanwhile, or a new week, are not on the board it read before.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final before = _shown;
+    final tab = ShellTabScope.maybeIndexOf(context) ?? ShellTab.you;
+    _shown = tab == ShellTab.you;
+    if (before == false && _shown!) unawaited(_reload(quiet: true));
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _reload() async {
+  /// [quiet]: nobody asked for it, so a failure leaves the board as it is.
+  Future<void> _reload({bool quiet = false}) async {
     final generation = ++_generation;
     final key = _key;
     final tab = _tab;
@@ -137,7 +157,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       final readIn = _readIn[key];
       if (readIn == null || (period == BoardPeriod.week && readIn != week)) {
         setState(() => _errors.add(key));
-      } else if (generation == _generation) {
+      } else if (generation == _generation && !quiet) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text(
                 'We couldn’t refresh the board. Check your connection.')));
