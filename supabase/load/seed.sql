@@ -64,9 +64,9 @@ insert into scan_receipts (scan_id, uid, rows, area, mode, created_at, expire_at
 select 'r' || i, pg_temp.u(1 + i % 10000), '{}', '{"dog1":{"score":null},"dog2":{"score":null}}', 'area', t, t + interval '24 hours'
   from (select i, now() - random() * interval '25 hours' as t from generate_series(1, 30000) i) x;
 insert into scan_confirmations (scan_id, dog_id, confirmer_uid, owner_uid, answer, status, crop, scan, created_at)
-select 'c' || i, d.id, pg_temp.u(1 + i % 10000), d.owner, 'yes', case when i % 4 = 0 then 'pending' else 'approved' end,
+select 'c' || k, d.id, pg_temp.u(1 + k % 10000), d.owner, 'yes', case when k % 4 = 0 then 'pending' else 'approved' end,
        decode(repeat(md5(d.id), 2800), 'hex'), '{}', now() - random() * interval '60 days'
-  from generate_series(1, 20000) i join d on d.i = 1 + (i::bigint * 104729) % 20000;
+  from generate_series(1, 20000) k join d on d.i = 1 + (k::bigint * 104729) % 20000;
 insert into push_devices (token, user_id, platform, comments, weekly)
 select 'token-' || lpad(i::text, 60, '0'), pg_temp.u(i), 'ios', true, i % 2 = 0 from generate_series(1, 8000) i;
 insert into push_cells (token, kind, cell)
