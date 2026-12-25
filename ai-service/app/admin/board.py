@@ -54,7 +54,7 @@ class Board(Protocol):
 
     def refresh_name(self, uid: str) -> None: ...
 
-    def take_scan(self, uid: str, limit: int) -> bool: ...
+    def scans_today(self, uid: str) -> int: ...
 
 
 class FirestoreBoard:
@@ -102,8 +102,8 @@ class FirestoreBoard:
     def refresh_name(self, uid: str) -> None:
         refresh_name(self._db, uid)
 
-    def take_scan(self, uid: str, limit: int) -> bool:
-        return True  # not counted on Firestore
+    def scans_today(self, uid: str) -> int:
+        return 0  # not counted on Firestore
 
 
 @dataclass
@@ -127,8 +127,8 @@ class RecordingBoard:
     meet_points: dict[tuple[str, str], int] = field(default_factory=dict)
     undone: list[str] = field(default_factory=list)
 
-    def take_scan(self, uid: str, limit: int) -> bool:
-        return True
+    def scans_today(self, uid: str) -> int:
+        return 0
 
     def record_meet(
         self, uid: str, dog_id: str, owner_uid: str | None, scan_id: str | None = None

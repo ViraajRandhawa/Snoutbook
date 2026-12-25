@@ -324,8 +324,8 @@ class Settings(BaseSettings):
     rate_limit_per_uid: int = 60  # 0 disables
     rate_limit_heavy_burst: int = 30
     rate_limit_heavy_per_minute: int = 15
-    # Scans of one account in a day (India time), berry's and Modal's together. Counted
-    # in the database (Board.take_scan), so a new container doesn't start again.
+    # Scans of one account in 24 hours, berry's and Modal's together: the receipts they
+    # left (Board.scans_today). A photo without a dog leaves none and isn't counted.
     scans_per_day: int = 300
 
     # --- Photos of a registered dog (sb26) -------------------------------------

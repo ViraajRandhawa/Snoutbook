@@ -54,10 +54,16 @@ class SupabaseBoard:
         r = self._call("board_record_add", uid, dog_id)
         return int(r) if r is not None else None
 
-    def take_scan(self, uid: str, limit: int) -> bool:
-        """Count one more scan of today (India time); False when ``limit`` is reached.
-        One count for berry and Modal. The row goes after two days, or with the account."""
-        return bool(self._call("push_take", f"scan_{uid}", limit))
+    def scans_today(self, uid: str) -> int:
+        """The receipts this account's scans left in the last 24 hours, berry's and
+        Modal's together. They are kept that long anyway, so nothing more is stored."""
+        return int(
+            self._db.one(
+                "select count(*) from scan_receipts"
+                " where uid = %s::uuid and created_at > now() - interval '24 hours'",
+                (uid,),
+            )
+        )
 
     def refresh_name(self, uid: str) -> None:
         self._call("board_refresh_name", uid)

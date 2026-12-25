@@ -12,15 +12,18 @@ failed — an omitted estimate, never a faked one.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
-from app.api.meets import BoardDep, meet_after_scan, offer_pick, take_scan
+from app.admin.board import Board
+from app.api.meets import BoardDep, meet_after_scan, offer_pick
 from app.api.schemas import AnalyzeResponse
 from app.config import Settings, get_settings
 from app.deps import AuthedUid, GuardDep, PipelineDep
-from app.errors import InvalidImage
+from app.errors import InvalidImage, RateLimited
 from app.load_guard import OWN_CALLS_WAITING
 from app.pipeline.client_detection import parse_client_detection
 
@@ -28,6 +31,22 @@ router = APIRouter(tags=["scan"])
 
 # Cloud Run allows 32 MB requests; the client compresses to <= 4 MB (ADR-0014).
 MAX_SCAN_IMAGE_BYTES = 4 * 1024 * 1024
+# Counting the day's scans may take this long; then the scan goes ahead uncounted.
+COUNT_SECONDS = 1.5
+
+logger = logging.getLogger("pawid")
+
+
+async def refuse_past_the_day(board: Board, uid: str, limit: int) -> None:
+    """429 once the account has made ``limit`` scans in 24 hours. Before the scan takes
+    its place in the guard, so a slow database holds up nobody else's."""
+    try:
+        made = await asyncio.wait_for(asyncio.to_thread(board.scans_today, uid), COUNT_SECONDS)
+    except Exception:  # noqa: BLE001 — the scan answers whatever the count does
+        logger.warning("the day's scans not counted", exc_info=True)
+        return
+    if made >= limit:
+        raise RateLimited("That's a lot of scans for one day — try again tomorrow.")
 
 
 @router.post("/analyze", response_model=AnalyzeResponse, response_model_exclude_none=True)
@@ -48,11 +67,11 @@ async def analyze(
         raise InvalidImage("The image was empty. Please retake and try again.")
     if len(data) > MAX_SCAN_IMAGE_BYTES:
         raise InvalidImage("That photo is too large. Please retake and try again.")
+    await refuse_past_the_day(board, uid, settings.scans_per_day)
     # The phone's own detection (ADR-0025); malformed means absent, never a 400.
     detection = parse_client_detection(client_detection)
 
     def scan() -> AnalyzeResponse:
-        take_scan(board, uid, settings.scans_per_day)
         # uid: the scan receipt a confirmation is checked against (ADR-0036).
         if pick == "2":
             # No visual ranking at all (ADR-0044): the app shows the area's dogs by
