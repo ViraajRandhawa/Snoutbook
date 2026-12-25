@@ -40,6 +40,7 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/photo_editor.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
@@ -113,9 +114,13 @@ class _FakeDogRepository implements DogRepository {
   /// What updateDetails throws, if anything.
   Object? updateFails;
 
+  /// Holds a Save until the test lets it go.
+  Completer<void>? updateGate;
+
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
       {HomePlace? place}) async {
+    await updateGate?.future;
     final fails = updateFails;
     if (fails != null) throw fails;
   }
@@ -1120,6 +1125,67 @@ void main() {
         expect(find.byKey(const Key('edit-error')), findsOneWidget);
         expect(find.textContaining('Shorten'), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
+      });
+
+      // Swiped away before the server answered.
+      Future<void> closeWhileSaving(WidgetTester tester) async {
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await frames(tester);
+        await tester.binding.handlePopRoute();
+        await frames(tester);
+        expect(find.byType(DogPhotoEditor), findsNothing);
+      }
+
+      testWidgets('closed while it saves: the page shows the change (sb49)',
+          (tester) async {
+        final repo = withPhotos(3)..updateGate = Completer<void>();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo._dogs[0] = _dog(name: 'Bruno the Second');
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('Bruno the Second'), findsOneWidget);
+      });
+
+      testWidgets('closed while it saves: a Save that fails still says so '
+          '(sb49)', (tester) async {
+        final repo = withPhotos(3)
+          ..updateGate = Completer<void>()
+          ..updateFails = Exception('offline');
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('didn’t save'), findsOneWidget);
+      });
+
+      // The pin carries the dog's name, kind, place and key photo, and the
+      // Map tab keeps what it loaded for ten minutes.
+      PinCache loadedMap(WidgetTester tester) => ProviderScope.containerOf(
+              tester.element(find.byType(DogProfileScreen)))
+          .read(pinCacheProvider)
+        ..put('tdr1v', const [], DateTime.now());
+
+      testWidgets('the map asks again after Save (sb49)', (tester) async {
+        await pump(
+            tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
+      });
+
+      testWidgets('the map asks again after a new key photo (sb49)',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await act(tester, 'p2', 'photo-make-key');
+        expect(repo.log, ['key:p2']);
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
       });
     });
 

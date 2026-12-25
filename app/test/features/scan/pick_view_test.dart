@@ -128,6 +128,7 @@ void main() {
     WidgetTester tester,
     PickRound round, {
     bool camera = true,
+    DateTime? takenAt,
     double textScale = 1,
     bool reduceMotion = false,
     Future<MeetSlip?>? meet,
@@ -143,6 +144,7 @@ void main() {
         builder: (_, _) => Scaffold(
           body: ScanResultView(
             photo: _photo,
+            takenAt: takenAt,
             result: ScanResult(outcome: ScanOutcome.noMatch, round: round),
             onReset: () {},
             // Round 7: a camera pick is counted through onConfirmPick.
@@ -610,6 +612,18 @@ void main() {
     expect(prefill.cell, 'tf343vr2');
     expect(prefill.source, HomeSource.pin);
     expect(prefill.scanId, 'scan1');
+  });
+
+  testWidgets('New dog: Add dog is told when the camera took the photo, not '
+      'when the scan answered (sb49)', (tester) async {
+    // Failed in the street, tried again at home.
+    final shutter = DateTime.now().subtract(const Duration(hours: 1));
+    for (final takenAt in [shutter, null]) {
+      await show(tester, _round(), camera: takenAt != null, takenAt: takenAt);
+      await pick(tester, 'New dog');
+      expect(container.read(addDogPrefillProvider)!.takenAt, takenAt);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('a new dog that could not be saved is still added, unlinked',

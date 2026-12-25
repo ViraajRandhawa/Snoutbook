@@ -63,6 +63,7 @@ class ScanResultView extends StatelessWidget {
     required this.photo,
     required this.result,
     required this.onReset,
+    this.takenAt,
     this.rejectedAction,
     this.onConfirmMeet,
     this.onConfirmPick,
@@ -70,6 +71,9 @@ class ScanResultView extends StatelessWidget {
   });
 
   final Uint8List photo;
+
+  /// When the camera took [photo]. Null for a gallery photo.
+  final DateTime? takenAt;
   final ScanResult result;
 
   /// A saved pick, counted (round 7). Null for a gallery photo.
@@ -123,6 +127,7 @@ class ScanResultView extends StatelessWidget {
       return _PickView(
         key: ObjectKey(round),
         photo: photo,
+        takenAt: takenAt,
         round: round,
         onReset: onReset,
         onConfirmPick: onConfirmPick,
