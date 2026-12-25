@@ -79,6 +79,17 @@ void main() {
       );
     });
 
+    test('over a limit: the service’s own words, with and without matching '
+        '(sb47)', () async {
+      final ai = answering(429,
+          '{"error":{"code":"RATE_LIMITED","message":"Try again tomorrow."}}');
+      final told = throwsA(isA<ScanLimitException>()
+          .having((e) => e.message, 'message', 'Try again tomorrow.'));
+      await expectLater(ai.labelTicket(photo: Uint8List(1)), told);
+      await expectLater(
+          ai.identify(photo: Uint8List(1), candidates: const []), told);
+    });
+
     test('any other refusal is still just no ticket', () async {
       final ai = answering(422, '{"error":{"code":"PHOTO_NOT_ALLOWED","message":"x"}}');
       expect(await ai.labelTicket(photo: Uint8List(1)), isNull);
