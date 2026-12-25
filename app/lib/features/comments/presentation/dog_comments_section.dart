@@ -109,14 +109,17 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
   static String _notPosted(String now, String sent) {
     if (now.trim() == sent.trim()) return '';
     final gone = sent.trimRight();
-    final rest = now.startsWith(gone) ? now.substring(gone.length) : null;
-    // Rewritten, or a word made longer ("him" to "himself"): all of it.
-    if (rest == null || _inWord.hasMatch(rest)) return now;
-    return rest.replaceFirst(_leadIn, '');
+    // Rewritten: all of it.
+    if (!now.startsWith(gone)) return now;
+    final rest = now.substring(gone.length);
+    if (_onlyStops.hasMatch(rest)) return '';
+    // Cut only at a space. Without one it is the last word made longer
+    // ("him" to "himself", "12" to "12.5"): all of it.
+    return _toNextWord.hasMatch(rest) ? rest.replaceFirst(_toNextWord, '') : now;
   }
 
-  static final _inWord = RegExp(r'^[\p{L}\p{M}\p{N}]', unicode: true);
-  static final _leadIn = RegExp(r'^[\s.,;:!?।]+');
+  static final _onlyStops = RegExp(r'^[\s.,;:!?।…]*$');
+  static final _toNextWord = RegExp(r'^[.,;:!?।…]*\s+');
 
   Widget _notLoaded(String words) => NotLoaded(
         words,
