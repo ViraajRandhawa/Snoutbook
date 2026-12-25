@@ -29,9 +29,21 @@ Future<void> _open(WidgetTester tester, FakeAuthRepository auth) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls to [f] from wherever the list is: it builds only the rows near the
+/// screen.
+Future<void> _reach(WidgetTester tester, Finder f) async {
+  final list = find.byType(Scrollable).first;
+  if (f.evaluate().isEmpty) {
+    tester.state<ScrollableState>(list).position.jumpTo(0);
+    await tester.pumpAndSettle();
+  }
+  await tester.scrollUntilVisible(f, 100, scrollable: list);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _type(WidgetTester tester, String label, String text) async {
   final field = find.widgetWithText(TextFormField, label);
-  await tester.ensureVisible(field);
+  await _reach(tester, field);
   await tester.enterText(field, text);
   await tester.pumpAndSettle();
 }
@@ -60,11 +72,7 @@ void main() {
 
   testWidgets('a wrong password can be read, the second time too', (tester) async {
     await _open(tester, FakeAuthRepository());
-    // Built only once it is near the screen.
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('account-sheet-mode')));
-    await tester.pumpAndSettle();
+    await _reach(tester, find.byKey(const Key('account-sheet-mode')));
     await tester.tap(find.byKey(const Key('account-sheet-mode')));
     await tester.pumpAndSettle();
     await _type(tester, 'Email', 'asha@example.test');
