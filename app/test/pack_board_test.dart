@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/widgets/large_title_scaffold.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -23,6 +24,7 @@ import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_username_repository.dart';
 
@@ -120,6 +122,7 @@ Widget _app(
   bool dark = true,
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
+  DateTime Function()? clock,
 }) =>
     ProviderScope(
       overrides: [
@@ -151,7 +154,7 @@ Widget _app(
         ),
         home: period == null
             ? YouScreen(now: () => _now)
-            : YouScreen(now: () => _now, initialPeriod: period),
+            : YouScreen(now: clock ?? () => _now, initialPeriod: period),
       ),
     );
 
@@ -295,6 +298,54 @@ void main() {
       expect(find.byKey(const Key('board-resets')), findsNothing);
     });
 
+    testWidgets('a pull that fails keeps the board and says so (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      expect(find.text('Asha'), findsOneWidget);
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
+    });
+
+    testWidgets('pulls that fail one after another say so once (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      board.offline = true;
+      for (var i = 0; i < 3; i++) {
+        await tester
+            .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+            .onRefresh!();
+        await tester.pumpAndSettle();
+      }
+      final words = find.textContaining('couldn’t refresh the board');
+      expect(words, findsOneWidget);
+      // Its four seconds, and no more of them waiting behind it.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(words, findsNothing);
+    });
+
+    testWidgets('a failed pull in a new week does not show last week (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      var now = _now;
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      now = now.add(const Duration(days: 7));
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+    });
+
     testWidgets('all time', (tester) async {
       final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
       await _show(tester, _app(board));
@@ -375,6 +426,17 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
       // The rank-up tap's timer, if an earlier test left a lower rank.
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a screen reader can press the name, the username and the podium',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _show(tester, _app(_board, usernames: FakeUsernameRepository(names: {'me': 'vee_k'})));
+      expect(deadButtons(tester), isEmpty);
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Your name, .*Change')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('name-edit-field')), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('your name changes in place and waits for the board',

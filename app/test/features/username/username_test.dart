@@ -14,6 +14,7 @@ import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/presentation/name_sheet.dart';
 import 'package:pawid/features/username/application/usernames.dart';
@@ -24,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_board_repository.dart';
 import '../../fakes/fake_username_repository.dart';
+import '../../fakes/bad_names.dart';
 
 const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
 const _gurpreet = AppUser(uid: 'me', displayName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
@@ -460,6 +462,17 @@ void main() {
     final nameField = find.byKey(const Key('name-sheet-field'));
     final save = find.byKey(const Key('name-sheet-save'));
 
+    testWidgets('both fields say what they are for, also once filled in',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, FakeUsernameRepository());
+      expect(badNames(tester), isEmpty);
+      await tester.enterText(nameField, 'Asha Kaur');
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(badNames(tester), isEmpty);
+      semantics.dispose();
+    });
+
     testWidgets('a new person picks name and username in one step; the '
         'username follows the name until they edit it', (tester) async {
       final repo = FakeUsernameRepository();
@@ -613,6 +626,39 @@ void main() {
       await tester.pumpWidget(line(FakeUsernameRepository(supported: false)));
       await tester.pumpAndSettle();
       expect(find.byType(InkWell), findsNothing);
+    });
+  });
+
+  group('the Username row in Settings', () {
+    final row = find.byKey(const Key('settings-username'));
+
+    testWidgets('unread (offline): never "Pick one", a tap reads again (sb49)',
+        (tester) async {
+      final repo = FakeUsernameRepository(names: {'me': 'asha'})..offline = true;
+      await tester.pumpWidget(_host(repo, const SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+      expect(find.text('Pick one'), findsNothing);
+
+      // Picking here would change the one they have, without saying so.
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsernameSheet), findsNothing);
+
+      repo.offline = false;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('@asha'), findsOneWidget);
+    });
+
+    testWidgets('none yet: "Pick one" opens the sheet', (tester) async {
+      await tester.pumpWidget(
+          _host(FakeUsernameRepository(), const SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Pick one'), findsOneWidget);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsernameSheet), findsOneWidget);
     });
   });
 

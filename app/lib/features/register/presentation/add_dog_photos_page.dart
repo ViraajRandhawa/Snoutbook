@@ -9,7 +9,7 @@ import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
 import '../../../core/camera/dog_library.dart';
 import '../../../core/camera/snout_camera.dart'
-    show CameraWords, confirmDiscardDog, showTooFewPhotos;
+    show CameraWords, confirmDiscardDog, narrowBar, showTooFewPhotos;
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/pick_failed.dart';
 import '../../../core/images/same_photo.dart';
@@ -190,7 +190,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
       },
       child: NotebookPaper(
         child: Scaffold(
-          appBar: AppBar(
+          appBar: narrowBar(AppBar(
             automaticallyImplyLeading: false,
             leadingWidth: 96,
             leading: TextButton(
@@ -200,7 +200,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
             ),
             centerTitle: true,
             title: Text(AddDogPhotosWords.title, style: notebookNavTitle(t)),
-          ),
+          )),
           body: SafeArea(
             top: false,
             child: Column(
@@ -221,7 +221,10 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                           style: text.bodySmall?.copyWith(color: t.inkMuted),
                         ),
                         const SizedBox(height: 20),
-                        Row(
+                        // As high as each other, also when one label wraps.
+                        IntrinsicHeight(
+                          child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(
                               child: _ChoiceTile(
@@ -245,6 +248,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                               ),
                             ),
                           ],
+                          ),
                         ),
                         const SizedBox(height: 24),
                         Row(
@@ -332,7 +336,6 @@ class _ChoiceTile extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: !disabled,
-      label: label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -347,13 +350,14 @@ class _ChoiceTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 28, color: fg),
               const SizedBox(height: 8),
               Text(
                 label,
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context)
                     .textTheme
@@ -428,7 +432,8 @@ class _FilledSlot extends StatelessWidget {
     final tilt = (index.isEven ? -1.5 : 1.3) * math.pi / 180;
     return Semantics(
       button: true,
-      label: isKey ? 'Key photo, tap to remove' : 'Photo ${index + 1}, tap for options',
+      label: isKey ? 'Key photo' : 'Photo ${index + 1}',
+      hint: 'Shows the options',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -464,12 +469,14 @@ class _FilledSlot extends StatelessWidget {
             Positioned(
               top: -8,
               child: isKey
-                  ? const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Tape(
-                        label: AddDogPhotosWords.keyTag,
-                        height: 16,
-                        degrees: -2,
+                  ? const ExcludeSemantics(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Tape(
+                          label: AddDogPhotosWords.keyTag,
+                          height: 16,
+                          degrees: -2,
+                        ),
                       ),
                     )
                   : const Tape(width: 42, height: 12, degrees: 3),
@@ -502,13 +509,16 @@ class _EmptySlot extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: optional
-              ? Text(
-                  AddDogPhotosWords.optional,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
-                      ?.copyWith(color: t.inkMuted),
+              // Shrunk, never broken mid-word, when the text is large.
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    AddDogPhotosWords.optional,
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: t.inkMuted),
+                  ),
                 )
               : Text(
                   '${index + 1}',

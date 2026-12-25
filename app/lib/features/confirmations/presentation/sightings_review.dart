@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/state/told.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
@@ -85,10 +87,18 @@ class SightingsReviewScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sightings to review')),
       body: items.when(
+        // Told at once, not after the ten retries, and never an old list or
+        // "Nothing to review." in its place (sb47).
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => Center(
-          child: Text('Couldn’t load these.',
-              style: text.bodyMedium?.copyWith(color: t.inkMuted)),
+        error: (_, _) => Padding(
+          padding: const EdgeInsets.all(AppSpace.l),
+          child: NotLoaded(
+            'Couldn’t load these.',
+            retryKey: const Key('review-retry'),
+            onRetry: () => readAgain(ref, toReviewProvider,
+                () => ref.invalidate(toReviewProvider)),
+          ),
         ),
         data: (list) => list.isEmpty
             ? Center(
@@ -285,15 +295,21 @@ class LearnedPhotosSection extends ConsumerWidget {
             spacing: AppSpace.s,
             runSpacing: AppSpace.s,
             children: [
-              for (final item in list)
+              for (final (i, item) in list.indexed)
                 SizedBox(
                   width: 96,
                   child: Column(
                     children: [
-                      _crop(item, t),
+                      Semantics(
+                        image: true,
+                        label: 'Learned photo ${i + 1} of ${list.length}',
+                        excludeSemantics: true,
+                        child: _crop(item, t),
+                      ),
                       TextButton(
                         onPressed: () => _remove(context, ref, item),
-                        child: const Text('Remove'),
+                        child: Text('Remove',
+                            semanticsLabel: 'Remove learned photo ${i + 1}'),
                       ),
                     ],
                   ),

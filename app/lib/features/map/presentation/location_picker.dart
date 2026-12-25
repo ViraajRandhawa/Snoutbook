@@ -11,6 +11,7 @@ import '../../../core/location/geohash.dart';
 import '../../../core/location/place_trust.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/field_name.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../data/map/map_pin.dart';
@@ -210,6 +211,7 @@ class LocationRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: hasPlace ? 'Where ${_nameOr(dogName)} $verb: $words' : words,
+      onTap: onTap,
       excludeSemantics: true,
       // A pencil outline on the grid paper (R9-10), no fill of its own.
       child: PencilBorder(
@@ -637,6 +639,13 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     _move(hit, _pinZoom);
   }
 
+  /// The person chose the place another way: a search still running is over,
+  /// and its answer must not move the pin.
+  void _dropSearch() {
+    _lookup++;
+    _searching = false;
+  }
+
   Future<void> _useMyLocation() async {
     setState(() {
       _locating = true;
@@ -653,7 +662,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     }
     final c = decodeGeohash(cell);
     final at = (lat: c.centreLatitude, lon: c.centreLongitude);
-    _lookup++;
+    _dropSearch();
     setState(() {
       _point = at;
       // A street dog's fix is only given within 100 m (MapLocation.pinCell);
@@ -682,6 +691,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     // Nudging the map inside the same ~20 m cell changes nothing.
     if (before != null && _cell == before) return;
     if (_source != PlaceSource.pinned) Haptics.selection();
+    _dropSearch();
     setState(() {
       _source = PlaceSource.pinned;
       _problem = null;
@@ -802,7 +812,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-                        child: TextField(
+                        child: FieldName('Area or street', hintedBy: _search, child: TextField(
                           key: const Key('place-search'),
                           controller: _search,
                           textInputAction: TextInputAction.search,
@@ -835,7 +845,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                             ),
                           ),
                           onSubmitted: _find,
-                        ),
+                        )),
                       ),
                       if (_problem != null)
                         Padding(

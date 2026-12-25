@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/features/auth/application/signed_out.dart';
@@ -22,6 +23,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/bad_names.dart';
 
 Dog _dog({String? notes, String? areaLabel, String name = 'Bruno'}) => Dog(
       id: 'd1',
@@ -404,6 +406,27 @@ void main() {
       expect(find.byType(TextField), findsNothing);
     });
 
+    testWidgets('the comment box keeps its name once something is typed',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(FakeCommentsRepository(), _section()));
+      await tester.pumpAndSettle();
+      expect(badNames(tester), isEmpty);
+      await tester.enterText(find.byType(TextField), 'Good dog');
+      await tester.pumpAndSettle();
+      expect(badNames(tester), isEmpty);
+      expect(
+          tester.semantics
+              .simulatedAccessibilityTraversal()
+              .map((n) => n.getSemanticsData())
+              .where((d) => d.flagsCollection.isTextField)
+              .single
+              .label,
+          'Add a comment',
+          reason: 'the box says its own name and nothing around it');
+      semantics.dispose();
+    });
+
     testWidgets('first comment asks for the rules once, then posts',
         (tester) async {
       final repo = FakeCommentsRepository();
@@ -536,6 +559,31 @@ void main() {
       expect(repo.reports.single.commentId, 'c1');
       expect(repo.reports.single.reason, ReportReason.harassment);
       expect(find.text('Thanks for letting us know. We’ll review it.'), findsOneWidget);
+    });
+
+    testWidgets('report and delete are actions a screen reader offers (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(
+          FakeCommentsRepository(comments: [
+            _comment('c1', authorId: 'bob', authorName: 'Bob'),
+            _comment('c2', authorId: _me.uid, authorName: 'Me'),
+          ]),
+          _section()));
+      await tester.pumpAndSettle();
+      tester.semantics.customAction(
+          find.semantics.byAction(SemanticsAction.customAction).first,
+          const CustomSemanticsAction(label: 'Report or block'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report comment'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      tester.semantics.customAction(
+          find.semantics.byAction(SemanticsAction.customAction).last,
+          const CustomSemanticsAction(label: 'Delete comment'));
+      await tester.pumpAndSettle();
+      expect(find.text('It’ll show as deleted.'), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('long-press someone else\'s comment to block them',

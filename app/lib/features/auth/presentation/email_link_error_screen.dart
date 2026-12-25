@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -38,7 +40,7 @@ class EmailLinkErrorScreen extends StatelessWidget {
                   children: [
                     FilledButton(
                       key: const Key('email-link-resend'),
-                      onPressed: () => context.go('/signup'),
+                      onPressed: () => unawaited(context.push('/signup')),
                       child: const Text('Send a new link'),
                     ),
                     const SizedBox(height: 8),

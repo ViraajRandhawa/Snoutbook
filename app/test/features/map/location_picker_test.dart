@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,8 @@ import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart';
 
+import '../../fakes/bad_names.dart';
+
 const _indiranagar = (lat: 12.9719, lon: 77.6412);
 
 class _FakeGeocoder implements AreaGeocoder {
@@ -26,9 +29,13 @@ class _FakeGeocoder implements AreaGeocoder {
   /// Thrown instead of an answer: what the phone does with no signal.
   Object? fail;
 
+  /// A slow answer: held back until this completes.
+  Completer<void>? hold;
+
   @override
   Future<LatLon?> find(String area) async {
     asked.add(area);
+    await hold?.future;
     if (fail case final e?) throw e;
     return places[area.split(',').first.trim().toLowerCase()];
   }
@@ -165,6 +172,18 @@ LatLon _centreOf(String cell) {
 }
 
 void main() {
+  testWidgets('the search box keeps its name once something is typed',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester);
+    await _open(tester);
+    expect(badNames(tester), isEmpty);
+    await tester.enterText(find.byKey(const Key('place-search')), 'Indira');
+    await tester.pumpAndSettle();
+    expect(badNames(tester), isEmpty);
+    semantics.dispose();
+  });
+
   group('the row', () {
     testWidgets('empty: asks where the dog lives, no chip, no live map',
         (tester) async {
@@ -250,6 +269,63 @@ void main() {
       await _search(tester, 'Indiranagar');
       expect(find.byKey(const Key('place-problem')), findsNothing);
       expect(_chip(PlaceSource.typed), findsOneWidget);
+    });
+
+    // The spinner never settles, so these pump by hand.
+    Future<void> slowSearch(WidgetTester tester) async {
+      await tester.enterText(
+          find.byKey(const Key('place-search')), 'Indiranagar');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    }
+
+    bool canTapDone(WidgetTester tester) =>
+        tester
+            .widget<CupertinoButton>(find.byKey(const Key('place-done')))
+            .onPressed !=
+        null;
+
+    testWidgets('Use my location while a search runs: that is the place, and '
+        'Done works (sb49)', (tester) async {
+      final geocoder = _FakeGeocoder({'indiranagar': _indiranagar})
+        ..hold = Completer();
+      final h = await _pump(tester,
+          geocoder: geocoder,
+          location: _FakeLocation(fix: const PinFix.cell('tdr1wxyp')));
+      await _open(tester);
+      await slowSearch(tester);
+      await tester.tap(find.byKey(const Key('place-use-my-location')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(canTapDone(tester), isTrue);
+      // The search answers after all: too late to move the pin.
+      geocoder.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(canTapDone(tester), isTrue);
+      await _done(tester);
+      expect(h.last.cell, 'tdr1wxyp');
+      expect(h.last.placeSource, PlaceSource.here);
+    });
+
+    testWidgets('a pin put by hand while a search runs stays where it was put '
+        '(sb49)', (tester) async {
+      final geocoder = _FakeGeocoder({'indiranagar': _indiranagar})
+        ..hold = Completer();
+      final h = await _pump(tester, geocoder: geocoder);
+      await _open(tester);
+      await slowSearch(tester);
+      const put = (lat: 12.9352, lon: 77.6245);
+      h.map!.onIdle(put, 16);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(canTapDone(tester), isTrue);
+      geocoder.hold!.complete();
+      await tester.pumpAndSettle();
+      await _done(tester);
+      expect(_metres(_centreOf(h.last.cell!), put), lessThan(40));
+      expect(h.last.placeSource, PlaceSource.pinned);
     });
 
     testWidgets('a place that can’t be found says so; Done stays off',

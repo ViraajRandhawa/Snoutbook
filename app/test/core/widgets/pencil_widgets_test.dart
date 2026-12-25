@@ -5,13 +5,17 @@ import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/core/widgets/choice_field.dart';
 import 'package:pawid/core/widgets/inset_group.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/widgets/notebook/pencil_input_border.dart';
 import 'package:pawid/core/widgets/pencil_checkbox.dart';
 import 'package:pawid/core/widgets/pencil_chip.dart';
 import 'package:pawid/core/widgets/pencil_switch.dart';
+import 'package:pawid/core/widgets/segmented_control.dart';
 import 'package:pawid/core/widgets/toggle_row.dart';
+
+import '../../fakes/bad_names.dart';
 
 /// WCAG 2.x contrast, as in notebook_contrast_test.dart.
 double _luminance(Color c) {
@@ -52,6 +56,48 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('a segment is tapped over the full 44 pt (sb47)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var picked = 'a';
+    await _pump(
+        tester,
+        SizedBox(
+          width: 300,
+          child: NotebookSegmented<String>(
+            values: const ['a', 'b', 'c'],
+            labels: const ['Yes', 'No', '?'],
+            selected: picked,
+            onChanged: (v) => picked = v,
+          ),
+        ));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    final box = tester.getRect(find.byType(NotebookSegmented<String>));
+    await tester.tapAt(Offset(box.center.dx, box.top + 1));
+    expect(picked, 'b');
+    semantics.dispose();
+  });
+
+  testWidgets('a choice says which question it answers, and "?" is said as '
+      'words', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(
+        tester,
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final label in ['Ear notch', 'Collar'])
+            ChoiceField(
+              label: label,
+              value: 'yes',
+              options: const {'yes': 'Yes', 'no': 'No', 'unsure': '?'},
+              onChanged: (_) {},
+            ),
+        ]));
+    expect(badNames(tester), isEmpty);
+    // The word on screen comes first: that is what Voice Control goes by.
+    expect(find.bySemanticsLabel('Yes, Collar'), findsOneWidget);
+    expect(find.bySemanticsLabel('Not sure, Ear notch'), findsOneWidget);
+    semantics.dispose();
+  });
+
   // The theme loads its fonts through the binding, even outside a widget test.
   TestWidgetsFlutterBinding.ensureInitialized();
   group('contrast (R9-10)', () {

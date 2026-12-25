@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -41,6 +44,25 @@ class _NoopUsers implements UserRepository {
 
   @override
   Future<void> updateDisplayName(String uid, String displayName) async {}
+}
+
+/// The session can't be taken off the phone.
+class _StuckAuth extends FakeAuthRepository {
+  _StuckAuth()
+      : super(initialUser: const AppUser(uid: 'me', displayName: 'Asha'));
+
+  /// Whoever signed in while [hold] kept the sign-out waiting.
+  AppUser? next;
+  Completer<void>? hold;
+
+  @override
+  Future<AppUser?> currentUser() async => next ?? await super.currentUser();
+
+  @override
+  Future<void> signOut() async {
+    await hold?.future;
+    throw Exception('locked');
+  }
 }
 
 void main() {
@@ -175,5 +197,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('too easy to guess'), findsOneWidget);
     expect(find.textContaining('Check your connection'), findsNothing);
+  });
+
+  Future<ProviderContainer> pumpSetPassword(
+      WidgetTester tester, _FakeOtpAuth otp, {AuthRepository? auth}) async {
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(auth ??
+          FakeAuthRepository(
+              initialUser: const AppUser(uid: 'me', displayName: 'Asha'))),
+      userRepositoryProvider.overrideWithValue(_NoopUsers()),
+      emailOtpAuthProvider.overrideWithValue(otp),
+      pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: buildLightTheme(), home: const SetPasswordScreen()),
+    ));
+    return container;
+  }
+
+  // The router holds everyone with a password to set on this page, after a
+  // restart too: without a way out, a password that won't save locks them in.
+  testWidgets('Set a password can be left by signing out (sb47)', (tester) async {
+    final container = await pumpSetPassword(tester, _FakeOtpAuth());
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider), isNull);
+    expect(container.read(pendingPasswordProvider), isFalse,
+        reason: 'the next sign-in must not land here again');
+  });
+
+  testWidgets('a sign-out that failed still asks for the password (sb47)',
+      (tester) async {
+    final container =
+        await pumpSetPassword(tester, _FakeOtpAuth(), auth: _StuckAuth());
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider), isNotNull);
+    expect(container.read(pendingPasswordProvider), isTrue);
+  });
+
+  testWidgets('a late failed sign-out does not ask the next person (sb47)',
+      (tester) async {
+    final auth = _StuckAuth()..hold = Completer<void>();
+    final container = await pumpSetPassword(tester, _FakeOtpAuth(), auth: auth);
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pump();
+    auth.next = const AppUser(uid: 'other', displayName: 'Bela');
+    auth.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider)?.uid, 'other');
+    expect(container.read(pendingPasswordProvider), isFalse);
+  });
+
+  testWidgets('a password the server would not save: not the connection (sb47)',
+      (tester) async {
+    final otp = _FakeOtpAuth()..fail = const AuthFailure(AuthFailureKind.unknown);
+    await pumpSetPassword(tester, otp);
+    Future<void> save() async {
+      await tester.enterText(find.byKey(const Key('set-password-field')), 'secret123');
+      await tester.enterText(find.byKey(const Key('set-password-again')), 'secret123');
+      await tester.tap(find.byKey(const Key('set-password-save')));
+      await tester.pumpAndSettle();
+    }
+
+    await save();
+    expect(find.byKey(const Key('set-password-error')), findsOneWidget);
+    expect(find.textContaining('Check your connection'), findsNothing);
+
+    otp.fail = const AuthFailure(AuthFailureKind.network);
+    await save();
+    expect(find.textContaining('Check your connection'), findsOneWidget);
+  });
+
+  testWidgets('large text: the password hint and its error are not cut (sb47)',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpSetPassword(tester, _FakeOtpAuth());
+    bool cut(String text) => tester
+        .renderObject<RenderParagraph>(find.descendant(
+            of: find.text(text), matching: find.byType(RichText)))
+        .didExceedMaxLines;
+    expect(cut('At least 8 characters'), isFalse);
+    final save = find.byKey(const Key('set-password-save'));
+    final page = find.byType(ListView);
+    await tester.dragUntilVisible(save, page, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+        find.text('Passwords need at least 8 characters'),
+        page,
+        const Offset(0, 100));
+    expect(cut('Passwords need at least 8 characters'), isFalse);
   });
 }

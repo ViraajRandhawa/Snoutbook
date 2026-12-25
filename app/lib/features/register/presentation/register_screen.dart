@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -26,6 +27,7 @@ import '../../../core/widgets/segmented_control.dart';
 import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
+import '../../comments/application/comment_filter.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../../shell/presentation/name_sheet.dart';
@@ -34,6 +36,7 @@ import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 import 'celebration.dart';
 import '../../../core/format/text_limits.dart';
+import '../../../core/widgets/field_name.dart';
 import '../../../data/supabase/refusal.dart';
 
 /// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
@@ -246,6 +249,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 abstract final class DetailsWords {
   static const title = 'New dog';
   static const name = 'Name';
+  static const notes = 'Notes';
   static const notesHint = 'Markings, feeding spot…';
   static const earNotchInfo =
       'A small V cut in one ear: the dog has been sterilised.';
@@ -298,6 +302,12 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
   Future<void> _add() async {
     final wizard = ref.read(registerWizardProvider);
     if (_frozen != null || !wizard.canAdd) return;
+    if (commentIsBlocked(wizard.name) || commentIsBlocked(wizard.notes)) {
+      Haptics.warning();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(_aboveAddBar(context, kDogWordsMessage));
+      return;
+    }
     setState(() => _frozen = wizard);
     final messenger = ScaffoldMessenger.of(context);
     final name = wizard.name.trim();
@@ -443,7 +453,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
           sliver: SliverList.list(children: [
-            TextField(
+            FieldName(DetailsWords.name, hintedBy: _name, child: TextField(
               key: const Key('register-name'),
               controller: _name,
               enabled: !busy,
@@ -457,7 +467,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 counterText: runeCounterText(w.name, kMaxNameLength),
               ),
               onChanged: controller.setName,
-            ),
+            )),
             const SizedBox(height: 12),
             NotebookSegmented<DogKind>(
               values: const [DogKind.street, DogKind.pet],
@@ -509,6 +519,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Sex',
               NotebookSegmented<String>(
+                question: 'Sex',
                 values: const ['male', 'female', 'unknown'],
                 labels: const ['Male', 'Female', '?'],
                 selected: w.sex,
@@ -523,6 +534,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Age',
               NotebookSegmented<String>(
+                question: 'Age',
                 values: const ['puppy', 'adult', 'senior', 'unknown'],
                 labels: const ['Puppy', 'Adult', 'Senior', '?'],
                 selected: w.ageBand,
@@ -548,6 +560,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 ),
               ),
               NotebookSegmented<String>(
+                question: 'Ear notch',
                 values: const ['yes', 'no', 'unsure'],
                 labels: const ['Yes', 'No', '?'],
                 selected: w.earNotch,
@@ -562,6 +575,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Collar',
               NotebookSegmented<String>(
+                question: 'Collar',
                 values: const ['yes', 'no', 'unsure'],
                 labels: const ['Yes', 'No', '?'],
                 selected: w.collar,
@@ -597,7 +611,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            TextField(
+            FieldName(DetailsWords.notes, child: TextField(
               key: const Key('register-notes'),
               controller: _notes,
               enabled: !busy,
@@ -609,7 +623,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 counterText: runeCounterText(w.notes, kMaxNotesLength),
               ),
               onChanged: controller.setNotes,
-            ),
+            )),
           ]),
         ),
       ],
@@ -668,16 +682,19 @@ class _TagChipState extends State<_TagChip> {
             duration: const Duration(milliseconds: 150),
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? t.highlighter : t.raised,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: on ? t.ink : t.rule),
             ),
-            child: Text(
-              widget.label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: on ? t.onHighlighter : t.ink),
+            // As wide as its word: `alignment` on the box would fill the row.
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                widget.label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: on ? t.onHighlighter : t.ink),
+              ),
             ),
           ),
         ),
@@ -784,7 +801,7 @@ class _PhotoStrip extends ConsumerWidget {
                 key: Key('strip-photo-$i'),
                 bytes: shots[i].bytes,
                 frame: wizard.frameOf(i),
-                isKey: i == 0,
+                number: i + 1,
                 tag: identical(shots[i].bytes, inReview)
                     ? 'IN REVIEW'
                     : verdictTag(wizard.checkOf(i)),
@@ -805,7 +822,7 @@ class _StripPhoto extends StatelessWidget {
   const _StripPhoto({
     required this.bytes,
     required this.frame,
-    required this.isKey,
+    required this.number,
     required this.tag,
     this.onLongPress,
     super.key,
@@ -813,69 +830,82 @@ class _StripPhoto extends StatelessWidget {
 
   final Uint8List bytes;
   final KeyFrame? frame;
-  final bool isKey;
+
+  /// 1 is the key photo.
+  final int number;
   final String? tag;
+  bool get isKey => number == 1;
   final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final label = Theme.of(context).textTheme.labelSmall;
-    return Semantics(
-      image: true,
-      label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
-      onLongPressHint: 'Make key, frame or remove',
-      child: GestureDetector(
-        onLongPress: onLongPress,
-        child: SizedBox.square(
-          dimension: _PhotoStrip.size,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+    // One node: the picture, its tags and how its upload goes.
+    return MergeSemantics(
+      child: Semantics(
+        image: true,
+        label: [isKey ? 'Key photo, Dog photo' : 'Dog photo $number', ?tag]
+            .join(', '),
+        // Holding a photo down is hard to find by ear: an action of its own.
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: 'Make key, frame or remove'):
+              ?onLongPress,
+        },
+        child: GestureDetector(
+          onLongPress: onLongPress,
+          child: SizedBox.square(
+            dimension: _PhotoStrip.size,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+                    ),
+                    child: FramedPhoto(bytes: bytes, frame: frame),
                   ),
-                  child: FramedPhoto(bytes: bytes, frame: frame),
                 ),
-              ),
-              if (isKey)
-                Positioned(
-                  top: -6,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Transform.rotate(
-                      angle: -0.04,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 1),
-                        color: t.highlighter.withValues(alpha: 0.9),
-                        child: Text('KEY',
-                            style: label?.copyWith(
-                                fontSize: 10, color: t.onHighlighter)),
+                if (isKey)
+                  Positioned(
+                    top: -6,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Transform.rotate(
+                        angle: -0.04,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 1),
+                          color: t.highlighter.withValues(alpha: 0.9),
+                          child: Text('KEY',
+                              semanticsLabel: '',
+                              style: label?.copyWith(
+                                  fontSize: 10, color: t.onHighlighter)),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (tag != null)
-                Positioned(
-                  left: 4,
-                  bottom: 4,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: t.tomato,
-                      borderRadius: BorderRadius.circular(3),
+                if (tag != null)
+                  Positioned(
+                    left: 4,
+                    bottom: 4,
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: t.tomato,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(tag!,
+                          semanticsLabel: '',
+                          style: label?.copyWith(fontSize: 9, color: t.paper)),
                     ),
-                    child: Text(tag!,
-                        style: label?.copyWith(fontSize: 9, color: t.paper)),
                   ),
-                ),
-              Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
-            ],
+                Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
+              ],
+            ),
           ),
         ),
       ),
@@ -1038,6 +1068,7 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
           button: true,
           enabled: widget.enabled,
           label: label,
+          onTap: widget.enabled ? widget.onAdd : null,
           excludeSemantics: true,
           child: GestureDetector(
             key: const Key('register-add'),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/core/theme/app_theme.dart';
@@ -24,6 +25,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/fake_confirmation_repository.dart';
+import '../../fakes/spoken.dart';
 
 // A 1x1 PNG, so the photo decodes like a real one.
 final _photo = Uint8List.fromList(base64Decode(
@@ -60,6 +62,7 @@ PickRound _round({
   },
   Map<String, OfferRow> rows = const {},
   Map<String, double> metres = const {},
+  Future<ConfirmationTicket?>? ticketLater,
 }) =>
     PickRound(
       offer: PickOffer(
@@ -83,6 +86,7 @@ PickRound _round({
       place: place,
       complete: complete,
       metres: metres,
+      ticketLater: ticketLater,
     );
 
 /// What Snoutbook has on file now. An id that isn't there is gone.
@@ -124,6 +128,7 @@ void main() {
     WidgetTester tester,
     PickRound round, {
     bool camera = true,
+    DateTime? takenAt,
     double textScale = 1,
     bool reduceMotion = false,
     Future<MeetSlip?>? meet,
@@ -139,6 +144,7 @@ void main() {
         builder: (_, _) => Scaffold(
           body: ScanResultView(
             photo: _photo,
+            takenAt: takenAt,
             result: ScanResult(outcome: ScanOutcome.noMatch, round: round),
             onReset: () {},
             // Round 7: a camera pick is counted through onConfirmPick.
@@ -215,6 +221,40 @@ void main() {
         findsNothing);
     expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(repo.picks, isEmpty);
+  });
+
+  testWidgets('the question, a failed save and the picked dog are announced',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    repo.pickError = StateError('permission-denied');
+    await show(tester, _round());
+    expect(announced(tester), ['Which dog?']);
+    expect(unmarkedButtons(tester), isEmpty);
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Couldn’t save that. Try again.'));
+
+    repo.pickError = null;
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Bruno'));
+    expect(unmarkedButtons(tester), isEmpty);
+    semantics.dispose();
+  });
+
+  // The service's own words: a minute or a day, only it knows (#274).
+  testWidgets('over the scan limit: said before the pick, and after (sb47)',
+      (tester) async {
+    final late = Completer<ConfirmationTicket?>();
+    await show(tester, _round(ticket: false, ticketLater: late.future));
+    late.completeError(const ScanLimitException('Try again tomorrow.'));
+    await tester.pumpAndSettle();
+    expect(find.text('This scan won’t count. Try again tomorrow.'),
+        findsOneWidget);
+    expect(find.text('Bruno'), findsOneWidget);
+    await tester.tap(find.text('Bruno'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('doesn’t count. Try again tomorrow.'),
+        findsOneWidget);
+    expect(find.textContaining('in a few minutes'), findsNothing);
   });
 
   testWidgets('no area on the dogs: it would single out one from elsewhere',
@@ -572,6 +612,18 @@ void main() {
     expect(prefill.cell, 'tf343vr2');
     expect(prefill.source, HomeSource.pin);
     expect(prefill.scanId, 'scan1');
+  });
+
+  testWidgets('New dog: Add dog is told when the camera took the photo, not '
+      'when the scan answered (sb49)', (tester) async {
+    // Failed in the street, tried again at home.
+    final shutter = DateTime.now().subtract(const Duration(hours: 1));
+    for (final takenAt in [shutter, null]) {
+      await show(tester, _round(), camera: takenAt != null, takenAt: takenAt);
+      await pick(tester, 'New dog');
+      expect(container.read(addDogPrefillProvider)!.takenAt, takenAt);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('a new dog that could not be saved is still added, unlinked',

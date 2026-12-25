@@ -39,6 +39,8 @@ Future<T?> showSpringSheet<T>({
     isScrollControlled: true,
     useSafeArea: true,
     isDismissible: isDismissible,
+    // Read out for the dimmed part above the sheet, which closes it too.
+    barrierLabel: 'Outside the sheet',
     useRootNavigator: useRootNavigator,
     // The sheet drags itself; the stock drag would close on any release
     // below its midpoint and fight the spring.
@@ -170,6 +172,10 @@ class SpringSheetState extends State<SpringSheet>
     }
   }
 
+  void _closeUnlessClosing() {
+    if (!_closing) _close();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
@@ -182,9 +188,14 @@ class SpringSheetState extends State<SpringSheet>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // The handle: a wide strip so it is easy to catch, the grabber a
-        // short two-pass pencil line (R9-10).
+        // short two-pass pencil line (R9-10). A screen reader, Voice Control
+        // and Switch Control can't drag: for them it is a Close button.
         Semantics(
-          label: 'Drag down to close',
+          container: true,
+          button: true,
+          label: 'Close',
+          onTap: _closeUnlessClosing,
+          onDismiss: _closeUnlessClosing,
           child: SizedBox(
             height: 28,
             child: Center(
@@ -236,6 +247,8 @@ class SpringSheetState extends State<SpringSheet>
           // drags and hands the sheet only a pull down from its top.
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
+            // Or a screen reader's "scroll down" would drag the sheet shut.
+            excludeFromSemantics: true,
             onVerticalDragUpdate: (d) => _dragBy(d.primaryDelta ?? 0),
             onVerticalDragEnd: (d) => _release(d.primaryVelocity ?? 0),
             onVerticalDragCancel: () => _release(0),

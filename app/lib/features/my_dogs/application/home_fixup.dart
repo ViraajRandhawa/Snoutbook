@@ -6,6 +6,7 @@ import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../map/data/area_geocoder.dart';
+import '../../map/data/pin_cache.dart';
 import 'my_dogs_providers.dart';
 
 /// The one-time fix-up of where older dogs live (round 3).
@@ -54,6 +55,7 @@ class HomeFixup extends Notifier<Set<String>> {
       return;
     }
     final repo = ref.read(dogRepositoryProvider);
+    final map = ref.read(pinCacheProvider);
     final unsure = <String>{};
     // One at a time: a handful of dogs, and the phone's geocoder is rate
     // limited on both platforms.
@@ -79,6 +81,7 @@ class HomeFixup extends Notifier<Set<String>> {
             source: HomeSource.area,
           ),
         );
+        map.changed(dog.id);
       } catch (_) {
         // Offline, or refused: leave the dog as it is and ask the owner.
         unsure.add(dog.id);
