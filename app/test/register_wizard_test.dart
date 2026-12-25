@@ -250,6 +250,7 @@ class _FakeDogRepository implements DogRepository {
     final lost = loseAnswerAs;
     loseAnswerAs = null;
     if (lost != null) throw lost;
+    if (dropsAfterRegister) unreadable = pins!.unreadable = true;
     return id;
   }
 
@@ -287,7 +288,12 @@ class _FakeDogRepository implements DogRepository {
       );
 
   @override
-  Future<Dog?> getDog(String id) async => dogs[id];
+  Future<Dog?> getDog(String id) async =>
+      unreadable ? throw Exception('offline') : dogs[id];
+
+  /// The connection drops once a dog is saved and its answer is here.
+  bool dropsAfterRegister = false;
+  bool unreadable = false;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
@@ -341,9 +347,11 @@ class _FakePins implements MapPinRepository {
   final cells = <String, String>{};
   int writes = 0;
   bool offline = false;
+  bool unreadable = false;
 
   @override
   Stream<MapPin?> watchPin(String dogId) {
+    if (unreadable) return Stream.error(Exception('offline'));
     final cell = cells[dogId];
     return Stream.value(cell == null
         ? null
@@ -1008,6 +1016,18 @@ void main() {
         expect(pins.cells[id], 'tdr1v9qp');
       });
 
+      test('a pet after all, off the map: it leaves this phone’s map too',
+          () async {
+        final id = await lose();
+        final pin = await pins.watchPin(id).first;
+        final map = container.read(pinCacheProvider)
+          ..put('tdr1v', [pin!], DateTime.now());
+        form().setKind(DogKind.pet);
+        await addAgain();
+        expect(pins.cells, isEmpty);
+        expect(map.pins, isEmpty);
+      });
+
       test('only the name: the pin, already right, is left alone', () async {
         final id = await lose();
         form().setName('Fofi');
@@ -1045,6 +1065,17 @@ void main() {
         await addAgain();
         expect(pins.cells[id], 'tdr1tb2x');
         expect(repo.updates, isEmpty);
+      });
+
+      test('the second saves the dog, then the connection drops: added',
+          () async {
+        final id = streetDog();
+        repo.registerFailsWith = TimeoutException('never arrived');
+        await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        repo.dropsAfterRegister = true;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(container.read(registerWizardProvider).name, '');
       });
 
       test('a correction half saved and then undone is undone', () async {
@@ -1125,6 +1156,8 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider
+            .overrideWithValue(repo.pins = _FakePins()),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         locationServiceProvider.overrideWithValue(const _NoLocation()),
       ]);
@@ -1280,6 +1313,8 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Asha Rao'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider
+            .overrideWithValue(repo.pins = _FakePins()),
         dogVisionProvider.overrideWithValue(vision),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         aiClientProvider.overrideWithValue(_offlineAiClient()),
