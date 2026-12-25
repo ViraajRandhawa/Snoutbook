@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -172,7 +171,11 @@ void main() {
     await tester.pump();
     expect(location.looks, before + 1);
     // The button waits with the person, and takes no second tap.
-    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('near-try-again')),
+            matching: find.byType(CircularProgressIndicator)),
+        findsOneWidget);
     await tester.tap(find.byKey(const Key('near-try-again')),
         warnIfMissed: false);
     await tester.pump();
