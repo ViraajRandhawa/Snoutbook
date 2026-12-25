@@ -23,6 +23,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/bad_names.dart';
 
 Dog _dog({String? notes, String? areaLabel, String name = 'Bruno'}) => Dog(
       id: 'd1',
@@ -403,6 +404,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Saw him by the tea stall'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('the comment box keeps its name once something is typed',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(FakeCommentsRepository(), _section()));
+      await tester.pumpAndSettle();
+      expect(badNames(tester), isEmpty);
+      await tester.enterText(find.byType(TextField), 'Good dog');
+      await tester.pumpAndSettle();
+      expect(badNames(tester), isEmpty);
+      expect(
+          tester.semantics
+              .simulatedAccessibilityTraversal()
+              .map((n) => n.getSemanticsData())
+              .where((d) => d.flagsCollection.isTextField)
+              .single
+              .label,
+          'Add a comment',
+          reason: 'the box says its own name and nothing around it');
+      semantics.dispose();
     });
 
     testWidgets('first comment asks for the rules once, then posts',

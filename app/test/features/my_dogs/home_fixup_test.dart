@@ -7,6 +7,7 @@ import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/my_dogs/application/home_fixup.dart';
 import 'package:pawid/features/my_dogs/application/my_dogs_providers.dart';
 
@@ -82,6 +83,8 @@ void main() {
     expect(geocoder.asked, ['Indiranagar, Bengaluru', 'Indiranagar', 'Nowhere'],
         reason: 'a dog with a homeSource is never looked up again');
     expect(repo.fixed.keys, ['a', 'b']);
+    expect(container.read(pinCacheProvider).changes, 2,
+        reason: 'the map reads both pins again (sb49)');
     expect(repo.fixed['a']!.cell,
         encodeGeohash(_indiranagar.lat, _indiranagar.lon, precision: 8));
     expect(repo.fixed['b']!.cell.length, 8,

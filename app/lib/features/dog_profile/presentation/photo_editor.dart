@@ -26,6 +26,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/supabase/refusal.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../map/data/pin_cache.dart';
 import 'dog_profile_screen.dart' show dogByIdProvider, watchDogForPage;
 
 /// A photo's bytes, for framing it or making it the key photo: inline, or
@@ -426,6 +427,7 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     if (frame == null) throw StateError('No frame for photo ${doc.id}');
     await repo.setKeyPhoto(_dog.id,
         photoId: doc.id, photo: bytes, frame: frame);
+    _container.read(pinCacheProvider).changed(_dog.id);
     // The KEY mark moves now, not when the dog's record next arrives.
     _set(() => _keyId = doc.id);
   }
@@ -462,9 +464,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
         fallback: fallback);
     if (frame == null || !mounted) return;
     final repo = ref.read(dogRepositoryProvider);
-    await _write(() => isKey
-        ? repo.setKeyPhoto(_dog.id, photoId: doc.id, photo: bytes, frame: frame)
-        : repo.setPhotoFrame(_dog.id, photoId: doc.id, frame: frame));
+    await _write(() async {
+      if (!isKey) {
+        await repo.setPhotoFrame(_dog.id, photoId: doc.id, frame: frame);
+        return;
+      }
+      await repo.setKeyPhoto(_dog.id,
+          photoId: doc.id, photo: bytes, frame: frame);
+      _container.read(pinCacheProvider).changed(_dog.id);
+    });
   }
 
   Future<void> _actions(DogPhotoDoc doc, {required bool isKey}) async {
@@ -535,7 +543,7 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
               _PhotoTile(
                 key: Key('edit-photo-${photos[i].id}'),
                 doc: photos[i],
-                isKey: i == 0,
+                number: i + 1,
                 busy: _removing.contains(photos[i].id),
                 onTap: () => _actions(photos[i], isKey: i == 0),
               ),
@@ -586,14 +594,17 @@ class _PhotoTile extends StatefulWidget {
   const _PhotoTile(
       {super.key,
       required this.doc,
-      required this.isKey,
+      required this.number,
       required this.onTap,
       this.busy = false});
 
   static const size = 76.0;
 
   final DogPhotoDoc doc;
-  final bool isKey;
+
+  /// 1 is the key photo.
+  final int number;
+  bool get isKey => number == 1;
   final VoidCallback onTap;
 
   /// Being removed: dimmed, with a spinner, and taps wait.
@@ -624,7 +635,7 @@ class _PhotoTileState extends State<_PhotoTile> {
     const decode = 240;
     return Semantics(
       button: true,
-      label: widget.isKey ? 'Key photo' : 'Photo',
+      label: widget.isKey ? 'Key photo' : 'Photo ${widget.number}',
       child: InkWell(
         onTap: widget.busy ? null : widget.onTap,
         child: SizedBox(
@@ -661,6 +672,7 @@ class _PhotoTileState extends State<_PhotoTile> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Text('KEY',
+                            semanticsLabel: '',
                             style: theme.textTheme.labelSmall
                                 ?.copyWith(color: Colors.white)),
                       ),

@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'core/env/app_env.dart';
 import 'core/env/backend.dart';
 import 'core/errors/crash_reporter.dart';
+import 'core/motion/phone_motion.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/font_licenses.dart';
@@ -189,8 +190,8 @@ class PawIdApp extends ConsumerWidget {
       darkTheme: buildDarkTheme(),
       themeMode: ThemeMode.system,
       // The grid paper sits behind every screen; scaffolds stay transparent.
-      builder: (context, child) =>
-          NotebookPaper(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => PhoneMotion(
+          child: NotebookPaper(child: child ?? const SizedBox.shrink())),
       routerConfig: router,
     );
   }

@@ -4,6 +4,8 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 
+import '../../fakes/dead_buttons.dart';
+
 Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
   final taps = <int>[];
   await tester.pumpWidget(MaterialApp(
@@ -18,6 +20,17 @@ Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
 }
 
 void main() {
+  testWidgets('a screen reader can press every tab', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final taps = await _pump(tester, current: ShellTab.you);
+    expect(deadButtons(tester), isEmpty);
+    for (final l in ['Near you', 'My dogs', 'Scan', 'Add dog']) {
+      tester.semantics.tap(find.semantics.byLabel(l));
+    }
+    expect(taps, [ShellTab.map, ShellTab.myDogs, ShellTab.scan, ShellTab.addDog]);
+    semantics.dispose();
+  });
+
   testWidgets('left to right: Near you, My dogs, Scan, Add dog, You',
       (tester) async {
     await _pump(tester, current: ShellTab.scan);

@@ -16,6 +16,8 @@ import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart';
 
+import '../../fakes/bad_names.dart';
+
 const _indiranagar = (lat: 12.9719, lon: 77.6412);
 
 class _FakeGeocoder implements AreaGeocoder {
@@ -170,6 +172,18 @@ LatLon _centreOf(String cell) {
 }
 
 void main() {
+  testWidgets('the search box keeps its name once something is typed',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester);
+    await _open(tester);
+    expect(badNames(tester), isEmpty);
+    await tester.enterText(find.byKey(const Key('place-search')), 'Indira');
+    await tester.pumpAndSettle();
+    expect(badNames(tester), isEmpty);
+    semantics.dispose();
+  });
+
   group('the row', () {
     testWidgets('empty: asks where the dog lives, no chip, no live map',
         (tester) async {
