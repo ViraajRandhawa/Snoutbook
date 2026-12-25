@@ -23,6 +23,7 @@ import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_username_repository.dart';
 
@@ -375,6 +376,17 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
       // The rank-up tap's timer, if an earlier test left a lower rank.
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a screen reader can press the name, the username and the podium',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _show(tester, _app(_board, usernames: FakeUsernameRepository(names: {'me': 'vee_k'})));
+      expect(deadButtons(tester), isEmpty);
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Your name, .*Change')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('name-edit-field')), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('your name changes in place and waits for the board',
