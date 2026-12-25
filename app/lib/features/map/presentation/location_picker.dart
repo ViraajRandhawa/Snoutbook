@@ -609,13 +609,20 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _searching = true;
       _problem = null;
     });
-    final hit = await ref.read(areaGeocoderProvider).find(q);
+    LatLon? hit;
+    var problem = 'Couldn’t find that place.';
+    try {
+      hit = await ref.read(areaGeocoderProvider).find(q);
+    } on Object {
+      problem = 'Couldn’t find that place. Check the spelling and your '
+          'connection, then try again.';
+    }
     if (!mounted || token != _lookup) return;
     if (hit == null) {
       Haptics.error();
       setState(() {
         _searching = false;
-        _problem = 'Couldn’t find that place.';
+        _problem = problem;
       });
       return;
     }
