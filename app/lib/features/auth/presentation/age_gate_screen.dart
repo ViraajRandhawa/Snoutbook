@@ -5,6 +5,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/pencil_checkbox.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../shell/application/policy_notice.dart';
@@ -70,9 +71,9 @@ class _AgeGateScreenState extends ConsumerState<AgeGateScreen> {
                       size: 56, color: context.snout.ink),
                 ),
                 const SizedBox(height: 18),
-                Text('Confirm your age',
+                Heading(Text('Confirm your age',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineMedium),
+                    style: theme.textTheme.headlineMedium)),
                 const SizedBox(height: AppSpace.s),
                 Text(
                   'Snoutbook may be used only by persons aged 18 or over.',

@@ -12,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/count_up.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
@@ -324,13 +325,13 @@ class _YouScreenState extends ConsumerState<YouScreen> {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
+              child: Heading(Text(
                 'THE BOARD',
                 style: Theme.of(context)
                     .textTheme
                     .labelMedium
                     ?.copyWith(color: context.snout.inkMuted),
-              ),
+              )),
             ),
           ),
           Row(

@@ -6,6 +6,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
@@ -270,11 +271,11 @@ class LearnedPhotosSection extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.l),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('LEARNED PHOTOS',
-              style: text.labelSmall?.copyWith(color: t.inkMuted)),
+          Heading(Text('LEARNED PHOTOS',
+              style: text.labelSmall?.copyWith(color: t.inkMuted))),
           const SizedBox(height: 6),
           Text(
             'Photos from your scans that Snoutbook keeps for ${dog.name}.',
@@ -307,7 +308,7 @@ class LearnedPhotosSection extends ConsumerWidget {
             ],
           ),
         ],
-      ),
+      )),
     );
   }
 

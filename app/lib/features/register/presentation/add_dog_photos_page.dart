@@ -16,6 +16,7 @@ import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/tape.dart';
@@ -208,13 +209,13 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                    child: Column(
+                    child: ReadApart(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
+                        Heading(Text(
                           AddDogPhotosWords.heading,
                           style: text.headlineLarge,
-                        ),
+                        )),
                         const SizedBox(height: 8),
                         Text(
                           AddDogPhotosWords.subtitle,
@@ -275,7 +276,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                           onTapFilled: (i) => unawaited(_tapPhoto(i)),
                         ),
                       ],
-                    ),
+                    )),
                   ),
                 ),
                 Padding(

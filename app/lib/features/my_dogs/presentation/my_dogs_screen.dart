@@ -10,6 +10,7 @@ import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
@@ -252,7 +253,7 @@ class _DogRow extends StatelessWidget {
             color: t.raised,
             borderRadius: BorderRadius.circular(12),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
+            child: Semantics(button: true, child: InkWell(
               onTap: () => context.push('/dog/${dog.id}'),
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -305,7 +306,7 @@ class _DogRow extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
+            )),
           ),
         ),
       ),
@@ -374,10 +375,10 @@ class _RemovedHeader extends StatelessWidget {
     final t = context.snout;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.xl, bottom: AppSpace.xs),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ARCHIVE', style: notebookData(t, size: 12)),
+          Heading(Text('ARCHIVE', style: notebookData(t, size: 12))),
           const SizedBox(height: 4),
           Text(
             'Only you can see these.',
@@ -387,7 +388,7 @@ class _RemovedHeader extends StatelessWidget {
                 ?.copyWith(color: t.inkMuted),
           ),
         ],
-      ),
+      )),
     );
   }
 }

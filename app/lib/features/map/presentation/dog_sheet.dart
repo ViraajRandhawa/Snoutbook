@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart';
@@ -213,11 +214,11 @@ class _Header extends StatelessWidget {
           ),
           LayoutBuilder(builder: (context, box) {
             // Never cut (R9-3): a long name wraps and the header grows.
-            final title = Text(
+            final title = Heading(Text(
               name,
               key: const Key('dog-sheet-name'),
               style: theme.textTheme.titleMedium,
-            );
+            ));
             final open = TextButton(
               key: const Key('dog-sheet-open'),
               onPressed: onOpen,

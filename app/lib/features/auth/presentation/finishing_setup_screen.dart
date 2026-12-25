@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../application/auth_controller.dart';
 import '../application/claim_gate.dart';
 
@@ -57,15 +58,15 @@ class _FinishingSetupScreenState extends ConsumerState<FinishingSetupScreen> {
             child: SingleChildScrollView(
               padding:
                   const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-              child: Column(
+              child: ReadApart(child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Icon(PhosphorIcons.dog(), size: 56, color: context.snout.ink),
                   const SizedBox(height: 18),
-                  Text(failed ? 'Setup isn’t finished' : 'Finishing setup',
+                  Heading(Text(failed ? 'Setup isn’t finished' : 'Finishing setup',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineMedium),
+                      style: theme.textTheme.headlineMedium)),
                   const SizedBox(height: AppSpace.s),
                   Text(
                     failed
@@ -95,7 +96,7 @@ class _FinishingSetupScreenState extends ConsumerState<FinishingSetupScreen> {
                     ),
                   ],
                 ],
-              ),
+              )),
             ),
           ),
         ),
