@@ -342,6 +342,7 @@ class AiClient {
       );
     }
 
+    _throwIfLimited(response);
     throw AiClientException(
       'Sorry, something went wrong on our side (${response.statusCode}'
       '${error != null ? ' ${error.code}' : ''}). Try again in a minute.',
@@ -354,8 +355,8 @@ class AiClient {
   /// ticket, or null when the service wrote none (is down, too slow, or
   /// refused the photo for another reason). Throws [PhotoRejected] only when
   /// the gate finds no dog or too poor a photo (422 NO_DOG_DETECTED,
-  /// LOW_QUALITY); nothing else throws: a pick without a ticket is still a
-  /// pick.
+  /// LOW_QUALITY), and [ScanLimitException] over a limit; nothing else throws:
+  /// a pick without a ticket is still a pick.
   Future<ConfirmationTicket?> labelTicket({
     required Uint8List photo,
     String? geohash,
@@ -416,11 +417,22 @@ class AiClient {
           warmupAttempt: warmupAttempt,
         );
       }
+      _throwIfLimited(response);
       return null;
     } on PhotoRejected {
       rethrow;
+    } on ScanLimitException {
+      rethrow;
     } on Object {
       return null;
+    }
+  }
+
+  void _throwIfLimited(http.Response response) {
+    if (response.statusCode != 429) return;
+    final error = _tryParseError(response.body);
+    if (error?.code == 'RATE_LIMITED' && error!.message.isNotEmpty) {
+      throw ScanLimitException(error.message);
     }
   }
 
