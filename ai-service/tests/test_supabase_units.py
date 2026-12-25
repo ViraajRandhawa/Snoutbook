@@ -331,6 +331,45 @@ def test_report_email_names_no_one() -> None:
     assert "uid-x" not in text
 
 
+def test_one_failed_upkeep_job_does_not_stop_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from app.admin.supa import photo_review, push, upkeep
+
+    settings = SimpleNamespace(
+        resend_key_file="/nonexistent",
+        mail_from="",
+        reports_to="",
+        signups_to="",
+        supabase_url="https://x.supabase.co",
+        upkeep_live=False,
+        push_enabled=True,
+    )
+    ran: list[str] = []
+
+    def purge(*_a: Any, **_k: Any) -> int:
+        raise RuntimeError("storage is down")
+
+    def job(name: str, result: Any) -> Any:  # noqa: ANN401
+        def run(*_a: Any, **_k: Any) -> Any:  # noqa: ANN401
+            ran.append(name)
+            return result
+
+        return run
+
+    db = SimpleNamespace(one=lambda *_: True)
+    monkeypatch.setattr("app.admin.supa.shared", lambda _s: (db, object()))
+    monkeypatch.setattr("app.config.get_settings", lambda: settings)
+    monkeypatch.setattr(upkeep, "purge", purge)
+    monkeypatch.setattr(upkeep, "drafts", job("drafts", 0))
+    monkeypatch.setattr(photo_review, "sweep", job("holds", 0))
+    monkeypatch.setattr(photo_review, "sweep_gone", job("gone", (0, 0)))
+    monkeypatch.setattr(push.ApnsSender, "from_settings", lambda _s: object())
+    monkeypatch.setattr(push, "drain_queue", job("pushes", 0))
+    assert upkeep.main(["all"]) == 1  # the missing mail key and the purge are still reported
+    assert ran == ["drafts", "holds", "gone", "pushes"]
+
+
 def test_resend_sender_raises_with_the_reason_not_the_key() -> None:
     from app.admin.supa.upkeep import resend_sender
 

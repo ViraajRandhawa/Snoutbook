@@ -35,7 +35,13 @@ from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET, Storage
 logger = logging.getLogger(__name__)
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 LOOKBACK = dt.timedelta(days=3)
-MAX_PER_EMAIL = 50
+MAX_PER_EMAIL = 200
+MAX_SIGNUPS = 500
+# The shortest time between two notices of a kind. They go through the same Resend plan
+# as sign-up confirmations (100 emails a UTC day) and the job runs every half hour: this
+# makes at most about 20 a day. The first after a quiet time still goes at once.
+REPORTS_GAP = dt.timedelta(hours=2)  # each one is to be handled within 24 h
+SIGNUPS_GAP = dt.timedelta(hours=4)
 FLOOD_FROM_ONE = 5
 MAX_PURGE = 50
 MAX_DRAFTS = 400
@@ -94,7 +100,22 @@ def compose_signups(rows: list[tuple[Any, ...]], total: int) -> tuple[str, str]:
     return ("New Snoutbook signup" if n == 1 else f"{n} new Snoutbook signups"), "\n".join(lines)
 
 
+def _may_send(db: Db, kind: str, gap: dt.timedelta, now: dt.datetime) -> bool:
+    last = db.one("select at from upkeep_state where key = %s", (f"{kind}_mail",))
+    return last is None or now - last >= gap
+
+
+def _sent(db: Db, kind: str, now: dt.datetime) -> None:
+    db.one(
+        "insert into upkeep_state (key, at) values (%s, %s)"
+        " on conflict (key) do update set at = excluded.at",
+        (f"{kind}_mail", now),
+    )
+
+
 def send_reports(db: Db, send: Send, project: str, *, now: dt.datetime) -> int:
+    if not _may_send(db, "reports", REPORTS_GAP, now):
+        return 0
     rows = db.all(
         "select r.id, r.created_at, r.reason, r.target_type, r.dog_id, r.comment_id,"
         " r.reporter_id::text"
@@ -112,6 +133,7 @@ def send_reports(db: Db, send: Send, project: str, *, now: dt.datetime) -> int:
         "insert into report_alerts (report_id) select unnest(%s::text[]) on conflict do nothing",
         ([r[0] for r in rows],),
     )
+    _sent(db, "reports", now)
     return len(rows)
 
 
@@ -120,12 +142,14 @@ def send_signups(db: Db, send: Send, *, now: dt.datetime) -> int:
     if since is None:  # first run: start from now, mail no backlog
         db.one("insert into upkeep_state (key, at) values ('signups', %s)", (now,))
         return 0
+    if not _may_send(db, "signups", SIGNUPS_GAP, now):
+        return 0
     rows = db.all(
         "select p.created_at, u.raw_app_meta_data->>'provider',"
         " exists (select 1 from dogs d where d.registered_by = p.id)"
         " from profiles p join auth.users u on u.id = p.id where p.created_at > %s"
         " order by p.created_at limit %s",
-        (since, MAX_PER_EMAIL),
+        (since, MAX_SIGNUPS),
     )
     if not rows:
         return 0
@@ -134,6 +158,7 @@ def send_signups(db: Db, send: Send, *, now: dt.datetime) -> int:
     last = rows[-1][0]
     send(subject, text, f"signups-{last.isoformat()}")
     db.one("update upkeep_state set at = %s where key = 'signups'", (last,))
+    _sent(db, "signups", now)
     return len(rows)
 
 
@@ -242,28 +267,34 @@ def main(argv: list[str]) -> int:
     db, storage = shared(s)
     now = dt.datetime.now(dt.UTC)
     failed = False
-    if job in ("alerts", "all"):
+
+    def step(name: str, run: Callable[[], object]) -> None:
+        """One job of the run: when it fails the run says so, and the next ones still go."""
+        nonlocal failed
+        try:
+            run()
+        except Exception:
+            logger.exception("%s: failed", name)
+            failed = True
+
+    def reports() -> None:
         key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
         project = s.supabase_url.removeprefix("https://").split(".")[0]
-        try:
-            n = send_reports(db, resend_sender(key, s.mail_from, s.reports_to), project, now=now)
-            logger.info("reports: %d sent", n)
-        except Exception:
-            logger.exception("reports: not sent")
-            failed = True
-        try:
-            to = s.signups_to or s.reports_to
-            logger.info(
-                "signups: %d sent", send_signups(db, resend_sender(key, s.mail_from, to), now=now)
-            )
-        except Exception:
-            logger.exception("signups: not sent")
-            failed = True
-    if job in ("purge", "all"):
+        n = send_reports(db, resend_sender(key, s.mail_from, s.reports_to), project, now=now)
+        logger.info("reports: %d sent", n)
+
+    def signups() -> None:
+        key = read_secret(s.resend_key_file, "RESEND_KEY_FILE")
+        to = s.signups_to or s.reports_to
+        n = send_signups(db, resend_sender(key, s.mail_from, to), now=now)
+        logger.info("signups: %d sent", n)
+
+    def purges() -> None:
         logger.info("purge: %d dog(s)", purge(db, storage, live=s.upkeep_live))
-    if job in ("drafts", "all"):
-        drafts(db, storage, live=s.upkeep_live)
-    if job in ("holds", "all") and db.one("select to_regclass('public.photo_holds') is not null"):
+
+    def holds() -> None:
+        if not db.one("select to_regclass('public.photo_holds') is not null"):
+            return
         from app.admin.supa.photo_review import sweep, sweep_gone
 
         logger.info("holds: %d moved to the private bucket", sweep(db, storage))
@@ -271,16 +302,27 @@ def main(argv: list[str]) -> int:
             "holds: %d deleted dogs' photo(s), %d held avatar(s) moved to the private bucket",
             *sweep_gone(db, storage),
         )
-    if (
-        job in ("pushes", "all")
-        and s.push_enabled
-        and db.one("select to_regclass('public.push_queue') is not null")
-    ):
+
+    def pushes() -> None:
+        if not (s.push_enabled and db.one("select to_regclass('public.push_queue') is not null")):
+            return
         from app.admin.supa.push import ApnsSender, drain_queue
 
         sender = ApnsSender.from_settings(s)
         if sender is not None:
             logger.info("pushes: %d sent", drain_queue(db, sender))
+
+    if job in ("alerts", "all"):
+        step("reports", reports)
+        step("signups", signups)
+    if job in ("purge", "all"):
+        step("purge", purges)
+    if job in ("drafts", "all"):
+        step("drafts", lambda: drafts(db, storage, live=s.upkeep_live))
+    if job in ("holds", "all"):
+        step("holds", holds)
+    if job in ("pushes", "all"):
+        step("pushes", pushes)
     return 1 if failed else 0
 
 
