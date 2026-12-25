@@ -69,17 +69,20 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
       _posting = true;
       _error = null;
     });
+    final sent = _input.text;
     final result =
         await ref.read(commentsControllerProvider(widget.dogId)).post(
-              _input.text,
+              sent,
               id: _id ??= newDogId(),
             );
     if (!mounted) return;
     setState(() => _posting = false);
     switch (result) {
       case PostResult.posted:
-        _input.clear();
         _id = null;
+        // Words typed meanwhile are the next comment: they stay.
+        if (_input.text != sent) break;
+        _input.clear();
         FocusScope.of(context).unfocus();
       case PostResult.filtered:
         setState(() => _error = kFilteredCommentMessage);
