@@ -1205,8 +1205,8 @@ void main() {
       expect(container.read(addDogPrefillProvider), isNull);
     });
 
-    // Android's Back and VoiceOver's two-finger Z. Under the page is the
-    // Details form of the dog just added, which has nothing left to do.
+    // Android's Back. Under the page is the Details form of the dog just
+    // added, which has nothing left to do.
     testWidgets('Back on the page after an Add does what Done does (sb49)',
         (tester) async {
       albumOfTwo();
