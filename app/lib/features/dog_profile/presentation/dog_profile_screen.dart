@@ -18,7 +18,6 @@ import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
-import '../../../core/widgets/confirm_discard.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/spring_sheet.dart';
@@ -981,9 +980,25 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   }
 
   Future<void> _askThenClose() async {
-    final drop = await confirmDiscard(context,
-        title: 'Discard your changes?', keep: 'Keep editing');
-    if (drop && mounted) Navigator.of(context).pop();
+    final drop = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard your changes?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            style:
+                TextButton.styleFrom(foregroundColor: context.snout.redPencil),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if ((drop ?? false) && mounted) Navigator.of(context).pop();
   }
 
   Future<void> _save() async {

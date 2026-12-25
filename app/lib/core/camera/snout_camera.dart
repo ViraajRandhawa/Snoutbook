@@ -18,7 +18,6 @@ import '../motion/haptics.dart';
 import '../motion/springs.dart';
 import '../theme/app_theme.dart';
 import '../theme/snout_tokens.dart';
-import '../widgets/confirm_discard.dart';
 import '../widgets/notebook/pencil.dart';
 import 'camera_pencil.dart';
 import 'camera_session.dart';
@@ -37,12 +36,26 @@ void showTooFewPhotos(BuildContext context, int count) {
 }
 
 /// "Discard this dog?" [Discard] [Keep adding]: true to discard.
-Future<bool> confirmDiscardDog(BuildContext context) => confirmDiscard(
-      context,
-      title: CameraWords.discardTitle,
-      keep: CameraWords.keepAdding,
-      discard: CameraWords.discard,
-    );
+Future<bool> confirmDiscardDog(BuildContext context) async {
+  final discard = await showCupertinoDialog<bool>(
+    context: context,
+    builder: (context) => CupertinoAlertDialog(
+      title: const Text(CameraWords.discardTitle),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text(CameraWords.keepAdding),
+        ),
+        CupertinoDialogAction(
+          isDestructiveAction: true,
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text(CameraWords.discard),
+        ),
+      ],
+    ),
+  );
+  return discard ?? false;
+}
 
 /// Which job the camera is doing.
 enum CameraMode {
