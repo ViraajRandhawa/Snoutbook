@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/state/told.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/images/key_frame.dart';
@@ -32,6 +33,7 @@ import '../../../data/supabase/refusal.dart';
 import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../my_dogs/application/my_dogs_providers.dart';
 import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../confirmations/presentation/sightings_review.dart'
@@ -67,15 +69,20 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
   },
 );
 
-/// The dog for its page: until the read answers, the copy the lists already
-/// hold, so the page opens at once. The read's answer wins, "gone" included.
+/// The dog for its page: until the read answers, or when it can't, the copy
+/// My dogs already holds, so the page opens at once. The read's answer wins,
+/// "gone" included. A failed read keeps its error while it is tried again, so
+/// an old copy never looks as if an edit was lost; [AsyncValue.value] still
+/// has that copy.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
-  if (!read.isLoading || read.hasValue || !ref.exists(dogsProvider)) {
-    return read;
-  }
-  for (final dog in ref.read(dogsProvider).value ?? const <Dog>[]) {
-    if (dog.id == id) return AsyncData<Dog?>(dog);
+  if (!read.hasValue && ref.exists(myDogsProvider)) {
+    // With no answer to come, the copy follows the list: it is live.
+    final mine =
+        read.hasError ? ref.watch(myDogsProvider) : ref.read(myDogsProvider);
+    for (final dog in mine.value ?? const <Dog>[]) {
+      if (dog.id == id) return AsyncData<Dog?>(dog);
+    }
   }
   return read;
 }
@@ -213,6 +220,8 @@ class DogProfileBody extends ConsumerWidget {
     Widget scroll(Widget child) =>
         ListView(controller: scrollController, children: [child]);
     return dog.when(
+      // Told at once, not after the ten retries (sb47).
+      skipLoadingOnReload: true,
       loading: () => scroll(const Padding(
         padding: EdgeInsets.all(AppSpace.l),
         child: Column(
@@ -231,8 +240,8 @@ class DogProfileBody extends ConsumerWidget {
         subtitle: 'Check your connection and try again.',
         action: AsyncButton.outlined(
           buttonKey: const Key('dog-retry'),
-          busy: dog.isLoading,
-          onPressed: () async => ref.invalidate(dogByIdProvider(dogId)),
+          onPressed: () => readAgain(ref, dogByIdProvider(dogId),
+              () => ref.invalidate(dogByIdProvider(dogId))),
           child: const Text('Try again'),
         ),
       )),
