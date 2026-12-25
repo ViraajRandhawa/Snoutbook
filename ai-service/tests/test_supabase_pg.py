@@ -350,6 +350,33 @@ def test_a_note_deleted_before_its_push_is_not_pushed(db: Db, ids: dict[str, str
     assert db.one("select count(*) from push_queue where sent_at is null") == 0
 
 
+def test_notes_go_before_recaps_and_one_run_takes_them_all(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    noon = dt.datetime(2026, 12, 21, 6, 30, tzinfo=dt.UTC)  # 12:00 in India: no quiet hours
+    db.one("delete from push_queue")
+    db.one(
+        "insert into push_queue (kind, user_id, payload)"
+        " select 'weeklyRecap', %s, '{\"spotted\": 1}' from generate_series(1, 150)",
+        (ids["other"],),
+    )
+    db.one(
+        "insert into push_queue (kind, user_id, dog_id, payload)"
+        ' values (\'dogNote\', %s, %s, \'{"dogName": "Bruno", "snippet": "Hi"}\')',
+        (ids["owner"], ids["dog"]),
+    )
+    db.one(
+        "insert into push_devices (token, user_id, platform, comments)"
+        " values (%s, %s, 'ios', true)",
+        (f"first-{ids['dog']}", ids["owner"]),
+    )
+    sender = RecordingSender()
+    assert drain_queue(db, sender, now=noon, limit=1) == 1  # the last one in, the first out
+    assert [p.kind for _, p in sender.sent] == ["dogNote"]
+    drain_queue(db, sender, now=noon)
+    assert db.one("select count(*) from push_queue where sent_at is null") == 0
+
+
 def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
     import datetime as dt
 

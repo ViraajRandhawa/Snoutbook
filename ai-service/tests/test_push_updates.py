@@ -123,6 +123,51 @@ def test_types_1_to_3_copy_and_per_user_caps() -> None:
     assert "owner" not in scanned[0][1].body.lower()
 
 
+@pytest.mark.parametrize(
+    ("area", "title"),
+    [
+        ("Sector 17, Chandigarh 160017", "New page in Sector 17, Chandigarh 160017"),
+        ("St. Mark's Road", "New page in St. Mark's Road"),
+        ("Fuck you lane", "New page near you"),
+        ("Win cash, call 98765 43210", "New page near you"),
+        ("free-dogs.example.com", "New page near you"),
+        ("www.example", "New page near you"),
+        ("write to a@example", "New page near you"),
+    ],
+)
+def test_an_area_that_is_not_a_place_name_is_left_out(area: str, title: str) -> None:
+    db = _FakeDb(dog=("Biscuit", "owner-1", "tdr1v", area), cell_rows=[("u1", "tok-u1")])
+    sender = _FakeSender()
+    SupabaseNotifier(db, sender).dog_added("d1")
+    assert [s[1].title for s in sender.sent] == [title]
+
+    where = title.removeprefix("New page ")
+    db = _FakeDb(
+        queue_rows=[(1, WEEKLY_RECAP, "u1", None, {"spotted": 2, "added": 0, "area": area})],
+        comment_tokens={"u1": ["tok-u1"]},
+    )
+    drain_queue(db, sender, now=dt.datetime(2026, 12, 21, 10, 0, tzinfo=IST))
+    assert sender.sent[-1][1].body == f"2 dogs spotted {where}."
+
+
+def test_a_note_the_word_filter_refuses_is_not_quoted() -> None:
+    db = _FakeDb(
+        queue_rows=[(1, DOG_NOTE, "u-own", "d1", {"dogName": "Kalu", "commentId": "c1"})],
+        comment_tokens={"u-own": ["tok-own"]},
+    )
+    db.notes = {"c1": "you are a bastard"}
+    sender = _FakeSender()
+    assert drain_queue(db, sender) == 1
+    assert sender.sent[0][1].body == "Someone left a note on Kalu’s page."
+
+
+def test_a_run_that_takes_too_long_leaves_the_rest_for_the_next() -> None:
+    rows = [(1, NOTE_REPLY, "u1", "d1", {"dogName": "Kalu"})]
+    db = _FakeDb(queue_rows=rows, comment_tokens={"u1": ["tok-u1"]})
+    assert drain_queue(db, _FakeSender(), budget=-1) == 0
+    assert db.sent_ids == [] and db.failed_ids == []
+
+
 def test_nobody_is_told_about_their_own_pick_or_their_own_new_dog() -> None:
     db = _FakeDb(
         dog=("Biscuit", "owner-1", "tdr1v", "Indiranagar"),
