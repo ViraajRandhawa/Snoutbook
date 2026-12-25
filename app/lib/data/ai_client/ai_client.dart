@@ -31,6 +31,12 @@ class AiClientException implements Exception {
   String toString() => 'AiClientException($message)';
 }
 
+/// Too many scans (429). [message] is the service's own sentence: only it
+/// knows whether a minute or a day is meant.
+class ScanLimitException extends AiClientException {
+  const ScanLimitException(super.message);
+}
+
 /// Why the AI service kept a photo the owner asked to remove (409, sb26).
 enum PhotoKeptReason {
   /// The dog is at the minimum (`kMinDogPhotos`).
