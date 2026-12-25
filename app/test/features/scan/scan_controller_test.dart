@@ -392,16 +392,14 @@ void main() {
     });
   });
 
-  test('over the scan limit: told before the pick, not after it (sb47)',
-      () async {
+  test('over the scan limit the dogs around are still there (sb47)', () async {
     final h = _Harness(const DogCheck(verdict: DogVerdict.dog, box: _box),
         overLimit: true);
     addTearDown(h.container.dispose);
-    await h.scanAt();
+    final round = (await h.scanAt())?.round;
     await pumpEventQueue();
-    final error = h.container.read(scanControllerProvider).error;
-    expect(error, isA<ScanLimitException>());
-    expect((error! as ScanLimitException).message, 'Try again tomorrow.');
+    expect(h.container.read(scanControllerProvider).value?.round, isNotNull);
+    await expectLater(round!.ticketLater, throwsA(isA<ScanLimitException>()));
   });
 
   test('an answer that lands after a reset (Scan tapped again) is dropped',
