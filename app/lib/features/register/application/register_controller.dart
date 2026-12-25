@@ -5,8 +5,8 @@ import 'package:http/http.dart' as http;
 
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
-import '../../../data/dogs/dog.dart' show DogKind;
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin.dart' show DogKind;
 import '../../../data/map/map_pin_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
