@@ -9,7 +9,7 @@ import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
 import '../../../core/camera/dog_library.dart';
 import '../../../core/camera/snout_camera.dart'
-    show CameraWords, confirmDiscardDog, showTooFewPhotos;
+    show CameraWords, confirmDiscardDog, narrowBar, showTooFewPhotos;
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/images/pick_failed.dart';
 import '../../../core/images/same_photo.dart';
@@ -190,7 +190,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
       },
       child: NotebookPaper(
         child: Scaffold(
-          appBar: AppBar(
+          appBar: narrowBar(AppBar(
             automaticallyImplyLeading: false,
             leadingWidth: 96,
             leading: TextButton(
@@ -200,7 +200,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
             ),
             centerTitle: true,
             title: Text(AddDogPhotosWords.title, style: notebookNavTitle(t)),
-          ),
+          )),
           body: SafeArea(
             top: false,
             child: Column(
@@ -353,7 +353,7 @@ class _ChoiceTile extends StatelessWidget {
               Text(
                 label,
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context)
                     .textTheme
