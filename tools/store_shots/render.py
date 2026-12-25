@@ -12,6 +12,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 W, H = 1320, 2868
 SCREEN_W = 1050  # 2281 high: the whole screen shows, with 500 left for the caption
@@ -30,7 +31,7 @@ SHOTS = [
 ]
 
 PAGE = """<!doctype html><meta charset="utf-8"><style>
-@font-face {{ font-family: Serif; src: url("{font}"); }}
+@font-face {{ font-family: Caption; src: url("{font}"); }}
 * {{ margin: 0; box-sizing: border-box; }}
 body {{ width: {w}px; height: {h}px; overflow: hidden; position: relative;
   background-color: #EDF0E4;
@@ -39,12 +40,12 @@ body {{ width: {w}px; height: {h}px; overflow: hidden; position: relative;
   background-size: 66px 66px; }}
 h1 {{ position: absolute; top: 0; left: 70px; right: 70px; height: 470px;
   display: flex; flex-direction: column; justify-content: center; align-items: center;
-  font: 400 136px/1.02 Serif; letter-spacing: -1px; color: #1E2944;
+  font: 400 158px/1 Caption; letter-spacing: -1px; color: #1E2944;
   text-align: center; text-wrap: balance; }}
 h1 svg {{ display: block; margin-top: 14px; }}
 .page {{ position: absolute; top: 500px; left: {left}px; width: {sw}px; }}
 .page img {{ display: block; width: 100%; border-radius: 96px; border: 5px solid #1E2944; }}
-.tape {{ position: absolute; top: -34px; left: 50%; width: 270px; height: 66px;
+.tape {{ position: absolute; top: -46px; left: 50%; width: 270px; height: 66px;
   transform: translateX(-50%) rotate({tilt}deg); background: #F5C542; opacity: .82; }}
 </style><h1><span>{caption}</span>
 <svg width="430" height="26" viewBox="0 0 430 26" fill="none" stroke="#1E2944"
@@ -70,7 +71,9 @@ def main(shots, out):
     browser = chrome()
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         tmp = pathlib.Path(tmp)
-        for i, (name, caption) in enumerate(SHOTS, 1):
+
+        def one(job):
+            i, (name, caption) = job
             page, raw = tmp / f"{name}.html", tmp / f"{name}.png"
             page.write_text(PAGE.format(
                 font=(FONTS / "InstrumentSerif-Regular.ttf").as_uri(), w=W, h=H,
@@ -83,7 +86,11 @@ def main(shots, out):
             final = out / f"{i}-{name.split('-', 1)[1]}.png"
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw, "-pix_fmt", "rgb24", final],
                            check=True)
-            print(final)
+            return final
+
+        with ThreadPoolExecutor(2) as pool:  # two browsers at a time: this runs on a Raspberry Pi
+            for final in pool.map(one, enumerate(SHOTS, 1)):
+                print(final)
 
 
 if __name__ == "__main__":

@@ -331,6 +331,10 @@ final _comments = [
       const Duration(days: 1)),
   _comment('p4', 'Rohan', 'He sleeps under the blue scooter when it rains.',
       const Duration(days: 2)),
+  _comment('p5', 'Ishita', 'He came up to me today and let me scratch his chest.',
+      const Duration(days: 3)),
+  _comment('p6', 'Dev', 'The bakery puts water out for him at noon.',
+      const Duration(days: 5)),
 ];
 
 Widget _scope(Widget child) => ProviderScope(
@@ -544,7 +548,7 @@ void main() {
           .widget<DogMapView>(find.byType(DogMapView))
           .props
           .onPinTap(id);
-      for (final id in ['laali', 'biscuit', 'moti', 'sheru']) {
+      for (final id in ['laali', 'biscuit', 'kalu', 'chai']) {
         open(_dogId(id));
         await wait(1500);
         await tester.tap(find.byKey(const Key('walk-toggle')));
