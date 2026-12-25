@@ -17,6 +17,7 @@ import 'core/theme/font_licenses.dart';
 import 'core/widgets/notebook/notebook_paper.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
+import 'data/supabase/client.dart';
 import 'data/supabase/legacy_claim.dart';
 import 'data/supabase/native_google.dart';
 import 'data/supabase/secure_session_storage.dart';
