@@ -25,7 +25,7 @@ import '../../fakes/spoken.dart';
 final _photo = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
 
-Dog _dog(String id, String name, {String? breed}) => Dog(
+Dog _dog(String id, String name, {String? breed, String? photo}) => Dog(
       id: id,
       name: name,
       status: 'active',
@@ -36,6 +36,7 @@ Dog _dog(String id, String name, {String? breed}) => Dog(
       temperamentTags: const ['friendly'],
       registeredBy: 'alice',
       breedLabel: breed,
+      photoBase64: photo,
     );
 
 final _fofo = _dog('k7qm2xab', 'Fofo', breed: 'beagle');
@@ -263,6 +264,27 @@ void main() {
   });
 
   group('the other states', () {
+    // On Android a node that is also a picture is read as one, not as a button.
+    testWidgets('a row with the dog\'s photo is a button, not a picture',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(_result(
+        ScanOutcome.uncertain,
+        dog: _dog('p', 'Fofo', photo: base64Encode(_photo)),
+        score: 0.74,
+        others: [ScanCandidate(dog: _bruno, score: 0.69)],
+      ))));
+      await tester.pumpAndSettle();
+      final row = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .map((node) => node.getSemanticsData())
+          .singleWhere((d) => d.label.startsWith('Fofo\n'));
+      expect(row.flagsCollection.isButton, isTrue);
+      expect(row.flagsCollection.isImage, isFalse);
+      semantics.dispose();
+    });
+
     testWidgets('several candidates line up to compare', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(_view(_result(
