@@ -22,6 +22,8 @@ import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
 import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart'
+    show ShellTab, ShellTabScope;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/dead_buttons.dart';
@@ -123,6 +125,8 @@ Widget _app(
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
   DateTime Function()? clock,
+  // The tab that shows, as the shell tells it; null is You by itself.
+  ValueNotifier<int>? tab,
 }) =>
     ProviderScope(
       overrides: [
@@ -152,11 +156,23 @@ Widget _app(
           ),
           child: child!,
         ),
-        home: period == null
-            ? YouScreen(now: () => _now)
-            : YouScreen(now: clock ?? () => _now, initialPeriod: period),
+        home: _inTab(
+          tab,
+          period == null
+              ? YouScreen(now: () => _now)
+              : YouScreen(now: clock ?? () => _now, initialPeriod: period),
+        ),
       ),
     );
+
+Widget _inTab(ValueNotifier<int>? tab, Widget you) => tab == null
+    ? you
+    : ValueListenableBuilder(
+        valueListenable: tab,
+        child: you,
+        builder: (_, index, child) =>
+            ShellTabScope(index: index, cover: null, child: child!),
+      );
 
 Future<void> _show(WidgetTester tester, Widget app) async {
   SharedPreferences.setMockInitialValues({});
@@ -325,6 +341,68 @@ void main() {
           .onRefresh!();
       await tester.pumpAndSettle();
       expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+    });
+
+    testWidgets('back on You: the board is read again (sb49)', (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, tab: tab));
+      expect(board.queries, hasLength(1));
+      expect(find.text('Zoya'), findsNothing);
+
+      // A dog is met on the Scan tab, and somebody passes you meanwhile.
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      expect(board.queries, hasLength(1));
+      board.rows.add(BoardRow(uid: 'zoya', score: _s(points: 500, name: 'Zoya')));
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+      expect(board.queries, hasLength(2));
+    });
+
+    testWidgets('back on You with no signal: the board stays, no message (sb49)',
+        (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board, tab: tab));
+      board.offline = true;
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(board.queries, hasLength(2));
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the app opened again in a new week reads that week (sb49)',
+        (tester) async {
+      var now = _now;
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      now = now.add(const Duration(days: 7));
+      board.rows.add(BoardRow(
+          uid: 'zoya', score: _s(points: 12, week: weekKeyOf(now), name: 'Zoya')));
+      for (final s in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
     });
 
     testWidgets('all time', (tester) async {
