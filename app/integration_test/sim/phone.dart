@@ -128,6 +128,15 @@ class Phone {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  /// Scrolls the page to [f]: a list builds only the rows near the screen.
+  Future<void> down(Finder f) async {
+    // Not a text field's own, which goes sideways.
+    final pages = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+    await see(pages);
+    await tester.scrollUntilVisible(f, 300, scrollable: pages.last);
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
   /// Waits out a slide or a rise: a tap lands where the thing is, not where
   /// it was.
   Future<void> _still(Finder f) async {

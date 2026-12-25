@@ -26,6 +26,7 @@ import 'package:pawid/core/env/backend.dart';
 import 'package:pawid/data/supabase/secure_session_storage.dart';
 import 'package:pawid/main.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'sim/phone.dart';
 
@@ -49,6 +50,9 @@ void main() {
   // the event loop, and one declared after that is refused, on a white screen.
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  // A simulator turns semantics on at a moment of its own; in the middle of a
+  // test that counts as something the test left behind.
+  binding.platformDispatcher.semanticsEnabledTestValue = true;
   CameraPlatform.instance = SimCamera();
 
   testWidgets('the scenario run.py names', (tester) async {
@@ -152,7 +156,9 @@ Future<void> _firstRun(Phone p) async {
   await p.shot('check-your-mail');
 
   final link = (await askMac('/mail', {'to': email}))['link'] as String;
-  await askMac('/open', {'url': link});
+  // From inside the app: from outside, iOS asks "Open in Snoutbook?" first,
+  // which nothing here can answer.
+  expect(await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication), isTrue);
   await p.type(key('set-password-field'), password);
   await p.type(key('set-password-again'), password);
   await p.shot('set-password');
@@ -191,6 +197,8 @@ Future<void> _staysSignedInAfter(Phone p) async {
   await p.tap(key('you-settings'));
   await p.see(key('settings-username'));
   await p.shot('settings');
+  await p.down(key('settings-sign-out'));
+  await p.shot('settings-end');
   await p.tap(key('settings-sign-out'));
   await p.gone(key('settings-sign-out'));
   await p.tab('My dogs');
@@ -206,8 +214,8 @@ Future<void> _scanNewDog(Phone p) async {
   await _scan(p);
   await p.shot('which-dog');
   await p.tap(labelled('New dog'));
-  // The scan's photo is the first; one more.
-  await p.tap(key('strip-add'));
+  // Back at the camera, with the scan's photo as the first; one more.
+  await p.see(labelled('Next, 1 photos'));
   await _shutter(p);
   await p.tap(labelled('Next, 2 photos'));
   await _fillAndAdd(p, 'Pepper');
@@ -232,7 +240,7 @@ Future<void> _scanPick(Phone p) async {
           1,
       'the meet with $dog in the database');
 
-  await p.tap(labelled('Open page'));
+  await p.tap(find.text('Open page'));
   await p.type(find.widgetWithText(TextField, 'Add a comment'), 'Sleeps by the tea stall.');
   await p.tap(key('comment-post'));
   await p.see(find.text('Comment rules'));
@@ -272,7 +280,9 @@ Future<void> _ownDog(Phone p) async {
   await p.type(find.widgetWithText(TextField, 'Type $dog to confirm'), dog);
   await p.shot('delete-question');
   await p.tap(find.text('Delete for good'));
-  await p.see(find.text('No dogs yet'), seconds: 30);
+  // The list can be empty before the service has answered.
+  await p.see(find.text('$dog was deleted.'), seconds: 30);
+  await p.see(find.text('No dogs yet'));
   await p.shot('deleted');
   expect(await status(), isNull);
 }
@@ -322,7 +332,8 @@ Future<void> _killedAddingAfter(Phone p) async {
 Future<void> _noSignal(Phone p) async {
   final me = await _signIn(p, 'offline');
   final dog = p.dogOf('offline');
-  await p.tap(find.text(dog));
+  // The first is in "Check where they live", which goes nowhere.
+  await p.tap(find.text(dog).last);
   await p.see(find.text('No comments yet.'));
 
   await p.net('off');
@@ -394,9 +405,13 @@ Future<void> _deleteAccount(Phone p) async {
   await p.see(find.text(dog));
   await p.tab('You');
   await p.tap(key('you-settings'));
+  await p.down(key('settings-delete'));
   await p.tap(key('settings-delete'));
+  await p.see(find.text('You can’t undo this.'));
+  await p.down(find.byType(TextField));
   await p.type(find.byType(TextField), 'DELETE');
   await p.putAwayKeyboard();
+  await p.down(find.text('Delete my account'));
   await p.shot('delete-account');
   await p.tap(find.text('Delete my account'));
   await p.gone(find.text('Delete my account'), seconds: 40);

@@ -260,8 +260,6 @@ class Run:
             return None
         if path == "/mail":
             return {"link": self.mail(q["to"])}
-        if path == "/open":
-            return sim("openurl", self.udid, q["url"]) and None
         if path == "/kill":
             # As a person swiping the app away, or iOS taking its memory:
             # no warning, nothing saved on the way out.
