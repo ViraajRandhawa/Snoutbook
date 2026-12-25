@@ -139,6 +139,7 @@ class _Dial extends StatelessWidget {
       label: 'Number $rank${first ? ', Top Dog' : ''}, ${entry.name}, '
           '${entry.handle == null ? '' : 'at ${entry.handle}, '}'
           '${entry.value} ${entry.unit == 'PTS' ? 'points' : 'scans'}',
+      onTap: entry.onTap,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
