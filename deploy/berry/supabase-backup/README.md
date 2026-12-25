@@ -16,6 +16,8 @@ A fresh copy by hand, for example before a migration that changes or deletes row
 python3 -I /srv/docker/ops/snoutbook-backup/supabase_backup.py nightly
 ```
 
+**To restore, follow [RESTORE.md](RESTORE.md).**
+
 Prove that the newest copy can be restored (under a minute, in a throwaway Postgres that can't reach the project):
 
 ```bash

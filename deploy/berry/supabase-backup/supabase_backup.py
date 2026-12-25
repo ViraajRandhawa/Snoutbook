@@ -3,6 +3,7 @@
 
   supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
                               delete what is older than KEEP_DAYS
+  supabase_backup.py once     the same, but nothing is deleted (RESTORE.md)
   supabase_backup.py offsite  the newest good copy to Google Drive, locked with the public key in
                               RECIPIENT first; nothing without that file
   supabase_backup.py job      both, without a new copy if there is one of the last hours
@@ -83,6 +84,7 @@ DRIVE = os.environ.get("BACKUP_DRIVE", "gdrive:berry-backups/snoutbook")
 RCLONE = shlex.split(os.environ.get(
     "BACKUP_RCLONE", "sudo -n /usr/local/bin/rclone --config /home/vortex/.config/rclone/rclone.conf"
     " --cache-dir /srv/backups/snoutbook/.rclone-cache --timeout 60s --contimeout 15s --low-level-retries 3"))
+NETWORK = "bridge"  # the rehearsal has its own, without a way out
 PART = "uploading"  # becomes the date once its checksum is right
 FRESH_HOURS = 6
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
@@ -106,7 +108,8 @@ select format('select %L, count(*) from %I.%I', n.nspname || '.' || c.relname, n
  where n.nspname in (@SCHEMAS@) and c.relkind = 'r' order by 1 \gexec
 \o /out/photos.jsonl
 select json_build_object('id', id, 'version', version, 'bucket', bucket_id, 'name', name,
-                         'size', metadata -> 'size', 'etag', metadata ->> 'eTag')
+                         'size', metadata -> 'size', 'etag', metadata ->> 'eTag', 'owner', owner_id,
+                         'type', metadata ->> 'mimetype', 'cache', metadata ->> 'cacheControl')
   from storage.objects order by id;
 \o /out/cron.jsonl
 select json_build_object('name', jobname, 'schedule', schedule, 'command', command, 'active', active)
@@ -128,26 +131,30 @@ def docker(work: pathlib.Path, *cmd: str, name: str = "", conf: pathlib.Path | N
          "--memory=512m", "--tmpfs", "/tmp", "-v", f"{work}:/out"]
     if name:
         a += ["--name", name]
-    if not net:
-        a += ["--network=none"]
+    a += [f"--network={NETWORK}" if net else "--network=none"]
     if conf:
         a += ["-v", f"{conf}:/conf:ro", "-e", "PGSERVICEFILE=/conf/service", "-e", "PGSERVICE=live"]
     return [*a, IMAGE, *cmd]
 
 
-def live_sql(work: pathlib.Path, sql: str, name: str, seconds: int) -> None:
-    """Run ``sql`` on the project in a container that sees ``work`` as /out."""
-    u = urllib.parse.urlsplit((SECRETS / "db-url").read_text().strip())
+def write_service(conf: pathlib.Path, db_url: str) -> None:
+    u = urllib.parse.urlsplit(db_url.strip())
     service = {
         "host": u.hostname, "port": u.port or 5432, "user": urllib.parse.unquote(u.username or ""),
         "password": urllib.parse.unquote(u.password or ""), "dbname": u.path.lstrip("/") or "postgres",
-        "sslmode": "require", "connect_timeout": 15,
+        "sslmode": "disable" if u.query == "sslmode=disable" else "require",  # only the rehearsal's own Postgres
+        "connect_timeout": 15,
     }
+    (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
+
+
+def live_sql(work: pathlib.Path, sql: str, name: str, seconds: int) -> None:
+    """Run ``sql`` on the project in a container that sees ``work`` as /out."""
     # The run folder is memory, not the SD card, and only this user can read it.
     run = os.environ.get("RUNTIME_DIRECTORY") or f"/run/user/{os.getuid()}"
     with tempfile.TemporaryDirectory(dir=run) as d:
         conf = pathlib.Path(d)
-        (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
+        write_service(conf, (SECRETS / "db-url").read_text())
         gone = ["docker", "rm", "-f", name]
         subprocess.run(gone, check=False, capture_output=True, timeout=60)  # a leftover
         try:
@@ -540,7 +547,7 @@ def job() -> int:
 if __name__ == "__main__":
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the container goes too
-    todo = {"job": job, "nightly": nightly, "offsite": offsite}.get(" ".join(sys.argv[1:]))
+    todo = {"job": job, "nightly": nightly, "once": dump, "offsite": offsite}.get(" ".join(sys.argv[1:]))
     if sys.argv[1:] == ["watch"]:
         sys.exit(watch())
     if not todo:

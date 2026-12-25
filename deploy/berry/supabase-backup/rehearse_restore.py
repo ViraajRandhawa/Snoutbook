@@ -6,7 +6,8 @@
 Without --new-project the whole copy is restored as it is. With it, the way back into
 a NEW Supabase project is rehearsed: the auth and storage schemas are already there,
 our migrations build the rest, and only the rows are loaded, as the `postgres` role,
-which is no superuser there either (load_rows.sh, the same file the runbook uses).
+which is no superuser there either (load_rows.sh, the same file restore_project.py
+uses). It also acts as if an account, a dog and a photo had been deleted after the copy.
 
 Nothing here can reach the live project: the two containers sit on a docker
 network without a way out, and no secret of the project is read. The restored
@@ -20,15 +21,23 @@ import base64
 import collections
 import hashlib
 import hmac
+import http.server
 import json
 import os
 import pathlib
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out
+import restore_project  # noqa: E402
+import supabase_backup as backup  # noqa: E402
 
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
 WORK = pathlib.Path(os.environ.get("RESTORE_WORK", "/srv/backups/tmp-test/snoutbook/restore"))
@@ -71,6 +80,7 @@ def cleanup() -> None:
     if (WORK / "pg").exists():
         run("docker", "run", "--rm", "--network=none", "-v", f"{WORK}:/w", "--entrypoint", "rm", DB_IMAGE,
             "-rf", "/w/pg")
+    shutil.rmtree(WORK / "new", ignore_errors=True)
 
 
 def jwt(secret: str, role: str) -> str:
@@ -132,7 +142,7 @@ def sh(what: str, script: str) -> bool:
     return r.returncode == 0 and not errs
 
 
-def new_project() -> bool:
+def new_project(copy: pathlib.Path) -> bool:
     """What a new project has (auth, storage), then our migrations, then the rows."""
     sql("drop schema if exists auth, storage, supabase_migrations cascade;")
     os.environ["PGPASSWORD"] = os.environ["POSTGRES_PASSWORD"]
@@ -154,7 +164,26 @@ def new_project() -> bool:
            " for f in $files; do"
            " echo \"insert into supabase_migrations.schema_migrations values (left('$f', 14));\"; done; }"
            " | psql -XqU postgres -v ON_ERROR_STOP=1")
-        and sh("rows loaded, as postgres", "PGUSER=postgres sh /tool/load_rows.sh /copy/db.dump"))
+        and load(copy))
+
+
+def load(copy: pathlib.Path) -> bool:
+    """As restore_project.py does it: from its own container, as postgres."""
+    t = time.monotonic()
+    new = WORK / "new"
+    new.mkdir()
+    (new / "db-url").write_text(f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{DB}:5432/postgres?sslmode=disable")
+    (new / "service-key").write_text("made-up")
+    backup.NETWORK = NET
+    restore_project.refuse_live = lambda *_a: None  # it reads the live address; tested on its own
+    backup.write_service(new, (new / "db-url").read_text())
+    try:
+        restore_project.psql(new, copy, "sh /tool/load_rows.sh /out/db.dump")
+    except SystemExit as e:
+        check(False, f"rows loaded, as postgres: {e}")
+        return False
+    check(True, f"rows loaded, as postgres ({time.monotonic() - t:.0f} s)")
+    return True
 
 
 def prove(copy: pathlib.Path, fresh: bool) -> None:
@@ -201,6 +230,105 @@ def prove(copy: pathlib.Path, fresh: bool) -> None:
             "for x in sys.stdin.read().split():\n i=Image.open('/p/'+x); i.load(); n+=min(i.size)>50\nprint(n)",
             input="\n".join(f.name for f in some))
     check(r.stdout.strip() == str(len(some)) and bool(some), f"photos opened: {r.stdout.strip()} of {len(some)}")
+
+
+class Storage(http.server.BaseHTTPRequestHandler):
+    """In place of Supabase Storage: remembers name and checksum of each upload."""
+
+    got: dict[str, str] = {}
+
+    def do_POST(self) -> None:  # noqa: N802
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.got[urllib.parse.unquote(self.path.removeprefix("/storage/v1/object/"))] = hashlib.md5(body).hexdigest()  # noqa: S324
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_a: object) -> None: ...
+
+
+def prove_the_rest(copy: pathlib.Path) -> None:
+    """Steps 2 and 3 of restore_project.py. One account, one dog and one photo are missing
+    from a made-up list: they go, everything else stays, and the other photos are uploaded."""
+    n = "select (select count(*) from auth.users) || ' ' || (select count(*) from public.dogs) || ' ' || " \
+        "(select count(*) from public.push_queue);"
+    accounts, dogs, _ = map(int, sql(n).split())
+    ids = json.loads(sql("""select json_build_object('accounts', (select json_agg(id) from auth.users),
+      'dogs', (select json_agg(id) from public.dogs), 'photos', (select json_agg(id) from public.dog_photos));"""))
+    # the newest account: the sign-in check below takes the oldest one
+    last = sql("select id from auth.users order by created_at desc limit 1;")
+    ids["accounts"].remove(last)
+    # The hard case for a photo: it is the one its dog is shown with.
+    photo, shown = sql("""select d.primary_photo_id, d.id from public.dogs d where d.status = 'active' and
+      (select count(*) from public.dog_photos p where p.dog_id = d.id) > 1 limit 1;""").split("|")
+    ids["photos"].remove(photo)
+    dog = sql(f"""select id from public.dogs d where id <> '{shown}' and status = 'active' and not exists
+      (select 1 from public.reports r where r.dog_id = d.id and r.handled_at is null) limit 1;""")
+    ids["dogs"].remove(dog)
+    # Deleted by its owner too, but the copy still has an open report on it.
+    reported = next(x for x in ids["dogs"] if x != shown)
+    ids["dogs"].remove(reported)
+    sql("insert into public.reports (target_type, dog_id, body_snapshot, reason, reporter_id)"
+        f" values ('dog', '{reported}', 'x', 'other', null);")
+    objs = [json.loads(x) for x in (copy / "photos.jsonl").read_text().splitlines()]
+    for o in objs:  # whose photo it was; copies from before 26 December 2026 don't say
+        o.setdefault("owner", "00000000-0000-4000-8000-000000000001")
+    # Someone who came after the list was written: missing from it, and not to be deleted.
+    young = sql("""update auth.users set created_at = now() where id = (select id from auth.users
+      where id <> (select id from auth.users order by created_at desc limit 1)
+      and encrypted_password is distinct from '' order by created_at desc limit 1) returning id;""")
+    ids["accounts"].remove(young)
+    # An account that had deleted a dog, and a pin with the small picture of the deleted photo.
+    sql(f"update public.dogs set deleted_by = '{last}' where id = '{shown}';"
+        f" update public.map_pins set thumb = 'x' where dog_id = '{shown}';")
+    # A folder like DEST, so that the real copy is never written to.
+    mine = WORK / "new/db" / copy.name
+    mine.mkdir(parents=True)
+    (mine / "meta.json").write_text("{}")
+    (mine / "photos.jsonl").write_text("".join(json.dumps(o) + "\n" for o in objs))
+    (WORK / "new/photos").symlink_to(DEST / "photos")
+    (WORK / "new/list.json").write_text(json.dumps(ids))
+    then = time.time() - 60
+    os.utime(WORK / "new/list.json", (then, then))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Storage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    (WORK / "new/url").write_text(f"http://127.0.0.1:{server.server_port}")
+    sql("insert into storage.buckets (id, name) select x, x from jsonb_array_elements_text('" + json.dumps(
+        sorted({o["bucket"] for o in objs})) + "'::jsonb) x on conflict do nothing; insert into storage.objects"
+        " (bucket_id, name) select x ->> 'bucket', x ->> 'name' from jsonb_array_elements('"
+        + json.dumps(objs).replace("'", "''") + "'::jsonb) x;")
+    backup.DEST = WORK / "new"
+    done = restore_project.main(["--go-on", str(WORK / "new"), str(mine), str(WORK / "new/list.json")])
+    gone = {last, dog, photo}
+    want = {f"{o['bucket']}/{o['name']}": hashlib.md5(backup.photo_file(o).read_bytes()).hexdigest()  # noqa: S324
+            for o in objs if not gone & {x.split(".")[0] for x in o["name"].split("/")}}
+    check(done == 0 and Storage.got == want and 0 < len(want) < len(objs),
+          f"photos uploaded: {len(Storage.got)} of {len(objs)}, without those of what was deleted")
+    owned = sql("select count(*) from storage.objects where owner_id is not null;")
+    check(int(owned) == sum(bool(o["owner"]) and f"{o['bucket']}/{o['name']}" in want for o in objs),
+          f"photos that have their owner again: {owned}")
+    a, g, q = map(int, sql(n).split())
+    left = sql(f"select count(*) from public.dog_photos where dog_id = '{dog}';")
+    still = int(sql(f"""select (select count(*) from auth.users where id = '{last}')
+      + (select count(*) from public.dogs where id = '{dog}')
+      + (select count(*) from public.dog_photos where id = '{photo}');"""))
+    check((a, g, q, left, still) == (accounts - 1, dogs - 1, 0, "0", 0),
+          "one account, one dog and one photo deleted again, nothing else; no push waits")
+    check(sql(f"""select count(*) from public.dogs d join public.dog_photos p on p.id = d.primary_photo_id
+      where d.id = '{shown}' and p.dog_id = d.id and p.id <> '{photo}' and p.type <> 'nose' and d.photo_base64 is null
+      and d.key_photo_crop is null and d.deleted_by is null
+      and not exists (select 1 from public.map_pins m where m.dog_id = d.id and m.thumb is not null);""") == "1",
+          "the dog of the deleted main photo is shown with another one")
+    check(sql(f"select status from public.dogs where id = '{reported}';") == "deleted",
+          "a dog with an open report stays, hidden")
+    check(sql(f"select count(*) from auth.users where id = '{young}';") == "1", "someone who came after the list stays")
+    for kind in ("accounts", "dogs", "photos"):
+        (WORK / "new/list.json").write_text(json.dumps({**ids, kind: ids[kind][:1]}))
+        try:
+            restore_project.main(["--go-on", str(WORK / "new"), str(mine), str(WORK / "new/list.json")])
+            said = "nothing"
+        except SystemExit as e:
+            said = str(e)
+        check("after the trouble" in said and int(sql(n).split()[0]) == a, f"a list that lost its {kind} is refused")
 
 
 def prove_sign_in() -> None:
@@ -262,15 +390,17 @@ def main() -> int:
     try:
         say("restoring", copy.name)
         start(copy, fresh)
-        if fresh and not new_project():
+        if fresh and not new_project(copy):
             return 1
         if not fresh:
             restore(copy)
         prove(copy, fresh)
+        if fresh:
+            prove_the_rest(copy)
         prove_sign_in()
     finally:
         cleanup()
-        check(not (WORK / "pg").exists(), "restored copy deleted")
+        check(not (WORK / "pg").exists() and not (WORK / "new").exists(), "restored copy deleted")
     say(f"{'NOT PROVEN' if bad else 'PROVEN'} in {time.monotonic() - t0:.0f} s")
     return 1 if bad else 0
 
