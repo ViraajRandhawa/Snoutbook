@@ -56,7 +56,52 @@ Widget _app(Widget home, FakeConfirmationRepository repo) => ProviderScope(
       ),
     );
 
+/// No signal until [offline] is false. An Exception, as the real one: it is
+/// retried.
+class _NoSignal extends FakeConfirmationRepository {
+  _NoSignal() : super(admin: true, toReview: [_c('a')]);
+
+  bool offline = true;
+
+  @override
+  Stream<List<ScanConfirmation>> watchToReview() => offline
+      ? Stream.error(Exception('no signal'))
+      : super.watchToReview();
+}
+
 void main() {
+  testWidgets('sightings that could not be read say so at once, with a Try '
+      'again (sb47)', (tester) async {
+    final repo = _NoSignal();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'),
+          ),
+        ),
+        confirmationRepositoryProvider.overrideWithValue(repo),
+        dogByIdProvider.overrideWith((ref, id) async => _fofo),
+      ],
+      child: MaterialApp(
+          theme: buildLightTheme(), home: const SightingsReviewScreen()),
+    ));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Couldn’t load these.'), findsOneWidget);
+    // Past every retry, so only the tap can bring them.
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    repo.offline = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SightingCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
+  });
+
   group('who sees "Sightings to review"', () {
     testWidgets('not an owner, only the admin', (tester) async {
       await tester.pumpWidget(
