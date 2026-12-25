@@ -333,7 +333,8 @@ def test_a_note_deleted_before_its_push_is_not_pushed(db: Db, ids: dict[str, str
     dog, tag = ids["dog"], ids["dog"][1:]
     db.one("delete from push_queue")
     db.one(
-        "insert into push_devices (token, user_id, platform, comments) values (%s, %s, 'ios', true)",
+        "insert into push_devices (token, user_id, platform, comments)"
+        " values (%s, %s, 'ios', true)",
         (f"note-{tag}", ids["owner"]),
     )
     for note, body in ((f"a{tag}", "Asleep by the gate"), (f"b{tag}", "My number is 12345")):
