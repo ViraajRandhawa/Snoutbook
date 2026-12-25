@@ -285,15 +285,21 @@ class LearnedPhotosSection extends ConsumerWidget {
             spacing: AppSpace.s,
             runSpacing: AppSpace.s,
             children: [
-              for (final item in list)
+              for (final (i, item) in list.indexed)
                 SizedBox(
                   width: 96,
                   child: Column(
                     children: [
-                      _crop(item, t),
+                      Semantics(
+                        image: true,
+                        label: 'Learned photo ${i + 1} of ${list.length}',
+                        excludeSemantics: true,
+                        child: _crop(item, t),
+                      ),
                       TextButton(
                         onPressed: () => _remove(context, ref, item),
-                        child: const Text('Remove'),
+                        child: Text('Remove',
+                            semanticsLabel: 'Remove learned photo ${i + 1}'),
                       ),
                     ],
                   ),

@@ -39,6 +39,7 @@ import '../../confirmations/presentation/sightings_review.dart'
     show LearnedPhotosSection;
 import '../../comments/presentation/report_sheet.dart';
 import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
+import '../../map/data/pin_cache.dart';
 import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
@@ -557,13 +558,21 @@ class _GalleryState extends ConsumerState<_Gallery>
               children: [
                 for (var i = 0; i < bodyPhotos.length; i++)
                   Center(
-                    child: GestureDetector(
-                      onTap: i == page ? null : () => _goTo(i),
-                      child: TapedPhoto(
-                        padding: many ? kPeekPrintPadding : kPrintPadding,
-                        photo: _GalleryPhoto(
-                            doc: bodyPhotos[i],
-                            frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
+                    // With more than one, the cues below say which photo this
+                    // is and move between them: the peeking edge would only
+                    // be a button with no name.
+                    child: Semantics(
+                      image: !many,
+                      label: many ? null : 'Photo of ${dog.name}',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        onTap: i == page ? null : () => _goTo(i),
+                        child: TapedPhoto(
+                          padding: many ? kPeekPrintPadding : kPrintPadding,
+                          photo: _GalleryPhoto(
+                              doc: bodyPhotos[i],
+                              frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
+                        ),
                       ),
                     ),
                   ),
@@ -953,13 +962,18 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       setState(() => _error = kDogWordsMessage);
       return;
     }
+    // Read before the await: the sheet can be swiped away while it saves, and
+    // the page behind it and the map must still hear how it went.
+    final app = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final dog = widget.dog;
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await ref.read(dogRepositoryProvider).updateDetails(
-            widget.dog.id,
+      await app.read(dogRepositoryProvider).updateDetails(
+            dog.id,
             DogDetails(
               name: _name.trim(),
               sex: _sex,
@@ -982,16 +996,23 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
                 : null,
           );
       // Re-render from persisted truth, not local optimism (AC4).
-      ref.invalidate(dogByIdProvider(widget.dog.id));
+      app.invalidate(dogByIdProvider(dog.id));
+      app.read(pinCacheProvider).changed(dog.id);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
+      final why = refusalOf(e)?.message;
       if (mounted) {
         Haptics.warning();
         setState(() {
           _saving = false;
-          _error = refusalOf(e)?.message ??
+          _error = why ??
               'Sorry, that didn’t save. Check your connection and try again.';
         });
+      } else {
+        messenger?.showSnackBar(SnackBar(
+          content: Text('Your changes to ${dog.name} didn’t save. '
+              '${why ?? 'Check your connection and try again.'}'),
+        ));
       }
     }
   }

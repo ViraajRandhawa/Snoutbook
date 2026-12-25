@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -36,6 +37,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -535,6 +537,37 @@ void main() {
         source: ShotSource.library,
         photoPlace: ScanPlace(lat: at.lat, lon: at.lon));
 
+    // A scan of a photo from the library (a WhatsApp picture, say) with no
+    // place in it, then "New dog": the phone is only where the person is now.
+    test('a library photo carried over from a scan is not "here now" (sb49)',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 10, fromPhone: true);
+      container
+          .read(addDogPrefillProvider.notifier)
+          .set(AddDogPrefill(photo: _fakePhoto(3)));
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().placeSource, PlaceSource.upload);
+    });
+
+    test('a camera scan carried over is "here now" only while it is fresh (sb49)',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 10, fromPhone: true);
+      for (final (age, source) in [
+        (Duration.zero, PlaceSource.here),
+        // Scanned in the street, "New dog" tapped at home.
+        (const Duration(hours: 1), PlaceSource.upload),
+      ]) {
+        container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+            photo: _fakePhoto(3), takenAt: DateTime.now().subtract(age)));
+        wizard().openDetails();
+        await pumpEventQueue();
+        expect(state().placeSource, source, reason: '$age');
+      }
+    });
+
     test('camera shots and a sharp fix: HERE NOW, named on the phone',
         () async {
       phone.place = ScanPlace(
@@ -694,6 +727,16 @@ void main() {
       expect(after.name, '');
       expect(after.bodyPhotos, isEmpty);
       expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('the map asks again for the area a new dog is in (sb49)', () async {
+      final now = DateTime.now();
+      final map = container.read(pinCacheProvider)..put('tdr1v', const [], now);
+      expect(map.toLoad(['tdr1v'], now), isEmpty);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(map.toLoad(['tdr1v'], now), ['tdr1v']);
     });
 
     test('a scan that was none of them starts the form and is linked once',
@@ -1106,6 +1149,18 @@ void main() {
       await tap(tester, find.text('${CameraWords.next} (2)'));
     }
 
+    testWidgets('short traits share a row (sb47)', (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final friendly = find.byKey(const Key('tag-friendly'));
+      await tester.ensureVisible(friendly);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(const Key('tag-shy'))).dy,
+          tester.getTopLeft(friendly).dy);
+      expect(tester.getSize(friendly).height, greaterThanOrEqualTo(44));
+    });
+
     testWidgets('none of these: a scan to an added dog in 6 taps',
         (tester) async {
       await pump(tester);
@@ -1195,6 +1250,39 @@ void main() {
           reason: 'back on the album');
       expect(wizard().shots, isEmpty);
       expect(wizard().draftId, isNot(firstDraft));
+    });
+
+    testWidgets('a photo says what it is and offers its menu by ear (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
+      expect(photo, findsOne);
+      tester.semantics.customAction(
+          photo, const CustomSemanticsAction(label: 'Make key, frame or remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-remove')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('a photo also says how its upload goes (sb47)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      repo = _UploadingDogRepository();
+      albumOfTwo();
+      await pump(tester);
+      // Photos are only sent for somebody signed in.
+      container.listen(authControllerProvider, (_, _) {});
+      await tester.pump();
+      await pickTwo(tester);
+      // What a screen reader is given: the merged data, not the node's own.
+      final photo = tester
+          .getSemantics(find.byKey(const Key('strip-photo-0')))
+          .getSemanticsData();
+      expect(photo.label,
+          matches(RegExp(r'^Key photo, Dog photo\s+(Uploading|Uploaded)$')));
+      semantics.dispose();
     });
 
     testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',

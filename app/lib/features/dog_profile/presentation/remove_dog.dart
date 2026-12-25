@@ -7,6 +7,7 @@ import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../map/data/pin_cache.dart';
 import '../../my_dogs/application/my_dogs_providers.dart';
@@ -147,8 +148,9 @@ Future<bool> confirmAndArchiveDog(
   return true;
 }
 
-/// Brings an archived dog back. Its map pin isn't recreated (where it was seen
-/// lived only in the pin), and the snackbar says so.
+/// Brings an archived dog back. Archiving only hides its map pin, so it is on
+/// the map again; one archived before pins were kept (11 December 2026) has
+/// none left. The snackbar says which.
 Future<bool> restoreArchivedDog(
     BuildContext context, Dog dog) async {
   final app = ProviderScope.containerOf(context, listen: false);
@@ -164,8 +166,23 @@ Future<bool> restoreArchivedDog(
   }
   app.invalidate(dogByIdProvider(dog.id));
   app.read(pinCacheProvider).remember(dog.id);
+  bool? onMap;
+  try {
+    final pin = await app
+        .read(mapPinRepositoryProvider)
+        .watchPin(dog.id)
+        .first
+        .timeout(const Duration(seconds: 3));
+    onMap = pin != null && pin.isShownAt(DateTime.now());
+  } catch (_) {
+    // Restored all the same: say no more than that.
+  }
   messenger?.showSnackBar(SnackBar(
-    content: Text('${dog.name} is back. Put them on the map again from their page.'),
+    content: Text(switch (onMap) {
+      true => '${dog.name} is back, and on the map again.',
+      false => '${dog.name} is back. You can put them on the map from their page.',
+      null => '${dog.name} is back.',
+    }),
   ));
   return true;
 }

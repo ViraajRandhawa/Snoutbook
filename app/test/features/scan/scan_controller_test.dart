@@ -27,6 +27,8 @@ import 'package:pawid/features/scan/application/scan_controller.dart';
 
 final _photo = Uint8List.fromList(utf8.encode('WHOLE-PHOTO'));
 final _cropBytes = Uint8List.fromList(utf8.encode('CROPPED-DOG'));
+const _overLimit =
+    '{"error":{"code":"RATE_LIMITED","message":"Try again tomorrow."}}';
 const _box = DogBox(x: 0.2, y: 0.2, w: 0.5, h: 0.5, confidence: 0.9);
 
 class _Auth implements AuthRepository {
@@ -78,6 +80,26 @@ class _Here implements LocationService {
   }
 }
 
+/// A phone that is in the street first, and at home when asked again.
+class _Walking implements LocationService {
+  static const _cells = ['tdr1v9qp', 'ttnfv0gs'];
+  int asked = 0;
+
+  @override
+  Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell(_cells[asked++]);
+}
+
+/// A phone that can't tell where it is.
+class _Lost implements LocationService {
+  int asked = 0;
+
+  @override
+  Future<ScanPlace?> currentPlace() async {
+    asked++;
+    return null;
+  }
+}
+
 class _Exact implements LocationService {
   @override
   Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
@@ -88,6 +110,7 @@ class _Harness {
       {ScanUpload? crop,
       LocationService? location,
       bool picks = false,
+      bool overLimit = false,
       Stream<List<Dog>>? dogs})
       : vision = FakeDogVision(check),
         repo = _Dogs(dogs) {
@@ -112,7 +135,8 @@ class _Harness {
         areaRoundProvider.overrideWithValue((place, known, ticketLater) async {
           rounds.add(place);
           this.known = known;
-          await ticketLater;
+          // The real round never waits: a limit is told once it comes.
+          if (!overLimit) await ticketLater;
           return PickRound(
             offer: const PickOffer(area: {}, candidates: [], modelId: ''),
             options: const [],
@@ -124,6 +148,7 @@ class _Harness {
           AiClient(
             MockClient((request) async {
               sent.add(latin1.decode(request.bodyBytes));
+              if (overLimit) return http.Response(_overLimit, 429);
               return http.Response(
                 jsonEncode({
                   'detection': {'found': true},
@@ -363,6 +388,45 @@ void main() {
       expect(h.rounds.single?.isExact, isTrue);
     });
 
+    test('tried again later, a photo is still where it was taken (sb49)',
+        () async {
+      final h = _Harness(check, location: _Walking(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await h.scanAt(); // "Try again": the same photo, from somewhere else
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'tdr1v']);
+      expect(h.sent.last, isNot(contains('ttnfv')));
+    });
+
+    test('the spot the person put on the map stays too (sb49)', () async {
+      final h = _Harness(check, picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      await h.scanAt(askPlace: () async => fail('asked twice'));
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'tdr1v']);
+    });
+
+    test('a place never found: the person is asked, not the phone (sb49)',
+        () async {
+      final phone = _Lost();
+      final h = _Harness(check, location: phone, picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt(askPlace: () async => null);
+      await h.scanAt(askPlace: () async => ScanPlace.ofCell('tdr1v9qp'));
+      expect(phone.asked, 1);
+      expect(h.rounds.map((p) => p?.geohash), [null, 'tdr1v']);
+    });
+
+    test('the next photo asks the phone again (sb49)', () async {
+      final h = _Harness(check, location: _Walking(), picks: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await h.container.read(scanControllerProvider.notifier).analyze(
+          Uint8List.fromList(utf8.encode('ANOTHER')),
+          forceServer: true);
+      expect(h.rounds.map((p) => p?.geohash), ['tdr1v', 'ttnfv']);
+    });
+
     test('not asked about a photo the phone turned down', () async {
       final h = _Harness(check, picks: true);
       addTearDown(h.container.dispose);
@@ -385,6 +449,16 @@ void main() {
       expect((await h.scanAt())?.round, isNotNull);
       expect(h.rounds, hasLength(1));
     });
+  });
+
+  test('over the scan limit the dogs around are still there (sb47)', () async {
+    final h = _Harness(const DogCheck(verdict: DogVerdict.dog, box: _box),
+        overLimit: true);
+    addTearDown(h.container.dispose);
+    final round = (await h.scanAt())?.round;
+    await pumpEventQueue();
+    expect(h.container.read(scanControllerProvider).value?.round, isNotNull);
+    await expectLater(round!.ticketLater, throwsA(isA<ScanLimitException>()));
   });
 
   test('an answer that lands after a reset (Scan tapped again) is dropped',

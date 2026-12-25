@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -675,16 +676,19 @@ class _TagChipState extends State<_TagChip> {
             duration: const Duration(milliseconds: 150),
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? t.highlighter : t.raised,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: on ? t.ink : t.rule),
             ),
-            child: Text(
-              widget.label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: on ? t.onHighlighter : t.ink),
+            // As wide as its word: `alignment` on the box would fill the row.
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                widget.label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: on ? t.onHighlighter : t.ink),
+              ),
             ),
           ),
         ),
@@ -828,61 +832,70 @@ class _StripPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     final label = Theme.of(context).textTheme.labelSmall;
-    return Semantics(
-      image: true,
-      label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
-      onLongPressHint: 'Make key, frame or remove',
-      child: GestureDetector(
-        onLongPress: onLongPress,
-        child: SizedBox.square(
-          dimension: _PhotoStrip.size,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+    // One node: the picture, its tags and how its upload goes.
+    return MergeSemantics(
+      child: Semantics(
+        image: true,
+        label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
+        // Holding a photo down is hard to find by ear: an action of its own.
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: 'Make key, frame or remove'):
+              ?onLongPress,
+        },
+        child: GestureDetector(
+          onLongPress: onLongPress,
+          child: SizedBox.square(
+            dimension: _PhotoStrip.size,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: t.ink, width: isKey ? 2 : 1),
+                    ),
+                    child: FramedPhoto(bytes: bytes, frame: frame),
                   ),
-                  child: FramedPhoto(bytes: bytes, frame: frame),
                 ),
-              ),
-              if (isKey)
-                Positioned(
-                  top: -6,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Transform.rotate(
-                      angle: -0.04,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 1),
-                        color: t.highlighter.withValues(alpha: 0.9),
-                        child: Text('KEY',
-                            style: label?.copyWith(
-                                fontSize: 10, color: t.onHighlighter)),
+                if (isKey)
+                  Positioned(
+                    top: -6,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Transform.rotate(
+                        angle: -0.04,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 1),
+                          color: t.highlighter.withValues(alpha: 0.9),
+                          child: Text('KEY',
+                              semanticsLabel: '',
+                              style: label?.copyWith(
+                                  fontSize: 10, color: t.onHighlighter)),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (tag != null)
-                Positioned(
-                  left: 4,
-                  bottom: 4,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: t.tomato,
-                      borderRadius: BorderRadius.circular(3),
+                if (tag != null)
+                  Positioned(
+                    left: 4,
+                    bottom: 4,
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: t.tomato,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(tag!,
+                          semanticsLabel: '',
+                          style: label?.copyWith(fontSize: 9, color: t.paper)),
                     ),
-                    child: Text(tag!,
-                        style: label?.copyWith(fontSize: 9, color: t.paper)),
                   ),
-                ),
-              Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
-            ],
+                Positioned(right: 4, top: 4, child: _UploadMark(bytes: bytes)),
+              ],
+            ),
           ),
         ),
       ),

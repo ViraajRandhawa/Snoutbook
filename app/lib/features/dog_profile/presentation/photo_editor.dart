@@ -26,6 +26,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/supabase/refusal.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../map/data/pin_cache.dart';
 import 'dog_profile_screen.dart' show dogByIdProvider, watchDogForPage;
 
 /// A photo's bytes, for framing it or making it the key photo: inline, or
@@ -426,6 +427,7 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     if (frame == null) throw StateError('No frame for photo ${doc.id}');
     await repo.setKeyPhoto(_dog.id,
         photoId: doc.id, photo: bytes, frame: frame);
+    _container.read(pinCacheProvider).changed(_dog.id);
     // The KEY mark moves now, not when the dog's record next arrives.
     _set(() => _keyId = doc.id);
   }
@@ -462,9 +464,15 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
         fallback: fallback);
     if (frame == null || !mounted) return;
     final repo = ref.read(dogRepositoryProvider);
-    await _write(() => isKey
-        ? repo.setKeyPhoto(_dog.id, photoId: doc.id, photo: bytes, frame: frame)
-        : repo.setPhotoFrame(_dog.id, photoId: doc.id, frame: frame));
+    await _write(() async {
+      if (!isKey) {
+        await repo.setPhotoFrame(_dog.id, photoId: doc.id, frame: frame);
+        return;
+      }
+      await repo.setKeyPhoto(_dog.id,
+          photoId: doc.id, photo: bytes, frame: frame);
+      _container.read(pinCacheProvider).changed(_dog.id);
+    });
   }
 
   Future<void> _actions(DogPhotoDoc doc, {required bool isKey}) async {
@@ -783,10 +791,19 @@ class _UploadTile extends StatelessWidget {
                     child: InkWell(
                       key: Key('upload-discard-${u.n}'),
                       onTap: onDiscard,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(PhosphorIcons.x(),
-                            color: Colors.white, size: 14),
+                      // The mark stays small; the corner around it is the
+                      // target, or a near miss would send the photo again.
+                      // Not a full 44: that would lie over Retry in the middle.
+                      child: SizedBox.square(
+                        dimension: 28,
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(PhosphorIcons.x(),
+                                color: Colors.white, size: 14),
+                          ),
+                        ),
                       ),
                     ),
                   ),
