@@ -691,6 +691,30 @@ void main() {
       expect(opened.single.queryParameters['travelmode'], 'walking');
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+    testWidgets('a stop moved on this phone, then made a pet: the walk follows '
+        '(sb49)', (tester) async {
+      final pins = [_pin('near', near, DogKind.street)];
+      await openWalk(tester, pins: pins);
+      await add(tester, 'near');
+      await tester.tap(find.text('Walk to this dog'));
+      await tester.pumpAndSettle();
+      expect(props.walk!.stops.single.at, WalkStop.fromPin(pins.single).at);
+
+      final cache =
+          ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+              .read(pinCacheProvider);
+      pins[0] = _pin('near', far, DogKind.street);
+      cache.changed('near');
+      await tester.pumpAndSettle();
+      expect(props.walk!.stops.single.at, WalkStop.fromPin(pins.single).at);
+
+      pins[0] = _pin('near', pet, DogKind.pet);
+      cache.changed('near');
+      await tester.pumpAndSettle();
+      expect(props.walk, isNull);
+      expect(find.byKey(const Key('walk-card')), findsNothing);
+    });
+
     testWidgets('taking a dog off replans; Clear ends the walk',
         (tester) async {
       await openWalk(tester);

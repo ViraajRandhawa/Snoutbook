@@ -123,14 +123,13 @@ class PinCache extends ChangeNotifier {
 
   /// [dogId] is back (undo, restore): its pin may show again.
   void remember(String dogId) {
-    if (_forgotten.containsKey(dogId)) changed(dogId);
+    if (_forgotten.remove(dogId) != null) changed(dogId);
   }
 
   /// [dogId] was added, moved, edited or, with [off], switched off the map on
   /// this phone: what was loaded is from before that, and the map asks again
-  /// at once.
+  /// at once. An archived dog that is edited stays off the map.
   void changed(String dogId, {bool off = false}) {
-    _forgotten.remove(dogId);
     if (off) _pins.remove(dogId);
     _changes++;
     expire();

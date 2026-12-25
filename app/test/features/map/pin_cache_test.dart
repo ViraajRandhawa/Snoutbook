@@ -139,6 +139,14 @@ void main() {
       expect((told, cache.changes), (1, 1));
     });
 
+    test('an archived dog that is edited stays off the map', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));
+      cache.changed('moti');
+      cache.put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      expect(cache.pins, isEmpty);
+    });
+
     test('switched off: the pin goes at once, and may come back', () {
       final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
       cache.changed('moti', off: true);

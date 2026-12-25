@@ -168,11 +168,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     setState(() {
       _pinList = List.unmodifiable(_cache.pins);
       if (_open case final open? when _cache.forgot(open.id)) _open = null;
-      bool gone(String id) => _pinOf(id) == null;
-      if (_walkIds.any(gone)) {
-        _walkIds.removeWhere(gone);
-        _replan();
-      }
+      _checkWalk();
     });
     // Changed on this phone: the map has no stop of its own to ask at, since
     // the person was on another page.
@@ -244,6 +240,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       }
       setState(() {
         _pinList = List.unmodifiable(_cache.pins);
+        _checkWalk();
         _drawnAt = now;
         if (load == _load) _state = _PinsState.ready;
       });
@@ -297,6 +294,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
         for (final id in _walkIds)
           if (_pinOf(id) case final pin?) WalkStop.fromPin(pin),
       ];
+
+  /// The pins changed: a dog without one, or a pet by now, is no stop, and
+  /// the walk leads to where the others are now.
+  void _checkWalk() {
+    if (_walkIds.isEmpty) return;
+    _walkIds.removeWhere((id) {
+      final pin = _pinOf(id);
+      return pin == null || pin.kind == DogKind.pet;
+    });
+    _replan();
+  }
 
   /// Orders the walk again from the same start, after a change of dogs.
   void _replan() {
