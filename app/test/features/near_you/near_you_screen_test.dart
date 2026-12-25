@@ -241,8 +241,10 @@ void main() {
     location.fix = () => fix.future;
     await tester.tap(find.byKey(const Key('near-try-again')));
     await tester.pump();
-    tester.state<NavigatorState>(find.byType(Navigator).last).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('map'))));
+    unawaited(tester
+        .state<NavigatorState>(find.byType(Navigator).last)
+        .pushReplacement(MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('map')))));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
