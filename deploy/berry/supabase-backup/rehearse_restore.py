@@ -33,6 +33,7 @@ import urllib.request
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
 WORK = pathlib.Path(os.environ.get("RESTORE_WORK", "/srv/backups/tmp-test/snoutbook/restore"))
 HERE = pathlib.Path(__file__).resolve().parent
+MIGRATIONS = HERE.parents[2] / "supabase/migrations"  # only in a checkout, not where the job is installed
 DB_IMAGE = "supabase/postgres:17.6.1.178"
 AUTH_IMAGE = "supabase/gotrue:v2.200.0"
 AI_IMAGE = "snoutbook-ai:current"  # only for its Pillow, to open photos
@@ -87,14 +88,14 @@ def post(url: str, body: dict, token: str) -> dict:
         return json.load(r)
 
 
-def start(copy: pathlib.Path) -> None:
+def start(copy: pathlib.Path, fresh: bool) -> None:
     pw = secrets.token_hex(16)
     (WORK / "pg").mkdir(parents=True)
     os.environ["POSTGRES_PASSWORD"] = pw  # by name only, so it is on no command line
     run("docker", "network", "create", "--internal", NET)
     r = run("docker", "run", "-d", "--name", DB, "--network", NET, "--memory=1200m", "-e", "POSTGRES_PASSWORD",
             "-v", f"{WORK}/pg:/var/lib/postgresql/data", "-v", f"{copy}:/copy:ro", "-v", f"{HERE}:/tool:ro",
-            "-v", f"{HERE.parents[2]}/supabase/migrations:/migrations:ro", DB_IMAGE)
+            *(("-v", f"{MIGRATIONS}:/migrations:ro") if fresh else ()), DB_IMAGE)
     if r.returncode:
         raise SystemExit("no database container: " + r.stderr[-300:])
     for _ in range(90):
@@ -254,11 +255,13 @@ def main() -> int:
     copy = DEST / "db" / args[0] if args else (good[-1] if good else None)
     if copy not in good:
         raise SystemExit("no good copy")
+    if fresh and not MIGRATIONS.is_dir():
+        raise SystemExit("--new-project needs our migrations: run it from a checkout of the repo")
     t0 = time.monotonic()
     cleanup()
     try:
         say("restoring", copy.name)
-        start(copy)
+        start(copy, fresh)
         if fresh and not new_project():
             return 1
         if not fresh:
