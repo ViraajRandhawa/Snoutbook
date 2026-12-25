@@ -86,6 +86,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   /// Whether You shows; null until the first build.
   bool? _shown;
   late final AppLifecycleListener _lifecycle;
+  Timer? _weekEnd;
 
   @override
   void initState() {
@@ -93,6 +94,16 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     unawaited(_reload());
     _lifecycle = AppLifecycleListener(onResume: () {
       if (_shown ?? false) _refresh();
+    });
+    _awaitWeekEnd();
+  }
+
+  /// Monday comes while You is open: last week's board goes, so this week's
+  /// is read. Hidden, it is read when You shows again.
+  void _awaitWeekEnd() {
+    _weekEnd = Timer(weekLeft(_now) + const Duration(seconds: 1), () {
+      if (_shown ?? false) _refresh();
+      _awaitWeekEnd();
     });
   }
 
@@ -119,6 +130,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _weekEnd?.cancel();
     _scroll.dispose();
     super.dispose();
   }
