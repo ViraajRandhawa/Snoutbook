@@ -24,5 +24,5 @@ Worth remembering:
 - **Look at the picture after the fix too.** On the camera page the tests passed while a button still lay under another one.
 
 Not done here: nothing built or deployed, nothing tried on a real phone or against the live server. At the time of writing
-#267, #290, #295 and #300 are open. Left as they are: the letters in the intro drawing are cut at 200 %, "KEY" touches its photo in the camera
+everything above is merged except #290 and #300, which are approved. Left as they are: the letters in the intro drawing are cut at 200 %, "KEY" touches its photo in the camera
 at 200 %, and an app killed while a dog is being added loses the form.
