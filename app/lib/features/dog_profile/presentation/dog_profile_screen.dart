@@ -877,7 +877,9 @@ class _HomePicker extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pin = ref.watch(dogPinProvider(dog.id));
-    if (pin.isLoading) return const SizedBox(height: 56);
+    // The first read only: a later one that fails counts as loading too, and
+    // would take the picker away with the place just picked in it.
+    if (pin.isLoading && !pin.hasValue) return const SizedBox(height: 56);
     final cell = pin.value?.cell;
     String? start;
     if (cell != null && kind.isPinCell(cell)) {
@@ -887,7 +889,6 @@ class _HomePicker extends ConsumerWidget {
       start = pinCellAt(dog.approxGeohash!);
     }
     return LocationPicker(
-      key: ValueKey(kind),
       kind: kind,
       dogName: dog.name,
       initialAreaLabel: dog.areaLabel ?? '',
