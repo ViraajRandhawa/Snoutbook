@@ -17,6 +17,7 @@ import '../../shell/presentation/name_edit.dart';
 import '../../shell/presentation/policy_notice_card.dart';
 import '../../username/application/usernames.dart';
 import '../../username/presentation/username_sheet.dart';
+import '../../../data/auth/app_user.dart';
 import '../../../data/users/username_repository.dart';
 import 'about_page.dart';
 import '../../../data/users/avatar_repository.dart';
@@ -91,19 +92,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 if (user != null &&
                     ref.watch(usernameRepositoryProvider).supported)
-                  InsetRow(
-                    key: const Key('settings-username'),
-                    label: 'Username',
-                    detail: switch (ref.watch(myUsernameProvider).value?.username) {
-                      final String u => '@$u',
-                      null => 'Pick one',
-                    },
-                    onTap: () => unawaited(showUsernameSheet(
-                      context,
-                      uid: user.uid,
-                      current: ref.read(myUsernameProvider).value,
-                    )),
-                  ),
+                  _UsernameRow(user: user),
                 ],
               ],
             ),
@@ -202,6 +191,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// "Pick one" only once it is known that there is none: picking changes the
+/// one they have, and that can be done once in 30 days.
+class _UsernameRow extends ConsumerWidget {
+  const _UsernameRow({required this.user});
+
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(myUsernameProvider);
+    final mine = read.value;
+    return InsetRow(
+      key: const Key('settings-username'),
+      label: 'Username',
+      detail: switch (mine) {
+        MyUsername(:final username?) => '@$username',
+        MyUsername() => 'Pick one',
+        null => read.isLoading ? null : 'Couldn’t load',
+      },
+      onTap: mine == null
+          ? () => ref.invalidate(myUsernameProvider)
+          : () => unawaited(
+              showUsernameSheet(context, uid: user.uid, current: mine)),
     );
   }
 }
