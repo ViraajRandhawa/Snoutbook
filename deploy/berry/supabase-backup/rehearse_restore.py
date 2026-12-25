@@ -229,9 +229,9 @@ def prove_deletions() -> None:
     check((a, g, q, left) == (accounts - 1, dogs - 1, 0, "0") and set(out["accounts"]) == {last}
           and set(out["dogs"]) == {dog} and photo in out["photos"],
           "one account, one dog and one photo deleted again, nothing else; no push waits")
-    say("   its dog now shows:", sql(f"""select case when primary_photo_id is null then 'no photo'
-      when primary_photo_id = '{photo}' then 'the deleted photo' else 'another photo' end
-      from public.dogs where id = '{shown}';"""))
+    check(sql(f"""select count(*) from public.dogs d join public.dog_photos p on p.id = d.primary_photo_id
+      where d.id = '{shown}' and p.dog_id = d.id and p.id <> '{photo}' and d.photo_base64 is null;""") == "1",
+          "the dog of the deleted main photo is shown with another one")
     r = run("docker", "exec", "-i", DB, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-h", "localhost",
             input=restore_project.again_sql({**ids, "accounts": ids["accounts"][:1]}))
     check(r.returncode != 0 and "after the trouble" in r.stderr and int(sql(n).split()[0]) == a,

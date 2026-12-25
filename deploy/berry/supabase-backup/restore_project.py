@@ -67,6 +67,12 @@ do $$ begin
     raise exception 'this list lacks too many accounts or dogs: it is from after the trouble, take an earlier one';
   end if;
   perform public.erase_dog(id, false) from bye where kind = 'dogs';
+  -- Its owner had chosen another main photo first. We don't know which: the oldest one left,
+  -- without the small picture in the row, which still shows the deleted one.
+  update public.dogs d set photo_base64 = null, primary_photo_id = (
+      select p.id from public.dog_photos p where p.dog_id = d.id and p.type is distinct from 'learned'
+        and p.id not in (select id from bye where kind = 'photos') order by p.created_at, p.id limit 1)
+    where d.primary_photo_id in (select id from bye where kind = 'photos');
   delete from public.dog_photos p using bye where kind = 'photos' and p.id = bye.id;
   delete from auth.users u using bye where kind = 'accounts' and u.id::text = bye.id;
   delete from public.push_queue;
