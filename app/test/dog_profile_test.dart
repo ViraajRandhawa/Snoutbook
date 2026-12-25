@@ -47,6 +47,7 @@ import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/fake_username_repository.dart';
 import 'fakes/bad_names.dart';
+import 'fakes/spoken.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -492,6 +493,57 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
+    });
+
+    testWidgets('a screen reader can jump between the parts of the page '
+        '(sb52)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+      ));
+      expect(headings(tester), ['Bruno', 'NOTES', 'COMMENTS']);
+      semantics.dispose();
+    });
+
+    testWidgets('the page is read one thing at a time, top to bottom (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+      ));
+      expect(
+        spoken(tester),
+        containsAllInOrder([
+          'Bruno',
+          'Male · Adult · Ear-notched',
+          'Friendly',
+          'Sex\nMale',
+          'Age\nAdult',
+          'Ear notch\nYes',
+          'Collar\nUnsure',
+          'NOTES',
+          'Waits outside the bakery',
+          'COMMENTS',
+          'No comments yet.',
+        ]),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('the Edit sheet has headings (sb52)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(_dog(), viewerUid: 'alice'));
+      await openEdit(tester);
+      expect(
+        headings(tester),
+        containsAllInOrder(
+            ['Edit Bruno', 'PHOTOS', 'TEMPERAMENT', 'WHERE BRUNO LIVES']),
+      );
+      semantics.dispose();
     });
 
     testWidgets('registrant sees the edit controls, and no nose nudge',
@@ -1677,6 +1729,24 @@ void main() {
       expect(repo.restored, ['d2']);
     });
 
+    testWidgets('My Dogs: a row is a button, the archive has a heading (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final gone = _dog(
+          id: 'd2', name: 'Kaalu', status: 'archived', archivedAt: twoDaysAgo);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice',
+              repo: _FakeDogRepository([_dog(), gone]),
+              home: const MyDogsScreen()));
+      expect(unmarkedButtons(tester), isEmpty);
+      expect(headings(tester), contains('ARCHIVE'));
+      expect(spoken(tester),
+          containsAllInOrder(['ARCHIVE', 'Only you can see these.']));
+      semantics.dispose();
+    });
+
     testWidgets('My Dogs: the ⋯ menu offers Edit, which opens the edit sheet',
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
@@ -1708,6 +1778,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.archived, ['d1']);
     });
+
+    for (final (title, dialog) in [
+      ('Archive Bruno?', ArchiveDogDialog(dog: _dog())),
+      ('Delete Bruno for good?', DeleteDogDialog(dog: _dog())),
+    ]) {
+      testWidgets('"$title" is a heading (sb52)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(MaterialApp(
+            theme: buildLightTheme(), home: Scaffold(body: dialog)));
+        await tester.pumpAndSettle();
+        expect(headings(tester), [title]);
+        semantics.dispose();
+      });
+    }
 
     for (final (label, dialog) in [
       ('archive', ArchiveDogDialog(dog: _dog())),

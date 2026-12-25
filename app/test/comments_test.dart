@@ -24,6 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_username_repository.dart';
 import 'fakes/bad_names.dart';
+import 'fakes/spoken.dart';
 
 Dog _dog({String? notes, String? areaLabel, String name = 'Bruno'}) => Dog(
       id: 'd1',
@@ -424,6 +425,27 @@ void main() {
               .label,
           'Add a comment',
           reason: 'the box says its own name and nothing around it');
+      semantics.dispose();
+    });
+
+    testWidgets('the rules: a heading, then one rule at a time (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(FakeCommentsRepository(), _section(),
+          rules: FakeCommentRulesStore()));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Fed him today');
+      await tester.tap(find.byKey(const Key('comment-post')));
+      await tester.pumpAndSettle();
+      expect(headings(tester), ['Comment rules']);
+      expect(
+        spoken(tester),
+        containsAllInOrder([
+          'Comment rules',
+          'Questions and complaints: $kCommentsContactEmail',
+          'These rules are shown again every 12 months.',
+        ]),
+      );
       semantics.dispose();
     });
 
