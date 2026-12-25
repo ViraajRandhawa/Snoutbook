@@ -470,6 +470,47 @@ void main() {
       expect(find.textContaining('(@'), findsNothing);
     });
 
+    String comment(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    testWidgets('a comment being written stays when the page gains a line '
+        '(sb49)', (tester) async {
+      final dogs = [_dog()];
+      await pump(tester,
+          _app(null, viewerUid: 'alice', repo: _FakeDogRepository(dogs)));
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      // As Edit dog does after a Save.
+      dogs[0] = _dog(notes: 'Likes bread');
+      ProviderScope.containerOf(tester.element(find.byType(DogProfileScreen)))
+          .invalidate(dogByIdProvider('d1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Likes bread'), findsOneWidget);
+      expect(comment(tester), 'Fed him');
+    });
+
+    testWidgets('a comment being written stays when it was scrolled away '
+        '(sb49)', (tester) async {
+      await pump(
+          tester,
+          _app(_dog(notes: 'Waits outside the bakery every morning. ' * 30),
+              viewerUid: 'bob'));
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      FocusManager.instance.primaryFocus?.unfocus(); // the keyboard put away
+      await tester.pumpAndSettle();
+
+      // A phone's height: the comments are far below the photo.
+      tester.view.physicalSize = const Size(810, 500);
+      await tester.pumpAndSettle();
+      final page = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      for (var i = 0; i < 3; i++) {
+        page.jumpTo(page.maxScrollExtent); // an estimate at first
+        await tester.pumpAndSettle();
+      }
+      expect(comment(tester), 'Fed him');
+    });
+
     testWidgets('no "Dog profile" title; the name moves into the bar on scroll',
         (tester) async {
       tester.view.physicalSize = const Size(400, 520);

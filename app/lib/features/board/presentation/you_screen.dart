@@ -85,14 +85,54 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       ? 'people/${_period.name}'
       : 'dogs/${_period.name}/${_scope.name}';
 
+  /// Whether You shows; null until the first build.
+  bool? _shown;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _weekEnd;
+
   @override
   void initState() {
     super.initState();
     unawaited(_reload());
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_shown ?? false) _refresh();
+    });
+    _awaitWeekEnd();
+  }
+
+  /// Monday comes while You is open: last week's board goes, so this week's
+  /// is read. Hidden, it is read when You shows again.
+  void _awaitWeekEnd() {
+    _weekEnd = Timer(weekLeft(_now) + const Duration(seconds: 1), () {
+      if (_shown ?? false) _refresh();
+      _awaitWeekEnd();
+    });
+  }
+
+  /// The page lives on under another tab or a full page (Add dog, a dog), and
+  /// the app for days: points earned meanwhile, or a new week, are not on the
+  /// board it read before. Tickers stop while a page is hidden either way.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final before = _shown;
+    _shown = TickerMode.valuesOf(context).enabled;
+    if (before == false && _shown!) _refresh();
+  }
+
+  /// Reads what shows again, unasked: the board and, with the dogs' board
+  /// open, the people's too: your own place above it comes from there.
+  void _refresh() {
+    unawaited(_reload(quiet: true));
+    if (_tab != BoardTab.people) {
+      unawaited(_reload(board: BoardTab.people, quiet: true));
+    }
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _weekEnd?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -100,18 +140,34 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   /// "We couldn't refresh the board" is up, or waiting its turn.
   bool _saying = false;
 
-  Future<void> _reload() async {
-    final generation = ++_generation;
-    final key = _key;
-    final tab = _tab;
+  /// Reads can answer out of order: the newest one that did, by [_key].
+  final _landed = <String, int>{};
+  int _reads = 0;
+
+  /// Whether [key]'s board was read, and, for a week, in [week].
+  bool _fresh(String key, BoardPeriod period, String week) {
+    final readIn = _readIn[key];
+    return readIn != null && (period != BoardPeriod.week || readIn == week);
+  }
+
+  /// Reads [board], or the one that shows. [quiet]: nobody asked for it, so a
+  /// failure leaves the board as it is, and one that was asked for meanwhile
+  /// still says when it fails.
+  Future<void> _reload({BoardTab? board, bool quiet = false}) async {
+    final generation = quiet ? _generation : ++_generation;
+    final read = ++_reads;
+    final tab = board ?? _tab;
+    final key = _keyFor(tab);
     final period = _period;
     final scope = _scope;
     final week = weekKeyOf(_now);
-    final board = ref.read(boardRepositoryProvider);
+    final boards = ref.read(boardRepositoryProvider);
+    bool late() => read < (_landed[key] ?? 0);
     try {
       if (tab == BoardTab.people) {
-        final rows = await board.top(period, BoardMetric.points, week: week);
-        if (!mounted) return;
+        final rows = await boards.top(period, BoardMetric.points, week: week);
+        if (!mounted || late()) return;
+        _landed[key] = read;
         setState(() {
           _people[key] = rows;
           _readIn[key] = week;
@@ -123,26 +179,28 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       List<DogScore> dogs;
       var noArea = false;
       if (scope == DogScope.everywhere) {
-        dogs = await board.topDogs(period, week: week);
+        dogs = await boards.topDogs(period, week: week);
       } else {
         final ids = await _areaDogIds();
         noArea = ids == null;
         dogs = ids == null || ids.isEmpty
             ? const []
-            : await board.topDogs(period, week: week, ids: ids);
+            : await boards.topDogs(period, week: week, ids: ids);
       }
-      if (!mounted) return;
+      if (!mounted || late()) return;
+      // The phone didn't find itself this time: the dogs it had stay.
+      if (quiet && noArea && _fresh(key, period, week)) return;
+      _landed[key] = read;
       setState(() {
         _dogs[key] = (dogs, noArea);
         _readIn[key] = week;
         _errors.remove(key);
       });
     } on Object {
-      if (!mounted) return;
-      final readIn = _readIn[key];
-      if (readIn == null || (period == BoardPeriod.week && readIn != week)) {
+      if (!mounted || late()) return;
+      if (!_fresh(key, period, week)) {
         setState(() => _errors.add(key));
-      } else if (generation == _generation) {
+      } else if (generation == _generation && !quiet) {
         // Once, until it has gone: every switch between boards may fail like
         // this. Other messages (an Undo) are left alone.
         if (_saying) return;
@@ -220,7 +278,10 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     final policy = ref.watch(policyNoticeProvider);
     final visitor = user == null && ref.watch(signedOutBrowsingProvider);
 
-    final people = _people[_keyFor(BoardTab.people)];
+    // Last week's rows are no answer for this week: they wait for theirs.
+    final peopleKey = _keyFor(BoardTab.people);
+    final people =
+        _fresh(peopleKey, _period, week) ? _people[peopleKey] : null;
     final ranked = people == null ? null : _ranked(people, _period, week);
     final myIndex = ranked?.indexWhere((r) => r.uid == uid) ?? -1;
     final myRank = myIndex < 0 ? null : myIndex + 1;
@@ -323,8 +384,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   }
 
   bool get _loaded =>
-      _errors.contains(_key) ||
-      (_tab == BoardTab.people ? _people[_key] != null : _dogs[_key] != null);
+      _errors.contains(_key) || _fresh(_key, _period, weekKeyOf(_now));
 
   Widget _controls(BuildContext context) {
     return Padding(
@@ -472,7 +532,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
 
   Widget _dogBoard(BuildContext context, String week) {
     if (_errors.contains(_key)) return _couldNotLoad(context);
-    final read = _dogs[_key];
+    final read = _fresh(_key, _period, week) ? _dogs[_key] : null;
     if (read == null) return _wait();
     final (dogs, noArea) = read;
     if (dogs.isEmpty) {
