@@ -48,6 +48,7 @@ class _FakeDb:
         self.owner_tokens = owner_tokens or []
         self.queue_rows = queue_rows or []
         self.comment_tokens = comment_tokens or {}
+        self.notes: dict[str, str] = {}
         self.counts: dict[str, int] = {}
         self.sent_ids: list[int] = []
         self.failed_ids: list[int] = []
@@ -69,6 +70,8 @@ class _FakeDb:
         return []
 
     def one(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
+        if "from comments" in sql:
+            return self.notes.get(str(params[0]))
         if "public.push_take" in sql:
             key, limit = str(params[0]), int(params[1])
             n = self.counts.get(key, 0)
@@ -221,6 +224,20 @@ def test_drain_queue_dog_note_and_note_reply_caps() -> None:
     assert len(replies) == 1
     assert replies[0].title == "Update on Kalu"
     assert replies[0].body == "Someone added a new note after yours."
+
+
+def test_a_queued_note_is_read_when_it_is_sent() -> None:
+    rows = [
+        (1, DOG_NOTE, "u-own", "d-kalu", {"dogName": "Kalu", "commentId": "c-gone"}),
+        (2, DOG_NOTE, "u-own", "d-kalu", {"dogName": "Kalu", "commentId": "c-1"}),
+    ]
+    db = _FakeDb(queue_rows=rows, comment_tokens={"u-own": ["tok-own"]})
+    db.notes = {"c-1": "Asleep by the gate."}
+    sender = _FakeSender()
+    assert drain_queue(db, sender) == 1
+    assert [s[1].body for s in sender.sent] == ["“Asleep by the gate.”"]
+    assert db.sent_ids == [1, 2]  # the deleted note's row is done, not tried again
+    assert db.counts == {f"{DOG_NOTE}_d-kalu": 1}  # and used up no push
 
 
 def test_push_route_payload_for_recap() -> None:

@@ -400,6 +400,14 @@ def drain_queue(
             db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
             continue
         data = payload if isinstance(payload, dict) else {}
+        if note := data.get("commentId"):  # its words as they are now; deleted: no push
+            words = db.one(
+                "select left(body, 140) from comments where id = %s and deleted_at is null", (note,)
+            )
+            data = {**data, "snippet": words}
+            if not words:
+                db.one("update push_queue set sent_at = now() where id = %s", (qid,))
+                continue
         push = _compose_queued(kind, dog_id, data)
         if push is None:
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
