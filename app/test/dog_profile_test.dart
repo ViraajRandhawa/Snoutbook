@@ -43,6 +43,7 @@ import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/bad_names.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -650,6 +651,18 @@ void main() {
           expect(find.byKey(Key('edit-photo-$id')), findsOneWidget);
         }
         expect(find.text('KEY'), findsOneWidget);
+      });
+
+      testWidgets('every control in the Edit sheet has a name of its own',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        await openEdit(tester);
+        expect(badNames(tester), isEmpty, reason: 'the top');
+        await tester.drag(find.text('Sex'), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(badNames(tester), isEmpty, reason: 'further down');
+        semantics.dispose();
       });
 
       testWidgets('remove asks first; Cancel keeps it, Remove deletes it',

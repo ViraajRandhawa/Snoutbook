@@ -12,6 +12,8 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/register/presentation/add_dog_photos_page.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 
+import '../../fakes/bad_names.dart';
+
 final _png = Uint8List.fromList(base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
 ));
@@ -87,6 +89,17 @@ bool _nextDimmed(WidgetTester tester) =>
     1;
 
 void main() {
+  testWidgets('every photo and button has a name of its own', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester,
+        library: _RecordingLibrary(), initial: [_photo(1), _photo(2), _photo(3)]);
+    expect(badNames(tester), isEmpty);
+    // What a tap does is a hint, not part of the name.
+    expect(find.bySemanticsLabel('Key photo'), findsOneWidget);
+    expect(find.bySemanticsLabel('Photo 2'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('Next is dimmed with 1 photo and not with 2; no step label',
       (tester) async {
     final a = _photo(1), b = _photo(2);

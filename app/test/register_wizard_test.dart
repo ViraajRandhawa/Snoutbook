@@ -46,6 +46,7 @@ import 'package:pawid/features/register/presentation/register_screen.dart';
 
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
+import 'fakes/bad_names.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -1209,6 +1210,19 @@ void main() {
           photo, const CustomSemanticsAction(label: 'Make key, frame or remove'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('photo-remove')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('every control on the form has a name of its own', (tester) async {
+      final semantics = tester.ensureSemantics();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      expect(badNames(tester), isEmpty, reason: 'nothing typed yet');
+      await name(tester, 'Bruno');
+      await tester.enterText(find.byKey(const Key('register-notes')), 'White socks');
+      await tester.pumpAndSettle();
+      expect(badNames(tester), isEmpty, reason: 'the fields filled in');
       semantics.dispose();
     });
 
