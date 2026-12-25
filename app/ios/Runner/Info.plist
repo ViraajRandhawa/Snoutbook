@@ -7,7 +7,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Snoutbook uses the camera to photograph dogs you scan or add.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Snoutbook shows your recent dog photos so you can add a dog or scan one. Photos stay on your phone until you pick them.</string>
+	<string>Snoutbook uses the photos you pick to scan a dog, add one or set your profile photo. Your other photos stay on your phone.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>

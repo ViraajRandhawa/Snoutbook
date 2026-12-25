@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,18 +25,20 @@ class MyUsernameLine extends ConsumerWidget {
     final mine = ref.watch(myUsernameProvider).value;
     if (mine == null) return const SizedBox.shrink();
     final name = mine.username;
-    return Semantics(
-      button: true,
-      label: name == null ? 'Pick a username' : 'Your username, $name. Change',
-      excludeSemantics: true,
-      child: InkWell(
-        key: Key(name == null ? 'you-pick-username' : 'you-username'),
-        onTap: () => showUsernameSheet(
+    void change() => unawaited(showUsernameSheet(
           context,
           uid: uid,
           prefill: name == null ? suggestUsername(displayName) : '',
           current: name == null ? null : mine,
-        ),
+        ));
+    return Semantics(
+      button: true,
+      label: name == null ? 'Pick a username' : 'Your username, $name. Change',
+      onTap: change,
+      excludeSemantics: true,
+      child: InkWell(
+        key: Key(name == null ? 'you-pick-username' : 'you-username'),
+        onTap: change,
         child: Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Text(

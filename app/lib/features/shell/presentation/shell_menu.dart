@@ -149,6 +149,7 @@ class _ScanItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         key: const Key('menu-scan'),
@@ -231,6 +232,7 @@ class _MenuItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: badge ? '$label, new' : label,
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

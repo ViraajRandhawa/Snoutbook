@@ -5,11 +5,15 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
+import '../../../core/state/told.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
+import '../../../data/comments/comments_repository.dart'
+    show dogCommentsProvider;
 import '../../../data/comments/dog_comment.dart';
 import '../../../data/dogs/dog_repository.dart' show newDogId;
 import '../../../data/users/username_repository.dart';
@@ -23,6 +27,7 @@ import '../../../core/widgets/busy.dart';
 import '../../auth/presentation/account_sheet.dart';
 import '../../auth/application/signed_out.dart';
 import '../../../core/format/text_limits.dart';
+import '../../../core/widgets/field_name.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -93,6 +98,13 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     }
   }
 
+  Widget _notLoaded(String words) => NotLoaded(
+        words,
+        retryKey: const Key('comments-retry'),
+        onRetry: () => readAgain(ref, dogCommentsProvider(widget.dogId),
+            () => ref.invalidate(dogCommentsProvider(widget.dogId))),
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -122,7 +134,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               SkeletonBlock(height: 14, width: 140),
             ],
           ),
-          error: (_, _) => Text('Sorry, we couldn’t load comments.', style: quiet),
+          error: (_, _) => _notLoaded('Sorry, we couldn’t load comments.'),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
               : Column(
@@ -138,6 +150,10 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   ],
                 ),
         ),
+        if (comments.hasValue &&
+            ref.watch(dogCommentsProvider(widget.dogId)
+                .select((read) => read.hasError)))
+          _notLoaded('We couldn’t load the newest comments.'),
         if (me == null && browsing && !widget.readOnly)
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -155,7 +171,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: TextField(
+                child: FieldName('Add a comment', hintedBy: _input, child: TextField(
                   controller: _input,
                   minLines: 1,
                   maxLines: 4,
@@ -175,7 +191,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                     counterText:
                         runeCounterText(_input.text, kMaxCommentLength),
                   ),
-                ),
+                )),
               ),
               const SizedBox(width: AppSpace.s),
               Padding(

@@ -68,7 +68,15 @@ class LargeTitleScaffold extends StatelessWidget {
                 )
               : CupertinoSliverNavigationBar(
                   largeTitle: _underlined(t, title, titleKey),
-                  leading: leading,
+                  // Flutter's own back button, as one node: by itself the bar
+                  // puts the name "Back" on one and the tap on another.
+                  leading: leading ??
+                      const MergeSemantics(
+                          child: CupertinoNavigationBarBackButton()),
+                  // The bar moves a leading of ours 16 in, its own arrow not.
+                  padding: leading == null
+                      ? const EdgeInsetsDirectional.only(end: 16)
+                      : null,
                   trailing: trailing,
                   // Clear over the grid until content scrolls under it, then
                   // frosted paper (iOS 15+ bars, R9-1).

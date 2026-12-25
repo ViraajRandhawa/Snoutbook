@@ -74,13 +74,19 @@ class ScanController extends AsyncNotifier<ScanResult?> {
           }
         }
       }
+      // The same photo again (Try again) was taken where it was the first
+      // time; the phone may be somewhere else by now.
+      final before = _located;
       var where = place ??
-          (askLocation
-              ? await ref.read(locationServiceProvider).currentPlace()
-              : null);
+          (before != null && identical(before.photo, photo)
+              ? before.place
+              : askLocation
+                  ? await ref.read(locationServiceProvider).currentPlace()
+                  : null);
       if (run == _run && askPlace != null && !(where?.isExact ?? false)) {
         where = await askPlace() ?? where;
       }
+      if (run == _run) _located = (photo: photo, place: where);
       if (run != _run) return null;
       final repo = ref.read(dogRepositoryProvider);
       // Only a head start for the round, which reads what it lacks itself:
@@ -175,12 +181,17 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   int _run = 0;
   int _answered = -1;
 
+  /// The photo last scanned and where it was taken; no place when neither the
+  /// phone nor the person could say.
+  ({Uint8List photo, ScanPlace? place})? _located;
+
   /// The person has started to answer this scan's round (a pick or Add dog):
   /// a late refusal from the service no longer takes the page away (M14).
   void answered() => _answered = _run;
 
   void reset() {
     _run++;
+    _located = null;
     state = const AsyncData<ScanResult?>(null);
   }
 }
