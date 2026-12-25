@@ -11,6 +11,7 @@ import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/count_up.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
@@ -374,7 +375,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
 
   Widget _wait() => const Padding(
         padding: EdgeInsets.all(AppSpace.xl),
-        child: Center(child: CupertinoActivityIndicator()),
+        child: Loading(child: Center(child: CupertinoActivityIndicator())),
       );
 
   Widget _note(BuildContext context, String words) => Padding(
@@ -382,8 +383,8 @@ class _YouScreenState extends ConsumerState<YouScreen> {
         child: Text(words, style: notebookNote(context.snout)),
       );
 
-  Widget _couldNotLoad(BuildContext context) => _note(
-      context, 'We couldn’t load the board. Pull down to try again.');
+  Widget _couldNotLoad(BuildContext context) => Announced(_note(
+      context, 'We couldn’t load the board. Pull down to try again.'));
 
   Widget _resets(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: AppSpace.l, bottom: AppSpace.s),

@@ -8,6 +8,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/state/told.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
@@ -124,7 +125,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                 ?.copyWith(color: context.snout.inkMuted))),
         const SizedBox(height: AppSpace.s),
         comments.when(
-          loading: () => const Column(
+          loading: () => const Loading(child: Column(
             children: [
               SkeletonBlock(height: 14),
               SizedBox(height: AppSpace.s),
@@ -134,7 +135,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               SizedBox(height: AppSpace.s),
               SkeletonBlock(height: 14, width: 140),
             ],
-          ),
+          )),
           error: (_, _) => _notLoaded('Sorry, we couldn’t load comments.'),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
@@ -187,8 +188,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   }),
                   decoration: InputDecoration(
                     hintText: 'Add a comment',
-                    errorText: _error,
-                    errorMaxLines: 2,
+                    error: fieldError(_error),
                     counterText:
                         runeCounterText(_input.text, kMaxCommentLength),
                   ),

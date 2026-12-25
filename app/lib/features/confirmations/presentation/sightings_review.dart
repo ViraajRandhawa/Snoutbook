@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
@@ -86,7 +87,7 @@ class SightingsReviewScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sightings to review')),
       body: items.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Loading(child: Center(child: CircularProgressIndicator())),
         error: (_, _) => Center(
           child: Text('Couldn’t load these.',
               style: text.bodyMedium?.copyWith(color: t.inkMuted)),

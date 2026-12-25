@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/users/user_repository.dart';
 import '../../auth/application/auth_controller.dart';
@@ -99,8 +100,7 @@ class _NameEditFieldState extends ConsumerState<NameEditField> {
             decoration: InputDecoration(
               isDense: true,
               counterText: runeCounterText(_field.text, kMaxNameLength),
-              errorText: _error,
-              errorMaxLines: 2,
+              error: fieldError(_error),
             ),
           ),
         ),
@@ -113,7 +113,7 @@ class _NameEditFieldState extends ConsumerState<NameEditField> {
             foregroundColor: t.ink,
           ),
           child: _saving
-              ? const CupertinoActivityIndicator(radius: 8)
+              ? const InProgress(child: CupertinoActivityIndicator(radius: 8))
               : const Text('Done'),
         ),
       ],

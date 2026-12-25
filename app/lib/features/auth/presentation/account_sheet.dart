@@ -6,6 +6,7 @@ import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -129,7 +130,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const waiting = Center(child: CircularProgressIndicator());
+    const waiting = Loading(child: Center(child: CircularProgressIndicator()));
     final user = ref.watch(currentUserProvider);
     if (user != null) {
       // The old app's account moves over before the 18+ answer is written

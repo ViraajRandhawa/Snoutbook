@@ -16,6 +16,7 @@ import '../../../core/motion/springs.dart';
 import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/heading.dart';
@@ -223,7 +224,7 @@ class DogProfileBody extends ConsumerWidget {
     return dog.when(
       // Told at once, not after the ten retries (sb47).
       skipLoadingOnReload: true,
-      loading: () => scroll(const Padding(
+      loading: () => scroll(const Loading(child: Padding(
         padding: EdgeInsets.all(AppSpace.l),
         child: Column(
           children: [
@@ -234,7 +235,7 @@ class DogProfileBody extends ConsumerWidget {
             SkeletonBlock(width: 240, height: 16),
           ],
         ),
-      )),
+      ))),
       error: (_, _) => scroll(NotebookMessage(
         error: true,
         title: 'Sorry, we couldn’t load this dog right now.',
@@ -1040,12 +1041,12 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
           if (_error case final error?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(
+              child: Announced(Text(
                 error,
                 key: const Key('edit-error'),
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: theme.colorScheme.error),
-              ),
+              )),
             ),
           const SizedBox(height: AppSpace.m),
           DogPhotoEditor(dog: widget.dog),

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
@@ -168,8 +169,8 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
           ),
           if (_error case final e?) ...[
             const SizedBox(height: 8),
-            Text(e, key: const Key('username-sheet-error'),
-                style: text.bodySmall?.copyWith(color: t.tomatoInk)),
+            Announced(Text(e, key: const Key('username-sheet-error'),
+                style: text.bodySmall?.copyWith(color: t.tomatoInk))),
           ],
           const SizedBox(height: 12),
           ConstrainedBox(
@@ -180,7 +181,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
               child: _saving
                   ? SizedBox.square(
                       dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: t.onHighlighter),
+                      child: InProgress(child: CircularProgressIndicator(strokeWidth: 2, color: t.onHighlighter)),
                     )
                   : const Text('Save'),
             ),

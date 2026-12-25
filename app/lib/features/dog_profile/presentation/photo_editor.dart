@@ -16,6 +16,7 @@ import '../../../core/images/pick_failed.dart';
 import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/heading.dart';
@@ -582,9 +583,9 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
         ),
         if (notice != null) ...[
           const SizedBox(height: 6),
-          Text(notice,
+          Announced(Text(notice,
               key: const Key('photo-notice'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: t.ink)),
+              style: theme.textTheme.bodyMedium?.copyWith(color: t.ink))),
         ],
       ],
     ));

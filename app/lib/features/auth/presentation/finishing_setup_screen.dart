@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/heading.dart';
 import '../application/auth_controller.dart';
 import '../application/claim_gate.dart';
@@ -45,7 +46,8 @@ class _FinishingSetupScreenState extends ConsumerState<FinishingSetupScreen> {
     final theme = Theme.of(context);
     final failed = ref.watch(claimGateProvider) == ClaimGate.failed;
     if (_quiet && !failed) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+          body: Loading(child: Center(child: CircularProgressIndicator())));
     }
     final muted =
         theme.textTheme.bodyLarge?.copyWith(color: context.snout.inkMuted);
@@ -78,7 +80,7 @@ class _FinishingSetupScreenState extends ConsumerState<FinishingSetupScreen> {
                   ),
                   const SizedBox(height: AppSpace.l),
                   if (!failed)
-                    const Center(child: CircularProgressIndicator())
+                    const Loading(child: Center(child: CircularProgressIndicator()))
                   else ...[
                     FilledButton(
                       key: const Key('claim-retry'),
