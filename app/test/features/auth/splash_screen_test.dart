@@ -8,6 +8,8 @@ import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/presentation/splash_screen.dart';
 
+import '../../fakes/small_phone.dart';
+
 class _NoopUsers implements UserRepository {
   @override
   Future<void> ensureProfile(AppUser user) async {}
@@ -32,6 +34,26 @@ class _FlakyAuth extends FakeAuthRepository {
 }
 
 void main() {
+  testWidgets('offline, largest text on a small phone: Try again can be '
+      'reached (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(_FlakyAuth()),
+        userRepositoryProvider.overrideWithValue(_NoopUsers()),
+        ageConfirmationRepositoryProvider
+            .overrideWithValue(const PreconfirmedAgeConfirmationRepository()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SplashScreen()),
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final again = find.byKey(const Key('splash-retry'));
+    await tester.ensureVisible(again);
+    await tester.pump();
+    expect(again.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('shows offline message and retries auth on launch',
       (tester) async {
     final auth = _FlakyAuth();

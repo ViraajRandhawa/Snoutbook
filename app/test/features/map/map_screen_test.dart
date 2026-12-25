@@ -24,6 +24,8 @@ import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
+import '../../fakes/small_phone.dart';
+
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
 
@@ -225,6 +227,17 @@ void main() {
     expect(props.showMe, isTrue);
     expect(props.start, (lat: 12.9716, lon: 77.5946));
     expect(props.recentre, recentre + 1);
+  });
+
+  testWidgets('location denied, largest text on a small phone: Settings can be '
+      'reached and the map is in view (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    await open(tester, _FakeLocation(MapAccess.denied));
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byKey(mapKey)).height, greaterThan(150));
+    await tester.ensureVisible(find.text('Open Settings'));
+    await tester.pump();
+    expect(find.text('Open Settings').hitTestable(), findsOneWidget);
   });
 
   testWidgets('denied for good: Settings is the only way', (tester) async {
