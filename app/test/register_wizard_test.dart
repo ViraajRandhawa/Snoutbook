@@ -349,18 +349,25 @@ class _FakePins implements MapPinRepository {
   bool offline = false;
   bool unreadable = false;
 
+  /// The live channel behind a pin never answers that it is closed.
+  bool neverCloses = false;
+
   @override
   Stream<MapPin?> watchPin(String dogId) {
     if (unreadable) return Stream.error(Exception('offline'));
     final cell = cells[dogId];
-    return Stream.value(cell == null
+    final pin = cell == null
         ? null
         : MapPin(
             dogId: dogId,
             cell: cell,
             kind: DogKind.street,
             name: 'Fofo',
-            seenAt: DateTime.now()));
+            seenAt: DateTime.now());
+    if (!neverCloses) return Stream.value(pin);
+    return Stream.multi((out) => out
+      ..onCancel = (() => Completer<void>().future)
+      ..add(pin));
   }
 
   @override
@@ -1067,15 +1074,27 @@ void main() {
         expect(repo.updates, isEmpty);
       });
 
-      test('the second saves the dog, then the connection drops: added',
-          () async {
+      test('the connection drops before the changes are looked at: not called '
+          'done, and Add again saves them', () async {
         final id = streetDog();
-        repo.registerFailsWith = TimeoutException('never arrived');
+        repo.landLate = true;
         await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        form().setName('Fofi');
         repo.dropsAfterRegister = true;
-        await addAgain();
+        await expectLater(addAgain(), throwsA(anything));
         expect(repo.dogs[id]?.name, 'Fofo');
-        expect(container.read(registerWizardProvider).name, '');
+        expect(container.read(registerWizardProvider).name, 'Fofi');
+
+        repo.dropsAfterRegister = repo.unreadable = pins.unreadable = false;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofi');
+        expect(repo.registered, hasLength(1));
+      });
+
+      test('a live channel that is slow to close holds nothing up', () async {
+        await lose();
+        pins.neverCloses = true;
+        await addAgain().timeout(const Duration(seconds: 3));
       });
 
       test('a correction half saved and then undone is undone', () async {
@@ -1647,6 +1666,34 @@ void main() {
       await tap(tester, find.byKey(const Key('register-add')));
       expect(repo.registered, hasLength(1));
       expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+    });
+
+    testWidgets('a dog that is saved is never called "not added": only its '
+        'last changes are missing (sb49)', (tester) async {
+      repo.loseAnswerAs = TimeoutException('no answer');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('Couldn’t add Laddu'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      repo.pins!.unreadable = true;
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('Couldn’t add'), findsNothing);
+      expect(find.textContaining('Laddu is added.'), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      repo.pins!.unreadable = false;
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+      expect(repo.registered, hasLength(1));
     });
 
     testWidgets('a refused Add says why, not "check your connection" (H3)',
