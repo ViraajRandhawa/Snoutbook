@@ -17,6 +17,10 @@ class FakeBoardRepository implements BoardRepository {
   /// No signal: every read of a board fails.
   bool offline = false;
 
+  /// While set, the people board's reads wait for it, then answer with the
+  /// rows there were when they were asked.
+  Completer<void>? hold;
+
   @override
   Stream<Score?> watchScore(String uid) => Stream.value(mine);
 
@@ -27,9 +31,11 @@ class FakeBoardRepository implements BoardRepository {
     required String week,
   }) async {
     queries.add((period, metric, week));
+    final asked = [...rows];
+    if (hold case final hold?) await hold.future;
     if (offline) throw Exception('no signal');
     final out = [
-      for (final r in rows)
+      for (final r in asked)
         if (r.score.value(period, metric, week) > 0) r,
     ]..sort((a, b) => b.score
         .value(period, metric, week)

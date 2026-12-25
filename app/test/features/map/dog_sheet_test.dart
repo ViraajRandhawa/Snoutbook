@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/map/presentation/dog_sheet.dart';
 
+import '../../fakes/spoken.dart';
+
 const _long = 'Sreenivasaraghavan Lakshminarayanan Iyer';
 
-Widget _sheet(String name, {double textScale = 1}) => MaterialApp(
+Widget _sheet(String name, {double textScale = 1, Widget? action}) => MaterialApp(
       theme: buildLightTheme(),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
@@ -16,6 +18,7 @@ Widget _sheet(String name, {double textScale = 1}) => MaterialApp(
         body: DogSheet(
           dogId: 'd1',
           name: name,
+          action: action,
           onClose: () {},
           bodyBuilder: (id, controller) => ListView(
               controller: controller, children: const [Text('body')]),
@@ -64,6 +67,16 @@ void main() {
         closeTo(tester.getCenter(name).dy, 2));
     expect(tester.getCenter(find.byTooltip('Close')).dy,
         closeTo(tester.getCenter(name).dy, 2));
+  });
+
+  testWidgets('the name is a heading, read before a note under it (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_sheet('Moti', action: const Text('A note')));
+    await tester.pumpAndSettle();
+    expect(headings(tester), ['Moti']);
+    expect(spoken(tester).take(3), ['Moti', 'Open full profile', 'A note']);
+    semantics.dispose();
   });
 
   // 200 % and the largest size an iPhone has.
