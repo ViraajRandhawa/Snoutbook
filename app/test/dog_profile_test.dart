@@ -493,6 +493,79 @@ void main() {
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
     });
 
+    group('Edit asks before it drops what was typed (sb52)', () {
+      const ask = 'Discard your changes?';
+      final sheet = find.text('Edit Bruno');
+
+      Future<void> edit(WidgetTester tester, {bool change = true}) async {
+        await pump(tester, _app(_dog(), viewerUid: 'alice'));
+        await openEdit(tester);
+        if (!change) return;
+        await tester.enterText(
+            find.widgetWithText(TextFormField, 'Bruno'), 'Bruno Singh');
+        await tester.pump();
+      }
+
+      final ways = <String, Future<void> Function(WidgetTester)>{
+        'Close': (tester) async =>
+            tester.semantics.tap(find.semantics.byLabel('Close')),
+        'a tap outside': (tester) => tester.tapAt(const Offset(400, 20)),
+        'a fling down': (tester) => tester.fling(
+            find.byKey(const Key('spring-sheet-handle')),
+            const Offset(0, 300),
+            2000),
+      };
+      for (final MapEntry(key: way, value: close) in ways.entries) {
+        testWidgets('$way: asks, and keeps the words', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await edit(tester);
+          await close(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsOneWidget);
+          await tester.tap(find.text('Keep editing'));
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsNothing);
+          expect(sheet.hitTestable(), findsOneWidget);
+          expect(find.text('Bruno Singh'), findsOneWidget);
+
+          await close(tester);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Discard'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          semantics.dispose();
+        });
+
+        testWidgets('$way: nothing changed, nothing asked', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await edit(tester, change: false);
+          await close(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsNothing);
+          expect(sheet, findsNothing);
+          semantics.dispose();
+        });
+      }
+
+      testWidgets('Save closes it without asking', (tester) async {
+        await edit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text(ask), findsNothing);
+        expect(sheet, findsNothing);
+      });
+
+      testWidgets('typed back to what it was: nothing asked', (tester) async {
+        await edit(tester);
+        await tester.enterText(
+            find.widgetWithText(TextFormField, 'Bruno Singh'), 'Bruno');
+        await tester.pump();
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+      });
+    });
+
     testWidgets('registrant sees the edit controls, and no nose nudge',
         (tester) async {
       await pump(tester, _app(_dog(), viewerUid: 'alice'));
