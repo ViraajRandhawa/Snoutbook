@@ -244,6 +244,8 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
               decoration: InputDecoration(
                 labelText: 'Password',
                 helperText: _create ? 'At least 8 characters' : null,
+                helperMaxLines: 3,
+                errorMaxLines: 4,
               ),
               validator: (v) => (v ?? '').length < (_create ? 8 : 1)
                   ? (_create

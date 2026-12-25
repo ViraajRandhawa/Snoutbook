@@ -637,6 +637,13 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     _move(hit, _pinZoom);
   }
 
+  /// The person chose the place another way: a search still running is over,
+  /// and its answer must not move the pin.
+  void _dropSearch() {
+    _lookup++;
+    _searching = false;
+  }
+
   Future<void> _useMyLocation() async {
     setState(() {
       _locating = true;
@@ -653,7 +660,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     }
     final c = decodeGeohash(cell);
     final at = (lat: c.centreLatitude, lon: c.centreLongitude);
-    _lookup++;
+    _dropSearch();
     setState(() {
       _point = at;
       // A street dog's fix is only given within 100 m (MapLocation.pinCell);
@@ -682,6 +689,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     // Nudging the map inside the same ~20 m cell changes nothing.
     if (before != null && _cell == before) return;
     if (_source != PlaceSource.pinned) Haptics.selection();
+    _dropSearch();
     setState(() {
       _source = PlaceSource.pinned;
       _problem = null;
