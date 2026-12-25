@@ -1252,8 +1252,6 @@ void main() {
           expect(contrast(t.rule, on), greaterThanOrEqualTo(3));
         }
         expect(contrast(t.onInk, t.ink), greaterThanOrEqualTo(7));
-        // The name of a scanned dog, on the marker.
-        expect(contrast(t.ink, t.marker), greaterThanOrEqualTo(7));
       });
 
       testWidgets('signed in, every main screen shows it (${brightness.name})',

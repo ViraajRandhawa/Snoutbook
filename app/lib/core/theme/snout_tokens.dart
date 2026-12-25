@@ -28,7 +28,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     required this.onInk,
     required this.highlighter,
     required this.onHighlighter,
-    required this.marker,
     required this.tomato,
     required this.mint,
     required this.tomatoInk,
@@ -55,7 +54,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     highlighter: Color(0xFFF5C542),
     // Always light-mode ink on the highlighter, in both modes.
     onHighlighter: Color(0xFF1E2944),
-    marker: Color(0xFFF5C542),
     tomato: Color(0xFFFF8476),
     mint: Color(0xFF7BE695),
     tomatoInk: Color(0xFFC51F1C),
@@ -81,7 +79,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     onInk: Color(0xFF12161F),
     highlighter: Color(0xFFF5C542),
     onHighlighter: Color(0xFF1E2944),
-    marker: Color(0xFFF5C542),
     tomato: Color(0xFFFF8476),
     mint: Color(0xFF7BE695),
     // On the night page the highlighters themselves read as text (>= 6.8:1).
@@ -129,9 +126,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
   final Color highlighter;
   final Color onHighlighter;
 
-  /// The highlighter's band behind words written in [ink].
-  final Color marker;
-
   /// The red highlighter: a fill (3rd place, "check", streaks), ink on top.
   final Color tomato;
 
@@ -177,7 +171,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     Color? onInk,
     Color? highlighter,
     Color? onHighlighter,
-    Color? marker,
     Color? tomato,
     Color? mint,
     Color? tomatoInk,
@@ -201,7 +194,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       onInk: onInk ?? this.onInk,
       highlighter: highlighter ?? this.highlighter,
       onHighlighter: onHighlighter ?? this.onHighlighter,
-      marker: marker ?? this.marker,
       tomato: tomato ?? this.tomato,
       mint: mint ?? this.mint,
       tomatoInk: tomatoInk ?? this.tomatoInk,
@@ -231,7 +223,6 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       onInk: c(onInk, other.onInk),
       highlighter: c(highlighter, other.highlighter),
       onHighlighter: c(onHighlighter, other.onHighlighter),
-      marker: c(marker, other.marker),
       tomato: c(tomato, other.tomato),
       mint: c(mint, other.mint),
       tomatoInk: c(tomatoInk, other.tomatoInk),
