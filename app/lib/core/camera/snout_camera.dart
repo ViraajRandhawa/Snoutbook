@@ -645,6 +645,9 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
       final size = box.biggest;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // Focus and zoom by touch: to a screen reader the whole picture was a
+        // button with no name.
+        excludeFromSemantics: true,
         onTapUp: (d) => _tapUp(d, size),
         onScaleStart: (d) {
           _pinching = d.pointerCount >= 2;
