@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -453,6 +455,26 @@ void main() {
       await post('Fed him');
       expect(repo.ids[2], isNot(repo.ids[0]));
       expect(repo.posted, hasLength(2));
+    });
+
+    testWidgets('words typed while a comment is being posted stay in the box '
+        '(sb49)', (tester) async {
+      final hold = Completer<void>();
+      final repo = FakeCommentsRepository()..hold = hold;
+      final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
+      await tester.pumpWidget(_app(repo, _section(), rules: rules));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      await tester.tap(find.byKey(const Key('comment-post')));
+      await tester.pump();
+      await tester.pump();
+      expect(repo.ids, hasLength(1), reason: 'on its way');
+
+      await tester.enterText(find.byType(TextField), 'Fed him. He limps');
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(repo.posted.single.body, 'Fed him');
+      expect(find.text('Fed him. He limps'), findsOneWidget);
     });
 
     // IT Rules 3(1)(c): remind people of the rules at least once a year.
