@@ -5,6 +5,7 @@ Firestore in deploy/modal/test_pack_board.py."""
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -130,9 +131,9 @@ def test_the_same_dog_twice_earns_once() -> None:
 @pytest.mark.parametrize("pick", ["", "1", "2"])
 def test_a_day_of_scans_has_an_end(pick: str) -> None:
     class FullDay(RecordingBoard):
-        def take_scan(self, uid: str, limit: int) -> bool:
-            assert (uid, limit) == (ME, Settings().scans_per_day)
-            return False
+        def scans_today(self, uid: str) -> int:
+            assert uid == ME
+            return Settings().scans_per_day
 
     c = client(FakePipeline(), FullDay())  # its pipeline would fail on a pick scan: never asked
     r = c.post("/v1/analyze", files={"image": ("s.jpg", JPEG, "image/jpeg")}, data={"pick": pick})
@@ -140,10 +141,26 @@ def test_a_day_of_scans_has_an_end(pick: str) -> None:
     assert "tomorrow" in r.json()["error"]["message"]
 
 
-def test_a_scan_that_could_not_be_counted_still_answers() -> None:
+def test_the_last_scan_of_a_day_still_answers() -> None:
+    class OneLeft(RecordingBoard):
+        def scans_today(self, uid: str) -> int:
+            return Settings().scans_per_day - 1
+
+    assert scan(client(FakePipeline(), OneLeft()))["match"]["band"] == "high"
+
+
+@pytest.mark.parametrize("wait", [0.0, 0.5])
+def test_a_count_that_fails_or_hangs_lets_the_scan_through(
+    wait: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.api.analyze.COUNT_SECONDS", 0.05)
+
     class Down(RecordingBoard):
-        def take_scan(self, uid: str, limit: int) -> bool:
-            raise RuntimeError("database down")
+        def scans_today(self, uid: str) -> int:
+            time.sleep(wait)
+            if not wait:
+                raise RuntimeError("database down")
+            return Settings().scans_per_day  # too late to matter
 
     assert scan(client(FakePipeline(), Down()))["match"]["band"] == "high"
 

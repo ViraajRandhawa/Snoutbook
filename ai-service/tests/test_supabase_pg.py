@@ -310,14 +310,17 @@ def test_notifier(db: Db, ids: dict[str, str]) -> None:
     assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0
 
 
-def test_scans_are_counted_per_account_and_day(db: Db, ids: dict[str, str]) -> None:
+def test_an_accounts_scans_of_a_day_are_its_receipts(db: Db, ids: dict[str, str]) -> None:
     board = SupabaseBoard(db)
-    assert [board.take_scan(ids["owner"], 2) for _ in range(3)] == [True, True, False]
-    assert board.take_scan(ids["other"], 2)
-    db.one("update push_limits set day = '2026-01-01' where key = %s", (f"scan_{ids['owner']}",))
-    assert board.take_scan(ids["owner"], 2)  # another day
-    db.one("delete from auth.users where id = %s", (ids["owner"],))
-    assert db.one("select count(*) from push_limits where key like %s", (f"%{ids['owner']}",)) == 0
+    assert board.scans_today(ids["owner"]) == 0
+    for n, hours in enumerate((0, 23, 25)):
+        db.one(
+            "insert into scan_receipts (scan_id, uid, created_at)"
+            " values (%s, %s, now() - make_interval(hours => %s))",
+            (f"day-{n}", ids["owner"], hours),
+        )
+    assert board.scans_today(ids["owner"]) == 2  # the third is older than a day
+    assert board.scans_today(ids["other"]) == 0
 
 
 def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
