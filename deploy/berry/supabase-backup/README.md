@@ -94,7 +94,7 @@ On any computer with rclone and age. Put the opening key in `key.txt` first.
 
 ```bash
 umask 077; mkdir from-drive
-rclone cat gdrive:berry-backups/snoutbook/2026-12-31 | age -d -i key.txt | tar -x -C from-drive
+rclone cat gdrive:berry-backups/snoutbook/2026-12-31 | age -d -i key.txt | tar -x -f - -C from-drive
 ```
 
 `from-drive` now has the same `db`, `photos` and `ids` folders as berry. On berry, `BACKUP_DEST=$PWD/from-drive python3 -I /srv/docker/ops/snoutbook-backup/rehearse_restore.py` proves that it restores.

@@ -71,10 +71,10 @@ def test_a_second_run_sends_nothing_again(w: World, monkeypatch: pytest.MonkeyPa
 
 def test_old_ones_go_and_other_files_stay(w: World) -> None:
     copy(w.dest, 0, "1")
-    for name in (day(14), day(13), "notes.txt"):
+    for name in (day(13), day(12), "notes.txt"):
         w.put(name)
     b.offsite()
-    assert w.names() == sorted([day(13), day(0), "notes.txt"])
+    assert w.names() == sorted([day(12), day(0), "notes.txt"])
 
 
 def test_no_new_one_arrives(w: World, monkeypatch: pytest.MonkeyPatch) -> None:

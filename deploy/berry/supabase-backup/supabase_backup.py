@@ -369,7 +369,7 @@ def drop_old_from_drive() -> int:
     """Also when no new copy gets there, but never the newest one."""
     today = datetime.datetime.now(datetime.UTC).date()
     old = [d for d in sorted(n for n in on_drive() if n != PART)[:-1]
-           if (today - datetime.date.fromisoformat(d)).days > KEEP_DAYS]
+           if (today - datetime.date.fromisoformat(d)).days >= KEEP_DAYS]  # whole days: gone by day 14
     for d in old:
         drop_from_drive(d)
     return len(old)
@@ -513,9 +513,12 @@ def alone() -> Iterator[None]:
 
 
 def nightly() -> int:
-    r = dump()
-    prune()
-    return r
+    try:
+        return dump()
+    finally:  # old copies go even when no new one comes, but not when the job is being stopped
+        e = sys.exception()
+        if not (isinstance(e, SystemExit) and e.code == 143):
+            prune()
 
 
 def job() -> int:
@@ -525,7 +528,7 @@ def job() -> int:
     copies = good_copies()
     fresh = bool(copies) and time.time() - taken(copies[-1]) < FRESH_HOURS * 3600
     try:
-        r = 0 if fresh else nightly()
+        r = (prune() or 0) if fresh else nightly()
     except (Exception, SystemExit) as e:  # noqa: BLE001 (SIGTERM is a SystemExit too, and goes on below)
         if isinstance(e, SystemExit) and e.code == 143:
             raise

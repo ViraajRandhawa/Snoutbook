@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -127,11 +128,27 @@ def test_two_backups_do_not_run_at_once(dest: pathlib.Path, monkeypatch: pytest.
             pytest.fail("ran next to another one")
 
 
-def test_old_copies_go_even_when_no_new_one_comes(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    old, new = copy(dest, 15, "1"), copy(dest, 14, "2")
-    monkeypatch.setattr(b, "dump", lambda: 1)
-    assert b.nightly() == 1
-    assert (old.exists(), new.exists()) == (False, True)
+@pytest.mark.parametrize(("newest", "how", "goes"), [
+    (14, 1, True),  # the counts were wrong
+    (14, SystemExit("pg_dump failed"), True),
+    (14, SystemExit(143), False),  # stopped: a player joined
+    (0.1, "not asked for a new one", True),  # one was made by hand in the evening
+])
+def test_old_copies_go_even_when_no_new_one_comes(
+    dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch, newest: float, how: object, goes: bool
+) -> None:
+    def dump() -> object:
+        if isinstance(how, SystemExit):
+            raise how
+        assert how == 1
+        return how
+
+    old, new = copy(dest, 15, "1"), copy(dest, newest, "2")
+    monkeypatch.setattr(b, "dump", dump)
+    monkeypatch.setattr(b, "offsite", lambda: 0)
+    with contextlib.suppress(SystemExit):
+        b.job()
+    assert (old.exists(), new.exists()) == (not goes, True)
 
 
 @pytest.mark.parametrize(("hours", "dumps"), [(1, 0), (20, 1)])
