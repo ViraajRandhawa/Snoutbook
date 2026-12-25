@@ -1,7 +1,8 @@
 -- A dog's held key photo waits in held_heroes with its picture and map thumbnail. The table
 -- had room for one per dog, so a second one held later, or after the first was deleted, had
 -- no row: approving it could not bring its picture back. Now there is one per held photo,
--- and it goes when the photo does.
+-- and it goes when the photo does. Like the picture, the thumbnail only comes back for the
+-- photo that is the dog's key photo then.
 delete from public.held_heroes h where not exists (select 1 from public.dog_photos p where p.id = h.photo_id);
 alter table public.held_heroes
   drop constraint held_heroes_pkey,
@@ -41,7 +42,8 @@ begin
   if h.dog_id is not null then
     update dogs set photo_base64 = h.photo_base64
      where id = h.dog_id and photo_base64 is null and primary_photo_id = p_photo;
-    update map_pins set thumb = h.thumb where dog_id = h.dog_id and thumb is null;
+    update map_pins set thumb = h.thumb where dog_id = h.dog_id and thumb is null
+       and exists (select 1 from dogs where id = h.dog_id and primary_photo_id = p_photo);
     delete from held_heroes where photo_id = p_photo;
   end if;
   update reports set handled_at = now() where photo_id = p_photo and handled_at is null;
