@@ -6,6 +6,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
+import '../../map/data/pin_cache.dart';
 import '../../map/presentation/location_picker.dart';
 import '../application/home_fixup.dart';
 import '../../../core/widgets/spring_sheet.dart';
@@ -94,14 +95,17 @@ class _CheckHomeSheetState extends ConsumerState<CheckHomeSheet> {
 
   Future<void> _save() async {
     final p = _picked!;
+    final map = ref.read(pinCacheProvider);
+    final dogId = widget.dog.id;
     setState(() => _saving = true);
     try {
       await ref.read(dogRepositoryProvider).fixHome(
-            widget.dog.id,
+            dogId,
             HomePlace(cell: p.cell!, source: p.source ?? HomeSource.pin),
             areaLabel: p.areaLabel.trim(),
             city: p.city.trim(),
           );
+      map.changed(dogId);
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {

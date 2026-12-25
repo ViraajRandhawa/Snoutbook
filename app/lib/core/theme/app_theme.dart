@@ -187,9 +187,13 @@ ThemeData _buildTheme(SnoutTokens t) {
         (states) =>
             states.contains(WidgetState.selected) ? t.ink : Colors.transparent,
       ),
-      labelStyle: WidgetStateTextStyle.resolveWith(
-        (states) => (text.labelLarge ?? const TextStyle()).copyWith(
-          color: states.contains(WidgetState.selected) ? t.onInk : t.ink,
+      // The colour resolves by state, not the whole style: Flutter's chip looks
+      // only at labelStyle.color, so a WidgetStateTextStyle left the label with
+      // no colour (white on paper) and no font.
+      labelStyle: (text.labelLarge ?? const TextStyle()).copyWith(
+        color: WidgetStateColor.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? t.onInk : t.ink,
         ),
       ),
       checkmarkColor: t.onInk,

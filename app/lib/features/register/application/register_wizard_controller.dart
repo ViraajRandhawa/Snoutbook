@@ -334,10 +334,11 @@ class RegisterWizardController extends Notifier<WizardState> {
     ref.onDispose(() => unawaited(uploads.discardDraft(draftId)));
     if (prefill == null) return WizardState(draftId: draftId);
 
+    final takenAt = prefill.takenAt;
     final shot = CameraShot(
         bytes: prefill.photo,
-        source: ShotSource.camera,
-        takenAt: DateTime.now());
+        source: takenAt == null ? ShotSource.library : ShotSource.camera,
+        takenAt: takenAt);
     final cell = prefill.cell;
     if (cell != null) {
       final c = decodeGeohash(cell);
@@ -642,9 +643,14 @@ class AddDogPrefill {
     this.cell,
     this.source,
     this.scanId,
+    this.takenAt,
   });
 
   final Uint8List photo;
+
+  /// When Snoutbook's camera took [photo]. Null for one from the library:
+  /// where the phone is now says nothing about that dog (ADR-0029).
+  final DateTime? takenAt;
   final String? cell;
   final String? source;
   final String? scanId;

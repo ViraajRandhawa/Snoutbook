@@ -15,11 +15,16 @@ class _PickView extends ConsumerStatefulWidget {
     required this.photo,
     required this.round,
     required this.onReset,
+    this.takenAt,
     this.onConfirmPick,
     this.onChoosePlace,
   });
 
   final Uint8List photo;
+
+  /// When the camera took [photo], for "New dog": a scan tried again much
+  /// later is not a dog here now. Null for a gallery photo.
+  final DateTime? takenAt;
   final PickRound round;
   final VoidCallback onReset;
 
@@ -426,6 +431,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               ? HomeSource.here
               : HomeSource.pin,
       scanId: _scanId,
+      takenAt: widget.takenAt,
     ));
     unawaited(context.push('/register'));
   }
