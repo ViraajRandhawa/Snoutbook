@@ -221,7 +221,10 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                           style: text.bodySmall?.copyWith(color: t.inkMuted),
                         ),
                         const SizedBox(height: 20),
-                        Row(
+                        // As high as each other, also when one label wraps.
+                        IntrinsicHeight(
+                          child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(
                               child: _ChoiceTile(
@@ -245,6 +248,7 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                               ),
                             ),
                           ],
+                          ),
                         ),
                         const SizedBox(height: 24),
                         Row(
@@ -347,6 +351,7 @@ class _ChoiceTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 28, color: fg),
               const SizedBox(height: 8),
