@@ -59,7 +59,8 @@ Widget _app(Widget home, FakeConfirmationRepository repo) => ProviderScope(
 /// No signal until [offline] is false. An Exception, as the real one: it is
 /// retried.
 class _NoSignal extends FakeConfirmationRepository {
-  _NoSignal() : super(admin: true, toReview: [_c('a')]);
+  _NoSignal({List<ScanConfirmation>? toReview})
+      : super(admin: true, toReview: toReview ?? [_c('a')]);
 
   bool offline = true;
 
@@ -69,11 +70,7 @@ class _NoSignal extends FakeConfirmationRepository {
       : super.watchToReview();
 }
 
-void main() {
-  testWidgets('sightings that could not be read say so at once, with a Try '
-      'again (sb47)', (tester) async {
-    final repo = _NoSignal();
-    await tester.pumpWidget(ProviderScope(
+Widget _reviewPage(FakeConfirmationRepository repo) => ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(
           FakeAuthRepository(
@@ -85,7 +82,13 @@ void main() {
       ],
       child: MaterialApp(
           theme: buildLightTheme(), home: const SightingsReviewScreen()),
-    ));
+    );
+
+void main() {
+  testWidgets('sightings that could not be read say so at once, with a Try '
+      'again (sb47)', (tester) async {
+    final repo = _NoSignal();
+    await tester.pumpWidget(_reviewPage(repo));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -98,6 +101,24 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.byType(SightingCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
+  });
+
+  testWidgets('sightings that could not be read again say so, not "Nothing to '
+      'review." (sb47)', (tester) async {
+    final repo = _NoSignal(toReview: const [])..offline = false;
+    await tester.pumpWidget(_reviewPage(repo));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to review.'), findsOneWidget);
+    repo.offline = true;
+    ProviderScope.containerOf(tester.element(find.byType(SightingsReviewScreen)))
+        .invalidate(toReviewProvider);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Nothing to review.'), findsNothing);
+    expect(find.text('Couldn’t load these.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });
