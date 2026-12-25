@@ -117,6 +117,7 @@ Widget _app(
   bool dark = true,
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
+  DateTime Function()? clock,
 }) =>
     ProviderScope(
       overrides: [
@@ -148,7 +149,7 @@ Widget _app(
         ),
         home: period == null
             ? YouScreen(now: () => _now)
-            : YouScreen(now: () => _now, initialPeriod: period),
+            : YouScreen(now: clock ?? () => _now, initialPeriod: period),
       ),
     );
 
@@ -304,6 +305,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Asha'), findsOneWidget);
       expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
+    });
+
+    testWidgets('a failed pull in a new week does not show last week (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      var now = _now;
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      now = now.add(const Duration(days: 7));
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load the board'), findsOneWidget);
     });
 
     testWidgets('all time', (tester) async {
