@@ -336,7 +336,6 @@ class _ChoiceTile extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: !disabled,
-      label: label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -433,7 +432,8 @@ class _FilledSlot extends StatelessWidget {
     final tilt = (index.isEven ? -1.5 : 1.3) * math.pi / 180;
     return Semantics(
       button: true,
-      label: isKey ? 'Key photo, tap to remove' : 'Photo ${index + 1}, tap for options',
+      label: isKey ? 'Key photo' : 'Photo ${index + 1}',
+      hint: 'Shows the options',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -469,12 +469,14 @@ class _FilledSlot extends StatelessWidget {
             Positioned(
               top: -8,
               child: isKey
-                  ? const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Tape(
-                        label: AddDogPhotosWords.keyTag,
-                        height: 16,
-                        degrees: -2,
+                  ? const ExcludeSemantics(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Tape(
+                          label: AddDogPhotosWords.keyTag,
+                          height: 16,
+                          degrees: -2,
+                        ),
                       ),
                     )
                   : const Tape(width: 42, height: 12, degrees: 3),

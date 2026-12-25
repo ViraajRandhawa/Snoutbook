@@ -1037,7 +1037,9 @@ class ZoomPills extends StatelessWidget {
             child: Semantics(
               button: true,
               selected: zoom.isLit(p),
-              label: 'Zoom ${CameraZoom.presetLabel(p)}',
+              label: 'Zoom ${zoom.isLit(p) ? zoom.label : CameraZoom.presetLabel(p)}',
+              excludeSemantics: true,
+              onTap: () => onSelect(p),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => onSelect(p),

@@ -36,6 +36,7 @@ import '../application/register_controller.dart';
 import '../application/register_wizard_controller.dart';
 import 'celebration.dart';
 import '../../../core/format/text_limits.dart';
+import '../../../core/widgets/field_name.dart';
 import '../../../data/supabase/refusal.dart';
 
 /// ADD DOG (round 8, spec §3.3–3.6, F-003): a full-screen modal over the
@@ -248,6 +249,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 abstract final class DetailsWords {
   static const title = 'New dog';
   static const name = 'Name';
+  static const notes = 'Notes';
   static const notesHint = 'Markings, feeding spot…';
   static const earNotchInfo =
       'A small V cut in one ear: the dog has been sterilised.';
@@ -451,7 +453,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
           sliver: SliverList.list(children: [
-            TextField(
+            FieldName(DetailsWords.name, hintedBy: _name, child: TextField(
               key: const Key('register-name'),
               controller: _name,
               enabled: !busy,
@@ -465,7 +467,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 counterText: runeCounterText(w.name, kMaxNameLength),
               ),
               onChanged: controller.setName,
-            ),
+            )),
             const SizedBox(height: 12),
             NotebookSegmented<DogKind>(
               values: const [DogKind.street, DogKind.pet],
@@ -517,6 +519,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Sex',
               NotebookSegmented<String>(
+                question: 'Sex',
                 values: const ['male', 'female', 'unknown'],
                 labels: const ['Male', 'Female', '?'],
                 selected: w.sex,
@@ -531,6 +534,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Age',
               NotebookSegmented<String>(
+                question: 'Age',
                 values: const ['puppy', 'adult', 'senior', 'unknown'],
                 labels: const ['Puppy', 'Adult', 'Senior', '?'],
                 selected: w.ageBand,
@@ -556,6 +560,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 ),
               ),
               NotebookSegmented<String>(
+                question: 'Ear notch',
                 values: const ['yes', 'no', 'unsure'],
                 labels: const ['Yes', 'No', '?'],
                 selected: w.earNotch,
@@ -570,6 +575,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             about(
               'Collar',
               NotebookSegmented<String>(
+                question: 'Collar',
                 values: const ['yes', 'no', 'unsure'],
                 labels: const ['Yes', 'No', '?'],
                 selected: w.collar,
@@ -605,7 +611,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            TextField(
+            FieldName(DetailsWords.notes, child: TextField(
               key: const Key('register-notes'),
               controller: _notes,
               enabled: !busy,
@@ -617,7 +623,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
                 counterText: runeCounterText(w.notes, kMaxNotesLength),
               ),
               onChanged: controller.setNotes,
-            ),
+            )),
           ]),
         ),
       ],
@@ -795,7 +801,7 @@ class _PhotoStrip extends ConsumerWidget {
                 key: Key('strip-photo-$i'),
                 bytes: shots[i].bytes,
                 frame: wizard.frameOf(i),
-                isKey: i == 0,
+                number: i + 1,
                 tag: identical(shots[i].bytes, inReview)
                     ? 'IN REVIEW'
                     : verdictTag(wizard.checkOf(i)),
@@ -816,7 +822,7 @@ class _StripPhoto extends StatelessWidget {
   const _StripPhoto({
     required this.bytes,
     required this.frame,
-    required this.isKey,
+    required this.number,
     required this.tag,
     this.onLongPress,
     super.key,
@@ -824,8 +830,11 @@ class _StripPhoto extends StatelessWidget {
 
   final Uint8List bytes;
   final KeyFrame? frame;
-  final bool isKey;
+
+  /// 1 is the key photo.
+  final int number;
   final String? tag;
+  bool get isKey => number == 1;
   final VoidCallback? onLongPress;
 
   @override
@@ -836,7 +845,8 @@ class _StripPhoto extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         image: true,
-        label: [if (isKey) 'Key photo', 'Dog photo', ?tag].join(', '),
+        label: [isKey ? 'Key photo, Dog photo' : 'Dog photo $number', ?tag]
+            .join(', '),
         // Holding a photo down is hard to find by ear: an action of its own.
         customSemanticsActions: {
           const CustomSemanticsAction(label: 'Make key, frame or remove'):

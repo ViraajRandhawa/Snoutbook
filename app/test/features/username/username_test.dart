@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/fake_board_repository.dart';
 import '../../fakes/fake_username_repository.dart';
+import '../../fakes/bad_names.dart';
 
 const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
 const _gurpreet = AppUser(uid: 'me', displayName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
@@ -460,6 +461,17 @@ void main() {
 
     final nameField = find.byKey(const Key('name-sheet-field'));
     final save = find.byKey(const Key('name-sheet-save'));
+
+    testWidgets('both fields say what they are for, also once filled in',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, FakeUsernameRepository());
+      expect(badNames(tester), isEmpty);
+      await tester.enterText(nameField, 'Asha Kaur');
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(badNames(tester), isEmpty);
+      semantics.dispose();
+    });
 
     testWidgets('a new person picks name and username in one step; the '
         'username follows the name until they edit it', (tester) async {
