@@ -1217,6 +1217,9 @@ void main() {
       repo = _UploadingDogRepository();
       albumOfTwo();
       await pump(tester);
+      // Photos are only sent for somebody signed in.
+      container.listen(authControllerProvider, (_, _) {});
+      await tester.pump();
       await pickTwo(tester);
       final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
       expect(photo.evaluate().single.label,
