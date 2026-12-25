@@ -1212,6 +1212,19 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('a photo also says how its upload goes (sb47)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      repo = _UploadingDogRepository();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      expect(
+          find.semantics.byLabel(
+              RegExp(r'^Key photo, Dog photo\s+Uploaded$')),
+          findsOne);
+      semantics.dispose();
+    });
+
     testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',
         (tester) async {
       vision.result = const DogCheck(verdict: DogVerdict.noDog);
