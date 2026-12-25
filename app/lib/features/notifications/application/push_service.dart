@@ -268,10 +268,13 @@ class PushService {
           : repo.saveToken(uid, token, dogScanned: k.dogScanned);
       try {
         await save.timeout(_request);
-      } on TimeoutException {
-        // Should it get through later, these may be old choices by then:
-        // the next sync sends them again.
-        save.then((_) => p.remove(_savedKey(uid))).ignore();
+      } on Object catch (e) {
+        // It may have reached the server, or still do: what is saved there is
+        // unknown, so the next sync sends the choices again.
+        await p.remove(_savedKey(uid));
+        if (e is TimeoutException) {
+          save.then((_) => p.remove(_savedKey(uid))).ignore();
+        }
         rethrow;
       }
       if (epoch != _epoch) throw const PushSignedOut();

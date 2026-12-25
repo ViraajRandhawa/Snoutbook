@@ -35,22 +35,46 @@ class LimitedClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final upload =
         Duration(seconds: (request.contentLength ?? 0) ~/ _bytesPerSecond);
-    final r = await _inner.send(request).timeout(limit + upload,
-        onTimeout: () => throw NoAnswerException(request.url));
+    final stop = Completer<void>();
+    final r = await _inner.send(_stoppable(request, stop.future)).timeout(
+        limit + upload, onTimeout: () {
+      stop.complete();
+      throw NoAnswerException(request.url);
+    });
     return http.StreamedResponse(
       r.stream.timeout(limit, onTimeout: (sink) {
         sink
           ..addError(NoAnswerException(request.url))
           ..close();
+        stop.complete();
       }),
       r.statusCode,
       contentLength: r.contentLength,
-      request: r.request,
+      request: request,
       headers: r.headers,
       isRedirect: r.isRedirect,
       persistentConnection: r.persistentConnection,
       reasonPhrase: r.reasonPhrase,
     );
+  }
+
+  /// [request] again, with its connection closed once [stop] completes. Left
+  /// open, a write the person was told had failed could land after what they
+  /// did next.
+  static http.BaseRequest _stoppable(
+      http.BaseRequest request, Future<void> stop) {
+    final own = request is http.Abortable ? request.abortTrigger : null;
+    final copy = http.AbortableStreamedRequest(request.method, request.url,
+        abortTrigger: own == null ? stop : Future.any([own, stop]))
+      ..followRedirects = request.followRedirects
+      ..maxRedirects = request.maxRedirects
+      ..persistentConnection = request.persistentConnection
+      ..contentLength = request.contentLength;
+    final body = request.finalize();
+    // Read after finalize(), which gives a form its content type.
+    copy.headers.addAll(request.headers);
+    unawaited(copy.sink.addStream(body).whenComplete(copy.sink.close));
+    return copy;
   }
 
   @override
