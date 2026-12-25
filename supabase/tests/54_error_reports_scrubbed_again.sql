@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(18);
+select plan(19);
 
 -- taken out
 select is(_scrub('GET https://x.supabase.co/storage/v1/dog-photos/a/b.jpg?token=q failed', 200),
@@ -36,6 +36,25 @@ select is(_scrub('Timeout after 0:02:00.000000, size 1048576', 200), 'Timeout af
   'a duration and a size');
 select is(_scrub(null, 10), '', 'nothing stays nothing');
 select is(length(_scrub(repeat('x1', 3000000), 6000)), 10, 'a huge text is cut first');
+
+-- Anyone can send a report: the worst text of the full length has to be quick too.
+create temp table slow (what text, ms numeric);
+do $$
+declare
+  v record;
+  t0 timestamptz;
+begin
+  for v in select * from (values
+      ('letters', repeat('x', 6256)), ('letters and =', repeat('x=', 3128)), ('dots', repeat('a.', 3128)),
+      ('capitals', repeat('aB', 3128)), ('digits', repeat('1 ', 3128)), ('brackets', repeat(')=(', 2085))) t(what, txt)
+  loop
+    t0 := clock_timestamp();
+    perform _scrub(v.txt, 6000);
+    insert into slow values (v.what, extract(epoch from clock_timestamp() - t0) * 1000);
+  end loop;
+end $$;
+select diag('_scrub, 6256 characters: ' || string_agg(what || ' ' || round(ms) || ' ms', ', ')) from slow;
+select cmp_ok((select max(ms) from slow), '<', 500::numeric, 'and it is');
 
 select * from finish();
 rollback;
