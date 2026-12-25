@@ -23,6 +23,18 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_username_repository.dart';
 
+/// Comments that can't be read while [broken]. An Error: never retried.
+class _UnreadableComments extends FakeCommentsRepository {
+  _UnreadableComments() : super(comments: [_comment('c1')]);
+
+  bool broken = true;
+
+  @override
+  Stream<List<DogComment>> watchComments(String dogId) => broken
+      ? Stream.error(StateError('unreadable'))
+      : super.watchComments(dogId);
+}
+
 Dog _dog({String? notes, String? areaLabel, String name = 'Bruno'}) => Dog(
       id: 'd1',
       name: name,
@@ -393,6 +405,19 @@ void main() {
       // The stamp is upper-case; the username never is.
       expect(find.textContaining('· ASHA · @asha_k'), findsOneWidget);
       expect(find.textContaining(RegExp(r'· ASHA$')), findsNWidgets(2));
+    });
+
+    testWidgets('comments that could not load have a Try again (sb47)',
+        (tester) async {
+      final repo = _UnreadableComments();
+      await tester.pumpWidget(_app(repo, _section()));
+      await tester.pumpAndSettle();
+      expect(find.text('Sorry, we couldn’t load comments.'), findsOneWidget);
+      repo.broken = false;
+      await tester.tap(find.byKey(const Key('comments-retry')));
+      await tester.pumpAndSettle();
+      expect(find.text('Saw him by the tea stall'), findsOneWidget);
+      expect(find.byKey(const Key('comments-retry')), findsNothing);
     });
 
     testWidgets('signed out: comments show, no box to write in',

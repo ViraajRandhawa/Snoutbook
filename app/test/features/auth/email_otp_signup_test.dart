@@ -176,4 +176,53 @@ void main() {
     expect(find.textContaining('too easy to guess'), findsOneWidget);
     expect(find.textContaining('Check your connection'), findsNothing);
   });
+
+  Future<ProviderContainer> pumpSetPassword(
+      WidgetTester tester, _FakeOtpAuth otp) async {
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(FakeAuthRepository(
+          initialUser: const AppUser(uid: 'me', displayName: 'Asha'))),
+      userRepositoryProvider.overrideWithValue(_NoopUsers()),
+      emailOtpAuthProvider.overrideWithValue(otp),
+      pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(theme: buildLightTheme(), home: const SetPasswordScreen()),
+    ));
+    return container;
+  }
+
+  // The router holds everyone with a password to set on this page, after a
+  // restart too: without a way out, a password that won't save locks them in.
+  testWidgets('Set a password can be left by signing out (sb47)', (tester) async {
+    final container = await pumpSetPassword(tester, _FakeOtpAuth());
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider), isNull);
+    expect(container.read(pendingPasswordProvider), isFalse,
+        reason: 'the next sign-in must not land here again');
+  });
+
+  testWidgets('a password the server would not save: not the connection (sb47)',
+      (tester) async {
+    final otp = _FakeOtpAuth()..fail = const AuthFailure(AuthFailureKind.unknown);
+    await pumpSetPassword(tester, otp);
+    Future<void> save() async {
+      await tester.enterText(find.byKey(const Key('set-password-field')), 'secret123');
+      await tester.enterText(find.byKey(const Key('set-password-again')), 'secret123');
+      await tester.tap(find.byKey(const Key('set-password-save')));
+      await tester.pumpAndSettle();
+    }
+
+    await save();
+    expect(find.byKey(const Key('set-password-error')), findsOneWidget);
+    expect(find.textContaining('Check your connection'), findsNothing);
+
+    otp.fail = const AuthFailure(AuthFailureKind.network);
+    await save();
+    expect(find.textContaining('Check your connection'), findsOneWidget);
+  });
 }
