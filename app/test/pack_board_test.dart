@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/widgets/large_title_scaffold.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -289,6 +290,20 @@ void main() {
           (BoardPeriod.allTime, BoardMetric.points, _week));
       expect(find.text('Old Timer'), findsOneWidget);
       expect(find.byKey(const Key('board-resets')), findsNothing);
+    });
+
+    testWidgets('a pull that fails keeps the board and says so (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      expect(find.text('Asha'), findsOneWidget);
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
     });
 
     testWidgets('all time', (tester) async {
