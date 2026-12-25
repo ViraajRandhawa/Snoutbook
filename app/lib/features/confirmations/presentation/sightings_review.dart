@@ -83,10 +83,13 @@ class SightingsReviewScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
-    final items = ref.watch(toReviewProvider).told;
+    final items = ref.watch(toReviewProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Sightings to review')),
       body: items.when(
+        // Told at once, not after the ten retries, and never an old list or
+        // "Nothing to review." in its place (sb47).
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => Padding(
           padding: const EdgeInsets.all(AppSpace.l),
