@@ -114,6 +114,9 @@ class _YouScreenState extends ConsumerState<YouScreen> {
     super.dispose();
   }
 
+  /// "We couldn't refresh the board" is up, or waiting its turn.
+  bool _saying = false;
+
   /// [quiet]: nobody asked for it, so a failure leaves the board as it is.
   Future<void> _reload({bool quiet = false}) async {
     final generation = ++_generation;
@@ -158,9 +161,16 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       if (readIn == null || (period == BoardPeriod.week && readIn != week)) {
         setState(() => _errors.add(key));
       } else if (generation == _generation && !quiet) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'We couldn’t refresh the board. Check your connection.')));
+        // Once, until it has gone: every switch between boards may fail like
+        // this. Other messages (an Undo) are left alone.
+        if (_saying) return;
+        _saying = true;
+        unawaited(ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(
+                content: Text(
+                    'We couldn’t refresh the board. Check your connection.')))
+            .closed
+            .whenComplete(() => _saying = false));
       }
     }
   }
