@@ -12,7 +12,7 @@ import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
-import 'package:pawid/data/username/username_repository.dart';
+import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/application/claim_gate.dart';
 import 'package:pawid/features/auth/presentation/finishing_setup_screen.dart';
