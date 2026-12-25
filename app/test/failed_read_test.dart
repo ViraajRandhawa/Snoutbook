@@ -27,9 +27,13 @@ class _Dogs implements DogRepository {
   @override
   Future<Dog?> getDog(String id) async {
     reads++;
-    if (offline) throw Exception('no signal');
-    return null;
+    if (offline || pageOffline) throw Exception('no signal');
+    return page;
   }
+
+  /// Only the page's own read fails; else it gives [page].
+  bool pageOffline = false;
+  Dog? page;
 
   /// [uid]'s own dogs, and a later answer of the same live read.
   List<Dog> own = const [];
@@ -43,14 +47,13 @@ class _Dogs implements DogRepository {
     if (later case final more?) yield* more;
   }
 
-  /// What the lists already hold.
-  List<Dog> held = const [];
+  int archiveReads = 0;
 
   @override
-  Stream<List<Dog>> watchDogs() => Stream.value(held);
-
-  @override
-  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
+  Stream<List<Dog>> watchRemovedDogs(String uid) {
+    archiveReads++;
+    return Stream.value(const []);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -117,9 +120,12 @@ void main() {
     }
     dogs.offline = false;
     final before = dogs.reads;
+    final archive = dogs.archiveReads;
     await tester.tap(find.byKey(const Key('my-dogs-retry')));
     await _settle(tester);
     expect(dogs.reads, before + 1);
+    // The same outage may have taken the Archive.
+    expect(dogs.archiveReads, archive + 1);
     expect(find.text('No dogs yet'), findsOneWidget);
     await _close(tester);
   });
@@ -186,11 +192,14 @@ void main() {
 
   testWidgets('a dog the lists hold stays on its page when the read fails '
       '(sb47)', (tester) async {
+    // My dogs has loaded; then the signal goes and Bruno is tapped.
     final dogs = _Dogs()
-      ..held = [_bruno()];
+      ..own = [_bruno()]
+      ..pageOffline = true
+      ..offline = false;
     await tester.pumpWidget(_app(
       Consumer(builder: (_, ref, _) {
-        ref.watch(dogsProvider);
+        ref.watch(myDogsProvider);
         final dog = watchDogForPage(ref, 'a');
         return Text(dog.value?.name ?? (dog.hasError ? 'failed' : 'loading'));
       }),
@@ -202,6 +211,52 @@ void main() {
     }
     expect(find.text('Bruno'), findsOneWidget);
     await _close(tester);
+  });
+
+  testWidgets('a page that could not be read again after an edit says so in '
+      'the end (sb47)', (tester) async {
+    final dogs = _Dogs()
+      ..offline = false
+      ..page = _bruno();
+    late WidgetRef page;
+    await tester.pumpWidget(_app(
+      Consumer(builder: (_, ref, _) {
+        page = ref;
+        final dog = watchDogForPage(ref, 'a');
+        return Text(dog.hasError ? 'failed' : dog.value?.name ?? 'loading');
+      }),
+      dogs: dogs,
+    ));
+    await _settle(tester);
+    dogs.pageOffline = true;
+    page.invalidate(dogByIdProvider('a'));
+    await _settle(tester);
+    expect(find.text('Bruno'), findsOneWidget);
+    // Past every retry: the old name must not pass for the saved one.
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('failed'), findsOneWidget);
+    await _close(tester);
+  });
+
+  test('My dogs: the last account’s failure is not told to the next (sb47)',
+      () async {
+    AppUser? me = const AppUser(uid: 'a', displayName: 'Asha');
+    final dogs = _Dogs();
+    final container = ProviderContainer(overrides: [
+      currentUserProvider.overrideWith((_) => me),
+      dogRepositoryProvider.overrideWithValue(dogs),
+    ]);
+    addTearDown(container.dispose);
+    final first = container.listen(myDogsProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(myDogsProvider).hasError, isTrue);
+    first.close();
+    me = const AppUser(uid: 'b', displayName: 'Bela');
+    container.invalidate(currentUserProvider);
+    dogs.offline = false;
+    expect(container.read(myDogsProvider), isA<AsyncLoading<List<Dog>>>());
   });
 
   testWidgets('comments say so once the read has failed, with a Try again '
