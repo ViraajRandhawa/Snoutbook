@@ -31,7 +31,10 @@ class _Pins implements MapPinRepository {
 class _Location implements MapLocation {
   _Location(this.answer);
 
-  final MapAccess answer;
+  MapAccess answer;
+
+  /// What the phone's question gives, when it is asked.
+  MapAccess? onAsk;
 
   /// What a look for the phone gives; none by default.
   Future<WalkPoint?> Function() fix = () async => null;
@@ -40,7 +43,10 @@ class _Location implements MapLocation {
 
   @override
   Future<MapAccess> access({required bool ask}) async {
-    if (ask) asked++;
+    if (ask) {
+      asked++;
+      answer = onAsk ?? answer;
+    }
     return answer;
   }
 
@@ -185,5 +191,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Kali'), findsOneWidget);
     expect(location.asked, 0);
+  });
+
+  Future<_Location> search(WidgetTester tester, MapAccess access) async {
+    final location = _Location(access);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        mapLocationProvider.overrideWithValue(location),
+        mapPinRepositoryProvider.overrideWithValue(_Pins(const [])),
+      ],
+      child: MaterialApp(
+        theme: buildDarkTheme(),
+        home: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => NearYouScreen(now: () => _now)),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    return location;
+  }
+
+  testWidgets('just allowed: nothing is called lost while the phone looks '
+      '(sb47)', (tester) async {
+    final location = await search(tester, MapAccess.denied);
+    final fix = Completer<WalkPoint?>();
+    location
+      ..onAsk = MapAccess.granted
+      ..fix = () => fix.future;
+    await tester.tap(find.byKey(const Key('near-allow-location')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(location.looks, 1);
+    expect(find.textContaining('couldn’t find where you are'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('near-allow-location')),
+            matching: find.byType(CircularProgressIndicator)),
+        findsOneWidget);
+    fix.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('couldn’t find where you are'), findsOneWidget);
+  });
+
+  testWidgets('leaving while it looks is no failure (sb47)', (tester) async {
+    final location = await search(tester, MapAccess.granted);
+    final fix = Completer<WalkPoint?>();
+    location.fix = () => fix.future;
+    await tester.tap(find.byKey(const Key('near-try-again')));
+    await tester.pump();
+    tester.state<NavigatorState>(find.byType(Navigator).last).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('map'))));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('map'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    fix.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
 }
