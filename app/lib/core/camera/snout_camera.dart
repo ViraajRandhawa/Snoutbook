@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -938,7 +939,7 @@ class LiveDogChip extends StatelessWidget {
     final chip = ExcludeSemantics(child: compact ? _pill(t, text) : _label(context, t, text));
     final aim = this.aim;
     if (aim == null) return Semantics(liveRegion: true, label: text, child: chip);
-    return ValueListenableBuilder(
+    return ValueListenableBuilder<DogAim>(
       valueListenable: aim,
       builder: (context, where, child) =>
           Semantics(liveRegion: true, label: CameraWords.aim(where), child: child),
