@@ -69,6 +69,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _scroll = ScrollController();
   bool _create = true;
   bool _closing = false;
 
@@ -80,6 +81,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     _name.dispose();
     _email.dispose();
     _password.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -146,9 +148,13 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       return age.hasValue ? const AgeGateScreen() : waiting;
     }
 
-    // An address waiting for its link: the next step is signing in.
     ref.listen(authControllerProvider, (_, next) {
       final e = next.error;
+      if (e == null) return;
+      // The answer is at the top of the list, which typing has scrolled away.
+      FocusScope.of(context).unfocus();
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      // An address waiting for its link: the next step is signing in.
       if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
         setState(() => _create = false);
       }
@@ -170,6 +176,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       body: Form(
         key: _formKey,
         child: ListView(
+          controller: _scroll,
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
           children: [
