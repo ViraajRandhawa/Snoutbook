@@ -54,6 +54,8 @@ class Board(Protocol):
 
     def refresh_name(self, uid: str) -> None: ...
 
+    def take_scan(self, uid: str, limit: int) -> bool: ...
+
 
 class FirestoreBoard:
     """Admin SDK writes; firestore.rules lets no client write any of it."""
@@ -100,6 +102,9 @@ class FirestoreBoard:
     def refresh_name(self, uid: str) -> None:
         refresh_name(self._db, uid)
 
+    def take_scan(self, uid: str, limit: int) -> bool:
+        return True  # not counted on Firestore
+
 
 @dataclass
 class RecordingBoard:
@@ -121,6 +126,9 @@ class RecordingBoard:
     # (uid, dogId) -> the points its meet earned, and the scans "Not {name}?" took back.
     meet_points: dict[tuple[str, str], int] = field(default_factory=dict)
     undone: list[str] = field(default_factory=list)
+
+    def take_scan(self, uid: str, limit: int) -> bool:
+        return True
 
     def record_meet(
         self, uid: str, dog_id: str, owner_uid: str | None, scan_id: str | None = None

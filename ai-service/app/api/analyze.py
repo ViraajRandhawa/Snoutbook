@@ -14,10 +14,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 
-from app.api.meets import BoardDep, meet_after_scan, offer_pick
+from app.api.meets import BoardDep, meet_after_scan, offer_pick, take_scan
 from app.api.schemas import AnalyzeResponse
+from app.config import Settings, get_settings
 from app.deps import AuthedUid, GuardDep, PipelineDep
 from app.errors import InvalidImage
 from app.load_guard import OWN_CALLS_WAITING
@@ -35,6 +36,7 @@ async def analyze(
     uid: AuthedUid,
     board: BoardDep,
     guard: GuardDep,
+    settings: Annotated[Settings, Depends(get_settings)],
     image: Annotated[UploadFile, File()],
     geohash: Annotated[str | None, Form()] = None,
     client_detection: Annotated[str | None, Form(alias="clientDetection")] = None,
@@ -50,6 +52,7 @@ async def analyze(
     detection = parse_client_detection(client_detection)
 
     def scan() -> AnalyzeResponse:
+        take_scan(board, uid, settings.scans_per_day)
         # uid: the scan receipt a confirmation is checked against (ADR-0036).
         if pick == "2":
             # No visual ranking at all (ADR-0044): the app shows the area's dogs by

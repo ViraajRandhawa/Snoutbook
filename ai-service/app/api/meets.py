@@ -53,6 +53,7 @@ from app.api.schemas import (
     UndoResponse,
 )
 from app.deps import AuthedUid, PipelineDep
+from app.errors import RateLimited
 from app.pipeline.base import Pipeline
 
 logger = logging.getLogger("pawid")
@@ -106,6 +107,17 @@ def meet_after_scan(
     except Exception:  # noqa: BLE001 — the scan answers whatever the board does
         logger.warning("pack board: meet not recorded", exc_info=True)
     return None
+
+
+def take_scan(board: Board, uid: str, limit: int) -> None:
+    """Refuse a scan past the account's day. A count that fails lets it through."""
+    try:
+        within = board.take_scan(uid, limit)
+    except Exception:  # noqa: BLE001 — the scan answers whatever the board does
+        logger.warning("scan not counted", exc_info=True)
+        return
+    if not within:
+        raise RateLimited("That's a lot of scans for one day — try again tomorrow.")
 
 
 def offer_pick(board: Board, uid: str, result: AnalyzeResponse, source: str | None) -> None:
