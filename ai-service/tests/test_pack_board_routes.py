@@ -5,6 +5,7 @@ Firestore in deploy/modal/test_pack_board.py."""
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -125,6 +126,49 @@ def test_the_same_dog_twice_earns_once() -> None:
     c = client(FakePipeline(), board)
     assert scan(c, source="camera")["meet"]["points"] == 15
     assert "meet" not in scan(c, source="camera")
+
+
+@pytest.mark.parametrize("pick", ["", "1", "2"])
+def test_a_day_of_scans_has_an_end(pick: str) -> None:
+    class FullDay(RecordingBoard):
+        def scans_today(self, uid: str) -> int:
+            assert uid == ME
+            return Settings().scans_per_day
+
+    c = client(FakePipeline(), FullDay())  # its pipeline would fail on a pick scan: never asked
+    r = c.post("/v1/analyze", files={"image": ("s.jpg", JPEG, "image/jpeg")}, data={"pick": pick})
+    assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
+    assert "tomorrow" in r.json()["error"]["message"]
+
+
+def test_the_last_scan_of_a_day_still_answers() -> None:
+    class OneLeft(RecordingBoard):
+        def scans_today(self, uid: str) -> int:
+            return Settings().scans_per_day - 1
+
+    assert scan(client(FakePipeline(), OneLeft()))["match"]["band"] == "high"
+
+
+def test_a_limit_of_nothing_is_no_limit() -> None:
+    c = client(FakePipeline(), RecordingBoard())
+    c.app.dependency_overrides[get_settings] = lambda: Settings(dev_uid=ME, scans_per_day=0)
+    assert scan(c)["match"]["band"] == "high"
+
+
+@pytest.mark.parametrize("wait", [0.0, 0.5])
+def test_a_count_that_fails_or_hangs_lets_the_scan_through(
+    wait: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.api.analyze.COUNT_SECONDS", 0.05)
+
+    class Down(RecordingBoard):
+        def scans_today(self, uid: str) -> int:
+            time.sleep(wait)
+            if not wait:
+                raise RuntimeError("database down")
+            return Settings().scans_per_day  # too late to matter
+
+    assert scan(client(FakePipeline(), Down()))["match"]["band"] == "high"
 
 
 def test_a_board_failure_never_fails_the_scan() -> None:

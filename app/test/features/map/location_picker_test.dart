@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -22,9 +23,13 @@ class _FakeGeocoder implements AreaGeocoder {
   final Map<String, LatLon> places;
   final asked = <String>[];
 
+  /// Thrown instead of an answer: what the phone does with no signal.
+  Object? fail;
+
   @override
   Future<LatLon?> find(String area) async {
     asked.add(area);
+    if (fail case final e?) throw e;
     return places[area.split(',').first.trim().toLowerCase()];
   }
 }
@@ -229,6 +234,21 @@ void main() {
       expect(h.last.city, 'Bengaluru');
       expect(find.text('Indiranagar, Bengaluru'), findsOneWidget,
           reason: 'the row shows what was chosen');
+      expect(_chip(PlaceSource.typed), findsOneWidget);
+    });
+
+    testWidgets('a search that failed names the connection, and works again '
+        '(sb47)', (tester) async {
+      final geocoder = _FakeGeocoder({'indiranagar': _indiranagar})
+        ..fail = TimeoutException('no signal');
+      await _pump(tester, geocoder: geocoder);
+      await _open(tester);
+      await _search(tester, 'Indiranagar');
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('your connection'), findsOneWidget);
+      geocoder.fail = null;
+      await _search(tester, 'Indiranagar');
+      expect(find.byKey(const Key('place-problem')), findsNothing);
       expect(_chip(PlaceSource.typed), findsOneWidget);
     });
 

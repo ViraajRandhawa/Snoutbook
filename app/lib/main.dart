@@ -17,6 +17,7 @@ import 'core/theme/font_licenses.dart';
 import 'core/widgets/notebook/notebook_paper.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/auth/firebase_auth_repository.dart';
+import 'data/supabase/client.dart';
 import 'data/supabase/legacy_claim.dart';
 import 'data/supabase/native_google.dart';
 import 'data/supabase/secure_session_storage.dart';
@@ -69,6 +70,7 @@ Future<void> _main() async {
     await sb.Supabase.initialize(
       url: kSupabaseUrl,
       publishableKey: kSupabaseAnonKey,
+      httpClient: supabaseHttp(),
       // The session in the Keychain / Keystore (security L2); the web keeps
       // the browser's storage. On mobile, email_link_handler.dart consumes
       // com.snoutbook.app://login-callback links so supabase_flutter doesn't

@@ -39,12 +39,14 @@ Future<List<MapPin>?> pinsAround(
 }
 
 /// The dogs pinned around the phone, nearest first, for the dog board's
-/// "Near you". Null: no position, or the pins couldn't be read.
+/// "Near you". Null: no position. Throws when the pins couldn't be read, so
+/// the board says so instead of asking for location.
 final areaDogIdsProvider = FutureProvider.autoDispose<List<String>?>((ref) async {
   // Everything ref gives is taken before the first await.
   final repository = ref.read(mapPinRepositoryProvider);
   final here = await ref.watch(myPositionProvider.future);
   if (here == null) return null;
   final pins = await pinsAround(repository, here);
-  return pins == null ? null : [for (final p in pins) p.dogId];
+  if (pins == null) throw StateError('pins around the phone not read');
+  return [for (final p in pins) p.dogId];
 });
