@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(14);
+select plan(16);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000aa');
 insert into dogs (id, name, sex, age_band, ear_notch, kind, registered_by, photo_base64) values
@@ -48,6 +48,20 @@ select is((select photo_base64 from dogs where id = 'dH'), 'Rk9VUg==', 'the appr
 select is((select count(*)::int from held_heroes where photo_id = 'h3'), 1, 'the other still waits');
 delete from dog_photos where id = 'h3';
 select is((select count(*)::int from held_heroes where photo_id = 'h3'), 0, 'a deleted photo leaves no copy here');
+
+-- The map shows the key photo's thumbnail, also when an older held one is approved first.
+insert into dog_photos (id, dog_id, type, storage_path) values
+  ('h5', 'dH', 'body', 'dH/h5.jpg'), ('h6', 'dH', 'body', 'dH/h6.jpg');
+insert into map_pins (dog_id, cell, kind, name, thumb) values ('dH', 'tdr1v9q7', 'street', 'Moti', 'T5');
+update dogs set primary_photo_id = 'h5', photo_base64 = 'RklWRQ==' where id = 'dH';
+select hold_photo('h5', 'admin');
+update dogs set primary_photo_id = 'h6', photo_base64 = 'U0lY' where id = 'dH';
+update map_pins set thumb = 'T6' where dog_id = 'dH';
+select hold_photo('h6', 'admin');
+select release_photo('h5');
+select is((select thumb from map_pins where dog_id = 'dH'), null, 'an older photo doesn''t take the map''s place');
+select release_photo('h6');
+select is((select thumb from map_pins where dog_id = 'dH'), 'T6', 'the key photo''s thumbnail is back');
 
 select * from finish();
 rollback;
