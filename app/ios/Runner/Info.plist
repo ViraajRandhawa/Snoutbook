@@ -4,11 +4,6 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
-	<!-- Snoutbook sends its own notifications. The store build starts Firebase once, to look for an
-	     account from before December 2026, and Firebase would then send Google this phone's
-	     notification token by itself. The old Firebase build asks for its token in Dart. -->
-	<key>FirebaseMessagingAutoInitEnabled</key>
-	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Snoutbook uses the camera to photograph dogs you scan or add.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
