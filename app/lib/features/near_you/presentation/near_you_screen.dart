@@ -171,7 +171,15 @@ class NearYouScreen extends ConsumerWidget {
     // Looks again and waits for the answer, so the button shows it.
     Future<void> look() async {
       ref.invalidate(myPositionProvider);
-      await ref.read(myPositionProvider.future);
+      // Kept until it answers: leaving the page would end the search with an
+      // error, told on the next page.
+      final app = ProviderScope.containerOf(context, listen: false);
+      final kept = app.listen(myPositionProvider, (_, _) {});
+      try {
+        await app.read(myPositionProvider.future);
+      } finally {
+        kept.close();
+      }
     }
 
     return switch (ref.watch(myLocationAccessProvider).value) {

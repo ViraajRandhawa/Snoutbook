@@ -14,8 +14,15 @@ final myPositionProvider = FutureProvider.autoDispose<WalkPoint?>((ref) async {
 
 /// Why [myPositionProvider] has no answer: [MapAccess.granted] means the phone
 /// may be found and wasn't (indoors, no signal), so asking for location again
-/// helps nobody. Looked up again with every try.
-final myLocationAccessProvider = FutureProvider.autoDispose<MapAccess>((ref) {
-  ref.watch(myPositionProvider);
-  return ref.read(mapLocationProvider).access(ask: false);
+/// helps nobody. Looked up again after every try, not while one runs: "not
+/// found" would be said before the phone had looked.
+final myLocationAccessProvider =
+    FutureProvider.autoDispose<MapAccess>((ref) async {
+  final location = ref.read(mapLocationProvider);
+  try {
+    await ref.watch(myPositionProvider.future);
+  } on Object {
+    // No position either way.
+  }
+  return location.access(ask: false);
 });
