@@ -17,6 +17,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';

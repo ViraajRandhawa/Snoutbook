@@ -454,7 +454,7 @@ class _PickViewState extends ConsumerState<_PickView> {
     final t = context.snout;
     final theme = Theme.of(context);
     final count = _options.length + 1;
-    return ListView(
+    final list = ListView(
       padding: const EdgeInsets.only(bottom: AppSpace.l),
       children: [
         _PhotoHeader(photo: widget.photo),
@@ -486,15 +486,6 @@ class _PickViewState extends ConsumerState<_PickView> {
                 ),
                 const SizedBox(height: AppSpace.s),
               ],
-              if (_problem case final problem?)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.xs),
-                  child: _Problem(
-                    problem,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: t.redPencil),
-                  ),
-                ),
               const SizedBox(height: AppSpace.xs),
               TextButton(
                 // Never held by a pick that hangs (H7). A pick already sent
@@ -505,6 +496,27 @@ class _PickViewState extends ConsumerState<_PickView> {
             ],
           ),
         ),
+      ],
+    );
+    // Under the list and always on the screen: at its end, below six dogs,
+    // nobody saw it. The dogs stay where they are.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: list),
+        if (_problem case final problem?) ...[
+          const PencilSeparator(seed: 'pick-problem'),
+          Padding(
+            // The menu's Scan button stands above the menu's edge.
+            padding: const EdgeInsets.fromLTRB(
+                AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.l),
+            child: _Problem(
+              problem,
+              style:
+                  theme.textTheme.bodySmall?.copyWith(color: t.redPencil),
+            ),
+          ),
+        ],
       ],
     );
   }
