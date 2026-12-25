@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
+from app.admin.name_filter import is_blocked
 from app.admin.push import (
     CHECK_IN,
     DOG_NOTE,
@@ -216,7 +218,7 @@ class SupabaseNotifier:
         dog, owner, cell = found
         assert cell is not None
         name = _name(dog)
-        area = str(dog.get("area_label") or "").strip()
+        area = _area(dog.get("area_label"))
         title = f"New page in {area}" if area else "New page near you"
         body = (
             "Someone added a dog near your area. Say hi when you pass by."
@@ -279,6 +281,8 @@ class SupabaseNotifier:
 QUIET_START_MINUTES = 21 * 60  # 21:00 IST
 QUIET_END_MINUTES = 8 * 60 + 30  # 08:30 IST
 NON_URGENT_KINDS = (CHECK_IN, WEEKLY_RECAP)
+# Apple down or our key refused: each row has three tries, so don't spend them all on it.
+GIVE_UP_AFTER = 5
 
 
 def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
@@ -295,11 +299,29 @@ def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
     return None
 
 
+# A web address, an email address, or ten digits with little between them: a phone number.
+# "M.G.Road" and a PIN code are place names.
+_NOT_A_PLACE = re.compile(
+    r"://|www\.|@|\w\.(?:com|net|org|in|co|io|me|ly|app|xyz|info|shop|store|site|online|link)\b"
+    r"|\d(?:\D{0,3}\d){9}",
+    re.IGNORECASE,
+)
+
+
+def _area(label: Any) -> str:  # noqa: ANN401
+    """An area's name for a push to other people. Anyone who adds a dog types it, so it
+    is left out ("near you") when it holds a refused word or something to call or open."""
+    text = str(label or "").strip()
+    return "" if is_blocked(text) or _NOT_A_PLACE.search(text) else text
+
+
 def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> Push | None:
     raw_name = str(payload.get("dogName") or "").strip()
     name = _name({"name": raw_name})
     if kind == DOG_NOTE and dog_id:
         snippet = str(payload.get("snippet") or "").strip()
+        if is_blocked(snippet):
+            snippet = ""
         body = f"“{snippet}”" if snippet else f"Someone left a note on {name}’s page."
         return Push(DOG_NOTE, dog_id, f"New note on {name}", body)
     if kind == NOTE_REPLY and dog_id:
@@ -321,7 +343,7 @@ def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> P
         added = int(payload.get("added") or 0)
         if spotted + added <= 0:
             return None
-        area = str(payload.get("area") or "").strip()
+        area = _area(payload.get("area"))
         where = f"in {area}" if area else "near you"
         parts = []
         if spotted > 0:
@@ -378,9 +400,12 @@ def drain_queue(
     sender: Any,  # noqa: ANN401
     *,
     now: dt.datetime | None = None,
-    limit: int = 100,
+    limit: int = 1000,
+    budget: float = 600.0,
 ) -> int:
-    """Drain queued notifications (types 4–7) via APNs.
+    """Drain queued notifications (types 4–7) via APNs, notes first: a Monday's
+    recaps come in all at once. What ``budget`` seconds don't reach waits for the
+    next run (every half hour).
 
     Every cap is enforced atomically through ``public.push_take``. Non-urgent
     pushes (types 6–7) are deferred during quiet hours (21:00–08:30 IST). APNs
@@ -391,11 +416,21 @@ def drain_queue(
         "select id, kind, user_id::text, dog_id, payload, attempts"
         " from push_queue"
         " where sent_at is null and attempts < 3 and not_before <= now()"
-        " order by id limit %s",
-        (limit,),
+        " order by kind = any(%s), id limit %s",
+        (list(NON_URGENT_KINDS), limit),
     )
     sent = 0
+    stop = time.monotonic() + budget
+    failing = 0  # sends in a row that did not go out
     for qid, kind, user_id, dog_id, payload, attempts in rows:
+        if time.monotonic() > stop:
+            logger.warning("push_queue: out of time, the rest goes with the next run")
+            break
+        if failing >= GIVE_UP_AFTER:
+            logger.warning(
+                "push_queue: %d sends in a row failed, the rest keeps its tries", failing
+            )
+            break
         if kind in NON_URGENT_KINDS and defer_to is not None:
             db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
             continue
@@ -434,12 +469,15 @@ def drain_queue(
         except PushNotSent as exc:  # retry on next sweep
             logger.warning("push_queue: send failed for id=%s (%s)", qid, exc)
             dead, delivered = exc.dead, False
+            failing += 1
         except Exception:  # noqa: BLE001 — retry on next sweep
             logger.warning("push_queue: send failed for id=%s", qid, exc_info=True)
+            failing += 1
             continue
         if dead:
             db.one("delete from push_devices where token = any(%s)", (dead,))
         if delivered:
+            failing = 0
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             sent += 1
     return sent

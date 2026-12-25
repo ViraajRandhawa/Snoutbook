@@ -20,7 +20,13 @@ from app.admin.push import (
     WEEKLY_RECAP,
     Push,
 )
-from app.admin.supa.push import ApnsSender, SupabaseNotifier, drain_queue, next_allowed_ist
+from app.admin.supa.push import (
+    ApnsSender,
+    PushNotSent,
+    SupabaseNotifier,
+    drain_queue,
+    next_allowed_ist,
+)
 
 
 class _FakeSender:
@@ -121,6 +127,70 @@ def test_types_1_to_3_copy_and_per_user_caps() -> None:
     assert scanned[0][1].title == "Someone met Biscuit"
     assert scanned[0][1].body == "A neighbour checked in on Biscuit’s page."
     assert "owner" not in scanned[0][1].body.lower()
+
+
+@pytest.mark.parametrize(
+    ("area", "title"),
+    [
+        ("Sector 17, Chandigarh 160017", "New page in Sector 17, Chandigarh 160017"),
+        ("St. Mark's Road", "New page in St. Mark's Road"),
+        ("M.G.Road", "New page in M.G.Road"),
+        ("Dr.Ambedkar Nagar", "New page in Dr.Ambedkar Nagar"),
+        ("Block 12, 3rd Cross, HSR 560102", "New page in Block 12, 3rd Cross, HSR 560102"),
+        ("Fuck you lane", "New page near you"),
+        ("Win cash, call 98765 43210", "New page near you"),
+        ("Win cash 98765.43210", "New page near you"),
+        ("(98765) 43210", "New page near you"),
+        ("98765 - 43210", "New page near you"),
+        ("+91 (98765) 43 210", "New page near you"),
+        ("free-dogs.example.com", "New page near you"),
+        ("www.example", "New page near you"),
+        ("FreeDogs.IN", "New page near you"),
+        ("write to a@example", "New page near you"),
+    ],
+)
+def test_an_area_that_is_not_a_place_name_is_left_out(area: str, title: str) -> None:
+    db = _FakeDb(dog=("Biscuit", "owner-1", "tdr1v", area), cell_rows=[("u1", "tok-u1")])
+    sender = _FakeSender()
+    SupabaseNotifier(db, sender).dog_added("d1")
+    assert [s[1].title for s in sender.sent] == [title]
+
+    where = title.removeprefix("New page ")
+    db = _FakeDb(
+        queue_rows=[(1, WEEKLY_RECAP, "u1", None, {"spotted": 2, "added": 0, "area": area})],
+        comment_tokens={"u1": ["tok-u1"]},
+    )
+    drain_queue(db, sender, now=dt.datetime(2026, 12, 21, 10, 0, tzinfo=IST))
+    assert sender.sent[-1][1].body == f"2 dogs spotted {where}."
+
+
+def test_a_note_the_word_filter_refuses_is_not_quoted() -> None:
+    db = _FakeDb(
+        queue_rows=[(1, DOG_NOTE, "u-own", "d1", {"dogName": "Kalu", "commentId": "c1"})],
+        comment_tokens={"u-own": ["tok-own"]},
+    )
+    db.notes = {"c1": "you are a bastard"}
+    sender = _FakeSender()
+    assert drain_queue(db, sender) == 1
+    assert sender.sent[0][1].body == "Someone left a note on Kalu’s page."
+
+
+def test_when_nothing_goes_out_the_rest_keep_their_tries() -> None:
+    class Down(_FakeSender):
+        def to_tokens(self, tokens: list[str], push: Push) -> list[str]:
+            raise PushNotSent("503 ServiceUnavailable", [])
+
+    rows = [(i, NOTE_REPLY, f"u{i}", "d1", {"dogName": "Kalu"}) for i in range(1, 21)]
+    db = _FakeDb(queue_rows=rows, comment_tokens={f"u{i}": [f"tok-{i}"] for i in range(1, 21)})
+    assert drain_queue(db, Down()) == 0
+    assert db.failed_ids == [1, 2, 3, 4, 5]  # those had a try; the other fifteen did not
+
+
+def test_a_run_that_takes_too_long_leaves_the_rest_for_the_next() -> None:
+    rows = [(1, NOTE_REPLY, "u1", "d1", {"dogName": "Kalu"})]
+    db = _FakeDb(queue_rows=rows, comment_tokens={"u1": ["tok-u1"]})
+    assert drain_queue(db, _FakeSender(), budget=-1) == 0
+    assert db.sent_ids == [] and db.failed_ids == []
 
 
 def test_nobody_is_told_about_their_own_pick_or_their_own_new_dog() -> None:
