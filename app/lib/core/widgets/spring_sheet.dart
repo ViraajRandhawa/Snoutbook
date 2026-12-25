@@ -144,8 +144,12 @@ class SpringSheetState extends State<SpringSheet>
       _close();
       return;
     }
-    // Back to open. An upward fling only speeds the return; the clamp keeps
-    // it from passing the top.
+    _backToOpen(downSpeed);
+  }
+
+  /// An upward fling only speeds the return; the clamp keeps it from passing
+  /// the top.
+  void _backToOpen(double downSpeed) {
     // A critically damped spring only nears 0, so it lands there exactly
     // when done (a new drag cancels it, and then this never runs).
     _offset
@@ -161,6 +165,14 @@ class SpringSheetState extends State<SpringSheet>
   }
 
   void _close() {
+    // Something in the sheet asks first (a PopScope: words not saved yet). The
+    // sheet stays open behind the question.
+    if (widget.onClose == null &&
+        ModalRoute.of(context)?.popDisposition == RoutePopDisposition.doNotPop) {
+      _backToOpen(0);
+      Navigator.of(context).maybePop();
+      return;
+    }
     _closing = true;
     _offset.stop();
     final close = widget.onClose;
