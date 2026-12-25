@@ -35,6 +35,7 @@ import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -693,6 +694,16 @@ void main() {
       expect(after.name, '');
       expect(after.bodyPhotos, isEmpty);
       expect(after.draftId, isNot(before.draftId));
+    });
+
+    test('the map asks again for the area a new dog is in (sb49)', () async {
+      final now = DateTime.now();
+      final map = container.read(pinCacheProvider)..put('tdr1v', const [], now);
+      expect(map.toLoad(['tdr1v'], now), isEmpty);
+      await container
+          .read(registerControllerProvider.notifier)
+          .submit(fofo().toDraft());
+      expect(map.toLoad(['tdr1v'], now), ['tdr1v']);
     });
 
     test('a scan that was none of them starts the form and is linked once',

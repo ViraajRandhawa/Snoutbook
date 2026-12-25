@@ -547,6 +547,21 @@ void main() {
       expect(find.byKey(const Key('dog-sheet')), findsNothing);
       expect(find.byKey(const Key('walk-card')), findsNothing);
     });
+
+    testWidgets('restored: the pin is back without moving the map (sb49)',
+        (tester) async {
+      await openWith(tester, _dog('moti'));
+      final cache =
+          ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+              .read(pinCacheProvider);
+      cache.forget('moti');
+      await tester.pumpAndSettle();
+      expect(props.pins.map((p) => p.dogId), ['bruno']);
+
+      cache.remember('moti');
+      await tester.pumpAndSettle();
+      expect(props.pins.map((p) => p.dogId), containsAll(['moti', 'bruno']));
+    });
   });
 
   group('the dog walk', () {
