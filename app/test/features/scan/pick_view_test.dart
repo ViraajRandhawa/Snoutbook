@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/location/scan_place.dart';
 import 'package:pawid/core/theme/app_theme.dart';
@@ -60,6 +61,7 @@ PickRound _round({
   },
   Map<String, OfferRow> rows = const {},
   Map<String, double> metres = const {},
+  Future<ConfirmationTicket?>? ticketLater,
 }) =>
     PickRound(
       offer: PickOffer(
@@ -83,6 +85,7 @@ PickRound _round({
       place: place,
       complete: complete,
       metres: metres,
+      ticketLater: ticketLater,
     );
 
 /// What Snoutbook has on file now. An id that isn't there is gone.
@@ -215,6 +218,23 @@ void main() {
         findsNothing);
     expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(repo.picks, isEmpty);
+  });
+
+  // The service's own words: a minute or a day, only it knows (#274).
+  testWidgets('over the scan limit: said before the pick, and after (sb47)',
+      (tester) async {
+    final late = Completer<ConfirmationTicket?>();
+    await show(tester, _round(ticket: false, ticketLater: late.future));
+    late.completeError(const ScanLimitException('Try again tomorrow.'));
+    await tester.pumpAndSettle();
+    expect(find.text('This scan won’t count. Try again tomorrow.'),
+        findsOneWidget);
+    expect(find.text('Bruno'), findsOneWidget);
+    await tester.tap(find.text('Bruno'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('doesn’t count. Try again tomorrow.'),
+        findsOneWidget);
+    expect(find.textContaining('in a few minutes'), findsNothing);
   });
 
   testWidgets('no area on the dogs: it would single out one from elsewhere',
