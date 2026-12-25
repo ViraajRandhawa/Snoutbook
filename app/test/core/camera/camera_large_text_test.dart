@@ -48,13 +48,17 @@ Future<void> _reach(WidgetTester tester, String words) async {
   expect(box.top, greaterThanOrEqualTo(0), reason: words);
   expect(box.bottom, lessThanOrEqualTo(568), reason: words);
   expect(finder.hitTestable(), findsOneWidget, reason: words);
-  // The newest photo is painted over the bottom of the viewfinder.
-  final button = tester.getRect(find.ancestor(
-      of: finder, matching: find.bySubtype<ButtonStyleButton>()));
-  for (final thumb in find.byType(GalleryThumb).evaluate()) {
-    expect(button.overlaps(tester.getRect(find.byWidget(thumb.widget))), isFalse,
-        reason: '$words lies under the newest photo');
-  }
+}
+
+/// The newest photo is painted over the bottom of the viewfinder: no button
+/// may lie under it, also before a scroll.
+void _clearOfThumb(WidgetTester tester, String words) {
+  final thumb = find.byType(GalleryThumb);
+  if (thumb.evaluate().isEmpty) return;
+  final button = find.ancestor(
+      of: find.text(words), matching: find.bySubtype<ButtonStyleButton>());
+  expect(tester.getRect(button).overlaps(tester.getRect(thumb)), isFalse,
+      reason: '$words lies under the newest photo');
 }
 
 /// [words] are on one line, whole, and touch none of [others].
@@ -92,8 +96,11 @@ void main() {
       camera('CameraAccessDenied');
       await _show(tester, SnoutCamera(mode: mode, initial: [_shot()]));
       expect(tester.takeException(), isNull);
+      _clearOfThumb(tester, CameraWords.openSettings);
+      _clearOfThumb(tester, CameraWords.choosePhoto);
       await _reach(tester, CameraWords.openSettings);
       await _reach(tester, CameraWords.choosePhoto);
+      _clearOfThumb(tester, CameraWords.choosePhoto);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });
@@ -103,8 +110,10 @@ void main() {
       camera('CameraInUse');
       await _show(tester, SnoutCamera(mode: mode, initial: [_shot()]));
       expect(tester.takeException(), isNull);
+      _clearOfThumb(tester, CameraWords.choosePhoto);
       await _reach(tester, 'Try again');
       await _reach(tester, CameraWords.choosePhoto);
+      _clearOfThumb(tester, CameraWords.choosePhoto);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });
@@ -137,6 +146,15 @@ void main() {
     expect(tester.takeException(), isNull);
     _whole(tester, AddDogPhotosWords.cancel, [AddDogPhotosWords.title]);
     _whole(tester, AddDogPhotosWords.title, []);
+    for (final box in tester.renderObjectList<RenderParagraph>(find.descendant(
+        of: find.text(AddDogPhotosWords.optional),
+        matching: find.byType(RichText)))) {
+      expect(
+          box.getBoxesForSelection(const TextSelection(
+              baseOffset: 0, extentOffset: AddDogPhotosWords.optional.length)),
+          hasLength(1),
+          reason: 'Optional is on one line');
+    }
     for (final words in [
       AddDogPhotosWords.takePhoto,
       AddDogPhotosWords.library,
