@@ -44,6 +44,7 @@ import 'package:pawid/data/scan/scan_result.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/comments/presentation/dog_comments_section.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/breed_knowledge_block.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
@@ -154,10 +155,21 @@ const _samples = <_Sample>[
 late final Map<String, Uint8List> _jpegs;
 String _b64(String name) => base64Encode(_jpegs[name]!);
 
+/// The dog page shows the first six characters of the id, as on a real dog.
+const _codes = {
+  'biscuit': 'k7rq2x',
+  'kalu': 'm3tw9d',
+  'moti': 'b8hn4v',
+  'laali': 'r2fy6c',
+  'sheru': 'w5jk8p',
+  'chai': 'd9xg3t',
+};
+String _dogId(String sample) => '${_codes[sample]}-$sample';
+
 final List<Dog> _dogs = [
   for (final (i, s) in _samples.indexed)
     Dog(
-      id: s.id,
+      id: _dogId(s.id),
       name: s.name,
       status: 'active',
       sex: s.sex,
@@ -189,14 +201,14 @@ class _Dogs implements DogRepository {
       _dogs.where((d) => d.id == id).firstOrNull;
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) {
-    final s = _samples.firstWhere((s) => s.id == dogId);
+    final s = _samples.firstWhere((s) => _dogId(s.id) == dogId);
     return Stream.value([
       for (var i = 1; i <= s.photos; i++)
         DogPhotoDoc(
-          id: '$dogId-$i',
+          id: '${s.id}-$i',
           type: 'body',
           uploadedBy: _dogs.firstWhere((d) => d.id == dogId).registeredBy,
-          inlineData: _b64('$dogId-$i'),
+          inlineData: _b64('${s.id}-$i'),
           createdAt: DateTime.now().subtract(Duration(days: 4, minutes: i)),
         ),
     ]);
@@ -216,7 +228,7 @@ class _Pins implements MapPinRepository {
   final _pins = [
     for (final s in _samples)
       MapPin(
-        dogId: s.id,
+        dogId: _dogId(s.id),
         cell: encodeGeohash(_lat + s.dLat, _lon + s.dLon,
             precision: DogKind.street.pinPrecision),
         kind: DogKind.street,
@@ -296,7 +308,7 @@ final _board = FakeBoardRepository(
   dogs: [
     for (final (i, s) in _samples.indexed)
       DogScore(
-          dogId: s.id,
+          dogId: _dogId(s.id),
           name: s.name,
           scans: 40 - 6 * i,
           weekKey: _week,
@@ -372,7 +384,8 @@ Widget _pick() => _alone(
         round: PickRound(
           offer: PickOffer(
             area: {
-              for (final s in _samples) s.id: (score: 0, breedAgreement: null),
+              for (final s in _samples)
+                _dogId(s.id): (score: 0, breedAgreement: null),
             },
             candidates: const [],
             modelId: 'store',
@@ -387,9 +400,12 @@ Widget _pick() => _alone(
           ),
           // Nearest first, as the app orders them.
           options: [
-            for (final id in _metres.keys) _dogs.firstWhere((d) => d.id == id),
+            for (final id in _metres.keys)
+              _dogs.firstWhere((d) => d.id == _dogId(id)),
           ],
-          metres: _metres,
+          metres: {
+            for (final m in _metres.entries) _dogId(m.key): m.value,
+          },
         ),
       ),
       onReset: () {},
@@ -486,6 +502,16 @@ void main() {
 
     // Shows a part of the open dog page, below the app bar.
     Future<void> showPart(Type part) async {
+      // The page builds its parts as they come near the screen.
+      final page = find.descendant(
+          of: find.byType(DogProfileScreen),
+          matching: find.byWidgetPredicate((w) =>
+              w is Scrollable && w.axisDirection == AxisDirection.down));
+      for (var i = 0; i < 40 && find.byType(part).evaluate().isEmpty; i++) {
+        final at = tester.state<ScrollableState>(page.first).position;
+        at.jumpTo(at.pixels + 200);
+        await wait(100);
+      }
       await Scrollable.ensureVisible(tester.element(find.byType(part).last),
           alignment: 0.02);
       await wait(800);
@@ -494,7 +520,7 @@ void main() {
     await section('dog', () async {
       router().go('/my-dogs');
       await wait(1000);
-      unawaited(router().push('/dog/biscuit'));
+      unawaited(router().push('/dog/${_dogId('biscuit')}'));
       await shot('1-dog', settle: 4000);
     });
     await section('advice', () async {
@@ -519,7 +545,7 @@ void main() {
           .props
           .onPinTap(id);
       for (final id in ['laali', 'biscuit', 'moti', 'sheru']) {
-        open(id);
+        open(_dogId(id));
         await wait(1500);
         await tester.tap(find.byKey(const Key('walk-toggle')));
         await wait(700);
