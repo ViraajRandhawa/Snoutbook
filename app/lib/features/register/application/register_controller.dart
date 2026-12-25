@@ -8,6 +8,7 @@ import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
+import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
@@ -89,9 +90,15 @@ class RegisterController extends AsyncNotifier<void> {
       uploads.registered(id);
       if (again) {
         // An earlier try can have landed just before this one, which then
-        // changed nothing.
-        final dog = await dogs.getDog(id);
-        if (dog != null) await _correct(dog, draft);
+        // changed nothing. The dog is there either way: a look that fails is
+        // no failed Add.
+        Dog? dog;
+        try {
+          dog = await dogs.getDog(id);
+        } on Object {
+          dog = null;
+        }
+        if (dog != null) await _correct(dog, draft, added: true);
       }
       state = const AsyncData<void>(null);
       _finish(draft, id, prefill);
@@ -118,8 +125,9 @@ class RegisterController extends AsyncNotifier<void> {
   /// Makes [dog], as the server has it, say what the form says now: an
   /// earlier try whose answer never came may have saved it, and the form may
   /// have been corrected since. Only what differs is written. Its photos stay
-  /// the ones that try sent.
-  Future<void> _correct(Dog dog, DogDraft draft) async {
+  /// the ones that try sent. [added]: this try saved it, most likely as it
+  /// should be, so not being able to look at its pin is no error.
+  Future<void> _correct(Dog dog, DogDraft draft, {bool added = false}) async {
     final dogs = ref.read(dogRepositoryProvider);
     final pins = ref.read(mapPinRepositoryProvider);
     final pinCell = draft.pinCell;
@@ -133,20 +141,27 @@ class RegisterController extends AsyncNotifier<void> {
             placeSource: source,
             evidence: draft.placeEvidence,
           );
-    if (!_says(dog, draft)) {
+    final said = _says(dog, draft);
+    if (!said) {
       await dogs.updateDetails(dog.id, draft.details, place: place);
       ref.invalidate(dogByIdProvider(dog.id));
     }
     // Read after that: a new place moves the pin, a new kind takes it away.
-    final pin = await pins
-        .watchPin(dog.id)
-        .first
-        .timeout(const Duration(seconds: 15));
-    if (pin?.cell == pinCell) return;
+    final MapPin? pin;
+    try {
+      pin = await pins
+          .watchPin(dog.id)
+          .first
+          .timeout(const Duration(seconds: 10));
+    } on Object {
+      if (added && said) return;
+      rethrow;
+    }
     if (pinCell == null) {
-      await pins.remove(dog.id);
+      if (pin != null) await pins.remove(dog.id);
+      // Also when the new kind took it away: this phone may still draw it.
       ref.read(pinCacheProvider).changed(dog.id, off: true);
-    } else if (place != null) {
+    } else if (pin?.cell != pinCell && place != null) {
       final now = await dogs.getDog(dog.id);
       if (now != null) await pins.place(now, place);
     }
