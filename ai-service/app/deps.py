@@ -41,8 +41,6 @@ class RateLimiter:
     ``heavy_burst`` at once, then ``heavy_per_minute``. One account can then
     neither keep berry's models busy (security review H7) nor run out of
     requests halfway through adding a dog with all its photos (Duet M10).
-    A third bucket holds a day's heavy calls (``heavy_per_day``, coming back
-    evenly over the day; 0 = no daily limit).
     A lock guards the buckets: sync routes run in a thread pool (Duet L33).
     """
 
@@ -53,15 +51,13 @@ class RateLimiter:
         *,
         heavy_burst: int = 30,
         heavy_per_minute: int = 15,
-        heavy_per_day: int = 0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._light = (float(limit), limit / window_seconds)
         self._heavy = (float(heavy_burst), heavy_per_minute / 60)
-        self._day = (float(heavy_per_day), heavy_per_day / 86_400)
         self._clock = clock
         self._lock = threading.Lock()
-        # uid -> [light tokens, heavy tokens, when last topped up, the day's heavy tokens]
+        # uid -> [light tokens, heavy tokens, when last topped up]
         self._buckets: dict[str, list[float]] = {}
 
     def check(self, uid: str, *, heavy: bool = False) -> None:
@@ -71,25 +67,16 @@ class RateLimiter:
             now = self._clock()
             bucket = self._buckets.get(uid)
             if bucket is None:
-                bucket = self._buckets[uid] = [
-                    self._light[0],
-                    self._heavy[0],
-                    now,
-                    self._day[0],
-                ]
+                bucket = self._buckets[uid] = [self._light[0], self._heavy[0], now]
             elapsed = now - bucket[2]
             bucket[0] = min(self._light[0], bucket[0] + elapsed * self._light[1])
             bucket[1] = min(self._heavy[0], bucket[1] + elapsed * self._heavy[1])
-            bucket[3] = min(self._day[0], bucket[3] + elapsed * self._day[1])
             bucket[2] = now
             if bucket[0] < 1 or (heavy and self._heavy[0] > 0 and bucket[1] < 1):
                 raise RateLimited("You're scanning very fast — give it a moment.")
-            if heavy and self._day[0] > 0 and bucket[3] < 1:
-                raise RateLimited("That's a lot today — try again in a while.")
             bucket[0] -= 1
             if heavy:
                 bucket[1] -= 1
-                bucket[3] -= 1
             self._evict_idle(now)
 
     def _evict_idle(self, now: float) -> None:
@@ -105,12 +92,7 @@ class RateLimiter:
             self._light[0] / self._light[1] if self._light[1] else 0.0,
             self._heavy[0] / self._heavy[1] if self._heavy[1] else 0.0,
         )
-        size, rate = self._day
-        for uid in [
-            u
-            for u, b in self._buckets.items()
-            if now - b[2] >= full and b[3] + (now - b[2]) * rate >= size
-        ]:
+        for uid in [u for u, b in self._buckets.items() if now - b[2] >= full]:
             del self._buckets[uid]
 
 

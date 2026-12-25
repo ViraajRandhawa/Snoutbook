@@ -231,7 +231,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.rate_limit_per_uid,
         heavy_burst=settings.rate_limit_heavy_burst,
         heavy_per_minute=settings.rate_limit_heavy_per_minute,
-        heavy_per_day=settings.rate_limit_heavy_per_day,
     )
 
     # Base path is /v1 (docs/02-architecture/api-spec.md#conventions).

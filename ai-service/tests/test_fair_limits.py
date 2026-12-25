@@ -45,42 +45,6 @@ def test_a_big_add_fits_and_a_steady_stream_is_slowed() -> None:
     assert passes(limiter, "other", 1, heavy=True) == 1  # per account
 
 
-def test_a_day_of_scans_has_an_end() -> None:
-    clock = Clock()
-    limiter = RateLimiter(60, heavy_burst=30, heavy_per_minute=15, heavy_per_day=100, clock=clock)
-    ok = 0
-    for _ in range(60):  # an hour at full speed
-        ok += passes(limiter, "u", 15, heavy=True)
-        clock.now += 60
-    assert 100 <= ok <= 105  # the day's 100, and the few that came back in the hour
-    with pytest.raises(RateLimited, match="a lot today"):
-        limiter.check("u", heavy=True)
-    assert passes(limiter, "u", 10) == 10  # everything else goes on
-    assert passes(limiter, "other", 1, heavy=True) == 1
-    clock.now += 86_400
-    assert passes(limiter, "u", 30, heavy=True) == 30
-
-
-def test_a_used_up_day_is_remembered_while_others_come_and_go() -> None:
-    clock = Clock()
-    limiter = RateLimiter(60, heavy_burst=30, heavy_per_minute=15, heavy_per_day=30, clock=clock)
-    assert passes(limiter, "u", 30, heavy=True) == 30
-    for i in range(200):
-        limiter.check(f"guest{i}")
-    clock.now += 600  # the minute's allowance is back, the day's is not
-    limiter.check("late")
-    assert set(limiter._buckets) == {"u", "late"}
-    assert passes(limiter, "u", 5, heavy=True) == 0
-
-
-def test_the_daily_limit_can_be_off() -> None:
-    clock = Clock()
-    limiter = RateLimiter(0, heavy_per_day=1, clock=clock)
-    assert passes(limiter, "u", 50, heavy=True) == 50
-    limiter = RateLimiter(60, heavy_burst=30, heavy_per_day=0, clock=clock)
-    assert passes(limiter, "u", 30, heavy=True) == 30
-
-
 def test_light_calls_have_their_own_allowance() -> None:
     clock = Clock()
     limiter = RateLimiter(60, heavy_burst=2, heavy_per_minute=1, clock=clock)

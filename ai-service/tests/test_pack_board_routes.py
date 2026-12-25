@@ -127,6 +127,27 @@ def test_the_same_dog_twice_earns_once() -> None:
     assert "meet" not in scan(c, source="camera")
 
 
+@pytest.mark.parametrize("pick", ["", "1", "2"])
+def test_a_day_of_scans_has_an_end(pick: str) -> None:
+    class FullDay(RecordingBoard):
+        def take_scan(self, uid: str, limit: int) -> bool:
+            assert (uid, limit) == (ME, Settings().scans_per_day)
+            return False
+
+    c = client(FakePipeline(), FullDay())  # its pipeline would fail on a pick scan: never asked
+    r = c.post("/v1/analyze", files={"image": ("s.jpg", JPEG, "image/jpeg")}, data={"pick": pick})
+    assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
+    assert "tomorrow" in r.json()["error"]["message"]
+
+
+def test_a_scan_that_could_not_be_counted_still_answers() -> None:
+    class Down(RecordingBoard):
+        def take_scan(self, uid: str, limit: int) -> bool:
+            raise RuntimeError("database down")
+
+    assert scan(client(FakePipeline(), Down()))["match"]["band"] == "high"
+
+
 def test_a_board_failure_never_fails_the_scan() -> None:
     body = scan(client(FakePipeline(), BrokenBoard()), source="camera")
     assert "meet" not in body

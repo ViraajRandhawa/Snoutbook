@@ -310,6 +310,16 @@ def test_notifier(db: Db, ids: dict[str, str]) -> None:
     assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0
 
 
+def test_scans_are_counted_per_account_and_day(db: Db, ids: dict[str, str]) -> None:
+    board = SupabaseBoard(db)
+    assert [board.take_scan(ids["owner"], 2) for _ in range(3)] == [True, True, False]
+    assert board.take_scan(ids["other"], 2)
+    db.one("update push_limits set day = '2026-01-01' where key = %s", (f"scan_{ids['owner']}",))
+    assert board.take_scan(ids["owner"], 2)  # another day
+    db.one("delete from auth.users where id = %s", (ids["owner"],))
+    assert db.one("select count(*) from push_limits where key like %s", (f"%{ids['owner']}",)) == 0
+
+
 def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
     import datetime as dt
 
