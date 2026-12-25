@@ -76,15 +76,18 @@ class _Names implements DisplayNames {
 
 /// The pins of the map, read by the real "near you" path.
 class _Pins implements MapPinRepository {
-  _Pins(this.pins);
+  _Pins(this.pins, {this.down = false});
 
   final List<MapPin> pins;
+  final bool down;
 
   @override
-  Future<List<MapPin>> allPinsIn(String prefix) async => [
-        for (final p in pins)
-          if (p.cell.startsWith(prefix)) p,
-      ];
+  Future<List<MapPin>> allPinsIn(String prefix) async => down
+      ? throw Exception('no signal')
+      : [
+          for (final p in pins)
+            if (p.cell.startsWith(prefix)) p,
+        ];
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -109,6 +112,7 @@ Widget _app(
   bool reduceMotion = false,
   List<String>? areaIds,
   List<MapPin>? pins,
+  bool pinsDown = false,
   Duration fix = const Duration(milliseconds: 800),
   AppUser? user = _me,
   _Names? names,
@@ -129,7 +133,7 @@ Widget _app(
         else ...[
           myPositionProvider
               .overrideWith((_) => Future.delayed(fix, () => _here)),
-          mapPinRepositoryProvider.overrideWithValue(_Pins(pins)),
+          mapPinRepositoryProvider.overrideWithValue(_Pins(pins, down: pinsDown)),
         ],
         dogByIdProvider.overrideWith((_, _) async => null),
         displayNamesProvider.overrideWithValue(names ?? _Names()),
@@ -627,6 +631,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('couldn’t load'), findsNothing);
       expect(find.text('90 SCANS'), findsOneWidget);
+    });
+
+    testWidgets('near you with the pins unread says so, not location (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await _show(tester, _app(board, pins: const [], pinsDown: true));
+      await tester.tap(find.byKey(const Key('board-dogs')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+      expect(find.textContaining('Turn on location'), findsNothing);
     });
 
     testWidgets('near you without a location says how to get one',
