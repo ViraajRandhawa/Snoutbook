@@ -10,16 +10,19 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/application/claim_gate.dart';
 import 'package:pawid/features/auth/presentation/finishing_setup_screen.dart';
+import 'package:pawid/features/board/presentation/rank_ladder.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
+import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 import 'package:pawid/features/scan/presentation/scan_wait.dart';
 import 'package:pawid/features/shell/presentation/name_sheet.dart';
 import 'package:pawid/features/username/presentation/username_sheet.dart';
@@ -63,6 +66,26 @@ class _Pins implements MapPinRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+class _MyDogs implements DogRepository {
+  @override
+  Stream<List<Dog>> watchMyDogs(String uid) => Stream.value([
+        Dog.fromMap('a', {
+          'name': 'Moti',
+          'registeredBy': uid,
+          'areaLabel': _area,
+        }),
+      ]);
+
+  @override
+  Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+const _area = 'Thiruvanmiyur Kalakshetra Colony';
+
 /// As long as a dog's name may be.
 const _long = 'Venkatanarasimharajuvaripeta Lakshminara';
 
@@ -105,6 +128,48 @@ void main() {
     expect(tester.takeException(), isNull);
     await reach(tester, find.byKey(const Key('claim-retry')));
     await reach(tester, find.text('Sign out'));
+  });
+
+  testWidgets('My dogs: the place of a dog can be read whole', (tester) async {
+    await show(
+      tester,
+      const MyDogsScreen(),
+      scope: (child) => ProviderScope(overrides: [
+        currentUserProvider
+            .overrideWithValue(const AppUser(uid: 'me', displayName: 'Asha')),
+        dogRepositoryProvider.overrideWithValue(_MyDogs()),
+      ], child: child),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    expect(
+        tester
+            .renderObject<RenderParagraph>(find.descendant(
+                of: find.text(_area), matching: find.byType(RichText)))
+            .didExceedMaxLines,
+        isFalse);
+  });
+
+  testWidgets('the ranks: their names stand apart', (tester) async {
+    await show(
+      tester,
+      const Scaffold(
+        body: SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: 16),
+          child: RankLadder(points: 480),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    final names = ['Pup', 'Sniffer', 'Tracker', 'Ranger', 'leader'];
+    for (var i = 1; i < names.length; i++) {
+      expect(
+          tester.getRect(find.text(names[i])).left -
+              tester.getRect(find.text(names[i - 1])).right,
+          greaterThanOrEqualTo(4),
+          reason: '${names[i - 1]} and ${names[i]}');
+    }
   });
 
   testWidgets('the slow scan: every ticked line fits', (tester) async {

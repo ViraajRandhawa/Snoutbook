@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/field_name.dart';
 import '../../../data/users/username_repository.dart';
 import '../application/usernames.dart';
 
@@ -128,7 +129,7 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
             : v.isEmpty
                 ? 'a–z, 0–9, _ and . · only yours'
                 : null;
-    return TextField(
+    return FieldName('Username', child: TextField(
       key: const Key('username-field'),
       controller: widget.controller,
       enabled: widget.enabled,
@@ -154,7 +155,7 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
         helperStyle: TextStyle(color: good ? t.mintInk : t.inkMuted),
         suffixIcon: good ? Icon(Icons.check, color: t.mintInk, key: const Key('username-free')) : null,
       ),
-    );
+    ));
   }
 }
 

@@ -20,13 +20,19 @@ class SupabaseMapPinRepository implements MapPinRepository {
   /// The columns [pin] reads.
   static const _pinColumns = 'dog_id, cell, kind, name, thumb, seen_at';
 
+  /// The same, for [_active]: an archived dog keeps its pin and its owner may
+  /// read it, but it is off everyone's map, theirs too.
+  static const _activeColumns = '$_pinColumns, dogs!inner(status)';
+  static const _active = 'dogs.status';
+
   static MapPin? pin(Map<String, dynamic> r) => MapPin.fromMap(r['dog_id'] as String, camelKeys(r));
 
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     final rows = await _db
         .from('map_pins')
-        .select(_pinColumns)
+        .select(_activeColumns)
+        .eq(_active, 'active')
         .gte('cell', prefix)
         .lt('cell', '$prefix{')
         .limit(MapPinRepository.queryLimit);
@@ -40,7 +46,8 @@ class SupabaseMapPinRepository implements MapPinRepository {
     for (var page = 0; page < 5; page++) {
       final rows = await _db
           .from('map_pins')
-          .select(_pinColumns)
+          .select(_activeColumns)
+          .eq(_active, 'active')
           .gte('cell', prefix)
           .lt('cell', '$prefix{')
           .order('cell')

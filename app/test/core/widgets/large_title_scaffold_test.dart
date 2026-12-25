@@ -7,6 +7,8 @@ import 'package:pawid/core/icons/phosphor_icons.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/large_title_scaffold.dart';
 
+import '../../fakes/dead_buttons.dart';
+
 /// An iPhone with a Dynamic Island.
 const _notch = 59.0;
 const _title = Key('title');
@@ -84,5 +86,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CupertinoSliverNavigationBar), findsOneWidget);
     expect(find.byType(CupertinoNavigationBarBackButton), findsOneWidget);
+  });
+
+  testWidgets('a screen reader can press Back, and it sits where the plain '
+      'iOS bar has it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final back = find.byType(CupertinoNavigationBarBackButton);
+    Future<void> push(Widget screen) async {
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          CupertinoPageRoute<void>(builder: (_) => screen)));
+      await tester.pumpAndSettle();
+    }
+
+    await _pump(tester);
+    await push(const Material(
+      child: CustomScrollView(slivers: [
+        CupertinoSliverNavigationBar(
+            largeTitle: Text('My dogs'), transitionBetweenRoutes: false),
+      ]),
+    ));
+    final plain = tester.getRect(back);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+
+    await push(_screen());
+    expect(tester.getRect(back), plain);
+    expect(deadButtons(tester), isEmpty);
+    // The button as the phone gets it: the merged node, not the part of it.
+    tester.semantics.tap(find.semantics.byPredicate((node) =>
+        !node.isMergedIntoParent && node.getSemanticsData().label == 'Back'));
+    await tester.pumpAndSettle();
+    expect(back, findsNothing);
+    semantics.dispose();
   });
 }

@@ -67,7 +67,6 @@ class BreedField extends StatelessWidget {
     // breed-knowledge-base.md editorial rule 4). No caption sentences.
     return Semantics(
       button: true,
-      label: _showingSuggestion ? 'Breed, guessed' : 'Breed',
       child: InkWell(
         key: const Key('breed-row'),
         onTap: () => _pick(context),
@@ -154,14 +153,18 @@ class _BreedPickerState extends State<_BreedPicker> {
                       ?.copyWith(color: context.snout.inkMuted),
                 ),
                 const SizedBox(height: AppSpace.m),
-                TextField(
+                Semantics(
+                  container: true,
+                  // The hint says it while the field is empty.
+                  label: _query.isEmpty ? null : 'Search breeds',
+                  child: TextField(
                   autofocus: false,
                   decoration: InputDecoration(
                     prefixIcon: Icon(PhosphorIcons.magnifyingGlass()),
                     hintText: 'Search breeds',
                   ),
                   onChanged: (v) => setState(() => _query = v),
-                ),
+                )),
               ],
             ),
           ),
