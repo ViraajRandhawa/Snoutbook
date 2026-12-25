@@ -478,6 +478,32 @@ void main() {
     expect(find.text('Not Bruno?'), findsNothing, reason: 'nothing to undo');
   });
 
+  testWidgets('with six dogs a failed save is said on the screen, and no dog '
+      'moves (sb52)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    repo.pickError = StateError('permission-denied');
+    await show(
+        tester,
+        _round(options: [
+          _dog('b', 'Bruno'),
+          _dog('s', 'Sheru'),
+          for (final n in ['Moti', 'Kaalu', 'Rani', 'Tiger']) _dog(n, n),
+        ]));
+    tester.view.physicalSize = const Size(390 * 3, 700 * 3);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Bruno'));
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(find.text('Bruno'));
+    await tester.tap(find.text('Bruno'));
+    await tester.pumpAndSettle();
+
+    const words = 'Couldn’t save that. Try again.';
+    expect(find.text(words).hitTestable(), findsOneWidget);
+    expect(announced(tester), contains(words));
+    expect(tester.getTopLeft(find.text('Bruno')), before);
+    semantics.dispose();
+  });
+
   testWidgets('a failed save stays, says so, and records no meet',
       (tester) async {
     repo.pickError = StateError('permission-denied');
