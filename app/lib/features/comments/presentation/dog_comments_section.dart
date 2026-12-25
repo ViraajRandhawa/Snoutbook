@@ -93,6 +93,28 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     }
   }
 
+  Widget _notLoaded(String words) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(words,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: context.snout.inkMuted)),
+          AsyncButton.text(
+            buttonKey: const Key('comments-retry'),
+            // In line with the words above it.
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              alignment: AlignmentDirectional.centerStart,
+            ),
+            onPressed: () => readAgain(ref, dogCommentsProvider(widget.dogId),
+                () => ref.invalidate(dogCommentsProvider(widget.dogId))),
+            child: const Text('Try again'),
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -122,25 +144,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               SkeletonBlock(height: 14, width: 140),
             ],
           ),
-          error: (_, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Sorry, we couldn’t load comments.', style: quiet),
-              AsyncButton.text(
-                buttonKey: const Key('comments-retry'),
-                // In line with the words above it.
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  alignment: AlignmentDirectional.centerStart,
-                ),
-                onPressed: () => readAgain(
-                    ref,
-                    dogCommentsProvider(widget.dogId),
-                    () => ref.invalidate(dogCommentsProvider(widget.dogId))),
-                child: const Text('Try again'),
-              ),
-            ],
-          ),
+          error: (_, _) => _notLoaded('Sorry, we couldn’t load comments.'),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
               : Column(
@@ -156,6 +160,10 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                   ],
                 ),
         ),
+        if (comments.hasValue &&
+            ref.watch(dogCommentsProvider(widget.dogId)
+                .select((read) => read.hasError)))
+          _notLoaded('We couldn’t load the newest comments.'),
         if (me == null && browsing && !widget.readOnly)
           Align(
             alignment: AlignmentDirectional.centerStart,

@@ -70,7 +70,9 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
 
 /// The dog for its page: until the read answers, or when it can't, the copy
 /// My dogs already holds, so the page opens at once. The read's answer wins,
-/// "gone" included.
+/// "gone" included. A failed read keeps its error while it is tried again, so
+/// an old copy never looks as if an edit was lost; [AsyncValue.value] still
+/// has that copy.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
   if (!read.hasValue && ref.exists(myDogsProvider)) {
@@ -81,12 +83,7 @@ AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
       if (dog.id == id) return AsyncData<Dog?>(dog);
     }
   }
-  // Read again after an edit and given up on: the old copy would look as if
-  // the edit was lost.
-  if (read.hasError && !read.isLoading) {
-    return AsyncError<Dog?>(read.error!, read.stackTrace!);
-  }
-  return read.told;
+  return read;
 }
 
 /// "Registered by …" attribution. Null resolves to a fallback in the UI;
@@ -222,6 +219,8 @@ class DogProfileBody extends ConsumerWidget {
     Widget scroll(Widget child) =>
         ListView(controller: scrollController, children: [child]);
     return dog.when(
+      // Told at once, not after the ten retries (sb47).
+      skipLoadingOnReload: true,
       loading: () => scroll(const Padding(
         padding: EdgeInsets.all(AppSpace.l),
         child: Column(
