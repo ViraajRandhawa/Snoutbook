@@ -24,6 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/fake_confirmation_repository.dart';
+import '../../fakes/spoken.dart';
 
 // A 1x1 PNG, so the photo decodes like a real one.
 final _photo = Uint8List.fromList(base64Decode(
@@ -215,6 +216,23 @@ void main() {
         findsNothing);
     expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(repo.picks, isEmpty);
+  });
+
+  testWidgets('the question, a failed save and the picked dog are announced',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    repo.pickError = StateError('permission-denied');
+    await show(tester, _round());
+    expect(announced(tester), ['Which dog?']);
+    expect(unmarkedButtons(tester), isEmpty);
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Couldn’t save that. Try again.'));
+
+    repo.pickError = null;
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Bruno'));
+    expect(unmarkedButtons(tester), isEmpty);
+    semantics.dispose();
   });
 
   testWidgets('no area on the dogs: it would single out one from elsewhere',
