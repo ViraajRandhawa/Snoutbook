@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -224,5 +225,26 @@ void main() {
     otp.fail = const AuthFailure(AuthFailureKind.network);
     await save();
     expect(find.textContaining('Check your connection'), findsOneWidget);
+  });
+
+  testWidgets('large text: the password hint and its error are not cut (sb47)',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpSetPassword(tester, _FakeOtpAuth());
+    bool cut(String text) => tester
+        .renderObject<RenderParagraph>(find.descendant(
+            of: find.text(text), matching: find.byType(RichText)))
+        .didExceedMaxLines;
+    expect(cut('At least 8 characters'), isFalse);
+    final save = find.byKey(const Key('set-password-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(cut('Passwords need at least 8 characters'), isFalse);
   });
 }
