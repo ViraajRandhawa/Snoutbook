@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -7,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
-import 'package:pawid/core/camera/dog_album_page.dart';
 import 'package:pawid/core/camera/dog_library.dart';
 import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/theme/app_theme.dart';
@@ -116,24 +114,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('the album: the bar’s words are whole and apart, no Photos '
-      'access can be mended', (tester) async {
-    camera('CameraAccessDenied');
-    await _show(
-      tester,
-      DogAlbumPage(onNext: (_) {}, onCancel: () {}, onChanged: (_) {}),
-      library: FakeDogLibrary(access: LibraryAccess.denied),
-    );
-    expect(tester.takeException(), isNull);
-    _whole(tester, AlbumWords.cancel, [AlbumWords.title]);
-    _whole(tester, CameraWords.next, [AlbumWords.title]);
-    await tester.scrollUntilVisible(find.text(AlbumWords.allowPhotos), 100,
-        scrollable: find.byType(Scrollable).first);
-    await _reach(tester, AlbumWords.allowPhotos);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-  });
-
   testWidgets('Add dog’s photo page: Next and both ways to add can be reached',
       (tester) async {
     camera('CameraAccessDenied');
@@ -146,6 +126,20 @@ void main() {
           onChanged: (_) {}),
     );
     expect(tester.takeException(), isNull);
+    _whole(tester, AddDogPhotosWords.cancel, [AddDogPhotosWords.title]);
+    for (final words in [
+      AddDogPhotosWords.takePhoto,
+      AddDogPhotosWords.library,
+    ]) {
+      await tester.ensureVisible(find.text(words));
+      expect(
+          tester
+              .renderObject<RenderParagraph>(find.descendant(
+                  of: find.text(words), matching: find.byType(RichText)))
+              .didExceedMaxLines,
+          isFalse,
+          reason: words);
+    }
     for (final key in ['add-dog-library', 'add-dog-next']) {
       final button = find.byKey(Key(key));
       await tester.ensureVisible(button);
