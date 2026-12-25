@@ -154,7 +154,7 @@ const _samples = <_Sample>[
 late final Map<String, Uint8List> _jpegs;
 String _b64(String name) => base64Encode(_jpegs[name]!);
 
-late final List<Dog> _dogs = [
+final List<Dog> _dogs = [
   for (final (i, s) in _samples.indexed)
     Dog(
       id: s.id,
