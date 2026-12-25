@@ -8,8 +8,8 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/comments/dog_comment.dart';
-import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
+import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/comments/presentation/dog_comments_section.dart';
@@ -18,7 +18,6 @@ import 'package:pawid/features/my_dogs/application/my_dogs_providers.dart';
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
-import 'fakes/fake_confirmation_repository.dart';
 
 /// Every read fails, as it does with no signal, until [offline] is false.
 /// It throws an Exception, as the real one does: an Error is never retried.
@@ -88,9 +87,11 @@ Widget _app(Widget home, {DogRepository? dogs, CommentsRepository? comments}) =>
         dogRepositoryProvider.overrideWithValue(dogs ?? _Dogs()),
         commentsRepositoryProvider
             .overrideWithValue(comments ?? FakeCommentsRepository()),
-        // An owner's page asks for the learned photos too.
-        confirmationRepositoryProvider
-            .overrideWithValue(FakeConfirmationRepository()),
+        // There is no database here. It would throw an Exception, which is
+        // retried, and a retry in the middle of a build breaks the test for
+        // everything on a dog's page that uses it. An Error is never retried.
+        firestoreProvider
+            .overrideWith((_) => throw StateError('no database in this test')),
       ],
       child: MaterialApp(theme: buildLightTheme(), home: home),
     );
