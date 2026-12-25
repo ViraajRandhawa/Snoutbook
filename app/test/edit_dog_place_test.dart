@@ -37,14 +37,17 @@ const _moti = Dog(
 
 class _Dogs implements DogRepository {
   final saved = <(DogDetails, HomePlace?)>[];
+  bool offline = false;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
 
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
-          {HomePlace? place}) async =>
-      saved.add((details, place));
+          {HomePlace? place}) async {
+    if (offline) throw Exception('offline');
+    saved.add((details, place));
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -168,6 +171,41 @@ void main() {
     expect(details.kind, DogKind.pet);
     expect(details.areaLabel, 'Indiranagar');
     expect(place?.source, HomeSource.area);
+  });
+
+  testWidgets('the row keeps the place just picked when Save fails',
+      (tester) async {
+    await openEdit(tester);
+    await search(tester);
+    await done(tester);
+    dogs.offline = true;
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('edit-error')), findsOneWidget);
+    expect(row('Indiranagar, Bengaluru'), findsOneWidget);
+  });
+
+  testWidgets('the row keeps the place just picked when it was scrolled away',
+      (tester) async {
+    await openEdit(tester);
+    await search(tester);
+    await done(tester);
+
+    // A phone's height: the row is far below the top of the sheet.
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('location-row'), skipOffstage: false),
+        findsNothing);
+    final list = tester
+        .widget<ListView>(find
+            .ancestor(of: find.text('Edit Moti'), matching: find.byType(ListView))
+            .first)
+        .controller!;
+    for (var i = 0; i < 3; i++) {
+      list.jumpTo(list.position.maxScrollExtent); // an estimate at first
+      await tester.pumpAndSettle();
+    }
+    expect(row('Indiranagar, Bengaluru'), findsOneWidget);
   });
 
   testWidgets('a pin that can’t be read again leaves the place just picked',
