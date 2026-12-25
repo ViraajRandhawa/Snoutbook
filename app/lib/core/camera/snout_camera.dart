@@ -693,6 +693,10 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     final zoom = session.zoom;
     final problem = session.problem;
     final dog = session.dogInFrame;
+    // Large text needs the room, and "Choose a photo" does the same.
+    if (problem != null && MediaQuery.textScalerOf(context).scale(10) > 13) {
+      return const SizedBox.shrink();
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1613,9 +1617,7 @@ class _ProblemView extends StatelessWidget {
       child: Center(
         // Scrolls where large text on a small phone needs more room.
         child: SingleChildScrollView(
-          // Then nothing ends up under the newest photo, below it.
-          padding: EdgeInsets.fromLTRB(32, 0, 32,
-              MediaQuery.textScalerOf(context).scale(10) > 13 ? 88 : 0),
+          padding: const EdgeInsets.symmetric(horizontal: 32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1636,7 +1638,7 @@ class _ProblemView extends StatelessWidget {
                     minimumSize: const Size(200, 48),
                   ),
                   onPressed: () => unawaited(AppSettings.openAppSettings()),
-                  child: const Text(CameraWords.openSettings),
+                  child: const Text(CameraWords.openSettings, textAlign: TextAlign.center),
                 ),
               if (problem == CameraProblem.failed)
                 TextButton(
@@ -1648,7 +1650,7 @@ class _ProblemView extends StatelessWidget {
               TextButton(
                 style: TextButton.styleFrom(foregroundColor: t.camInk, minimumSize: const Size(200, 48)),
                 onPressed: onChoosePhoto,
-                child: const Text(CameraWords.choosePhoto),
+                child: const Text(CameraWords.choosePhoto, textAlign: TextAlign.center),
               ),
             ],
           ),

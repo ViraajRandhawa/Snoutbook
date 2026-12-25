@@ -502,13 +502,16 @@ class _EmptySlot extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: optional
-              ? Text(
-                  AddDogPhotosWords.optional,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
-                      ?.copyWith(color: t.inkMuted),
+              // Shrunk, never broken mid-word, when the text is large.
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    AddDogPhotosWords.optional,
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: t.inkMuted),
+                  ),
                 )
               : Text(
                   '${index + 1}',
