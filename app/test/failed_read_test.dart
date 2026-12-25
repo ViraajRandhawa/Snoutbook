@@ -10,7 +10,6 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/comments/dog_comment.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
-import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/comments/presentation/dog_comments_section.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
