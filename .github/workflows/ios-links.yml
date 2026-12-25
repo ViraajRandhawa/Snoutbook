@@ -22,7 +22,11 @@ concurrency:
 
 jobs:
   links:
-    name: a sign-in link opens the app
+    name: a sign-in link opens the app (${{ matrix.fix }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: [with the fix, without the fix]
     runs-on: macos-26
     timeout-minutes: 35
     defaults:
@@ -37,6 +41,11 @@ jobs:
           cache: true
       - run: flutter config --enable-swift-package-manager
       - run: flutter pub get
+      - name: Take the fix out
+        if: matrix.fix == 'without the fix'
+        run: |
+          sed -i '' '/AppLinks.shared.urlHandledCallBack/d' ios/Runner/AppDelegate.swift
+          ! grep -n urlHandledCallBack ios/Runner/AppDelegate.swift
       - name: Open a link
         run: |
           set -euo pipefail
@@ -46,9 +55,27 @@ jobs:
           print(next(d["udid"] for d in devs if d["name"].startswith("iPhone")))')
           xcrun simctl boot "$UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$UDID" -b >/dev/null
-          flutter test integration_test/open_link_test.dart -d "$UDID" --timeout 5m
+          flutter test integration_test/open_link_test.dart -d "$UDID" --timeout 5m --reporter expanded
       - name: Why it stopped
         if: failure()
         run: |
-          find ~/Library/Logs/DiagnosticReports -name 'Runner*' -mmin -30 -print0 2>/dev/null |
-            while IFS= read -r -d '' f; do echo "== $f"; grep -aE 'FirebaseApp|FIRAuth|FLTFirebaseAuth|canHandle|"termination"|"exception"' "$f" | cut -c1-400 | head -20; done
+          # The report is written some seconds after the crash.
+          for _ in $(seq 12); do
+            ls ~/Library/Logs/DiagnosticReports/Runner* >/dev/null 2>&1 && break
+            sleep 5
+          done
+          python3 - <<'PY'
+          import glob, json, os
+          files = glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/Runner*'))
+          print(len(files), 'crash reports')
+          for f in files:
+              head, _, body = open(f, errors='replace').read().partition('\n')
+              r = json.loads(body)
+              print('==', os.path.basename(f), r.get('exception'), r.get('termination'))
+              print('said:', r.get('asi'))
+              images = r['usedImages']
+              for fr in r['threads'][r['faultingThread']]['frames'][:16]:
+                  print('  ', images[fr['imageIndex']].get('name'), fr.get('symbol'))
+          PY
+          xcrun simctl spawn booted log show --last 15m --style compact \
+            --predicate 'process == "Runner" AND eventMessage CONTAINS[c] "fatal"' | tail -8 | cut -c1-400

@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import app_links
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -11,6 +12,10 @@ import UIKit
     if let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
       ApnsPlugin.launchInfo = info
     }
+    // Our own links (sign-in, confirmation, password) stop at app_links, which has the
+    // app read them. Passed on, they reach firebase_auth, which stops the app when
+    // Firebase isn't started, and release builds never start it (open_link_test.dart).
+    AppLinks.shared.urlHandledCallBack = { $0.scheme == "com.snoutbook.app" }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
