@@ -876,6 +876,15 @@ void main() {
           .read(registerControllerProvider.notifier)
           .submit(container.read(registerWizardProvider).toDraft());
 
+      test('with nothing changed, nothing is written again', () async {
+        await lose();
+        await addAgain();
+        expect(repo.registered, hasLength(1));
+        expect(repo.updates, isEmpty);
+        expect(pins.placed, isEmpty);
+        expect(pins.removed, isEmpty);
+      });
+
       test('the name and the place are saved', () async {
         final id = await lose();
         container.read(registerWizardProvider.notifier)
