@@ -69,6 +69,24 @@ class _PickViewState extends ConsumerState<_PickView> {
   /// The round as offered now: a dog that is gone drops out of it.
   late PickRound _round = widget.round;
 
+  /// Over the scan limit, in the service's words: said before the pick, which
+  /// won't count, and again after it.
+  String? _limited;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.round.ticketLater?.then<void>((_) {}, onError: (Object e) {
+      if (e is! ScanLimitException || !mounted) return;
+      setState(() {
+        _limited = e.message;
+        if (_answer == null && !_busy) {
+          _problem = 'This scan won’t count. ${e.message}';
+        }
+      });
+    }).ignore();
+  }
+
   /// The answer, once given: [_none] or an index.
   int? _answer;
   bool _recorded = false;
@@ -585,7 +603,7 @@ class _PickViewState extends ConsumerState<_PickView> {
                 const SizedBox(height: AppSpace.xs),
                 Text(
                   'We couldn’t keep this pick, so it doesn’t count. '
-                  'Try scanning again in a few minutes.',
+                  '${_limited ?? 'Try scanning again in a few minutes.'}',
                   style: muted,
                 ),
               ],
