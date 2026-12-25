@@ -484,6 +484,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
     ].every((corner) => metresBetween(me, corner) <= _nearMetres);
   }
 
+  /// A long walk scrolls in its card: the card's button stays on the screen, and
+  /// under the card and the strip (116 with the largest text) the map [height]
+  /// keeps room for a pin, its name and some way (walkMargins).
+  double _walkCardMax(double height) => math.min(
+      MediaQuery.sizeOf(context).height / 2, math.max(200, height - 232));
+
   Widget _map() {
     if (_open case final open?) _watchOpenDog(open.id, open.name);
     final props = DogMapProps(
@@ -508,43 +514,49 @@ class _MapScreenState extends ConsumerState<MapScreen>
           child: widget.mapBuilder?.call(props) ??
               ref.read(dogMapBuilderProvider)(props),
         ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: Column(
-            key: _topKey,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _CountStrip(
-                state: _state,
-                count: _inView,
-                nearYou: _viewIsNearYou,
-                onRetry: _retry,
-              ),
-              if (_walkIds.isNotEmpty)
-                ConstrainedBox(
-                  // A long walk scrolls in its card: the map stays in view,
-                  // and the card's button on the screen.
-                  constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height / 2),
-                  // Bigger than 200 %, the title and the button alone would
-                  // fill it.
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 2,
-                    child: _WalkCard(
-                      stops: _walk?.stops ?? _walkStops,
-                      walk: _walk,
-                      fromDog: _walkFromDog,
-                      planning: _planning,
-                      onPlan: _planWalk,
-                      onClear: _clearWalk,
-                      onOpenInMaps: _openInMaps,
-                    ),
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, area) => Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Column(
+                    key: _topKey,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CountStrip(
+                        state: _state,
+                        count: _inView,
+                        nearYou: _viewIsNearYou,
+                        onRetry: _retry,
+                      ),
+                      if (_walkIds.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxHeight: _walkCardMax(area.maxHeight)),
+                          // Bigger than 200 %, the title and the button alone
+                          // would fill it.
+                          child: MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 2,
+                            child: _WalkCard(
+                              stops: _walk?.stops ?? _walkStops,
+                              walk: _walk,
+                              fromDog: _walkFromDog,
+                              planning: _planning,
+                              onPlan: _planWalk,
+                              onClear: _clearWalk,
+                              onOpenInMaps: _openInMaps,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
         const Positioned(left: 0, bottom: 0, child: MapAttribution()),
