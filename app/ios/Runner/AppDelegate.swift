@@ -1,6 +1,5 @@
 import Flutter
 import UIKit
-import app_links
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -12,10 +11,6 @@ import app_links
     if let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
       ApnsPlugin.launchInfo = info
     }
-    // Our own links (sign-in, confirmation, password) stop at app_links, which has the
-    // app read them. Passed on, they reach firebase_auth, which stops the app when
-    // Firebase isn't started, and release builds never start it (open_link_test.dart).
-    AppLinks.shared.urlHandledCallBack = { $0.scheme == "com.snoutbook.app" }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -33,5 +28,32 @@ import app_links
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ApnsPlugin") {
       ApnsPlugin.register(with: registrar)
     }
+    // After every other plugin: they get a link in this order.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LastForLinks") {
+      LastForLinks.register(with: registrar)
+    }
+  }
+}
+
+/// The last to get a link the app is opened with. What app_links and google_sign_in leave,
+/// Flutter hands to the plugins of the old kind, and one of them, firebase_auth, stops the
+/// app when Firebase isn't started. Release builds never start it, so there a link ends
+/// here (integration_test/open_link_test.dart). Goes when firebase_auth goes.
+final class LastForLinks: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
+  // Flutter doesn't keep its scene delegates alive.
+  private static let shared = LastForLinks()
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    registrar.addSceneDelegate(shared)
+  }
+
+  func scene(_ scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) -> Bool {
+    return !firebaseStarted
+  }
+
+  /// Asked by name: Runner itself doesn't link Firebase.
+  private var firebaseStarted: Bool {
+    let app = NSClassFromString("FIRApp") as? NSObject.Type
+    return app?.perform(NSSelectorFromString("defaultApp"))?.takeUnretainedValue() != nil
   }
 }
