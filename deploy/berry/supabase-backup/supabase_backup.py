@@ -34,6 +34,7 @@ import concurrent.futures
 import datetime
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import pathlib
@@ -201,7 +202,7 @@ def fetch_photo(base: str, key: str, o: dict) -> str:
         except urllib.error.HTTPError as e:
             if not_found(e):
                 return "gone"
-        except OSError:
+        except (OSError, http.client.HTTPException):
             pass
         else:
             if sound(o, data):

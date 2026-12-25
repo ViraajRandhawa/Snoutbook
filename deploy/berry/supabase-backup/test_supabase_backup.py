@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import fcntl
 import hashlib
+import http.client
 import io
 import json
 import pathlib
@@ -137,6 +138,17 @@ def test_a_photo_the_card_damaged_is_fetched_again(dest: pathlib.Path, monkeypat
     monkeypatch.setattr(b.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(b"abc"))
     assert [b.fetch_photo("http://x", "k", o) for _ in range(2)] == ["new", "kept"]
     assert b.photo_file(o).read_bytes() == b"abc"
+
+
+def test_a_download_cut_off_halfway_is_tried_again(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Cut(io.BytesIO):
+        def read(self, *_a: object) -> bytes:
+            raise http.client.IncompleteRead(b"a")
+
+    answers = iter([Cut(), io.BytesIO(b"abc")])
+    monkeypatch.setattr(b.urllib.request, "urlopen", lambda *_a, **_k: next(answers))
+    monkeypatch.setattr(b.time, "sleep", lambda _s: None)
+    assert b.fetch_photo("http://x", "k", photo(b"abc")) == "new"
 
 
 @pytest.mark.parametrize(("code", "body", "want"), [
