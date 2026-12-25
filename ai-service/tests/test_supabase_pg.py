@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import random
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -18,7 +19,7 @@ from app.admin.supa.board import SupabaseBoard
 from app.admin.supa.claim import Claimer
 from app.admin.supa.db import Db
 from app.admin.supa.eraser import SupabaseDogEraser, SupabasePhotoEraser
-from app.admin.supa.push import SupabaseNotifier
+from app.admin.supa.push import SupabaseNotifier, drain_queue
 from app.admin.supa.storage import AVATAR_BUCKET, BUCKET, HELD_BUCKET
 from app.admin.supa.store import SupabaseAdminStore
 from app.api.schemas import Quality
@@ -310,6 +311,32 @@ def test_notifier(db: Db, ids: dict[str, str]) -> None:
     assert db.one("select count(*) from push_devices where token = %s", (f"own-{tag}",)) == 0
 
 
+def test_an_accounts_scans_of_a_day_are_its_receipts(db: Db, ids: dict[str, str]) -> None:
+    board = SupabaseBoard(db)
+    assert board.scans_today(ids["owner"]) == 0
+    for n, hours in enumerate((0, 23, 25)):
+        db.one(
+            "insert into scan_receipts (scan_id, uid, created_at)"
+            " values (%s, %s, now() - make_interval(hours => %s))",
+            (f"day-{n}", ids["owner"], hours),
+        )
+    assert board.scans_today(ids["owner"]) == 2  # the third is older than a day
+    assert board.scans_today(ids["other"]) == 0
+
+
+def test_the_count_gives_its_connection_back_when_the_database_hangs(
+    db: Db, ids: dict[str, str]
+) -> None:
+    import psycopg
+
+    with psycopg.connect(DSN) as other:
+        other.execute("lock table scan_receipts in access exclusive mode")
+        began = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            SupabaseBoard(db).scans_today(ids["owner"])
+        assert time.monotonic() - began < 5  # not the 30 s any statement may take
+
+
 def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
     import datetime as dt
 
@@ -327,6 +354,54 @@ def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:
     assert rid in mails[0][1] and "spam" in mails[0][0] and ids["other"] not in mails[0][1]
     send_reports(db, lambda *m: mails.append(m), "proj", now=now)
     assert all(rid not in m[1] for m in mails[1:])  # never twice
+
+
+def test_a_note_deleted_before_its_push_is_not_pushed(db: Db, ids: dict[str, str]) -> None:
+    dog, tag = ids["dog"], ids["dog"][1:]
+    db.one("delete from push_queue")
+    db.one(
+        "insert into push_devices (token, user_id, platform, comments)"
+        " values (%s, %s, 'ios', true)",
+        (f"note-{tag}", ids["owner"]),
+    )
+    for note, body in ((f"a{tag}", "Asleep by the gate"), (f"b{tag}", "My number is 12345")):
+        db.one(
+            "insert into comments (id, dog_id, body, author_id, author_name)"
+            " values (%s, %s, %s, %s, 'Ravi')",
+            (note, dog, body, ids["other"]),
+        )
+    db.one("update comments set body = '', deleted_at = now() where id = %s", (f"b{tag}",))
+    sender = RecordingSender()
+    assert drain_queue(db, sender) == 1
+    assert [p.body for _, p in sender.sent] == ["“Asleep by the gate”"]
+    assert db.one("select count(*) from push_queue where sent_at is null") == 0
+
+
+def test_notes_go_before_recaps_and_one_run_takes_them_all(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    noon = dt.datetime(2026, 12, 21, 6, 30, tzinfo=dt.UTC)  # 12:00 in India: no quiet hours
+    db.one("delete from push_queue")
+    db.one(
+        "insert into push_queue (kind, user_id, payload)"
+        " select 'weeklyRecap', %s, '{\"spotted\": 1}' from generate_series(1, 150)",
+        (ids["other"],),
+    )
+    db.one(
+        "insert into push_queue (kind, user_id, dog_id, payload)"
+        ' values (\'dogNote\', %s, %s, \'{"dogName": "Bruno", "snippet": "Hi"}\')',
+        (ids["owner"], ids["dog"]),
+    )
+    db.one(
+        "insert into push_devices (token, user_id, platform, comments)"
+        " values (%s, %s, 'ios', true)",
+        (f"first-{ids['dog']}", ids["owner"]),
+    )
+    sender = RecordingSender()
+    assert drain_queue(db, sender, now=noon, limit=1) == 1  # the last one in, the first out
+    assert [p.kind for _, p in sender.sent] == ["dogNote"]
+    drain_queue(db, sender, now=noon)
+    assert db.one("select count(*) from push_queue where sent_at is null") == 0
 
 
 def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
@@ -347,6 +422,71 @@ def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
     assert send_signups(db, lambda *m: mails.append(m), now=start) >= 1
     assert "signed in with Apple, no dog added yet" in mails[-1][1] and "Zoya" not in mails[-1][1]
     assert send_signups(db, lambda *m: mails.append(m), now=start) == 0
+
+
+def test_upkeep_notices_leave_room_for_other_mail(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_reports, send_signups
+
+    db.one("delete from upkeep_state")
+    mails: list[tuple[str, str, str]] = []
+    now = dt.datetime.now(dt.UTC)
+
+    def report(n: int) -> str:
+        rid = f"r{n}{ids['dog']}"
+        db.one(
+            "insert into reports (id, target_type, dog_id, body_snapshot, reason, reporter_id)"
+            " values (%s, 'dog', %s, '', 'spam', %s)",
+            (rid, ids["dog"], ids["other"]),
+        )
+        return rid
+
+    def reports(after: dt.timedelta) -> int:
+        return send_reports(db, lambda *m: mails.append(m), "proj", now=now + after)
+
+    report(1)
+    assert reports(dt.timedelta(0)) >= 1  # the first goes at once
+    second = report(2)
+    assert reports(dt.timedelta(minutes=30)) == 0  # the next one waits its turn
+    assert reports(dt.timedelta(hours=2)) == 1 and second in mails[-1][1]  # and is not lost
+
+    def signups(after: dt.timedelta) -> int:
+        return send_signups(db, lambda *m: mails.append(m), now=now + after)
+
+    def person() -> None:
+        uid = str(uuid.uuid4())
+        db.one("insert into auth.users (id) values (%s)", (uid,))
+        db.one("insert into profiles (id, display_name) values (%s, 'Zoya')", (uid,))
+
+    db.one("insert into upkeep_state (key, at) values ('signups', now())")
+    person()
+    assert signups(dt.timedelta(0)) == 1
+    person()
+    person()
+    assert signups(dt.timedelta(hours=2)) == 0
+    assert signups(dt.timedelta(hours=4)) == 2
+
+
+def test_a_notice_that_did_not_go_is_tried_at_the_next_run(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_reports
+
+    db.one("delete from upkeep_state")
+    db.one(
+        "insert into reports (id, target_type, dog_id, body_snapshot, reason, reporter_id)"
+        " values (%s, 'dog', %s, '', 'spam', %s)",
+        (f"r{ids['dog']}", ids["dog"], ids["other"]),
+    )
+    now = dt.datetime.now(dt.UTC)
+
+    def down(*_m: str) -> None:
+        raise RuntimeError("Resend 503")
+
+    with pytest.raises(RuntimeError):
+        send_reports(db, down, "proj", now=now)
+    assert send_reports(db, lambda *_m: None, "proj", now=now + dt.timedelta(minutes=30)) >= 1
 
 
 def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/icons/phosphor_icons.dart';
 
@@ -245,32 +248,41 @@ class _CommentTile extends ConsumerWidget {
         : ref.watch(usernameOfProvider(id)).value;
     // A journal line: a mono stamp (date · author), then the body, hairline
     // below; the author's initial in a pencil ring beside it (R9-10).
-    return InkWell(
-      onLongPress: comment.isDeleted || !canAct
-          ? null
-          : () => _showActions(context, ref),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 10, right: 10),
-            child: CommentInitial(
-              name: _name,
-              seed: comment.authorId ?? _name,
+    final actions = comment.isDeleted || !canAct
+        ? null
+        : () => unawaited(_showActions(context, ref));
+    return Semantics(
+      container: true,
+      // Holding a comment down is hard to find by ear: an action of its own.
+      customSemanticsActions: {
+        CustomSemanticsAction(
+            label: isMine ? 'Delete comment' : 'Report or block'): ?actions,
+      },
+      child: InkWell(
+        onLongPress: actions,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 10, right: 10),
+              child: CommentInitial(
+                name: _name,
+                seed: comment.authorId ?? _name,
+              ),
             ),
-          ),
-          Expanded(
-            child: JournalLine(
-              stamp: '${commentDateLabel(comment.createdAt)} · $_name',
-              handle: handle,
-              child: comment.isDeleted
-                  ? Text('Comment deleted.',
-                      style: quiet?.copyWith(fontStyle: FontStyle.italic))
-                  : Text(comment.body,
-                      style: text.bodyLarge?.copyWith(height: 1.45)),
+            Expanded(
+              child: JournalLine(
+                stamp: '${commentDateLabel(comment.createdAt)} · $_name',
+                handle: handle,
+                child: comment.isDeleted
+                    ? Text('Comment deleted.',
+                        style: quiet?.copyWith(fontStyle: FontStyle.italic))
+                    : Text(comment.body,
+                        style: text.bodyLarge?.copyWith(height: 1.45)),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

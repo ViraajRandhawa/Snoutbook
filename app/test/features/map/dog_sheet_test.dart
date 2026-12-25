@@ -65,4 +65,51 @@ void main() {
     expect(tester.getCenter(find.byTooltip('Close')).dy,
         closeTo(tester.getCenter(name).dy, 2));
   });
+
+  // 200 % and the largest size an iPhone has.
+  for (final scale in [2.0, 3.1]) {
+    testWidgets(
+        'a small phone at ${scale}x: the end of the dog can be reached (sb47)',
+        (tester) async {
+      // What the map leaves of a 320x568 screen.
+      tester.view.physicalSize = const Size(320, 430);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: DogSheet(
+            dogId: 'd1',
+            name: 'Moti',
+            action: TextButton(
+                onPressed: () {}, child: const Text('Add to dog walk')),
+            onClose: () {},
+            bodyBuilder: (id, controller) => ListView(
+              controller: controller,
+              children: [
+                for (var i = 0; i < 20; i++) SizedBox(height: 40, child: Text('$i')),
+                const SizedBox(key: Key('end'), height: 10),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // Open all the way, then to the end of the list.
+      await tester.fling(open, const Offset(0, -200), 2000);
+      await tester.pumpAndSettle();
+      final list = tester.state<ScrollableState>(find.descendant(
+          of: find.byType(ListView), matching: find.byType(Scrollable)));
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('end'))).bottom,
+          lessThanOrEqualTo(430));
+    });
+  }
 }

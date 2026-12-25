@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1105,6 +1106,18 @@ void main() {
       await tap(tester, find.text('${CameraWords.next} (2)'));
     }
 
+    testWidgets('short traits share a row (sb47)', (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final friendly = find.byKey(const Key('tag-friendly'));
+      await tester.ensureVisible(friendly);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(const Key('tag-shy'))).dy,
+          tester.getTopLeft(friendly).dy);
+      expect(tester.getSize(friendly).height, greaterThanOrEqualTo(44));
+    });
+
     testWidgets('none of these: a scan to an added dog in 6 taps',
         (tester) async {
       await pump(tester);
@@ -1194,6 +1207,39 @@ void main() {
           reason: 'back on the album');
       expect(wizard().shots, isEmpty);
       expect(wizard().draftId, isNot(firstDraft));
+    });
+
+    testWidgets('a photo says what it is and offers its menu by ear (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
+      expect(photo, findsOne);
+      tester.semantics.customAction(
+          photo, const CustomSemanticsAction(label: 'Make key, frame or remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-remove')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('a photo also says how its upload goes (sb47)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      repo = _UploadingDogRepository();
+      albumOfTwo();
+      await pump(tester);
+      // Photos are only sent for somebody signed in.
+      container.listen(authControllerProvider, (_, _) {});
+      await tester.pump();
+      await pickTwo(tester);
+      // What a screen reader is given: the merged data, not the node's own.
+      final photo = tester
+          .getSemantics(find.byKey(const Key('strip-photo-0')))
+          .getSemanticsData();
+      expect(photo.label,
+          matches(RegExp(r'^Key photo, Dog photo\s+(Uploading|Uploaded)$')));
+      semantics.dispose();
     });
 
     testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',

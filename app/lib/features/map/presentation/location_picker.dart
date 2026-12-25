@@ -609,13 +609,20 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _searching = true;
       _problem = null;
     });
-    final hit = await ref.read(areaGeocoderProvider).find(q);
+    LatLon? hit;
+    var problem = 'Couldn’t find that place.';
+    try {
+      hit = await ref.read(areaGeocoderProvider).find(q);
+    } on Object {
+      problem = 'Couldn’t find that place. Check the spelling and your '
+          'connection, then try again.';
+    }
     if (!mounted || token != _lookup) return;
     if (hit == null) {
       Haptics.error();
       setState(() {
         _searching = false;
-        _problem = 'Couldn’t find that place.';
+        _problem = problem;
       });
       return;
     }
@@ -628,6 +635,13 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _city = comma < 0 ? '' : q.substring(comma + 1).trim();
     });
     _move(hit, _pinZoom);
+  }
+
+  /// The person chose the place another way: a search still running is over,
+  /// and its answer must not move the pin.
+  void _dropSearch() {
+    _lookup++;
+    _searching = false;
   }
 
   Future<void> _useMyLocation() async {
@@ -646,7 +660,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     }
     final c = decodeGeohash(cell);
     final at = (lat: c.centreLatitude, lon: c.centreLongitude);
-    _lookup++;
+    _dropSearch();
     setState(() {
       _point = at;
       // A street dog's fix is only given within 100 m (MapLocation.pinCell);
@@ -675,6 +689,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     // Nudging the map inside the same ~20 m cell changes nothing.
     if (before != null && _cell == before) return;
     if (_source != PlaceSource.pinned) Haptics.selection();
+    _dropSearch();
     setState(() {
       _source = PlaceSource.pinned;
       _problem = null;

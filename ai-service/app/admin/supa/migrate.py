@@ -238,7 +238,6 @@ TABLES = {
                 "home_source",
                 "place_source",
                 "place_confidence",
-                "place_evidence",
                 "approx_geohash",
                 "breed_label",
                 "breed_estimate",
@@ -257,6 +256,8 @@ TABLES = {
                 "deleted_by",
             ),
         ),
+        # The trigger that moves dogs.place_evidence here is off during the load.
+        Table("dog_place_checks", ("dog_id",), ("dog_id", "evidence")),
         Table(
             "dog_photos",
             ("id",),
@@ -522,7 +523,6 @@ def build(data: dict[str, Any]) -> Plan:  # noqa: C901, PLR0912, PLR0915 — one
             temperament_tags=[t for t in tags if isinstance(t, str)]
             if isinstance(tags, list)
             else None,
-            place_evidence=js(d.get("placeEvidence")),
             approx_geohash=text(loc.get("geohash")) if isinstance(loc, dict) else None,
             breed_estimate=js(d.get("breedEstimate")),
             key_photo_crop=js(d.get("keyPhotoCrop")),
@@ -536,6 +536,8 @@ def build(data: dict[str, Any]) -> Plan:  # noqa: C901, PLR0912, PLR0915 — one
             deleted_by=u(d.get("deletedBy")),
         )
         plan.add("dogs", row)
+        if d.get("placeEvidence") is not None:
+            plan.add("dog_place_checks", {"dog_id": dog_id, "evidence": js(d["placeEvidence"])})
 
     for key, d in c.get("photos", {}).items():
         dog_id, pid = _split(key)

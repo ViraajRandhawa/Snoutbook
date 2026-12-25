@@ -257,8 +257,8 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               ),
             ],
             const SizedBox(height: 12),
-            SizedBox(
-              height: 50,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 50),
               child: FilledButton(
                 key: const Key('name-sheet-save'),
                 onPressed: _canSave ? _save : null,
