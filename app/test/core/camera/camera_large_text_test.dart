@@ -21,8 +21,7 @@ final _png = Uint8List.fromList(base64Decode(
 CameraShot _shot() => CameraShot(
     bytes: Uint8List.fromList(_png), source: ShotSource.library);
 
-Future<void> _show(WidgetTester tester, Widget home,
-    {FakeDogLibrary? library}) async {
+Future<void> _show(WidgetTester tester, Widget home) async {
   CameraLock.reset();
   tester.view
     ..physicalSize = const Size(320, 568)
@@ -32,7 +31,7 @@ Future<void> _show(WidgetTester tester, Widget home,
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      dogLibraryProvider.overrideWithValue(library ?? FakeDogLibrary()),
+      dogLibraryProvider.overrideWithValue(FakeDogLibrary()),
     ],
     child: MaterialApp(theme: buildLightTheme(), home: home),
   ));
@@ -49,6 +48,13 @@ Future<void> _reach(WidgetTester tester, String words) async {
   expect(box.top, greaterThanOrEqualTo(0), reason: words);
   expect(box.bottom, lessThanOrEqualTo(568), reason: words);
   expect(finder.hitTestable(), findsOneWidget, reason: words);
+  // The newest photo is painted over the bottom of the viewfinder.
+  final button = tester.getRect(find.ancestor(
+      of: finder, matching: find.bySubtype<ButtonStyleButton>()));
+  for (final thumb in find.byType(GalleryThumb).evaluate()) {
+    expect(button.overlaps(tester.getRect(find.byWidget(thumb.widget))), isFalse,
+        reason: '$words lies under the newest photo');
+  }
 }
 
 /// [words] are on one line, whole, and touch none of [others].
@@ -112,6 +118,7 @@ void main() {
     expect(tester.takeException(), isNull);
     _whole(tester, CameraWords.cancel, [CameraWords.newDog]);
     _whole(tester, CameraWords.next, [CameraWords.newDog]);
+    _whole(tester, CameraWords.newDog, []);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
@@ -129,6 +136,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     _whole(tester, AddDogPhotosWords.cancel, [AddDogPhotosWords.title]);
+    _whole(tester, AddDogPhotosWords.title, []);
     for (final words in [
       AddDogPhotosWords.takePhoto,
       AddDogPhotosWords.library,
