@@ -22,11 +22,7 @@ concurrency:
 
 jobs:
   links:
-    name: a sign-in link opens the app (${{ matrix.fix }})
-    strategy:
-      fail-fast: false
-      matrix:
-        fix: [every address, our own address only]
+    name: a sign-in link opens the app
     runs-on: macos-26
     timeout-minutes: 35
     defaults:
@@ -41,11 +37,6 @@ jobs:
           cache: true
       - run: flutter config --enable-swift-package-manager
       - run: flutter pub get
-      - name: Take the fix back to our own address
-        if: matrix.fix == 'our own address only'
-        run: |
-          sed -i '' 's/return !firebaseStarted$/return !firebaseStarted \&\& urlContexts.allSatisfy { $0.url.scheme == "com.snoutbook.app" }/' ios/Runner/AppDelegate.swift
-          grep -n allSatisfy ios/Runner/AppDelegate.swift
       - name: Open a link
         run: |
           set -euo pipefail
