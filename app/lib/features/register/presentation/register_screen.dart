@@ -355,6 +355,15 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             '$name’s key photo is waiting for a quick review. Make another '
             'photo the key photo, then tap Add.'));
       }
+    } on ChangesNotSaved catch (e) {
+      Haptics.error();
+      if (mounted) {
+        setState(() => _frozen = null);
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            '$name is added. Your last changes may not be saved yet. '
+            '${refusalOf(e.cause)?.message ?? 'Check your connection, then tap Add again.'}'));
+      }
     } catch (e) {
       Haptics.error();
       // The draft is intact and Add is the retry (AC6). A refusal says what

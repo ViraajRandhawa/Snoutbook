@@ -8,7 +8,6 @@ import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
-import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
@@ -60,7 +59,7 @@ class RegisterController extends AsyncNotifier<void> {
       final there = again ? await dogs.getDog(draftId) : null;
       if (again && there != null) {
         uploads.registered(draftId);
-        await _correct(there, draft);
+        await _saveChanges(there, draft);
         state = const AsyncData<void>(null);
         _finish(draft, draftId, prefill);
         return draftId;
@@ -90,15 +89,8 @@ class RegisterController extends AsyncNotifier<void> {
       uploads.registered(id);
       if (again) {
         // An earlier try can have landed just before this one, which then
-        // changed nothing. The dog is there either way: a look that fails is
-        // no failed Add.
-        Dog? dog;
-        try {
-          dog = await dogs.getDog(id);
-        } on Object {
-          dog = null;
-        }
-        if (dog != null) await _correct(dog, draft, added: true);
+        // changed nothing.
+        await _saveChanges(null, draft, id);
       }
       state = const AsyncData<void>(null);
       _finish(draft, id, prefill);
@@ -122,12 +114,23 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 
+  /// [_correct] for a dog that is saved, whatever happens here: what goes
+  /// wrong is thrown as [ChangesNotSaved]. Reads the dog [id] if there is no
+  /// [dog] yet.
+  Future<void> _saveChanges(Dog? dog, DogDraft draft, [String? id]) async {
+    try {
+      final saved = dog ?? await ref.read(dogRepositoryProvider).getDog(id!);
+      if (saved != null) await _correct(saved, draft);
+    } on Object catch (error, stack) {
+      Error.throwWithStackTrace(ChangesNotSaved(error), stack);
+    }
+  }
+
   /// Makes [dog], as the server has it, say what the form says now: an
   /// earlier try whose answer never came may have saved it, and the form may
   /// have been corrected since. Only what differs is written. Its photos stay
-  /// the ones that try sent. [added]: this try saved it, most likely as it
-  /// should be, so not being able to look at its pin is no error.
-  Future<void> _correct(Dog dog, DogDraft draft, {bool added = false}) async {
+  /// the ones that try sent.
+  Future<void> _correct(Dog dog, DogDraft draft) async {
     final dogs = ref.read(dogRepositoryProvider);
     final pins = ref.read(mapPinRepositoryProvider);
     final pinCell = draft.pinCell;
@@ -141,22 +144,12 @@ class RegisterController extends AsyncNotifier<void> {
             placeSource: source,
             evidence: draft.placeEvidence,
           );
-    final said = _says(dog, draft);
-    if (!said) {
+    if (!_says(dog, draft)) {
       await dogs.updateDetails(dog.id, draft.details, place: place);
       ref.invalidate(dogByIdProvider(dog.id));
     }
     // Read after that: a new place moves the pin, a new kind takes it away.
-    final MapPin? pin;
-    try {
-      pin = await pins
-          .watchPin(dog.id)
-          .first
-          .timeout(const Duration(seconds: 10));
-    } on Object {
-      if (added && said) return;
-      rethrow;
-    }
+    final pin = await _firstOf(pins.watchPin(dog.id));
     if (pinCell == null) {
       if (pin != null) await pins.remove(dog.id);
       // Also when the new kind took it away: this phone may still draw it.
@@ -165,6 +158,20 @@ class RegisterController extends AsyncNotifier<void> {
       final now = await dogs.getDog(dog.id);
       if (now != null) await pins.place(now, place);
     }
+  }
+
+  /// The first of [values]. Unlike [Stream.first] it doesn't wait for the live
+  /// channel behind them to close, which can take long on a bad connection.
+  static Future<T> _firstOf<T>(Stream<T> values) {
+    final first = Completer<T>();
+    final live = values.listen((value) {
+      if (!first.isCompleted) first.complete(value);
+    }, onError: (Object error, StackTrace stack) {
+      if (!first.isCompleted) first.completeError(error, stack);
+    });
+    return first.future
+        .timeout(const Duration(seconds: 10))
+        .whenComplete(() => unawaited(live.cancel()));
   }
 
   static bool _says(Dog dog, DogDraft draft) {
@@ -227,6 +234,17 @@ final registerProgressProvider =
 /// A second submit while one is still running. Nothing was written.
 class RegisterInProgress implements Exception {
   const RegisterInProgress();
+}
+
+/// The dog is on the server from an earlier Add, but what was changed in the
+/// form since may not be, because of [cause]. The same Add again saves it.
+class ChangesNotSaved implements Exception {
+  const ChangesNotSaved(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'ChangesNotSaved: $cause';
 }
 
 final registerControllerProvider =
