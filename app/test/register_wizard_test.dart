@@ -172,7 +172,7 @@ class _UploadingDogRepository extends _FakeDogRepository
   }
 
   @override
-  Future<bool> dogExists(String dogId) async => saved.contains(dogId);
+  Future<bool> dogExists(String dogId) async => dogs.containsKey(dogId);
 }
 
 class _NoLocation implements LocationService {
