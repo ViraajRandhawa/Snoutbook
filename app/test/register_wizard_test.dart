@@ -44,6 +44,7 @@ import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 
+import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/bad_names.dart';
@@ -1159,6 +1160,19 @@ void main() {
           reason: 'Done goes back to where Add dog was opened');
       expect(find.byKey(const Key('celebration-title')), findsNothing);
       expect(container.read(addDogPrefillProvider), isNull);
+    });
+
+    testWidgets('a screen reader can press the place row and Add', (tester) async {
+      final semantics = tester.ensureSemantics();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      await name(tester, 'Bruno');
+      expect(deadButtons(tester), isEmpty);
+      tester.semantics.tap(find.semantics.byLabel('Add Bruno'));
+      await tester.pumpAndSettle();
+      expect(repo.registered, hasLength(1));
+      semantics.dispose();
     });
 
     testWidgets('album: Add waits for a name; the form fills the draft; '

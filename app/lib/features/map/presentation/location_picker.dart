@@ -211,6 +211,7 @@ class LocationRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: hasPlace ? 'Where ${_nameOr(dogName)} $verb: $words' : words,
+      onTap: onTap,
       excludeSemantics: true,
       // A pencil outline on the grid paper (R9-10), no fill of its own.
       child: PencilBorder(
