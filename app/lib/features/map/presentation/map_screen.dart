@@ -504,14 +504,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   // and the card's button on the screen.
                   constraints: BoxConstraints(
                       maxHeight: MediaQuery.sizeOf(context).height / 2),
-                  child: _WalkCard(
-                    stops: _walk?.stops ?? _walkStops,
-                    walk: _walk,
-                    fromDog: _walkFromDog,
-                    planning: _planning,
-                    onPlan: _planWalk,
-                    onClear: _clearWalk,
-                    onOpenInMaps: _openInMaps,
+                  // Bigger than 200 %, the title and the button alone would
+                  // fill it.
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 2,
+                    child: _WalkCard(
+                      stops: _walk?.stops ?? _walkStops,
+                      walk: _walk,
+                      fromDog: _walkFromDog,
+                      planning: _planning,
+                      onPlan: _planWalk,
+                      onClear: _clearWalk,
+                      onOpenInMaps: _openInMaps,
+                    ),
                   ),
                 ),
             ],
@@ -584,26 +589,25 @@ class _WalkCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // All but the button, which stays on the screen.
+            Row(
+              children: [
+                Icon(PhosphorIcons.mapTrifold(), size: 18, color: t.ink),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    (n == 1 ? 'Dog walk · 1 dog' : 'Dog walk · $n dogs')
+                        .toUpperCase(),
+                    style: theme.textTheme.labelSmall?.copyWith(color: t.ink),
+                  ),
+                ),
+                TextButton(onPressed: onClear, child: const Text('Clear')),
+              ],
+            ),
             Flexible(
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Icon(PhosphorIcons.mapTrifold(), size: 18, color: t.ink),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            (n == 1 ? 'Dog walk · 1 dog' : 'Dog walk · $n dogs')
-                                .toUpperCase(),
-                            style: theme.textTheme.labelSmall?.copyWith(color: t.ink),
-                          ),
-                        ),
-                        TextButton(onPressed: onClear, child: const Text('Clear')),
-                      ],
-                    ),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,

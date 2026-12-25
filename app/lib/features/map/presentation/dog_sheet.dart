@@ -137,20 +137,15 @@ class _DogSheetState extends State<DogSheet> {
                         behavior: HitTestBehavior.opaque,
                         onVerticalDragUpdate: (d) => _dragHeader(d, box.maxHeight),
                         onVerticalDragEnd: _settleHeader,
-                        // At the largest text sizes it scrolls, and leaves
-                        // the dog some of the sheet.
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                              maxHeight: box.maxHeight * DogSheet.full * 0.7),
-                          child: SingleChildScrollView(
-                            primary: false,
-                            child: _Header(
-                              name: widget.name,
-                              action: widget.action,
-                              onOpen: () =>
-                                  context.push('/dog/${widget.dogId}'),
-                              onClose: _close,
-                            ),
+                        // Bigger than 200 %, it would leave the dog no room;
+                        // the full profile grows all the way.
+                        child: MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 2,
+                          child: _Header(
+                            name: widget.name,
+                            action: widget.action,
+                            onOpen: () => context.push('/dog/${widget.dogId}'),
+                            onClose: _close,
                           ),
                         ),
                       ),
