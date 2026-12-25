@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1194,6 +1195,21 @@ void main() {
           reason: 'back on the album');
       expect(wizard().shots, isEmpty);
       expect(wizard().draftId, isNot(firstDraft));
+    });
+
+    testWidgets('a photo says what it is and offers its menu by ear (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
+      expect(photo, findsOne);
+      tester.semantics.customAction(
+          photo, const CustomSemanticsAction(label: 'Make key, frame or remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('photo-remove')), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',

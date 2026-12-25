@@ -903,6 +903,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('upload-retry-0')), findsOneWidget);
         expect(find.textContaining("didn't upload"), findsOneWidget);
+        // A near miss on the x sends the photo again: a full target (sb47).
+        final drop = tester.getSize(find.byKey(const Key('upload-discard-0')));
+        expect(drop.shortestSide, greaterThanOrEqualTo(44));
 
         repo.addFails = null;
         await tester.tap(find.byKey(const Key('upload-retry-0')));
@@ -1147,6 +1150,15 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         expect(prefs.getBool(SwipeHint.key), isNull,
             reason: 'the one nudge is kept for a dog that has more');
+      });
+
+      testWidgets('the peeking print is no nameless button (sb47)',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        await open(tester, _app(null, viewerUid: 'alice', repo: withPhotos(2)));
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        semantics.dispose();
       });
 
       testWidgets('two photos: the next print peeks, dots and 1/2',
