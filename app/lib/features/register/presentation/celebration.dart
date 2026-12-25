@@ -11,6 +11,7 @@ import '../../../core/motion/haptics.dart';
 import '../../../core/motion/springs.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/key_photo_framer.dart' show FramedPhoto;
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
@@ -239,12 +240,12 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
             children: [
               Center(child: _photo(t)),
               const SizedBox(height: AppSpace.l),
-              Text(
+              Heading(Text(
                 '${widget.dogName} is in the book',
                 key: const Key('celebration-title'),
                 textAlign: TextAlign.center,
                 style: text.headlineMedium,
-              ),
+              )),
               const SizedBox(height: AppSpace.s),
               Center(child: _stampView(t, text)),
               const SizedBox(height: AppSpace.l),

@@ -4,6 +4,7 @@ import '../icons/phosphor_icons.dart';
 import '../../data/breeds/breed_labels.dart';
 import '../theme/snout_tokens.dart';
 import '../theme/app_theme.dart';
+import 'heading.dart';
 import 'skeleton.dart';
 import 'spring_sheet.dart';
 
@@ -142,10 +143,10 @@ class _BreedPickerState extends State<_BreedPicker> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Column(
+            child: ReadApart(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Breed', style: theme.textTheme.headlineMedium),
+                Heading(Text('Breed', style: theme.textTheme.headlineMedium)),
                 const SizedBox(height: 4),
                 Text(
                   'A best guess is fine.',
@@ -166,7 +167,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                   onChanged: (v) => setState(() => _query = v),
                 )),
               ],
-            ),
+            )),
           ),
           Expanded(
             child: entries.isEmpty

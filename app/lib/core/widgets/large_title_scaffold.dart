@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../motion/haptics.dart';
 import '../theme/snout_tokens.dart';
+import 'heading.dart';
 import 'notebook/pencil.dart';
 
 /// A screen with an iOS large title (round 8 spec G6): the title sits in the
@@ -216,12 +217,12 @@ class _RootTitleDelegate extends SliverPersistentHeaderDelegate {
                 right: 72,
                 height: _bar,
                 child: Center(
-                  child: Text(
+                  child: Heading(Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: smallStyle,
-                  ),
+                  )),
                 ),
               )
             else

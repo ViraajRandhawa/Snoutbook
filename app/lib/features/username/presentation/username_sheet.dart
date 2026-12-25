@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
@@ -137,12 +138,12 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
     final wait = widget.current?.nextChange;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 24, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
+      child: ReadApart(child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_isChange ? 'Change your username' : kUsernameSheetTitle,
-              style: text.headlineSmall, key: const Key('username-sheet-title')),
+          Heading(Text(_isChange ? 'Change your username' : kUsernameSheetTitle,
+              style: text.headlineSmall, key: const Key('username-sheet-title'))),
           const SizedBox(height: 8),
           Text(
             wait != null
@@ -191,7 +192,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
               child: const Text('Not now'),
             ),
         ],
-      ),
+      )),
     );
   }
 }
