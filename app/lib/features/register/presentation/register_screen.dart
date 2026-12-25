@@ -669,16 +669,19 @@ class _TagChipState extends State<_TagChip> {
             duration: const Duration(milliseconds: 150),
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? t.highlighter : t.raised,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: on ? t.ink : t.rule),
             ),
-            child: Text(
-              widget.label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: on ? t.onHighlighter : t.ink),
+            // As wide as its word: `alignment` on the box would fill the row.
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                widget.label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: on ? t.onHighlighter : t.ink),
+              ),
             ),
           ),
         ),

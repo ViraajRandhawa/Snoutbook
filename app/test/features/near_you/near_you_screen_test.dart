@@ -96,6 +96,13 @@ void main() {
     expect(distanceLabel(1240), 'about 1.2 km');
     expect(distanceLabel(12400), 'about 12 km');
     expect(seenLabel(_now, _now), 'seen today');
+    // Last night is yesterday, however few hours ago (sb47).
+    expect(seenLabel(DateTime(2026, 12, 1, 23), DateTime(2026, 12, 2, 8)),
+        'seen yesterday');
+    expect(seenLabel(DateTime(2026, 11, 30, 23), DateTime(2026, 12, 2, 8)),
+        'seen 2 days ago');
+    // A phone whose clock is behind.
+    expect(seenLabel(DateTime(2026, 12, 4), _now), 'seen today');
     expect(seenLabel(_now.subtract(const Duration(days: 1)), _now),
         'seen yesterday');
     expect(seenLabel(_now.subtract(const Duration(days: 5)), _now),

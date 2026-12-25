@@ -70,6 +70,9 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   final _people = <String, List<BoardRow>>{};
   final _dogs = <String, (List<DogScore>, bool)>{};
   final _errors = <String>{};
+
+  /// The week each board was read in: last week's is not this week's.
+  final _readIn = <String, String>{};
   int _generation = 0;
 
   DateTime get _now => (widget.now ?? DateTime.now)();
@@ -106,6 +109,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
         if (!mounted) return;
         setState(() {
           _people[key] = rows;
+          _readIn[key] = week;
           _errors.remove(key);
         });
         if (generation == _generation) _notePassing(rows, period, week);
@@ -125,11 +129,19 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       if (!mounted) return;
       setState(() {
         _dogs[key] = (dogs, noArea);
+        _readIn[key] = week;
         _errors.remove(key);
       });
     } on Object {
       if (!mounted) return;
-      setState(() => _errors.add(key));
+      final readIn = _readIn[key];
+      if (readIn == null || (period == BoardPeriod.week && readIn != week)) {
+        setState(() => _errors.add(key));
+      } else if (generation == _generation) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'We couldn’t refresh the board. Check your connection.')));
+      }
     }
   }
 
