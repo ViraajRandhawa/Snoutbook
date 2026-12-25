@@ -69,6 +69,7 @@ Future<void> _main() async {
     await sb.Supabase.initialize(
       url: kSupabaseUrl,
       publishableKey: kSupabaseAnonKey,
+      httpClient: supabaseHttp(),
       // The session in the Keychain / Keystore (security L2); the web keeps
       // the browser's storage. On mobile, email_link_handler.dart consumes
       // com.snoutbook.app://login-callback links so supabase_flutter doesn't
