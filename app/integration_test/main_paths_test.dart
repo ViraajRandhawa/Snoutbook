@@ -44,15 +44,16 @@ final _scenarios = <String, Future<void> Function(Phone)>{
   'delete_account': _deleteAccount,
 };
 
-Future<void> main() async {
+void main() {
+  // Nothing may wait in here: the binding starts the tests on the next turn of
+  // the event loop, and one declared after that is refused, on a white screen.
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   CameraPlatform.instance = SimCamera();
-  final world = await askMac('/scenario');
-  final name = world['name'] as String;
 
-  testWidgets(name, (tester) async {
-    await _scenarios[name]!(Phone(tester, world));
+  testWidgets('the scenario run.py names', (tester) async {
+    final world = await askMac('/scenario');
+    await _scenarios[world['name']]!(Phone(tester, world));
   }, timeout: Timeout.none);
 
   tearDownAll(() async {

@@ -12,6 +12,7 @@ Usage: run.py --boot [--device NAME]   (a fresh runner's first boot takes minute
 from __future__ import annotations
 
 import argparse
+import atexit
 import html
 import json
 import os
@@ -41,6 +42,7 @@ SCENARIOS: list[tuple[str, ...]] = [
     ("old_state",),
     ("delete_account",),
 ]
+START = 90  # seconds until the test inside the app asks what to do
 TIMEOUT = 150  # seconds for one launch; the slowest is well under half of it
 
 
@@ -184,7 +186,7 @@ class Run:
             sim("privacy", self.udid, "grant", what, BUNDLE)
 
     def launch(self, scenario: str) -> dict:
-        self.scenario, self.shots, self.answer = scenario, 0, None
+        self.scenario, self.shots, self.answer, self.asked = scenario, 0, None, False
         self.killed.clear()
         self.done.clear()
         log = self.out / f"{self.number:02}-{scenario}.log"
@@ -194,12 +196,42 @@ class Run:
         while not self.done.wait(0.25):
             if self.killed.is_set():
                 return {"ok": True, "seconds": time.time() - started}
-            late = time.time() - started > TIMEOUT
+            took = time.time() - started
+            late = took > (TIMEOUT if self.asked else START)
             if late or not self._alive():
                 self.picture("stuck" if late else "app-gone")
-                why = f"no answer in {TIMEOUT} s" if late else "the app stopped by itself (a crash)"
+                why = ("the app stopped by itself (a crash)" if not late else f"no end in {TIMEOUT} s"
+                       if self.asked else f"the test in the app did not start in {START} s")
                 return {"ok": False, "error": why, "seconds": time.time() - started}
         return {**(self.answer or {}), "seconds": time.time() - started}
+
+    def listen(self) -> None:
+        """Keeps what the app prints: on iOS that goes to the phone's log, not
+        to stdout, and so does an error nobody caught."""
+        self.phone_log = self.out / "phone.log"
+        log = subprocess.Popen(
+            ["xcrun", "simctl", "spawn", self.udid, "log", "stream", "--style", "compact", "--predicate",
+             'processImagePath ENDSWITH "/Runner" AND senderImagePath ENDSWITH "/Flutter"'],
+            stdout=self.phone_log.open("w"), stderr=subprocess.STDOUT)
+        atexit.register(log.kill)
+        end = time.time() + 30
+        while not self.phone_log.stat().st_size:  # its header line: it listens
+            if time.time() > end:
+                raise SystemExit("::error::the phone's log did not open in 30 s")
+            time.sleep(0.2)
+
+    def uncaught(self) -> str:
+        """Errors of this launch that nobody caught. The app's main() catches
+        and only prints them, so the test inside can't see them."""
+        ended, end = self.killed.is_set() or self.done.is_set(), time.time() + 20
+        while True:  # the log comes a moment later than the test's last word
+            log = self.phone_log.read_text(errors="replace").splitlines()
+            said = [s for s in log if f"Runner[{self.pid}:" in s]
+            if not ended or any("the end: /" in s for s in said):
+                return "\n".join(s for s in said if re.search(r"uncaught|Unhandled Exception", s))
+            if time.time() > end:
+                return "unknown: the phone's log has no end of this launch"
+            time.sleep(0.2)
 
     def _alive(self) -> bool:
         try:
@@ -218,6 +250,7 @@ class Run:
 
     def ask(self, path: str, q: dict) -> object:
         if path == "/scenario":
+            self.asked = True
             return {"name": self.scenario, **self.world}
         if path == "/shot":
             return self.picture(q["name"])
@@ -268,8 +301,8 @@ class Run:
 def serve(run: Run) -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
-            q = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
             try:
+                q = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 code, out = 200, run.ask(self.path, q)
             except Exception as e:  # noqa: BLE001 — told to the test, which fails with it
                 code, out = 500, {"error": f"{type(e).__name__}: {e}"}
@@ -305,6 +338,7 @@ def main() -> None:
     run = Run(args)
     serve(run)
     boot(run.udid)
+    run.listen()
     lines, failed = ["| Scenario | Result | Seconds |", "|---|---|---|"], 0
     for scenario in todo:
         for wire in run.wires.values():
@@ -314,6 +348,8 @@ def main() -> None:
             run.number += 1
             try:
                 r = run.launch(part)
+                if lost := run.uncaught():
+                    r = {**r, "ok": False, "error": f"{r.get('error') or 'the path worked, but'}\nnobody caught: {lost}"}
             except Exception as e:  # noqa: BLE001
                 r = {"ok": False, "error": f"{type(e).__name__}: {e}", "seconds": 0}
             ok = r.get("ok") is True

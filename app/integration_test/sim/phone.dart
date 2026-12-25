@@ -23,10 +23,14 @@ typedef Person = ({String id, String name, String email, String password});
 
 /// What run.py answers.
 Future<Map<String, dynamic>> askMac(String path, [Map<String, Object?> body = const {}]) async {
+  // run.py reads the phone's log up to here, for errors nobody caught.
+  if (path == '/done' || path == '/kill') debugPrint('the end: $path');
   final client = HttpClient();
   try {
     final request = await client.post('127.0.0.1', 8702, path);
-    request.add(utf8.encode(jsonEncode(body)));
+    final bytes = utf8.encode(jsonEncode(body));
+    request.contentLength = bytes.length; // or it goes in chunks, which run.py can't read
+    request.add(bytes);
     final response = await request.close();
     final text = await utf8.decodeStream(response);
     if (response.statusCode != 200) throw StateError('$path: $text');
