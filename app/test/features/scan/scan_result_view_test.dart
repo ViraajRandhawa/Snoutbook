@@ -142,12 +142,14 @@ Finder _semantics(String label) => find.byWidgetPredicate(
     (w) => w is Semantics && w.properties.label == label);
 
 void main() {
-  for (final theme in [buildLightContrastTheme(), buildDarkContrastTheme()]) {
+  for (final build in [buildLightContrastTheme, buildDarkContrastTheme]) {
     testWidgets('Increase Contrast: the filled ticks stand out '
-        '(${theme.brightness.name}, sb52)', (tester) async {
+        '(${build == buildDarkContrastTheme ? 'dark' : 'light'}, sb52)',
+        (tester) async {
+      _phone(tester);
       await tester.pumpWidget(_app(
           _view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.74)),
-          theme: theme));
+          theme: build()));
       await tester.pumpAndSettle();
       final ticks = tester
           .widgetList<Container>(find.descendant(
