@@ -48,12 +48,17 @@ class _ViewState extends State<_View> {
 }
 
 class _Location implements MapLocation {
+  _Location({required this.on});
+
+  final bool on;
+
   @override
-  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+  Future<MapAccess> access({required bool ask}) async =>
+      on ? MapAccess.granted : MapAccess.denied;
 
   @override
   Future<({double lat, double lon})?> roughPosition() async =>
-      (lat: 12.9716, lon: 77.5946);
+      on ? (lat: 12.9716, lon: 77.5946) : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -89,8 +94,13 @@ void main() {
     ('6.1" iPhone', const Size(393, 852), 59.0),
     ('iPhone SE', const Size(375, 667), 20.0),
   ]) {
-    for (final text in [1.0, 2.0, 3.1]) {
-      testWidgets('$phone, text at ${text}x: no stop is behind the walk card',
+    for (final (text, location) in [
+      for (final text in [1.0, 2.0, 3.1])
+        for (final location in [true, false]) (text, location),
+    ]) {
+      testWidgets(
+          '$phone, text at ${text}x, location ${location ? 'on' : 'off'}: no '
+          'stop is behind the walk card',
           (tester) async {
         tester.view
           ..physicalSize = size
@@ -125,7 +135,7 @@ void main() {
         late DogMapProps props;
         await tester.pumpWidget(ProviderScope(
           overrides: [
-            mapLocationProvider.overrideWithValue(_Location()),
+            mapLocationProvider.overrideWithValue(_Location(on: location)),
             mapPinRepositoryProvider.overrideWithValue(_Pins([
               for (final (i, name) in ['Laali', 'Biscuit', 'Moti', 'Sheru'].indexed)
                 MapPin(
@@ -203,9 +213,10 @@ void main() {
         // A pin stands on its place, so the topmost one needs its height too.
         expect(top, greaterThanOrEqualTo(card.bottom - map.top + kPinHeight),
             reason: 'card to ${card.bottom}, map from ${map.top}');
-        // The names under the lowest pins, and a map left to put them on.
+        // The names under the lowest pins, and enough map to tell the stops
+        // apart.
         expect(bottom, greaterThanOrEqualTo(20));
-        expect(map.height - top - bottom, greaterThanOrEqualTo(20),
+        expect(map.height - top - bottom, greaterThanOrEqualTo(60),
             reason: 'map ${map.height}, margins $top and $bottom');
       });
     }
