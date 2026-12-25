@@ -137,7 +137,8 @@ class AuthController extends AsyncNotifier<AppUser?> {
     final leaving = repo.signOut();
     state = const AsyncData<AppUser?>(null);
     // Left "Set a password" this way: the next sign-in isn't sent back to it.
-    if (ref.read(pendingPasswordProvider)) {
+    final hadToSetPassword = ref.read(pendingPasswordProvider);
+    if (hadToSetPassword) {
       unawaited(ref.read(pendingPasswordProvider.notifier).set(false));
     }
     ref.invalidate(dogsProvider);
@@ -148,7 +149,12 @@ class AuthController extends AsyncNotifier<AppUser?> {
       reportFailure('sign out', e);
       // Still signed in on the phone: say so, rather than pretend.
       final still = await repo.currentUser();
-      if (still != null) state = AsyncData<AppUser?>(still);
+      if (still != null) {
+        if (hadToSetPassword) {
+          await ref.read(pendingPasswordProvider.notifier).set(true);
+        }
+        state = AsyncData<AppUser?>(still);
+      }
     }
   }
 

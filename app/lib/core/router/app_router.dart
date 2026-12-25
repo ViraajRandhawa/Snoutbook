@@ -134,6 +134,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (at == '/' ||
             at == '/finishing' ||
             at == '/confirm-age' ||
+            at == '/set-password' ||
             at == '/home') {
           return '/map';
         }
