@@ -44,6 +44,15 @@ class _NoopUsers implements UserRepository {
   Future<void> updateDisplayName(String uid, String displayName) async {}
 }
 
+/// The session can't be taken off the phone.
+class _StuckAuth extends FakeAuthRepository {
+  _StuckAuth()
+      : super(initialUser: const AppUser(uid: 'me', displayName: 'Asha'));
+
+  @override
+  Future<void> signOut() async => throw Exception('locked');
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -179,10 +188,11 @@ void main() {
   });
 
   Future<ProviderContainer> pumpSetPassword(
-      WidgetTester tester, _FakeOtpAuth otp) async {
+      WidgetTester tester, _FakeOtpAuth otp, {AuthRepository? auth}) async {
     final container = ProviderContainer(overrides: [
-      authRepositoryProvider.overrideWithValue(FakeAuthRepository(
-          initialUser: const AppUser(uid: 'me', displayName: 'Asha'))),
+      authRepositoryProvider.overrideWithValue(auth ??
+          FakeAuthRepository(
+              initialUser: const AppUser(uid: 'me', displayName: 'Asha'))),
       userRepositoryProvider.overrideWithValue(_NoopUsers()),
       emailOtpAuthProvider.overrideWithValue(otp),
       pendingPasswordProvider.overrideWith(() => PendingPassword(true)),
@@ -205,6 +215,16 @@ void main() {
     expect(container.read(currentUserProvider), isNull);
     expect(container.read(pendingPasswordProvider), isFalse,
         reason: 'the next sign-in must not land here again');
+  });
+
+  testWidgets('a sign-out that failed still asks for the password (sb47)',
+      (tester) async {
+    final container =
+        await pumpSetPassword(tester, _FakeOtpAuth(), auth: _StuckAuth());
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider), isNotNull);
+    expect(container.read(pendingPasswordProvider), isTrue);
   });
 
   testWidgets('a password the server would not save: not the connection (sb47)',
@@ -242,9 +262,15 @@ void main() {
         .didExceedMaxLines;
     expect(cut('At least 8 characters'), isFalse);
     final save = find.byKey(const Key('set-password-save'));
-    await tester.ensureVisible(save);
+    final page = find.byType(ListView);
+    await tester.dragUntilVisible(save, page, const Offset(0, -100));
+    await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+        find.text('Passwords need at least 8 characters'),
+        page,
+        const Offset(0, 100));
     expect(cut('Passwords need at least 8 characters'), isFalse);
   });
 }
