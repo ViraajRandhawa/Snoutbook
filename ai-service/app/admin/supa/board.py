@@ -56,14 +56,19 @@ class SupabaseBoard:
 
     def scans_today(self, uid: str) -> int:
         """The receipts this account's scans left in the last 24 hours, berry's and
-        Modal's together. They are kept that long anyway, so nothing more is stored."""
-        return int(
-            self._db.one(
+        Modal's together. They are kept that long anyway, so nothing more is stored.
+        Raises after 1.5 s: nobody waits longer, and the connection is needed."""
+
+        def work(cur: Any) -> int:  # noqa: ANN401
+            cur.execute("select set_config('statement_timeout', '1500ms', true)")
+            cur.execute(
                 "select count(*) from scan_receipts"
                 " where uid = %s::uuid and created_at > now() - interval '24 hours'",
                 (uid,),
             )
-        )
+            return int(cur.fetchone()[0])
+
+        return self._db.run(work)
 
     def refresh_name(self, uid: str) -> None:
         self._call("board_refresh_name", uid)

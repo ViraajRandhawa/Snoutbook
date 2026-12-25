@@ -325,7 +325,8 @@ class Settings(BaseSettings):
     rate_limit_heavy_burst: int = 30
     rate_limit_heavy_per_minute: int = 15
     # Scans of one account in 24 hours, berry's and Modal's together: the receipts they
-    # left (Board.scans_today). A photo without a dog leaves none and isn't counted.
+    # left (Board.scans_today). A scan that offers nothing to confirm (no dog in the photo,
+    # or an old app's scan without a likely dog) leaves none and isn't counted. 0 disables.
     scans_per_day: int = 300
 
     # --- Photos of a registered dog (sb26) -------------------------------------

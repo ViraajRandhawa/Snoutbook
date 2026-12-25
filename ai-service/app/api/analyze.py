@@ -40,6 +40,8 @@ logger = logging.getLogger("pawid")
 async def refuse_past_the_day(board: Board, uid: str, limit: int) -> None:
     """429 once the account has made ``limit`` scans in 24 hours. Before the scan takes
     its place in the guard, so a slow database holds up nobody else's."""
+    if limit <= 0:
+        return
     try:
         made = await asyncio.wait_for(asyncio.to_thread(board.scans_today, uid), COUNT_SECONDS)
     except Exception:  # noqa: BLE001 — the scan answers whatever the count does
