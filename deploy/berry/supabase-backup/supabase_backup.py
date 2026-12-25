@@ -106,7 +106,7 @@ def dump_db(work: pathlib.Path) -> None:
     with tempfile.TemporaryDirectory(dir=run) as d:
         conf = pathlib.Path(d)
         (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
-        subprocess.run(docker(work, "psql", "-X", "-q", "-f", "-", conf=conf, net=True),
+        subprocess.run(docker(work, "sh", "-c", "umask 077; exec psql -X -q -f -", conf=conf, net=True),
                        input=sql.encode(), check=True)
     if not (work / "dumped").exists():
         raise SystemExit("pg_dump failed")
