@@ -60,7 +60,11 @@ void main() {
 
   testWidgets('a wrong password can be read, the second time too', (tester) async {
     await _open(tester, FakeAuthRepository());
+    // Built only once it is near the screen.
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('account-sheet-mode')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('account-sheet-mode')));
     await tester.pumpAndSettle();
     await _type(tester, 'Email', 'asha@example.test');
