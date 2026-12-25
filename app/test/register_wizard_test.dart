@@ -1221,8 +1221,11 @@ void main() {
       container.listen(authControllerProvider, (_, _) {});
       await tester.pump();
       await pickTwo(tester);
-      final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
-      expect(photo.evaluate().single.label,
+      // What a screen reader is given: the merged data, not the node's own.
+      final photo = tester
+          .getSemantics(find.byKey(const Key('strip-photo-0')))
+          .getSemanticsData();
+      expect(photo.label,
           matches(RegExp(r'^Key photo, Dog photo\s+(Uploading|Uploaded)$')));
       semantics.dispose();
     });
