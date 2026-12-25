@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +51,18 @@ class _StuckAuth extends FakeAuthRepository {
   _StuckAuth()
       : super(initialUser: const AppUser(uid: 'me', displayName: 'Asha'));
 
+  /// Whoever signed in while [hold] kept the sign-out waiting.
+  AppUser? next;
+  Completer<void>? hold;
+
   @override
-  Future<void> signOut() async => throw Exception('locked');
+  Future<AppUser?> currentUser() async => next ?? await super.currentUser();
+
+  @override
+  Future<void> signOut() async {
+    await hold?.future;
+    throw Exception('locked');
+  }
 }
 
 void main() {
@@ -225,6 +237,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(currentUserProvider), isNotNull);
     expect(container.read(pendingPasswordProvider), isTrue);
+  });
+
+  testWidgets('a late failed sign-out does not ask the next person (sb47)',
+      (tester) async {
+    final auth = _StuckAuth()..hold = Completer<void>();
+    final container = await pumpSetPassword(tester, _FakeOtpAuth(), auth: auth);
+    await tester.tap(find.byKey(const Key('set-password-sign-out')));
+    await tester.pump();
+    auth.next = const AppUser(uid: 'other', displayName: 'Bela');
+    auth.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(currentUserProvider)?.uid, 'other');
+    expect(container.read(pendingPasswordProvider), isFalse);
   });
 
   testWidgets('a password the server would not save: not the connection (sb47)',

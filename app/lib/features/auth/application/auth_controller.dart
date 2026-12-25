@@ -150,8 +150,9 @@ class AuthController extends AsyncNotifier<AppUser?> {
       // Still signed in on the phone: say so, rather than pretend.
       final still = await repo.currentUser();
       if (still != null) {
-        if (hadToSetPassword) {
-          await ref.read(pendingPasswordProvider.notifier).set(true);
+        // Not for whoever signed in meanwhile.
+        if (hadToSetPassword && still.uid == uid) {
+          ref.read(pendingPasswordProvider.notifier).set(true).ignore();
         }
         state = AsyncData<AppUser?>(still);
       }
