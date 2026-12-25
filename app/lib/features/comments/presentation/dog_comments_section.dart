@@ -47,7 +47,8 @@ class DogCommentsSection extends ConsumerStatefulWidget {
   ConsumerState<DogCommentsSection> createState() => _DogCommentsSectionState();
 }
 
-class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
+class _DogCommentsSectionState extends ConsumerState<DogCommentsSection>
+    with AutomaticKeepAliveClientMixin {
   final _input = TextEditingController();
   bool _posting = false;
 
@@ -55,6 +56,16 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
   /// after "didn't go through" is then the same comment, not a second one.
   String? _id;
   String? _error;
+
+  /// Scrolled away, the page's list would drop this and the words in it.
+  @override
+  bool get wantKeepAlive => _input.text.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(updateKeepAlive);
+  }
 
   @override
   void dispose() {
@@ -70,18 +81,25 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
       _posting = true;
       _error = null;
     });
+    final sent = _input.text;
     final result =
         await ref.read(commentsControllerProvider(widget.dogId)).post(
-              _input.text,
+              sent,
               id: _id ??= newDogId(),
             );
     if (!mounted) return;
     setState(() => _posting = false);
     switch (result) {
       case PostResult.posted:
-        _input.clear();
         _id = null;
-        FocusScope.of(context).unfocus();
+        final left = _notPosted(_input.text, sent);
+        if (left != _input.text) {
+          _input.value = TextEditingValue(
+            text: left,
+            selection: TextSelection.collapsed(offset: left.length),
+          );
+        }
+        if (left.isEmpty) FocusScope.of(context).unfocus();
       case PostResult.filtered:
         setState(() => _error = kFilteredCommentMessage);
       case PostResult.dailyLimit:
@@ -98,6 +116,23 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     }
   }
 
+  /// What of [now], in the box, is still to be posted after [sent] was: words
+  /// typed meanwhile are the next comment, and nothing goes out twice.
+  static String _notPosted(String now, String sent) {
+    if (now.trim() == sent.trim()) return '';
+    final gone = sent.trimRight();
+    // Rewritten: all of it.
+    if (!now.startsWith(gone)) return now;
+    final rest = now.substring(gone.length);
+    if (_onlyStops.hasMatch(rest)) return '';
+    // Cut only at a space. Without one it is the last word made longer
+    // ("him" to "himself", "12" to "12.5"): all of it.
+    return _toNextWord.hasMatch(rest) ? rest.replaceFirst(_toNextWord, '') : now;
+  }
+
+  static final _onlyStops = RegExp(r'^[\s.,;:!?।…]*$');
+  static final _toNextWord = RegExp(r'^[.,;:!?।…]*\s+');
+
   Widget _notLoaded(String words) => NotLoaded(
         words,
         retryKey: const Key('comments-retry'),
@@ -107,6 +142,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final me = ref.watch(currentUserProvider);
     final browsing = ref.watch(signedOutBrowsingProvider);

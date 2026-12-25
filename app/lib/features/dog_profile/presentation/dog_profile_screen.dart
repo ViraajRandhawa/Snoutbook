@@ -393,7 +393,12 @@ class _Profile extends ConsumerWidget {
         if (isRegistrant) LearnedPhotosSection(dog: dog),
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
-        DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
+        // The key: a line more or less above it (notes) must not make it anew,
+        // with the comment being written gone.
+        DogCommentsSection(
+            key: const Key('dog-comments'),
+            dogId: dog.id,
+            readOnly: dog.isArchived),
       ],
     );
   }
@@ -869,16 +874,29 @@ class _Facts extends StatelessWidget {
 /// puts the dog where its area is.
 class _HomePicker extends ConsumerWidget {
   const _HomePicker(
-      {required this.dog, required this.kind, required this.onChanged});
+      {required this.dog,
+      required this.kind,
+      required this.picked,
+      required this.onChanged});
 
   final Dog dog;
   final DogKind kind;
+
+  /// The place picked in this sheet. The sheet keeps it, not this row: the
+  /// list builds the row anew when it was scrolled away, and when a line above
+  /// it comes or goes.
+  final PickedLocation? picked;
   final ValueChanged<PickedLocation> onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pin = ref.watch(dogPinProvider(dog.id));
-    if (pin.isLoading) return const SizedBox(height: 56);
+    // The first read only: a later one that fails counts as loading too, and
+    // would take the picker away with the place just picked in it.
+    final picked = this.picked;
+    if (picked == null && pin.isLoading && !pin.hasValue) {
+      return const SizedBox(height: 56);
+    }
     final cell = pin.value?.cell;
     String? start;
     if (cell != null && kind.isPinCell(cell)) {
@@ -888,12 +906,12 @@ class _HomePicker extends ConsumerWidget {
       start = pinCellAt(dog.approxGeohash!);
     }
     return LocationPicker(
-      key: ValueKey(kind),
       kind: kind,
       dogName: dog.name,
-      initialAreaLabel: dog.areaLabel ?? '',
-      initialCity: dog.city ?? '',
-      initialCell: start,
+      initialAreaLabel: (picked == null ? dog.areaLabel : picked.areaLabel) ?? '',
+      initialCity: (picked == null ? dog.city : picked.city) ?? '',
+      initialCell: picked == null ? start : picked.cell,
+      initialSource: picked?.placeSource,
       onChanged: onChanged,
     );
   }
@@ -944,6 +962,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   String? _cell;
   String? _source;
   bool _placeReady = true;
+  PickedLocation? _picked;
   // Seeded from the registrant's own answer only. A dog whose breed line comes
   // from the AI estimate opens this sheet with the field *empty*, so saving
   // doesn't silently convert a machine guess into the registrant's statement.
@@ -1166,7 +1185,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             _HomePicker(
               dog: widget.dog,
               kind: _kind!,
+              picked: _picked,
               onChanged: (p) => setState(() {
+                _picked = p;
                 _area = p.areaLabel;
                 _city = p.city;
                 _cell = p.cell;
