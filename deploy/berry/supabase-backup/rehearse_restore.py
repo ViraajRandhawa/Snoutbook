@@ -6,7 +6,8 @@
 Without --new-project the whole copy is restored as it is. With it, the way back into
 a NEW Supabase project is rehearsed: the auth and storage schemas are already there,
 our migrations build the rest, and only the rows are loaded, as the `postgres` role,
-which is no superuser there either (load_rows.sh, the same file the runbook uses).
+which is no superuser there either (load_rows.sh, the same file restore_project.py
+uses). It also acts as if one account and one dog had been deleted after the copy.
 
 Nothing here can reach the live project: the two containers sit on a docker
 network without a way out, and no secret of the project is read. The restored
@@ -29,6 +30,9 @@ import subprocess
 import sys
 import time
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves it out
+import restore_project  # noqa: E402
 
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
 WORK = pathlib.Path(os.environ.get("RESTORE_WORK", "/srv/backups/tmp-test/snoutbook/restore"))
@@ -203,6 +207,37 @@ def prove(copy: pathlib.Path, fresh: bool) -> None:
     check(r.stdout.strip() == str(len(some)) and bool(some), f"photos opened: {r.stdout.strip()} of {len(some)}")
 
 
+def prove_deletions() -> None:
+    """One account and one dog are missing from a made-up list: they go, everything else stays."""
+    n = "select (select count(*) from auth.users) || ' ' || (select count(*) from public.dogs) || ' ' || " \
+        "(select count(*) from public.push_queue);"
+    accounts, dogs, _ = map(int, sql(n).split())
+    ids = json.loads(sql("""select json_build_object('accounts', (select json_agg(id) from auth.users),
+      'dogs', (select json_agg(id) from public.dogs), 'photos', (select json_agg(id) from public.dog_photos));"""))
+    # the newest account: the sign-in check below takes the oldest one
+    last = sql("select id from auth.users order by created_at desc limit 1;")
+    ids["accounts"].remove(last)
+    # The hard case for a photo: it is the one its dog is shown with.
+    photo, shown = sql("""select d.primary_photo_id, d.id from public.dogs d where d.status = 'active' and
+      (select count(*) from public.dog_photos p where p.dog_id = d.id) > 1 limit 1;""").split("|")
+    ids["photos"].remove(photo)
+    dog = next(x for x in ids["dogs"] if x != shown)
+    ids["dogs"].remove(dog)
+    out = json.loads(sql("set role postgres;" + restore_project.again_sql(ids)).splitlines()[-1])
+    a, g, q = map(int, sql(n).split())
+    left = sql(f"select count(*) from public.dog_photos where dog_id = '{dog}';")
+    check((a, g, q, left) == (accounts - 1, dogs - 1, 0, "0") and set(out["accounts"]) == {last}
+          and set(out["dogs"]) == {dog} and photo in out["photos"],
+          "one account, one dog and one photo deleted again, nothing else; no push waits")
+    say("   its dog now shows:", sql(f"""select case when primary_photo_id is null then 'no photo'
+      when primary_photo_id = '{photo}' then 'the deleted photo' else 'another photo' end
+      from public.dogs where id = '{shown}';"""))
+    r = run("docker", "exec", "-i", DB, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-h", "localhost",
+            input=restore_project.again_sql({**ids, "accounts": ids["accounts"][:1]}))
+    check(r.returncode != 0 and "after the trouble" in r.stderr and int(sql(n).split()[0]) == a,
+          "a list from after a data loss is refused")
+
+
 def prove_sign_in() -> None:
     key, pw = secrets.token_hex(32), os.environ["POSTGRES_PASSWORD"]
     sql(f"alter role supabase_auth_admin login password '{pw}';")
@@ -267,6 +302,8 @@ def main() -> int:
         if not fresh:
             restore(copy)
         prove(copy, fresh)
+        if fresh:
+            prove_deletions()
         prove_sign_in()
     finally:
         cleanup()

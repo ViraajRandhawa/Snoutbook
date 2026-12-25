@@ -83,7 +83,8 @@ select format('select %L, count(*) from %I.%I', n.nspname || '.' || c.relname, n
  where n.nspname in (@SCHEMAS@) and c.relkind = 'r' order by 1 \gexec
 \o /out/photos.jsonl
 select json_build_object('id', id, 'version', version, 'bucket', bucket_id, 'name', name,
-                         'size', metadata -> 'size', 'etag', metadata ->> 'eTag')
+                         'size', metadata -> 'size', 'etag', metadata ->> 'eTag', 'owner', owner_id,
+                         'type', metadata ->> 'mimetype', 'cache', metadata ->> 'cacheControl')
   from storage.objects order by id;
 \o /out/cron.jsonl
 select json_build_object('name', jobname, 'schedule', schedule, 'command', command, 'active', active)
@@ -112,19 +113,23 @@ def docker(work: pathlib.Path, *cmd: str, name: str = "", conf: pathlib.Path | N
     return [*a, IMAGE, *cmd]
 
 
-def live_sql(work: pathlib.Path, sql: str, name: str, seconds: int) -> None:
-    """Run ``sql`` on the project in a container that sees ``work`` as /out."""
-    u = urllib.parse.urlsplit((SECRETS / "db-url").read_text().strip())
+def write_service(conf: pathlib.Path, db_url: str) -> None:
+    u = urllib.parse.urlsplit(db_url.strip())
     service = {
         "host": u.hostname, "port": u.port or 5432, "user": urllib.parse.unquote(u.username or ""),
         "password": urllib.parse.unquote(u.password or ""), "dbname": u.path.lstrip("/") or "postgres",
         "sslmode": "require", "connect_timeout": 15,
     }
+    (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
+
+
+def live_sql(work: pathlib.Path, sql: str, name: str, seconds: int) -> None:
+    """Run ``sql`` on the project in a container that sees ``work`` as /out."""
     # The run folder is memory, not the SD card, and only this user can read it.
     run = os.environ.get("RUNTIME_DIRECTORY") or f"/run/user/{os.getuid()}"
     with tempfile.TemporaryDirectory(dir=run) as d:
         conf = pathlib.Path(d)
-        (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
+        write_service(conf, (SECRETS / "db-url").read_text())
         gone = ["docker", "rm", "-f", name]
         subprocess.run(gone, check=False, capture_output=True, timeout=60)  # a leftover
         try:
