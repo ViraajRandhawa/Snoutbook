@@ -43,6 +43,8 @@ import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
+    show dogByIdProvider;
 import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
@@ -190,6 +192,11 @@ class _FakeDogRepository implements DogRepository {
   /// The next registerDog saves the dog, but its answer never comes.
   bool loseAnswer = false;
 
+  /// The next registerDog gets no answer either, and saves the dog only when
+  /// the one after it arrives.
+  bool landLate = false;
+  DogDraft? _late;
+
   /// What updateDetails was given.
   final updates = <(DogDetails, HomePlace?)>[];
   final List<DogDraft> registered = [];
@@ -229,6 +236,16 @@ class _FakeDogRepository implements DogRepository {
       failFirstRegister = false;
       throw Exception('offline');
     }
+    if (landLate) {
+      landLate = false;
+      _late = draft;
+      throw TimeoutException('no answer');
+    }
+    if (_late case final late?) {
+      registered.add(late);
+      saved.add(late.dogId!);
+      _late = null;
+    }
     // Like Firestore: the same id writes the same document.
     final id = draft.dogId ?? 'new-id-${registered.length}';
     if (!saved.contains(id)) registered.add(draft);
@@ -247,7 +264,7 @@ class _FakeDogRepository implements DogRepository {
   Future<Dog?> getDog(String id) async => saved.contains(id)
       ? Dog(
           id: id,
-          name: 'x',
+          name: updates.isEmpty ? 'x' : updates.last.$1.name,
           status: 'active',
           sex: 'unknown',
           ageBand: 'adult',
@@ -298,14 +315,20 @@ class _FakeDogRepository implements DogRepository {
 class _FakePins implements MapPinRepository {
   final placed = <(String, HomePlace)>[];
   final removed = <String>[];
+  bool offline = false;
 
   @override
   Future<void> place(Dog dog, HomePlace place,
-          {String? areaLabel, String? city}) async =>
-      placed.add((dog.id, place));
+      {String? areaLabel, String? city}) async {
+    if (offline) throw Exception('offline');
+    placed.add((dog.id, place));
+  }
 
   @override
-  Future<void> remove(String dogId) async => removed.add(dogId);
+  Future<void> remove(String dogId) async {
+    if (offline) throw Exception('offline');
+    removed.add(dogId);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -912,6 +935,79 @@ void main() {
         expect(pins.removed, [id]);
         expect(pins.placed, isEmpty);
         expect(repo.updates.single.$2?.geohash, 'tdr1v');
+      });
+
+      test('switched off the map, it leaves this phone’s map too', () async {
+        final id = await lose();
+        final map = container.read(pinCacheProvider)
+          ..put(
+              'tdr1v',
+              [
+                MapPin(
+                    dogId: id,
+                    cell: 'tdr1v9qp',
+                    kind: DogKind.street,
+                    name: 'Fofo',
+                    seenAt: DateTime.now()),
+              ],
+              DateTime.now());
+        expect(map.pins, hasLength(1));
+        container.read(registerWizardProvider.notifier).setShowOnMap(false);
+        await addAgain();
+        expect(map.pins, isEmpty);
+      });
+
+      test('only the name: the pin, already right, is left alone', () async {
+        await lose();
+        container.read(registerWizardProvider.notifier).setName('Fofi');
+        pins.offline = true; // the check of its picture can fail
+        await addAgain();
+        expect(repo.updates.single.$1.name, 'Fofi');
+      });
+
+      test('the dog’s page, read before, shows the new name', () async {
+        final id = await lose();
+        container.listen(dogByIdProvider(id), (prev, next) {});
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'x');
+        container.read(registerWizardProvider.notifier).setName('Fofi');
+        await addAgain();
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofi');
+      });
+
+      test('the first Add lands only while the second is on its way', () async {
+        fofo();
+        repo.landLate = true;
+        await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        container.read(registerWizardProvider.notifier).setName('Fofi');
+        await addAgain();
+        expect(repo.registered.single.details.name, 'Fofo');
+        expect(repo.updates.single.$1.name, 'Fofi');
+      });
+
+      test('a correction half saved and then undone is undone', () async {
+        await lose();
+        final form = container.read(registerWizardProvider.notifier)
+          ..setName('Fofi')
+          ..setShowOnMap(false);
+        pins.offline = true;
+        await expectLater(addAgain(), throwsA(isA<Exception>()));
+        pins.offline = false;
+        form
+          ..setName('Fofo')
+          ..setShowOnMap(true);
+        await addAgain();
+        expect(repo.updates.last.$1.name, 'Fofo');
+        expect(pins.placed, hasLength(1));
+      });
+
+      test('an Add the server refused leaves nothing to correct', () async {
+        fofo();
+        repo.failFirstRegister = true;
+        await expectLater(addAgain(), throwsA(isA<Exception>()));
+        container.read(registerWizardProvider.notifier).setName('Fofi');
+        await addAgain();
+        expect(repo.registered.single.details.name, 'Fofi');
+        expect(repo.updates, isEmpty);
       });
     });
 
