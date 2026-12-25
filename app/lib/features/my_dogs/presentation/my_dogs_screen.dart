@@ -219,6 +219,7 @@ class _DogRow extends StatelessWidget {
       if (dog.sex != 'unknown') dog.sex,
     ].join(' · ').toUpperCase();
     final area = dog.areaLabel?.trim() ?? '';
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
 
     // Swipe left to archive, or use the row's menu (Edit, Archive, Delete).
     // Either way the confirm decides; the row then leaves with the dog list,
@@ -291,8 +292,11 @@ class _DogRow extends StatelessWidget {
                                 const SizedBox(width: 4),
                                 Expanded(
                                   child: Text(area,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      // Large text left "Thir…" of it.
+                                      maxLines: largeText ? null : 1,
+                                      overflow: largeText
+                                          ? null
+                                          : TextOverflow.ellipsis,
                                       style: theme.textTheme.bodyMedium
                                           ?.copyWith(color: t.inkMuted)),
                                 ),

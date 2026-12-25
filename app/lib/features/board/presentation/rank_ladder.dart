@@ -100,7 +100,10 @@ class RankLadder extends StatelessWidget {
             children: [
               for (var k = 0; k < levels.length; k++)
                 Expanded(
-                  child: Column(
+                  child: Padding(
+                    // Shrunk to fill their columns, they ran together.
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Column(
                     children: [
                       // One word a line ("Pack / leader"), shrunk, never
                       // broken mid-word, when the text is large.
@@ -127,6 +130,7 @@ class RankLadder extends StatelessWidget {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
             ],

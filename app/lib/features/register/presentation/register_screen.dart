@@ -28,6 +28,7 @@ import '../../../core/widgets/segmented_control.dart';
 import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
+import '../../comments/application/comment_filter.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../../shell/presentation/name_sheet.dart';
@@ -302,6 +303,12 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
   Future<void> _add() async {
     final wizard = ref.read(registerWizardProvider);
     if (_frozen != null || !wizard.canAdd) return;
+    if (commentIsBlocked(wizard.name) || commentIsBlocked(wizard.notes)) {
+      Haptics.warning();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(_aboveAddBar(context, kDogWordsMessage));
+      return;
+    }
     setState(() => _frozen = wizard);
     final messenger = ScaffoldMessenger.of(context);
     final name = wizard.name.trim();
