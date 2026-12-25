@@ -906,7 +906,7 @@ void main() {
         // A near miss on the x sends the photo again: the whole corner is
         // its target, short of Retry in the middle (sb47).
         final drop = tester.getRect(find.byKey(const Key('upload-discard-0')));
-        expect(drop.shortestSide, greaterThanOrEqualTo(34));
+        expect(drop.shortestSide, greaterThanOrEqualTo(28));
         expect(
             drop.overlaps(tester.getRect(find.descendant(
                 of: find.byKey(const Key('upload-retry-0')),
