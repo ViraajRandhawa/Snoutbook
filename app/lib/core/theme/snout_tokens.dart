@@ -93,6 +93,28 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     menuHeight: 56,
   );
 
+  /// The day page with the phone's Increase Contrast on: words at 7:1 or
+  /// more, lines at 3:1 or more, a fainter grid. The highlighters stay.
+  static final lightStrong = light.copyWith(
+    grid: const Color(0xFFE2E6D7),
+    rule: const Color(0xFF6F765F),
+    ink: const Color(0xFF111A30),
+    inkMuted: const Color(0xFF38405A),
+    tomatoInk: const Color(0xFF931210),
+    mintInk: const Color(0xFF02501E),
+    highlighterInk: const Color(0xFF574300),
+  );
+
+  /// The night page with Increase Contrast on.
+  static final darkStrong = dark.copyWith(
+    grid: const Color(0xFF171C28),
+    rule: const Color(0xFF7A849C),
+    ink: const Color(0xFFF6F8EE),
+    inkMuted: const Color(0xFFC6CCDA),
+    tomatoInk: const Color(0xFFFFA196),
+    mintInk: const Color(0xFF8FF0A6),
+  );
+
   final Brightness brightness;
   final Color paper;
   final Color grid;
