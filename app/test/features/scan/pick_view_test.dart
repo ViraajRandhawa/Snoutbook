@@ -489,10 +489,11 @@ void main() {
           _dog('s', 'Sheru'),
           for (final n in ['Moti', 'Kaalu', 'Rani', 'Tiger']) _dog(n, n),
         ]));
-    tester.view.physicalSize = const Size(390 * 3, 700 * 3);
+    // An iPhone 14, less the menu: the first dog is in sight, the last isn't.
+    tester.view.physicalSize = const Size(390 * 3, 720 * 3);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Bruno'));
-    await tester.pumpAndSettle();
+    expect(find.text('Bruno').hitTestable(), findsOneWidget);
+    expect(find.text('Scan again').hitTestable(), findsNothing);
     final before = tester.getTopLeft(find.text('Bruno'));
     await tester.tap(find.text('Bruno'));
     await tester.pumpAndSettle();
