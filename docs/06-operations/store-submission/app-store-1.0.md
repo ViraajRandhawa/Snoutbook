@@ -4,6 +4,17 @@
 > **Class:** Derived (status + checklist; the copy lives in [listing-copy.md](listing-copy.md), the answers in [data-declarations.md](data-declarations.md)) · **Status:** Active (2026-11-27)
 > **Up:** [Store Submission Pack](README.md) · **Related:** [TestFlight CI](testflight-ci.md) · [App Store Runbook](app-store-runbook.md)
 
+## 2026-12-25: getting ready to submit (sb50)
+
+The owner decided to submit. This replaces the lists below where they differ.
+
+- **Text:** new and approved, in [listing-copy.md](listing-copy.md). App Store Connect still holds the text of 16 December.
+- **Screenshots:** made in CI from the app's own screens ([how](listing-copy.md#screenshots)), not on the owner's phone.
+- **App Privacy:** eleven types, in [data-declarations.md](data-declarations.md).
+- **Backend:** Supabase, build with `env=dev`. The Firebase choice under [Decisions](#decisions) is settled.
+- **Reviewer outside India:** three demo dogs near Apple Park, because the map there is empty otherwise. They are removed after the review.
+- **Still open for the owner:** the Sign in with Apple key on berry (step 3 below), the demo account, the review contact, App Privacy (web only), and the yes to build and to submit.
+
 Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on GitHub, and the live site. Nothing was uploaded or submitted.
 
 ## 2026-12-16: what App Store Connect holds, and what is left (sb41)
