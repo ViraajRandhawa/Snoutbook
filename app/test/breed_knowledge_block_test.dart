@@ -85,7 +85,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
     await tester.pumpAndSettle();
-    expect(headings(tester), ['Indie (Indian Pariah Dog)']);
+    expect(headings(tester), ['Indie (Indian Pariah Dog)', 'DO', 'DON’T']);
     expect(spoken(tester).first, 'Indie (Indian Pariah Dog)');
     semantics.dispose();
   });
