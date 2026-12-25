@@ -253,6 +253,8 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Password',
                       helperText: 'At least 8 characters',
+                      helperMaxLines: 2,
+                      errorMaxLines: 2,
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) => (v == null || v.length < 8)
