@@ -327,18 +327,19 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
             ),
             delegate: SliverChildListDelegate([
               live,
-              for (final shot in _extras)
+              for (final (i, shot) in _extras.indexed)
                 _PhotoTile(
                   thumb: shot.bytes,
-                  label: 'Photo',
+                  label: 'Photo ${i + 1}',
                   number: _numberOf(shot),
                   onTap: () => _toggleExtra(shot),
                 ),
-              for (final p in photos)
+              for (final (i, p) in photos.indexed)
                 _PhotoTile(
                   key: ValueKey('library:${p.id}'),
                   thumb: p.thumb,
-                  label: (p.dog ?? false) ? 'Dog photo' : 'Photo',
+                  label: '${(p.dog ?? false) ? 'Dog photo' : 'Photo'} '
+                      '${_extras.length + i + 1}',
                   number: _picked[p.id] == null ? null : _numberOf(_picked[p.id]!),
                   loading: _loading.contains(p.id),
                   onTap: () => unawaited(_toggleLibrary(p)),
@@ -372,10 +373,10 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                for (final shot in _extras)
+                for (final (i, shot) in _extras.indexed)
                   _PhotoTile(
                     thumb: shot.bytes,
-                    label: 'Photo',
+                    label: 'Photo ${i + 1}',
                     number: _numberOf(shot),
                     onTap: () => _toggleExtra(shot),
                   ),
@@ -525,7 +526,7 @@ class _PhotoTile extends StatelessWidget {
       return Semantics(
         button: true,
         selected: selected,
-        label: selected ? '$label, selected $number' : label,
+        label: selected ? '$label, picked as photo $number' : label,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,

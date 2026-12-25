@@ -56,7 +56,73 @@ Widget _app(Widget home, FakeConfirmationRepository repo) => ProviderScope(
       ),
     );
 
+/// No signal until [offline] is false. An Exception, as the real one: it is
+/// retried.
+class _NoSignal extends FakeConfirmationRepository {
+  _NoSignal({List<ScanConfirmation>? toReview})
+      : super(admin: true, toReview: toReview ?? [_c('a')]);
+
+  bool offline = true;
+
+  @override
+  Stream<List<ScanConfirmation>> watchToReview() => offline
+      ? Stream.error(Exception('no signal'))
+      : super.watchToReview();
+}
+
+Widget _reviewPage(FakeConfirmationRepository repo) => ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'me', displayName: 'Me'),
+          ),
+        ),
+        confirmationRepositoryProvider.overrideWithValue(repo),
+        dogByIdProvider.overrideWith((ref, id) async => _fofo),
+      ],
+      child: MaterialApp(
+          theme: buildLightTheme(), home: const SightingsReviewScreen()),
+    );
+
 void main() {
+  testWidgets('sightings that could not be read say so at once, with a Try '
+      'again (sb47)', (tester) async {
+    final repo = _NoSignal();
+    await tester.pumpWidget(_reviewPage(repo));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Couldn’t load these.'), findsOneWidget);
+    // Past every retry, so only the tap can bring them.
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    repo.offline = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SightingCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
+  });
+
+  testWidgets('sightings that could not be read again say so, not "Nothing to '
+      'review." (sb47)', (tester) async {
+    final repo = _NoSignal(toReview: const [])..offline = false;
+    await tester.pumpWidget(_reviewPage(repo));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to review.'), findsOneWidget);
+    repo.offline = true;
+    ProviderScope.containerOf(tester.element(find.byType(SightingsReviewScreen)))
+        .invalidate(toReviewProvider);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Nothing to review.'), findsNothing);
+    expect(find.text('Couldn’t load these.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
+  });
+
   group('who sees "Sightings to review"', () {
     testWidgets('not an owner, only the admin', (tester) async {
       await tester.pumpWidget(

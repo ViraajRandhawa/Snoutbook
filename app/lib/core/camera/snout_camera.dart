@@ -102,6 +102,16 @@ String newEntryStamp(DateTime d) {
   return 'NEW ENTRY · ${d.day} ${months[d.month - 1]} ${d.year}';
 }
 
+/// [bar] with its words at most 20 % larger: side by side in one line, they
+/// ran into each other or were cut at the phone's largest text (sb47).
+PreferredSizeWidget narrowBar(AppBar bar) => PreferredSize(
+      preferredSize: bar.preferredSize,
+      child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: kBarTextScale, child: bar),
+    );
+
+const double kBarTextScale = 1.2;
+
 /// A second tap this soon after the first, near it, is a double tap (1x ⇄ 2x).
 const Duration kDoubleTapGap = Duration(milliseconds: 300);
 
@@ -532,7 +542,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
         await _cancel();
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: narrowBar(AppBar(
           automaticallyImplyLeading: false,
           leadingWidth: 96,
           leading: Align(
@@ -558,7 +568,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
               ),
             ),
           ],
-        ),
+        )),
         body: SafeArea(child: page),
       ),
     );
@@ -686,17 +696,25 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     final zoom = session.zoom;
     final problem = session.problem;
     final dog = session.dogInFrame;
+    // Large text needs the room, and "Choose a photo" does the same.
+    if (problem != null && MediaQuery.textScalerOf(context).scale(10) > 13) {
+      return const SizedBox.shrink();
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (zoom != null && problem == null)
-          ZoomPills(
-            zoom: zoom,
-            pinching: _pinching,
-            onSelect: (p) {
-              Haptics.selection();
-              session.selectZoom(p);
-            },
+          // Fixed 44 pt discs: larger text would be cut inside them.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: kBarTextScale,
+            child: ZoomPills(
+              zoom: zoom,
+              pinching: _pinching,
+              onSelect: (p) {
+                Haptics.selection();
+                session.selectZoom(p);
+              },
+            ),
           ),
         if (problem == null && dog == null) ...[
           const SizedBox(height: 12),
@@ -1019,7 +1037,9 @@ class ZoomPills extends StatelessWidget {
             child: Semantics(
               button: true,
               selected: zoom.isLit(p),
-              label: 'Zoom ${CameraZoom.presetLabel(p)}',
+              label: 'Zoom ${zoom.isLit(p) ? zoom.label : CameraZoom.presetLabel(p)}',
+              excludeSemantics: true,
+              onTap: () => onSelect(p),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => onSelect(p),
@@ -1603,7 +1623,8 @@ class _ProblemView extends StatelessWidget {
     final denied = problem == CameraProblem.denied;
     return SafeArea(
       child: Center(
-        child: Padding(
+        // Scrolls where large text on a small phone needs more room.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1625,7 +1646,7 @@ class _ProblemView extends StatelessWidget {
                     minimumSize: const Size(200, 48),
                   ),
                   onPressed: () => unawaited(AppSettings.openAppSettings()),
-                  child: const Text(CameraWords.openSettings),
+                  child: const Text(CameraWords.openSettings, textAlign: TextAlign.center),
                 ),
               if (problem == CameraProblem.failed)
                 TextButton(
@@ -1637,7 +1658,7 @@ class _ProblemView extends StatelessWidget {
               TextButton(
                 style: TextButton.styleFrom(foregroundColor: t.camInk, minimumSize: const Size(200, 48)),
                 onPressed: onChoosePhoto,
-                child: const Text(CameraWords.choosePhoto),
+                child: const Text(CameraWords.choosePhoto, textAlign: TextAlign.center),
               ),
             ],
           ),

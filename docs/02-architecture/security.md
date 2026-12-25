@@ -83,7 +83,7 @@ Comments are removed, not de-attributed as chat messages were: a comment under a
 
 | Abuse | V1 answer |
 |---|---|
-| Junk/prank registrations (not-a-dog, offensive names) | Quality gate blocks dog-less photos at registration; names ≤ 40 chars; any signed-in user can report a dog profile (F-016); maintainer archives via Admin |
+| Junk/prank registrations (not-a-dog, offensive names) | Quality gate blocks dog-less photos at registration; names ≤ 40 chars; a dog's name and notes go through the word filter in the app, and with its place and breed again in the database (`tg_dog_words`); any signed-in user can report a dog profile (F-016); maintainer archives via Admin |
 | Scraping public dog data | Accepted for V1 (it's public by design); no enumeration API is exposed by the app |
 | Token replay from a modified app | Tokens are short-lived, per-user; rate limits per uid at the service (`RATE_LIMITED`) and daily caps in the database cap damage |
 | Oversized/malformed uploads | Size and type limits in the AI service and the storage buckets; images are vouched for by the service's photo checks before a row may use them |

@@ -27,6 +27,7 @@ import '../../../core/widgets/busy.dart';
 import '../../auth/presentation/account_sheet.dart';
 import '../../auth/application/signed_out.dart';
 import '../../../core/format/text_limits.dart';
+import '../../../core/widgets/field_name.dart';
 
 /// Comments at the bottom of a dog profile (F-016, ADR-0021).
 ///
@@ -170,7 +171,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: TextField(
+                child: FieldName('Add a comment', hintedBy: _input, child: TextField(
                   controller: _input,
                   minLines: 1,
                   maxLines: 4,
@@ -190,7 +191,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                     counterText:
                         runeCounterText(_input.text, kMaxCommentLength),
                   ),
-                ),
+                )),
               ),
               const SizedBox(width: AppSpace.s),
               Padding(

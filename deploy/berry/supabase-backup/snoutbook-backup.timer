@@ -1,0 +1,11 @@
+# Only queues the job; the idle gate starts it when nobody plays or watches.
+[Unit]
+Description=Snoutbook: queue the nightly backup with the idle gate
+
+[Timer]
+OnCalendar=*-*-* 02:15
+Persistent=true
+Unit=idle-gate-arm@snoutbook-backup.service
+
+[Install]
+WantedBy=timers.target
