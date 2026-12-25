@@ -48,6 +48,7 @@ class _YouHeaderState extends State<YouHeader> {
     final user = widget.user;
     final name = user?.name;
     final rank = widget.rank;
+    final change = user == null ? null : () => setState(() => _editing = true);
     final nameStyle = text.headlineSmall?.copyWith(fontSize: 30, height: 32 / 30);
 
     final card = Container(
@@ -81,12 +82,11 @@ class _YouHeaderState extends State<YouHeader> {
                       Semantics(
                         button: true,
                         label: 'Your name, ${name ?? 'not set'}. Change',
+                        onTap: change,
                         excludeSemantics: true,
                         child: InkWell(
                           key: const Key('you-name'),
-                          onTap: user == null
-                              ? null
-                              : () => setState(() => _editing = true),
+                          onTap: change,
                           // The whole name, wrapping; the pencil follows
                           // its last word.
                           child: Padding(

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
+import '../../../core/state/told.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../data/comments/comments_repository.dart';
 import '../../../data/comments/dog_comment.dart';
@@ -25,7 +26,7 @@ final blockedUserIdsProvider = StreamProvider<Set<String>>((ref) {
 /// because a block must give the blocked person nothing to notice.
 final visibleCommentsProvider =
     Provider.autoDispose.family<AsyncValue<List<DogComment>>, String>((ref, dogId) {
-  final comments = ref.watch(dogCommentsProvider(dogId));
+  final comments = ref.watch(dogCommentsProvider(dogId)).told;
   final blocked = ref.watch(blockedUserIdsProvider).value ?? const <String>{};
   return comments.whenData(
     (list) => list

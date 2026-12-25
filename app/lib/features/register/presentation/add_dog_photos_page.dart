@@ -26,7 +26,7 @@ abstract final class AddDogPhotosWords {
   static const cancel = 'Cancel';
   static const heading = 'Add 2 photos';
   static const subtitle =
-      'Different angles help Snoutbook tell this dog apart later. Add up to 5.';
+      'Different angles help people tell this dog apart. Add up to 5.';
   static const takePhoto = 'Take photo';
   static const library = 'Library';
   static const photosLabel = 'PHOTOS';

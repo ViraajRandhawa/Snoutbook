@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:pawid/features/my_dogs/application/my_dogs_providers.dart';
 import 'package:pawid/core/widgets/busy.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
@@ -85,7 +86,7 @@ class _SlowDogs implements DogRepository {
   final read = Completer<Dog?>();
 
   @override
-  Stream<List<Dog>> watchDogs() => Stream.value([listed]);
+  Stream<List<Dog>> watchMyDogs(String uid) => Stream.value([listed]);
 
   @override
   Future<Dog?> getDog(String id) => read.future;
@@ -335,10 +336,14 @@ void main() {
     );
     final repo = _SlowDogs(listed);
     await tester.pumpWidget(ProviderScope(
-      overrides: [dogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        dogRepositoryProvider.overrideWithValue(repo),
+        currentUserProvider
+            .overrideWithValue(const AppUser(uid: 'asha', displayName: 'Asha')),
+      ],
       child: MaterialApp(
         home: Consumer(builder: (context, ref, _) {
-          ref.watch(dogsProvider);
+          ref.watch(myDogsProvider);
           return Consumer(builder: (context, ref, _) {
             final dog = watchDogForPage(ref, 'd1');
             return Text(dog.isLoading ? 'loading' : dog.value?.name ?? 'gone');
