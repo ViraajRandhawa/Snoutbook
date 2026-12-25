@@ -139,7 +139,9 @@ def new_project() -> bool:
         sh("stand-in for a new project's auth and storage",
            "pg_restore -l --schema-only /copy/db.dump | grep -E ' (auth|storage) '"
            " | grep -vE ' public | POLICY | TRIGGER auth ' > /tmp/managed.list"
-           " && pg_restore -U supabase_admin -d postgres -L /tmp/managed.list /copy/db.dump")
+           " && pg_restore -U supabase_admin -d postgres -L /tmp/managed.list /copy/db.dump"
+           # the sign-in server's own record of its setup, which a new project has too
+           " && pg_restore -U supabase_admin -d postgres --data-only -n auth -t schema_migrations /copy/db.dump")
         and sql("select rolsuper from pg_roles where rolname = 'postgres';") == "f"
         and sh("all migrations, as postgres",
                "psql -XqU postgres -v ON_ERROR_STOP=1 $(printf -- '-f %s ' /migrations/*.sql) >/dev/null")
@@ -206,14 +208,18 @@ def prove_sign_in() -> None:
     if r.returncode:
         raise SystemExit("no sign-in container")
     ip = run("docker", "inspect", AUTH, "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}").stdout.strip()
+    up = False
     for _ in range(40):
         try:
             urllib.request.urlopen(f"http://{ip}:9999/health", timeout=3)  # noqa: S310
+            up = True
             break
         except OSError:
-            time.sleep(2)
-    else:
-        check(False, "sign-in server starts on the restored accounts")
+            if run("docker", "inspect", AUTH, "-f", "{{.State.Running}}").stdout.strip() != "true":
+                break
+            time.sleep(1)
+    check(up, "sign-in server starts on the restored accounts")
+    if not up:
         return
     n, with_pw, no_identity = sql("""select count(*), count(*) filter (where encrypted_password like '$2%'),
       count(*) filter (where not exists (select 1 from auth.identities i where i.user_id = u.id))
