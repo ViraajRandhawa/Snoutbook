@@ -393,7 +393,12 @@ class _Profile extends ConsumerWidget {
         if (isRegistrant) LearnedPhotosSection(dog: dog),
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
-        DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
+        // The key: a line more or less above it (notes) must not make it anew,
+        // with the comment being written gone.
+        DogCommentsSection(
+            key: const Key('dog-comments'),
+            dogId: dog.id,
+            readOnly: dog.isArchived),
       ],
     );
   }
