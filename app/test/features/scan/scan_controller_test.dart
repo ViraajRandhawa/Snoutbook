@@ -27,6 +27,8 @@ import 'package:pawid/features/scan/application/scan_controller.dart';
 
 final _photo = Uint8List.fromList(utf8.encode('WHOLE-PHOTO'));
 final _cropBytes = Uint8List.fromList(utf8.encode('CROPPED-DOG'));
+const _overLimit =
+    '{"error":{"code":"RATE_LIMITED","message":"Try again tomorrow."}}';
 const _box = DogBox(x: 0.2, y: 0.2, w: 0.5, h: 0.5, confidence: 0.9);
 
 class _Auth implements AuthRepository {
@@ -88,6 +90,7 @@ class _Harness {
       {ScanUpload? crop,
       LocationService? location,
       bool picks = false,
+      bool overLimit = false,
       Stream<List<Dog>>? dogs})
       : vision = FakeDogVision(check),
         repo = _Dogs(dogs) {
@@ -112,7 +115,8 @@ class _Harness {
         areaRoundProvider.overrideWithValue((place, known, ticketLater) async {
           rounds.add(place);
           this.known = known;
-          await ticketLater;
+          // The real round never waits: a limit is told once it comes.
+          if (!overLimit) await ticketLater;
           return PickRound(
             offer: const PickOffer(area: {}, candidates: [], modelId: ''),
             options: const [],
@@ -124,6 +128,7 @@ class _Harness {
           AiClient(
             MockClient((request) async {
               sent.add(latin1.decode(request.bodyBytes));
+              if (overLimit) return http.Response(_overLimit, 429);
               return http.Response(
                 jsonEncode({
                   'detection': {'found': true},
@@ -385,6 +390,16 @@ void main() {
       expect((await h.scanAt())?.round, isNotNull);
       expect(h.rounds, hasLength(1));
     });
+  });
+
+  test('over the scan limit the dogs around are still there (sb47)', () async {
+    final h = _Harness(const DogCheck(verdict: DogVerdict.dog, box: _box),
+        overLimit: true);
+    addTearDown(h.container.dispose);
+    final round = (await h.scanAt())?.round;
+    await pumpEventQueue();
+    expect(h.container.read(scanControllerProvider).value?.round, isNotNull);
+    await expectLater(round!.ticketLater, throwsA(isA<ScanLimitException>()));
   });
 
   test('an answer that lands after a reset (Scan tapped again) is dropped',
