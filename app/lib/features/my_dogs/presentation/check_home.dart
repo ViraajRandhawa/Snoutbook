@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
@@ -29,11 +30,11 @@ class CheckHomeList extends ConsumerWidget {
     final t = context.snout;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.m, bottom: AppSpace.s),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('CHECK WHERE THEY LIVE',
-              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+          Heading(Text('CHECK WHERE THEY LIVE',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
           const SizedBox(height: 4),
           Text(
             'We couldn’t find these on the map from their area. A wrong '
@@ -68,7 +69,7 @@ class CheckHomeList extends ConsumerWidget {
               ),
             ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -128,8 +129,8 @@ class _CheckHomeSheetState extends ConsumerState<CheckHomeSheet> {
           Row(
             children: [
               Expanded(
-                child: Text('Where ${dog.name} lives',
-                    style: Theme.of(context).textTheme.titleLarge),
+                child: Heading(Text('Where ${dog.name} lives',
+                    style: Theme.of(context).textTheme.titleLarge)),
               ),
               AsyncButton.filled(
                 busy: _saving,

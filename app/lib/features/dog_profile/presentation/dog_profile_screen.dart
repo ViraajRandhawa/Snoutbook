@@ -18,6 +18,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/decode_width.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/choice_field.dart';
@@ -289,15 +290,15 @@ class _Profile extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Column(
+              child: ReadApart(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Flexible(
-                        child: Text(dog.name,
+                        child: Heading(Text(dog.name,
                             key: nameKey,
-                            style: theme.textTheme.displaySmall),
+                            style: theme.textTheme.displaySmall)),
                       ),
                       if (dog.isArchived) ...[
                         const SizedBox(width: 8),
@@ -316,7 +317,7 @@ class _Profile extends ConsumerWidget {
                     ),
                   ],
                 ],
-              ),
+              )),
             ),
             if (isRegistrant)
               IconButton(
@@ -384,8 +385,8 @@ class _Profile extends ConsumerWidget {
         BreedKnowledgeBlock(dog: dog),
         if (dog.notes != null && dog.notes!.isNotEmpty) ...[
           const SizedBox(height: AppSpace.l),
-          Text('NOTES',
-              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+          Heading(Text('NOTES',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
           const SizedBox(height: 6),
           Text(dog.notes!,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
@@ -1055,8 +1056,8 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
           Row(
             children: [
               Expanded(
-                child: Text('Edit ${widget.dog.name}',
-                    style: theme.textTheme.titleLarge),
+                child: Heading(Text('Edit ${widget.dog.name}',
+                    style: theme.textTheme.titleLarge)),
               ),
               AsyncButton.filled(
                 busy: _saving,
@@ -1149,9 +1150,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _breedLabel = v),
           ),
           const SizedBox(height: AppSpace.m),
-          Text('TEMPERAMENT',
+          Heading(Text('TEMPERAMENT',
               style: theme.textTheme.labelSmall
-                  ?.copyWith(color: context.snout.inkMuted)),
+                  ?.copyWith(color: context.snout.inkMuted))),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -1171,9 +1172,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             ],
           ),
           const SizedBox(height: AppSpace.m),
-          Text('WHERE ${widget.dog.name.toUpperCase()} LIVES',
+          Heading(Text('WHERE ${widget.dog.name.toUpperCase()} LIVES',
               style: theme.textTheme.labelSmall
-                  ?.copyWith(color: context.snout.inkMuted)),
+                  ?.copyWith(color: context.snout.inkMuted))),
           const SizedBox(height: 8),
           if (_kind == null)
             Text(

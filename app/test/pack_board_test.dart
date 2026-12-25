@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/spoken.dart';
 
 // Saturday 21 Nov 2026, 12:00 in India: week 2026-W47 (as the service's tests).
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -286,6 +287,29 @@ void main() {
       expect(find.text('Viraaj'), findsWidgets);
       expect(find.text('TRACKER · 312 PTS'), findsOneWidget);
       expect(find.text('88 PTS TO RANGER'), findsOneWidget);
+    });
+
+    testWidgets('your numbers are read with what they count (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      tester.view
+        ..physicalSize = const Size(400, 1600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _show(tester, _app(_board));
+      expect(
+        spoken(tester),
+        containsAllInOrder([
+          'Your name, Viraaj. Change',
+          'TRACKER · 312 PTS',
+          '23\nMET',
+          '6\nADDED',
+          '#2\nTHIS WEEK',
+          'THE BOARD',
+        ]),
+      );
+      expect(headings(tester), containsAllInOrder(['You', 'THE BOARD']));
+      semantics.dispose();
     });
 
     testWidgets('this week: the top three as dials, Top Dog on the first',

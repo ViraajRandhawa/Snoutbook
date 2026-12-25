@@ -8,6 +8,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/state/told.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
@@ -150,13 +151,13 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection>
     final quiet =
         theme.textTheme.bodyMedium?.copyWith(color: context.snout.inkMuted);
 
-    return Column(
+    return ReadApart(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpace.l),
-        Text('COMMENTS',
+        Heading(Text('COMMENTS',
             style: theme.textTheme.labelSmall
-                ?.copyWith(color: context.snout.inkMuted)),
+                ?.copyWith(color: context.snout.inkMuted))),
         const SizedBox(height: AppSpace.s),
         comments.when(
           loading: () => const Column(
@@ -250,7 +251,7 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection>
           ),
         ],
       ],
-    );
+    ));
   }
 }
 

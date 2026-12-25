@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/widgets/heading.dart';
 import 'add_dog_photos_page.dart';
 import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
@@ -519,10 +520,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               },
             ),
             const SizedBox(height: 20),
-            Text(
+            Heading(Text(
               'ABOUT ${name.isEmpty ? 'THIS DOG' : name.toUpperCase()}',
               style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted),
-            ),
+            )),
             const SizedBox(height: 10),
             about(
               'Sex',

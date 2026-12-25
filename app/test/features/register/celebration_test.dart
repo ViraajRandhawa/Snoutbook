@@ -12,6 +12,7 @@ import 'package:pawid/data/board/pack_board.dart';
 import 'package:pawid/features/register/presentation/celebration.dart';
 
 import '../../fakes/fake_board_repository.dart';
+import '../../fakes/spoken.dart';
 
 // Saturday 21 Nov 2026 in India: week 2026-W47.
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -136,6 +137,15 @@ void main() {
               uid: 'nobody', myName: 'X', gained: 10, week: _week),
           isNull);
     });
+  });
+
+  testWidgets('"is in the book" is a heading (sb52)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_app(_board, taps: <String>[]));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(headings(tester), ['Bruno is in the book']);
+    semantics.dispose();
   });
 
   testWidgets('the photo drops, the stamp lands, points, level and board',

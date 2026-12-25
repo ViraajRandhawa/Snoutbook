@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../fakes/fake_board_repository.dart';
 import '../../fakes/fake_username_repository.dart';
 import '../../fakes/bad_names.dart';
+import '../../fakes/spoken.dart';
 
 const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
 const _gurpreet = AppUser(uid: 'me', displayName: 'ਗੁਰਪ੍ਰੀਤ ਕੌਰ');
@@ -273,6 +274,16 @@ void main() {
       expect(find.text(kUsernameSheetTitle), findsNothing);
     });
 
+    testWidgets('the title is a heading, read before the note (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, FakeUsernameRepository(), prefill: 'asha_kaur');
+      expect(headings(tester), [kUsernameSheetTitle]);
+      expect(spoken(tester),
+          containsAllInOrder([kUsernameSheetTitle, kUsernameSheetNote]));
+      semantics.dispose();
+    });
+
     testWidgets('Save waits for a free name', (tester) async {
       final repo = FakeUsernameRepository(taken: {'asha'});
       await open(tester, repo, prefill: 'asha');
@@ -401,6 +412,10 @@ void main() {
           .invalidate(ageConfirmedProvider('me'));
       await tester.pumpAndSettle();
       expect(find.text(kNameSheetTitle), findsOneWidget);
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(headings(tester), [kNameSheetTitle]);
+      semantics.dispose();
     });
 
     testWidgets('a name in Gurmukhi gets an empty field, not a made-up '
