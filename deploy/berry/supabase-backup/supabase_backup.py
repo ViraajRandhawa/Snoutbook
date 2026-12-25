@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Copy the Supabase database and its photo files to this machine.
 
-  supabase_backup.py dump     one new copy: database, row counts, new photo files
+  supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
+                              delete what is older than KEEP_DAYS (snoutbook-backup.service)
+  supabase_backup.py watch    write live-ids.json and tell berry-alert when the newest good
+                              copy is older than ALERT_HOURS (snoutbook-backup-watch.timer)
 
 Read-only toward the project. Everything lands in DEST (mode 700, files 600):
 
@@ -11,6 +14,9 @@ Read-only toward the project. Everything lands in DEST (mode 700, files 600):
   DEST/db/<UTC stamp>/cron.jsonl    the scheduled jobs (pg_cron is not in the dump)
   DEST/db/<UTC stamp>/meta.json     written last: a copy without it is not a good one
   DEST/photos/<object id>.<version> the files, shared by all copies
+  DEST/live-ids.json                hourly: ids of the accounts, dogs and photos that exist.
+                                    A restore removes what this list lacks, so a deleted
+                                    account does not come back (README.md)
 
 A copy is good only when every table in the dump holds as many rows as the
 project had in that snapshot, and every photo file has its recorded size and
@@ -30,6 +36,8 @@ import json
 import os
 import pathlib
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,6 +58,10 @@ NO_DATA = (
     "auth.one_time_tokens",
     "auth.flow_state",
 )
+BERRY_ALERT = shlex.split(os.environ.get("BACKUP_BERRY_ALERT", "sudo -n /usr/local/bin/berry-alert"))
+# 13, not 14: the job runs once a night, so what was deleted live is gone here by day 14.
+KEEP_DAYS = 13
+ALERT_HOURS = 36
 GONE_OK = 5  # photos deleted between the snapshot and the download
 
 SQL = r"""
@@ -92,15 +104,14 @@ def docker(work: pathlib.Path, *cmd: str, conf: pathlib.Path | None = None, net:
     return [*a, IMAGE, *cmd]
 
 
-def dump_db(work: pathlib.Path) -> None:
+def live_sql(work: pathlib.Path, sql: str) -> None:
+    """Run ``sql`` on the project in a container that sees ``work`` as /out."""
     u = urllib.parse.urlsplit((SECRETS / "db-url").read_text().strip())
     service = {
         "host": u.hostname, "port": u.port or 5432, "user": urllib.parse.unquote(u.username or ""),
         "password": urllib.parse.unquote(u.password or ""), "dbname": u.path.lstrip("/") or "postgres",
         "sslmode": "require",
     }
-    args = " ".join([*(f"-n {s}" for s in SCHEMAS), *(f"--exclude-table-data={t}" for t in NO_DATA)])
-    sql = SQL.replace("@SCHEMAS@", ", ".join(f"'{s}'" for s in SCHEMAS)).replace("@ARGS@", args)
     # The run folder is memory, not the SD card, and only this user can read it.
     run = os.environ.get("RUNTIME_DIRECTORY") or f"/run/user/{os.getuid()}"
     with tempfile.TemporaryDirectory(dir=run) as d:
@@ -108,6 +119,11 @@ def dump_db(work: pathlib.Path) -> None:
         (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
         subprocess.run(docker(work, "sh", "-c", "umask 077; exec psql -X -q -f -", conf=conf, net=True),
                        input=sql.encode(), check=True)
+
+
+def dump_db(work: pathlib.Path) -> None:
+    args = " ".join([*(f"-n {s}" for s in SCHEMAS), *(f"--exclude-table-data={t}" for t in NO_DATA)])
+    live_sql(work, SQL.replace("@SCHEMAS@", ", ".join(f"'{s}'" for s in SCHEMAS)).replace("@ARGS@", args))
     if not (work / "dumped").exists():
         raise SystemExit("pg_dump failed")
     (work / "dumped").unlink()
@@ -220,8 +236,73 @@ def dump() -> int:
     return 0
 
 
+def taken(copy: pathlib.Path) -> float:
+    return datetime.datetime.strptime(copy.name + "+0000", "%Y%m%dT%H%M%SZ%z").timestamp()
+
+
+def good_copies() -> list[pathlib.Path]:
+    """Oldest first. A copy without meta.json was never finished or failed its checks."""
+    return sorted(m.parent for m in (DEST / "db").glob("*Z/meta.json"))
+
+
+def prune() -> None:
+    """Old copies go, but never the newest good one; then every photo file no copy lists."""
+    now = time.time()
+    copies = good_copies()
+    if not copies:
+        return
+    for c in copies[:-1]:
+        if now - taken(c) > KEEP_DAYS * 86400:
+            shutil.rmtree(c)
+    for p in (DEST / "db").glob("*.partial"):
+        shutil.rmtree(p)
+    listed = {photo_file(json.loads(x)).name for c in good_copies()
+              for x in (c / "photos.jsonl").read_text().splitlines()}
+    old = [f for f in (DEST / "photos").iterdir() if f.name not in listed]
+    for f in old:
+        f.unlink()
+    say(f"kept: {len(good_copies())} copies, {len(listed)} photo files; removed {len(old)} photo files")
+
+
+IDS_SQL = r"""
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+\o /out/live-ids.part
+select json_build_object('taken', extract(epoch from now())::bigint,
+  'accounts', (select coalesce(json_agg(id), '[]') from auth.users),
+  'dogs', (select coalesce(json_agg(id), '[]') from public.dogs),
+  'photos', (select coalesce(json_agg(id), '[]') from public.dog_photos));
+"""
+
+
+def watch() -> int:
+    try:
+        live_sql(DEST, IDS_SQL)
+        json.loads((DEST / "live-ids.part").read_text())
+        (DEST / "live-ids.part").rename(DEST / "live-ids.json")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        say(f"live ids not read: {type(e).__name__}")  # told below once the list is old
+    copies, ids = good_copies(), DEST / "live-ids.json"
+    old = []
+    for what, at in (("good copy", taken(copies[-1]) if copies else 0),
+                     ("list of live ids", ids.stat().st_mtime if ids.exists() else 0)):
+        if time.time() - at > ALERT_HOURS * 3600:
+            old.append(f"newest {what}: " + (time.strftime("%d %b %H:%M", time.localtime(at)) if at else "none"))
+    args = (["raise", "snoutbook-backup", "--source", "snoutbook-backup", "--msg", "; ".join(old)] if old
+            else ["clear", "snoutbook-backup"])
+    subprocess.run([*BERRY_ALERT, *args], check=True, timeout=30, stdout=subprocess.DEVNULL)
+    return 0
+
+
+def nightly() -> int:
+    r = dump()
+    if r == 0:
+        prune()
+    return r
+
+
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] != ["dump"]:
-        sys.exit(__doc__)
-    sys.exit(dump())
+    todo = {"nightly": nightly, "watch": watch}.get(" ".join(sys.argv[1:]))
+    sys.exit(todo() if todo else __doc__)
