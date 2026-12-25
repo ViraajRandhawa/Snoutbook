@@ -489,10 +489,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// A long walk scrolls in its card: the card's button stays on the screen, and
   /// under the strip and the card the map, [height] tall, has room for the walk.
   double _walkCardMax(double height) {
+    final screen = MediaQuery.sizeOf(context).height;
+    // A 4-inch phone with large text has no room for both: the card's own text
+    // must stay in reach, and the map can be moved by hand.
+    if (screen < 600) return screen / 2;
     // The strip, one line of small text at the normal size.
     final strip = MediaQuery.textScalerOf(context).scale(10) * 3.8;
-    return math.min(MediaQuery.sizeOf(context).height / 2,
-        math.max(160, height - strip - kWalkRoom));
+    return math.min(
+        screen / 2, math.max(160, height - strip - kWalkRoom));
   }
 
   Widget _map() {
