@@ -12,25 +12,36 @@ The newest good copy is never deleted, however old it is. By then the alert has 
 A fresh copy by hand, for example before a migration that changes or deletes rows (about a minute):
 
 ```bash
-python3 -I ~/PawID/deploy/berry/supabase-backup/supabase_backup.py nightly
+python3 -I /srv/docker/ops/snoutbook-backup/supabase_backup.py nightly
 ```
 
 Prove that the newest copy can be restored (under a minute, in a throwaway Postgres that can't reach the project):
 
 ```bash
-heavy-run -- python3 -I ~/PawID/deploy/berry/supabase-backup/rehearse_restore.py
+heavy-run -- python3 -I /srv/docker/ops/snoutbook-backup/rehearse_restore.py
 ```
 
 ## Install
 
-As vortex on berry. `~/PawID` must be on a `main` that has this folder.
+As vortex on berry. The job reads the database password, so it runs from its own copy and never from `~/PawID`, where anyone may switch a branch. The copy is taken from `main` as it is on GitHub, whatever `~/PawID` has checked out, and `COMMIT` says which one it was.
 
 ```bash
-git -C ~/PawID pull --ff-only && cd ~/PawID/deploy/berry/supabase-backup
+berry snap "before: snoutbook backup"
+D=/srv/docker/ops/snoutbook-backup
+git -C ~/PawID fetch origin main
+rm -rf "$D.new" && mkdir "$D.new"
+git -C ~/PawID archive origin/main:deploy/berry/supabase-backup | tar -x -C "$D.new"
+git -C ~/PawID rev-parse origin/main > "$D.new/COMMIT"
+rm -rf "$D" && mv "$D.new" "$D" && cd "$D"
+berry snap "snoutbook backup: scripts from $(cut -c1-8 COMMIT)"
+```
+
+That block alone is also the update after a change here. If a unit changed, copy it again as below. The first time, go on with:
+
+```bash
 sudo install -d -o vortex -g vortex -m 700 /srv/backups/snoutbook/supabase
 docker pull postgres:17-alpine
 
-berry snap "before: snoutbook backup"
 cat rules.conf.add >> /srv/docker/ops/berry-alert/rules.conf
 berry-alert rule snoutbook-backup          # not "UNCLASSIFIED"
 sudo cp snoutbook-backup.service snoutbook-backup.timer snoutbook-backup-watch.service snoutbook-backup-watch.timer /etc/systemd/system/
@@ -47,6 +58,8 @@ sudo systemctl enable --now snoutbook-backup.timer snoutbook-backup-watch.timer
 ```bash
 sudo systemctl disable --now snoutbook-backup.timer snoutbook-backup-watch.timer
 rm /srv/docker/ops/idle-gate/jobs.d/snoutbook-backup.job
+rm -r /srv/docker/ops/snoutbook-backup
+berry snap "snoutbook backup: removed"
 ```
 
 Then delete `/srv/backups/snoutbook/supabase` by hand if the copies should go too.
