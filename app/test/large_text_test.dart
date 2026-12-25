@@ -73,11 +73,11 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> show(WidgetTester tester, Widget home,
-      {ProviderScope Function(Widget child)? scope}) async {
+      {ProviderScope Function(Widget child)? scope, double text = 2}) async {
     tester.view
       ..physicalSize = const Size(320, 568)
       ..devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = text;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final app = MaterialApp(theme: buildLightTheme(), home: home);
@@ -154,76 +154,81 @@ void main() {
     });
   }
 
-  testWidgets('a walk of ten long names: the maps button stays on the screen',
-      (tester) async {
-    late DogMapProps props;
-    final now = DateTime.utc(2026, 12, 25, 12);
-    await show(
-      tester,
-      MapScreen(
-        clock: () => now,
-        sheetBodyBuilder: (_, controller) => ListView(controller: controller),
-        mapBuilder: (p) {
-          props = p;
-          return const SizedBox.expand();
-        },
-      ),
-      scope: (child) => ProviderScope(overrides: [
-        mapLocationProvider.overrideWithValue(_Location()),
-        mapPinRepositoryProvider.overrideWithValue(_Pins([
-          for (var i = 0; i < 10; i++)
-            MapPin(
-              dogId: 'd$i',
-              cell: encodeGeohash(12.9716 + i * 0.001, 77.5946, precision: 7),
-              kind: DogKind.street,
-              name: _long,
-              seenAt: now,
-              expireAt: now.add(MapPin.lifetime),
-            ),
-        ])),
-        dogByIdProvider.overrideWith((ref, id) async => Dog(
-              id: id,
-              name: _long,
-              status: 'active',
-              sex: 'unknown',
-              ageBand: 'adult',
-              earNotch: 'unsure',
-              collar: 'unsure',
-              temperamentTags: const [],
-              registeredBy: 'owner',
-            )),
-      ], child: child),
-    );
-    await tester.pump();
-    props.onReady();
-    props.onIdle((
-      south: 12.96,
-      west: 77.58,
-      north: 12.99,
-      east: 77.61,
-      zoom: 15,
-    ));
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 10; i++) {
-      props.onPinTap('d$i');
+  // 200 % and the largest size an iPhone has.
+  for (final text in [2.0, 3.1]) {
+    testWidgets(
+        'a walk of ten long names at ${text}x: the maps button stays on the '
+        'screen', (tester) async {
+      late DogMapProps props;
+      final now = DateTime.utc(2026, 12, 25, 12);
+      await show(
+        tester,
+        MapScreen(
+          clock: () => now,
+          sheetBodyBuilder: (_, controller) => ListView(controller: controller),
+          mapBuilder: (p) {
+            props = p;
+            return const SizedBox.expand();
+          },
+        ),
+        scope: (child) => ProviderScope(overrides: [
+          mapLocationProvider.overrideWithValue(_Location()),
+          mapPinRepositoryProvider.overrideWithValue(_Pins([
+            for (var i = 0; i < 10; i++)
+              MapPin(
+                dogId: 'd$i',
+                cell: encodeGeohash(12.9716 + i * 0.001, 77.5946, precision: 7),
+                kind: DogKind.street,
+                name: _long,
+                seenAt: now,
+                expireAt: now.add(MapPin.lifetime),
+              ),
+          ])),
+          dogByIdProvider.overrideWith((ref, id) async => Dog(
+                id: id,
+                name: _long,
+                status: 'active',
+                sex: 'unknown',
+                ageBand: 'adult',
+                earNotch: 'unsure',
+                collar: 'unsure',
+                temperamentTags: const [],
+                registeredBy: 'owner',
+              )),
+        ], child: child),
+        text: text,
+      );
+      await tester.pump();
+      props.onReady();
+      props.onIdle((
+        south: 12.96,
+        west: 77.58,
+        north: 12.99,
+        east: 77.61,
+        zoom: 15,
+      ));
       await tester.pumpAndSettle();
-      // The sheet's own header fits too, long name and all.
+      for (var i = 0; i < 10; i++) {
+        props.onPinTap('d$i');
+        await tester.pumpAndSettle();
+        // The sheet's own header fits too, long name and all.
+        expect(tester.takeException(), isNull);
+        tester
+            .widget<ButtonStyleButton>(find.byKey(const Key('walk-toggle')))
+            .onPressed!();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull);
-      tester
-          .widget<ButtonStyleButton>(find.byKey(const Key('walk-toggle')))
-          .onPressed!();
+      await tester.tap(find.text('Plan the walk'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-    }
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Plan the walk'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    final open = find.textContaining('Open in ');
-    expect(tester.getRect(open).bottom, lessThanOrEqualTo(568));
-    expect(open.hitTestable(), findsOneWidget);
-    // The length and time are a scroll away, not gone.
-    await reach(tester, find.byKey(const Key('walk-summary')));
-  });
+      expect(tester.takeException(), isNull);
+      final open = find.textContaining('Open in ');
+      expect(tester.getRect(open).bottom, lessThanOrEqualTo(568));
+      expect(open.hitTestable(), findsOneWidget);
+      // The length and time are a scroll away, not gone.
+      await reach(tester, find.byKey(const Key('walk-summary')));
+    });
+  }
 }
