@@ -23,6 +23,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     required this.grid,
     required this.raised,
     required this.rule,
+    required this.faint,
     required this.ink,
     required this.inkMuted,
     required this.onInk,
@@ -48,6 +49,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: Color(0xFFD7DCCB),
     raised: Color(0xFFF7F8F1),
     rule: Color(0xFFB9BFAA),
+    faint: Color(0xFFB9BFAA),
     ink: Color(0xFF1E2944),
     inkMuted: Color(0xFF586078),
     onInk: Color(0xFFEDF0E4),
@@ -74,6 +76,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: Color(0xFF1B2130),
     raised: Color(0xFF1A2030),
     rule: Color(0xFF2B3346),
+    faint: Color(0xFF2B3346),
     ink: Color(0xFFE6E9DB),
     inkMuted: Color(0xFF9AA2B5),
     onInk: Color(0xFF12161F),
@@ -99,6 +102,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: const Color(0xFFE2E6D7),
     rule: const Color(0xFF6F765F),
     ink: const Color(0xFF111A30),
+    onHighlighter: const Color(0xFF111A30),
     inkMuted: const Color(0xFF38405A),
     tomatoInk: const Color(0xFF931210),
     mintInk: const Color(0xFF02501E),
@@ -110,6 +114,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: const Color(0xFF171C28),
     rule: const Color(0xFF7A849C),
     ink: const Color(0xFFF6F8EE),
+    onHighlighter: const Color(0xFF111A30),
     inkMuted: const Color(0xFFC6CCDA),
     tomatoInk: const Color(0xFFFFA196),
     mintInk: const Color(0xFF8FF0A6),
@@ -120,6 +125,10 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
   final Color grid;
   final Color raised;
   final Color rule;
+
+  /// [rule]'s colour where it has to stay quiet, also with Increase Contrast:
+  /// empty ticks beside filled ones, small streets beside main roads.
+  final Color faint;
   final Color ink;
   final Color inkMuted;
   final Color onInk;
@@ -166,6 +175,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     Color? grid,
     Color? raised,
     Color? rule,
+    Color? faint,
     Color? ink,
     Color? inkMuted,
     Color? onInk,
@@ -189,6 +199,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       grid: grid ?? this.grid,
       raised: raised ?? this.raised,
       rule: rule ?? this.rule,
+      faint: faint ?? this.faint,
       ink: ink ?? this.ink,
       inkMuted: inkMuted ?? this.inkMuted,
       onInk: onInk ?? this.onInk,
@@ -218,6 +229,7 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       grid: c(grid, other.grid),
       raised: c(raised, other.raised),
       rule: c(rule, other.rule),
+      faint: c(faint, other.faint),
       ink: c(ink, other.ink),
       inkMuted: c(inkMuted, other.inkMuted),
       onInk: c(onInk, other.onInk),

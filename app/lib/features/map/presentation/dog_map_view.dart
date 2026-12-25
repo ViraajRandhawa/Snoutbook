@@ -112,7 +112,7 @@ class _DogMapViewState extends State<DogMapView> {
   /// images and they are added again.
   final _imageIds = <String, int>{};
   final _imageBytes = <int, Uint8List>{};
-  Brightness? _imagesFor;
+  SnoutTokens? _imagesFor;
   int _sync = 0;
 
   @override
@@ -225,10 +225,9 @@ class _DogMapViewState extends State<DogMapView> {
     final sync = ++_sync;
     final t = context.snout;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final brightness = Theme.of(context).brightness;
-    if (_imagesFor != brightness) {
-      // Light and dark pins differ (paper, ink): draw them all again.
-      _imagesFor = brightness;
+    if (_imagesFor != t) {
+      // Pins are painted in the theme's colours: draw them all again.
+      _imagesFor = t;
       _imageBytes.clear();
     }
     final now = widget.props.now;
@@ -345,6 +344,8 @@ class _DogMapViewState extends State<DogMapView> {
   Future<void> _addLayers(MapLibreMapController c) async {
     final t = context.snout;
     _styleReady = false;
+    // Stops a drawing still running: its pins have the old colours.
+    _sync++;
     _imageBytes.clear();
     // The walk goes under the pins: a dotted ink line with paw stamps along
     // it, facing the way you walk.

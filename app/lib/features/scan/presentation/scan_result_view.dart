@@ -914,7 +914,7 @@ class _ScoreBar extends StatelessWidget {
                     Expanded(
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 1),
-                        color: i < filled ? color : t.rule,
+                        color: i < filled ? color : t.faint,
                       ),
                     ),
                 ],
