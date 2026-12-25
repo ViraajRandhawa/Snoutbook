@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/widgets/heading.dart';
 import 'add_dog_photos_page.dart';
 import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
@@ -154,25 +155,33 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       transitionDuration: AppMotion.reduced(context)
           ? AppMotion.reducedFade
           : const Duration(milliseconds: 350),
-      pageBuilder: (context, _, _) => CelebrationScreen(
-        dogId: dog.id,
-        dogName: dog.name,
-        keyPhoto: dog.keyPhoto,
-        keyFrame: dog.keyFrame,
-        onOpenDog: () {
-          _close();
-          unawaited(router.push('/dog/${dog.id}'));
+      // Back is Done: under this page is the form of the dog just added,
+      // which has nothing left to do.
+      pageBuilder: (context, _, _) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _close();
         },
-        onAddAnother: () {
-          _popToOpener();
-          if (mounted) {
-            setState(() {
-              _camera = false;
-              _epoch++;
-            });
-          }
-        },
-        onDone: _close,
+        child: CelebrationScreen(
+          dogId: dog.id,
+          dogName: dog.name,
+          keyPhoto: dog.keyPhoto,
+          keyFrame: dog.keyFrame,
+          onOpenDog: () {
+            _close();
+            unawaited(router.push('/dog/${dog.id}'));
+          },
+          onAddAnother: () {
+            _popToOpener();
+            if (mounted) {
+              setState(() {
+                _camera = false;
+                _epoch++;
+              });
+            }
+          },
+          onDone: _close,
+        ),
       ),
       transitionsBuilder: (context, animation, _, child) {
         final curved =
@@ -511,10 +520,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               },
             ),
             const SizedBox(height: 20),
-            Text(
+            Heading(Text(
               'ABOUT ${name.isEmpty ? 'THIS DOG' : name.toUpperCase()}',
               style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted),
-            ),
+            )),
             const SizedBox(height: 10),
             about(
               'Sex',

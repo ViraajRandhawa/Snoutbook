@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../images/key_frame.dart';
 import '../theme/snout_tokens.dart';
+import 'heading.dart';
 import 'spring_sheet.dart';
 
 /// A photo shown through its [KeyFrame]: the frame fills the box (cover), so
@@ -104,11 +105,11 @@ class _FramerSheetState extends State<_FramerSheet> {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Column(
+      child: ReadApart(child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.title, style: theme.textTheme.titleLarge),
+          Heading(Text(widget.title, style: theme.textTheme.titleLarge)),
           const SizedBox(height: 4),
           Text(
             'The bright box is what the profile shows.',
@@ -146,7 +147,7 @@ class _FramerSheetState extends State<_FramerSheet> {
             ],
           ),
         ],
-      ),
+      )),
     );
   }
 }

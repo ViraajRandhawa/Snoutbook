@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/legal/legal_links.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/heading.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/comments_controller.dart';
 import '../../../core/widgets/spring_sheet.dart';
@@ -65,11 +66,11 @@ class CommentRulesSheet extends StatelessWidget {
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, AppSpace.l, AppSpace.l, AppSpace.m),
-          child: Column(
+          child: ReadApart(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Comment rules', style: text.headlineMedium),
+              Heading(Text('Comment rules', style: text.headlineMedium)),
               const SizedBox(height: AppSpace.m),
               for (final (i, rule) in rules.indexed)
                 Padding(
@@ -114,7 +115,7 @@ class CommentRulesSheet extends StatelessWidget {
                 child: const Text('Not now'),
               ),
             ],
-          ),
+          )),
         ),
       ),
     );

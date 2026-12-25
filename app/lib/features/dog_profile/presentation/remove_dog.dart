@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin_repository.dart';
@@ -254,7 +255,7 @@ class ArchiveDogDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = dog.name;
     return AlertDialog(
-      title: Text('Archive $name?'),
+      title: Heading(Text('Archive $name?')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -314,7 +315,7 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
     final name = widget.dog.name;
     final phrase = DeleteDogDialog.phraseFor(widget.dog);
     return AlertDialog(
-      title: Text('Delete $name for good?'),
+      title: Heading(Text('Delete $name for good?')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

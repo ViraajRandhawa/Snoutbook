@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -121,10 +122,55 @@ def test_a_project_that_hangs_still_rings_the_alert(dest: pathlib.Path, monkeypa
 
 
 def test_two_backups_do_not_run_at_once(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(b, "dump", lambda: pytest.fail("ran next to another one"))
     with (dest / "lock").open("w") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
-        assert b.nightly() == 1
+        with pytest.raises(SystemExit), b.alone():
+            pytest.fail("ran next to another one")
+
+
+@pytest.mark.parametrize(("newest", "how", "goes"), [
+    (14, 1, True),  # the counts were wrong
+    (14, SystemExit("pg_dump failed"), True),
+    (14, SystemExit(143), False),  # stopped: a player joined
+    (0.1, "not asked for a new one", True),  # one was made by hand in the evening
+])
+def test_old_copies_go_even_when_no_new_one_comes(
+    dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch, newest: float, how: object, goes: bool
+) -> None:
+    def dump() -> object:
+        if isinstance(how, SystemExit):
+            raise how
+        assert how == 1
+        return how
+
+    old, new = copy(dest, 15, "1"), copy(dest, newest, "2")
+    monkeypatch.setattr(b, "dump", dump)
+    monkeypatch.setattr(b, "offsite", lambda: 0)
+    with contextlib.suppress(SystemExit):
+        b.job()
+    assert (old.exists(), new.exists()) == (not goes, True)
+
+
+@pytest.mark.parametrize(("hours", "dumps"), [(1, 0), (20, 1)])
+def test_drive_being_away_makes_no_second_copy(
+    dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hours: int, dumps: int
+) -> None:
+    copy(dest, hours / 24, "1")
+    ran: list[str] = []
+    monkeypatch.setattr(b, "nightly", lambda: ran.append("dump") or 0)
+    monkeypatch.setattr(b, "offsite", lambda: ran.append("drive") or 1)
+    assert b.job() == 1
+    assert ran == ["dump"] * dumps + ["drive"]
+
+
+def test_the_project_being_away_does_not_stop_the_drive_part(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def away() -> int:
+        raise SystemExit("pg_dump failed")
+
+    ran: list[str] = []
+    monkeypatch.setattr(b, "nightly", away)
+    monkeypatch.setattr(b, "offsite", lambda: ran.append("drive") or 0)
+    assert (b.job(), ran) == (1, ["drive"])
 
 
 def photo(data: bytes) -> dict:
