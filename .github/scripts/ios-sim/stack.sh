@@ -43,7 +43,7 @@ say "python packages are in"
     SUPABASE_URL="$SIM_API_URL" SUPABASE_DB_URL_FILE="$DIR/db-url" \
     SUPABASE_SERVICE_KEY_FILE="$DIR/service-key" \
     ACTIVE_DETECTOR=sim-detector ACTIVE_EMBEDDER=sim-embedder ACTIVE_BREED=sim-breed \
-    ACTIVE_NSFW= PIPELINE_VERSION=sim-1 \
+    ACTIVE_NSFW=nsfw-stub PIPELINE_VERSION=sim-1 \
     nohup "$DIR/venv/bin/python" ../.github/scripts/ios-sim/ai_server.py >"$DIR/ai.log" 2>&1 &
 )
 for _ in $(seq 60); do
