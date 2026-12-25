@@ -2,9 +2,11 @@
 """Copy the Supabase database and its photo files to this machine.
 
   supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
-                              delete what is older than KEEP_DAYS (snoutbook-backup.service)
+                              delete what is older than KEEP_DAYS
   supabase_backup.py offsite  the newest good copy to Google Drive, locked with the public key in
-                              RECIPIENT first; nothing without that file (snoutbook-backup.service)
+                              RECIPIENT first; nothing without that file
+  supabase_backup.py job      both, without a new copy if there is one of the last hours
+                              (snoutbook-backup.service)
   supabase_backup.py watch    list the ids that exist now, and tell berry-alert when the newest good
                               copy is older than ALERT_HOURS (snoutbook-backup-watch.timer)
 
@@ -38,6 +40,7 @@ holds addresses and password hashes, so treat it like the database itself.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -58,6 +61,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 
 SECRETS = pathlib.Path(os.environ.get("BACKUP_SECRETS", "/srv/appdata/snoutbook-ai/supabase"))
 DEST = pathlib.Path(os.environ.get("BACKUP_DEST", "/srv/backups/snoutbook/supabase"))
@@ -79,6 +83,8 @@ DRIVE = os.environ.get("BACKUP_DRIVE", "gdrive:berry-backups/snoutbook")
 RCLONE = shlex.split(os.environ.get(
     "BACKUP_RCLONE", "sudo -n /usr/local/bin/rclone --config /home/vortex/.config/rclone/rclone.conf"
     " --cache-dir /srv/backups/snoutbook/.rclone-cache --timeout 60s --contimeout 15s --low-level-retries 3"))
+PART = "uploading"  # becomes the date once its checksum is right
+FRESH_HOURS = 6
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
 # 13, not 14: the job runs once a night, so what was deleted live is gone here by day 14.
 KEEP_DAYS = 13
@@ -195,6 +201,16 @@ def sound(o: dict, data: bytes) -> bool:
         not re.fullmatch(r"[0-9a-f]{32}", tag) or hashlib.md5(data).hexdigest() == tag)  # noqa: S324
 
 
+def settle(*paths: pathlib.Path) -> None:
+    """Wait until these are on the card. Only these: os.sync() waits for all of berry."""
+    for p in paths:
+        fd = os.open(p, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def not_found(e: urllib.error.HTTPError) -> bool:
     """Storage says 400 for a refused key too; only its own "no such object" means deleted."""
     if e.code not in (400, 404):
@@ -276,11 +292,11 @@ def dump() -> int:
         say("NOT GOOD: photo files are missing")
         return 1
 
-    os.sync()  # everything is on the card before the copy is called good
+    settle(*work.iterdir(), DEST / "photos")  # on the card before the copy is called good
     (work / "meta.json").write_text(json.dumps({
         "good": True, "taken": stamp, "tables": len(live), "rows": sum(held.values()), "photos": n,
         "photo_bytes": size, "seconds_db": round(t_db), "seconds_photos": round(t_ph)}))
-    os.sync()
+    settle(work / "meta.json", work)
     work.rename(DEST / "db" / stamp)
     say("good copy", stamp)
     return 0
@@ -331,29 +347,39 @@ select json_build_object(
 
 
 def on_drive() -> dict[str, str]:
-    """Date -> MD5 of our files on Drive. Anything else in the folder is not ours and stays."""
+    """Name -> MD5 of our files on Drive. Anything else in the folder is not ours and stays."""
     r = subprocess.run([*RCLONE, "lsjson", "--files-only", "--hash", DRIVE], capture_output=True, timeout=300)
     if r.returncode == 3:  # no such folder: the first upload makes it
         return {}
     if r.returncode:
-        raise SystemExit("Drive did not answer")
+        raise OSError("Drive did not answer")
     return {f["Name"]: f.get("Hashes", {}).get("md5", "") for f in json.loads(r.stdout)
-            if DATE.fullmatch(f["Name"])}
+            if DATE.fullmatch(f["Name"]) or f["Name"] == PART}
 
 
-def drop_from_drive(date: str) -> None:
-    if not DATE.fullmatch(date) or not re.fullmatch(r"[^:]*:?.+/snoutbook", DRIVE):
+def drop_from_drive(name: str) -> None:
+    if not (DATE.fullmatch(name) or name == PART) or not re.fullmatch(r"[^:]*:?.+/snoutbook", DRIVE):
         raise SystemExit("refusing to delete outside our folder on Drive")
     # Past the trash: a deleted account must really be gone.
-    subprocess.run([*RCLONE, "deletefile", "--drive-use-trash=false", f"{DRIVE}/{date}"],
+    subprocess.run([*RCLONE, "deletefile", "--drive-use-trash=false", f"{DRIVE}/{name}"],
                    check=True, capture_output=True, timeout=300)
 
 
-def send(copy: pathlib.Path, date: str) -> str:
+def drop_old_from_drive() -> int:
+    """Also when no new copy gets there, but never the newest one."""
+    today = datetime.datetime.now(datetime.UTC).date()
+    old = [d for d in sorted(n for n in on_drive() if n != PART)[:-1]
+           if (today - datetime.date.fromisoformat(d)).days > KEEP_DAYS]
+    for d in old:
+        drop_from_drive(d)
+    return len(old)
+
+
+def send(copy: pathlib.Path) -> str:
     """tar | age | rclone, without a file in between. The MD5 of what was sent."""
     objs = [json.loads(x) for x in (copy / "photos.jsonl").read_text().splitlines()]
     age = subprocess.Popen(["age", "-R", str(RECIPIENT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    up = subprocess.Popen([*RCLONE, "rcat", f"{DRIVE}/{date}"], stdin=subprocess.PIPE,
+    up = subprocess.Popen([*RCLONE, "rcat", f"{DRIVE}/{PART}"], stdin=subprocess.PIPE,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     whole = []
 
@@ -361,7 +387,8 @@ def send(copy: pathlib.Path, date: str) -> str:
         try:
             with tarfile.open(fileobj=age.stdin, mode="w|") as tar:
                 tar.add(copy, f"db/{copy.name}")
-                tar.add(DEST / "ids", "ids")
+                for i in sorted((DEST / "ids").glob("*Z.json")):  # not the one `watch` is writing
+                    tar.add(i, f"ids/{i.name}")
                 for f in sorted({photo_file(o) for o in objs}):
                     if f.exists():  # one deleted between the snapshot and the download never came
                         tar.add(f, f"photos/{f.name}")
@@ -384,12 +411,21 @@ def send(copy: pathlib.Path, date: str) -> str:
         if up.wait(timeout=1800):
             raise OSError("not uploaded")
     finally:
-        for p in (up, age):  # stopped or failed: rclone must not finish a half file
+        # Stopped or failed. rclone runs under sudo and may still finish the half file, but
+        # that one is called PART, never a date, and the next run deletes it.
+        for p in (up, age):
             if p.poll() is None:
                 p.kill()
                 p.wait()
         t.join()
     return md5.hexdigest()
+
+
+def sent_last() -> dict:
+    try:
+        return dict(json.loads((DEST / "offsite.json").read_text()))
+    except (OSError, ValueError, TypeError):  # none yet, or the card lost it: then it is sent again
+        return {}
 
 
 def offsite() -> int:
@@ -402,30 +438,31 @@ def offsite() -> int:
         return 1
     copy = copies[-1]
     date = f"{copy.name[:4]}-{copy.name[4:6]}-{copy.name[6:8]}"
-    note = DEST / "offsite.json"
-    sent = json.loads(note.read_text()) if note.exists() else {}
-    there = on_drive()
-    if date in there and there[date] != sent.get("md5"):
-        drop_from_drive(date)  # half a file, or not ours. Overwriting would keep it as an old version
-        del there[date]
-    if date not in there:
-        try:
-            md5 = send(copy, date)
-        except (OSError, subprocess.SubprocessError) as e:
-            say(f"not on Drive: {e if type(e) is OSError else type(e).__name__}")
-            return 1
+    note, last = DEST / "offsite.json", sent_last()
+    try:
+        old = drop_old_from_drive()
         there = on_drive()
-        if there.get(date) != md5:
-            say("not on Drive: the checksum there differs")
-            return 1
-        sent = {"date": date, "copy": copy.name, "md5": md5}
-        note.write_text(json.dumps(sent))
-    os.utime(note)
-    today = datetime.datetime.now(datetime.UTC).date()
-    old = [d for d in there if d != date and (today - datetime.date.fromisoformat(d)).days > KEEP_DAYS]
-    for d in old:
-        drop_from_drive(d)
-    say(f"on Drive: {date}, checksum right; {len(there) - len(old)} copies there, {len(old)} deleted")
+        if last.get("copy") != copy.name or there.get(date, "none") != last.get("md5"):
+            if PART in there:  # a stopped upload
+                drop_from_drive(PART)
+            md5 = send(copy)
+            if on_drive().get(PART) != md5:
+                drop_from_drive(PART)
+                raise OSError("the checksum there differs")
+            if date in there:  # an earlier copy of this day. Overwriting would keep it as an old version
+                drop_from_drive(date)
+            subprocess.run([*RCLONE, "moveto", f"{DRIVE}/{PART}", f"{DRIVE}/{date}"],
+                           check=True, capture_output=True, timeout=300)
+            if on_drive().get(date) != md5:
+                raise OSError("it did not get its name")
+            tmp = note.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"date": date, "copy": copy.name, "md5": md5}))
+            settle(tmp)
+            tmp.rename(note)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        say(f"not on Drive: {e if type(e) is OSError else type(e).__name__}")
+        return 1
+    say(f"on Drive: {date}, checksum right; {old} old ones deleted")
     return 0
 
 
@@ -451,8 +488,8 @@ def watch() -> int:
     ages = [("good copy", taken(copies[-1]) if copies else 0),
             ("list of live ids", lists[-1].stat().st_mtime if lists else 0)]
     if RECIPIENT.exists():
-        note = DEST / "offsite.json"
-        ages.append(("copy on Drive", taken(pathlib.Path(json.loads(note.read_text())["copy"])) if note.exists() else 0))
+        copy = sent_last().get("copy")
+        ages.append(("copy on Drive", taken(pathlib.Path(copy)) if copy else 0))
     old = []
     for what, at in ages:
         if time.time() - at > ALERT_HOURS * 3600:
@@ -463,21 +500,47 @@ def watch() -> int:
     return 0
 
 
-def nightly() -> int:
-    with (DEST / "lock").open("w") as lock:  # one by hand and one by the timer would delete each other's work
+@contextlib.contextmanager
+def alone() -> Iterator[None]:
+    """One at a time: two would delete each other's work."""
+    with (DEST / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             say("another backup is running")
-            return 1
-        r = dump()
-        if r == 0:
-            prune()
-        return r
+            sys.exit(1)
+        yield
+
+
+def nightly() -> int:
+    r = dump()
+    prune()
+    return r
+
+
+def job() -> int:
+    """What the idle gate starts, again and again until it returns 0. So a copy that is
+    already good isn't made again because Drive was away, and Drive isn't left with old
+    copies because the project was."""
+    copies = good_copies()
+    fresh = bool(copies) and time.time() - taken(copies[-1]) < FRESH_HOURS * 3600
+    try:
+        r = 0 if fresh else nightly()
+    except (Exception, SystemExit) as e:  # noqa: BLE001 (SIGTERM is a SystemExit too, and goes on below)
+        if isinstance(e, SystemExit) and e.code == 143:
+            raise
+        say(f"no new copy: {type(e).__name__}")
+        r = 1
+    return offsite() or r
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the container goes too
-    todo = {"nightly": nightly, "offsite": offsite, "watch": watch}.get(" ".join(sys.argv[1:]))
-    sys.exit(todo() if todo else __doc__)
+    todo = {"job": job, "nightly": nightly, "offsite": offsite}.get(" ".join(sys.argv[1:]))
+    if sys.argv[1:] == ["watch"]:
+        sys.exit(watch())
+    if not todo:
+        sys.exit(__doc__)
+    with alone():
+        sys.exit(todo())

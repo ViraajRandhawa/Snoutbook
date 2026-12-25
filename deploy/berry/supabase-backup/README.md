@@ -8,7 +8,7 @@ Supabase's free plan has no backups (ADR-0049), so berry makes them. How a copy 
 | The newest good copy to Google Drive, encrypted first; copies there over 13 days old are deleted, past the trash | Right after the nightly copy | The same service |
 | List of the live ids, and an alert when the newest good copy, here or on Drive, is over 36 hours old | Every hour | `snoutbook-backup-watch.timer` |
 
-The newest good copy is never deleted, however old it is. By then the alert has been ringing for days.
+The newest good copy, here and on Drive, is never deleted, however old it is. By then the alert has been ringing for days.
 
 A fresh copy by hand, for example before a migration that changes or deletes rows (about a minute):
 
@@ -78,9 +78,9 @@ Nothing goes to Drive while `/srv/backups/snoutbook/drive-recipient.txt` is miss
    ```bash
    age-keygen -y | diff - /srv/backups/snoutbook/drive-key/recipient.txt && echo SAME
    ```
-4. Switch it on, and send the first copy.
+4. Only when the privacy policy names this copy: switch it on, and send the first one.
    ```bash
-   sudo cp /srv/backups/snoutbook/drive-key/recipient.txt /srv/backups/snoutbook/drive-recipient.txt
+   sudo install -m 644 /srv/backups/snoutbook/drive-key/recipient.txt /srv/backups/snoutbook/drive-recipient.txt
    python3 -I /srv/docker/ops/snoutbook-backup/supabase_backup.py offsite
    ```
 5. Only after step 3 said `SAME` and a copy from Drive was opened and restored once: take the opening key off berry.

@@ -77,27 +77,50 @@ def test_old_ones_go_and_other_files_stay(w: World) -> None:
     assert w.names() == sorted([day(13), day(0), "notes.txt"])
 
 
-def test_old_ones_stay_while_no_new_one_arrives(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_new_one_arrives(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expired ones go all the same, the newest stays, and the bad upload is no copy."""
     copy(w.dest, 0, "1")
-    w.put(day(20))
-    monkeypatch.setattr(b, "send", lambda *_a: "another checksum")
+    for name in (day(30), day(20)):
+        w.put(name)
+    real = b.send
+    monkeypatch.setattr(b, "send", lambda c: real(c)[:-1] + "x")
     assert b.offsite() == 1
     assert w.names() == [day(20)]
     assert not (w.dest / "offsite.json").exists()
 
 
-def test_half_a_file_is_replaced(w: World) -> None:
+def test_a_stopped_upload_is_never_a_copy(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
     copy(w.dest, 0, "1")
-    w.put(day(0))
-    assert b.offsite() == 0
-    assert (w.drive / day(0)).read_bytes() != b"old"
-
-
-def test_a_copy_that_can_not_be_packed_is_no_success(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    copy(w.dest, 0, "1")
-    shutil.rmtree(w.dest / "ids")
+    monkeypatch.setattr(b.tarfile.TarFile, "add", lambda *_a: (_ for _ in ()).throw(OSError("gone")))
     assert b.offsite() == 1
-    assert not (w.dest / "offsite.json").exists()
+    assert day(0) not in (w.names() if w.drive.exists() else [])
+    w.put(b.PART)
+    monkeypatch.undo()
+    monkeypatch.setattr(b, "DEST", w.dest)
+    monkeypatch.setattr(b, "DRIVE", str(w.drive))
+    monkeypatch.setattr(b, "RECIPIENT", w.key.parent / "recipient")
+    monkeypatch.setattr(b, "RCLONE", ["rclone", "--config", "/dev/null"])
+    assert b.offsite() == 0
+    assert w.names() == [day(0)]
+
+
+def test_a_newer_copy_of_the_same_day_replaces_the_first(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = copy(w.dest, 0, "1")
+    b.offsite()
+    first = (w.drive / day(0)).read_bytes()
+    newer = c.with_name(c.name[:9] + "235959Z")
+    c.rename(newer)
+    assert b.offsite() == 0
+    assert (w.names(), b.sent_last()["copy"]) == ([day(0)], newer.name)
+    assert (w.drive / day(0)).read_bytes() != first
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{"])
+def test_a_lost_note_only_means_sending_again(w: World, text: str) -> None:
+    copy(w.dest, 0, "1")
+    (w.dest / "offsite.json").write_text(text)
+    assert b.offsite() == 0
+    assert b.sent_last()["date"] == day(0)
 
 
 @pytest.mark.parametrize(("folder", "name"), [("gdrive:", "2026-12-01"), ("gdrive:streamvault", "2026-12-01"),
