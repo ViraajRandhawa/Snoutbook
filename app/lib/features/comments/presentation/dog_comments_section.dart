@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
+import '../../../data/comments/comments_repository.dart' show dogCommentsProvider;
 import '../../../data/comments/dog_comment.dart';
 import '../../../data/dogs/dog_repository.dart' show newDogId;
 import '../../../data/users/username_repository.dart';
@@ -108,6 +109,8 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
                 ?.copyWith(color: context.snout.inkMuted)),
         const SizedBox(height: AppSpace.s),
         comments.when(
+          // Try again shows the grey lines while it reads.
+          skipLoadingOnRefresh: !comments.hasError,
           loading: () => const Column(
             children: [
               SkeletonBlock(height: 14),
@@ -119,7 +122,18 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
               SkeletonBlock(height: 14, width: 140),
             ],
           ),
-          error: (_, _) => Text('Sorry, we couldn’t load comments.', style: quiet),
+          error: (_, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Sorry, we couldn’t load comments.', style: quiet),
+              TextButton(
+                key: const Key('comments-retry'),
+                onPressed: () =>
+                    ref.invalidate(dogCommentsProvider(widget.dogId)),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
           data: (list) => list.isEmpty
               ? Text('No comments yet.', style: quiet)
               : Column(

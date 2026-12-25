@@ -136,6 +136,10 @@ class AuthController extends AsyncNotifier<AppUser?> {
     final repo = ref.read(authRepositoryProvider);
     final leaving = repo.signOut();
     state = const AsyncData<AppUser?>(null);
+    // Left "Set a password" this way: the next sign-in isn't sent back to it.
+    if (ref.read(pendingPasswordProvider)) {
+      unawaited(ref.read(pendingPasswordProvider.notifier).set(false));
+    }
     ref.invalidate(dogsProvider);
     unawaited(serverPart());
     try {

@@ -1105,6 +1105,18 @@ void main() {
       await tap(tester, find.text('${CameraWords.next} (2)'));
     }
 
+    testWidgets('short traits share a row (sb47)', (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      final friendly = find.byKey(const Key('tag-friendly'));
+      await tester.ensureVisible(friendly);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(const Key('tag-shy'))).dy,
+          tester.getTopLeft(friendly).dy);
+      expect(tester.getSize(friendly).height, greaterThanOrEqualTo(44));
+    });
+
     testWidgets('none of these: a scan to an added dog in 6 taps',
         (tester) async {
       await pump(tester);
@@ -1194,18 +1206,6 @@ void main() {
           reason: 'back on the album');
       expect(wizard().shots, isEmpty);
       expect(wizard().draftId, isNot(firstDraft));
-    });
-
-    testWidgets('short traits share a row (sb47)', (tester) async {
-      albumOfTwo();
-      await pump(tester);
-      await pickTwo(tester);
-      final friendly = find.byKey(const Key('tag-friendly'));
-      await tester.ensureVisible(friendly);
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(find.byKey(const Key('tag-shy'))).dy,
-          tester.getTopLeft(friendly).dy);
-      expect(tester.getSize(friendly).height, greaterThanOrEqualTo(44));
     });
 
     testWidgets('long-press: Make key and Remove; NO DOG? on flagged photos',

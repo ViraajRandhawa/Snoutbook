@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../data/auth/auth_repository.dart';
+import '../application/auth_controller.dart';
 import '../application/email_otp_signup.dart';
 import '../application/signed_out.dart';
 
@@ -49,9 +52,14 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e is AuthFailure && e.kind == AuthFailureKind.weakPassword
-              ? 'That password is too easy to guess. Choose a different one.'
-              : 'Couldn’t save your password. Check your connection and try again.';
+          _error = switch (e) {
+            AuthFailure(kind: AuthFailureKind.weakPassword) =>
+              'That password is too easy to guess. Choose a different one.',
+            AuthFailure(kind: AuthFailureKind.network) =>
+              'Couldn’t save your password. Check your connection and try again.',
+            _ => 'Couldn’t save your password. Try again, or sign out and ask '
+                'for a new link.',
+          };
         });
       }
     }
@@ -116,6 +124,16 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                     onPressed: _busy ? null : _submit,
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                     child: const Text('Continue'),
+                  ),
+                  const SizedBox(height: AppSpace.s),
+                  // The router keeps them on this page, after a restart too.
+                  TextButton(
+                    key: const Key('set-password-sign-out'),
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(
+                            ref.read(authControllerProvider.notifier).signOut()),
+                    child: const Text('Sign out'),
                   ),
                 ],
               ),
