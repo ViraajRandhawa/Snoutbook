@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import datetime
+import fcntl
 import hashlib
+import io
 import json
 import pathlib
 import subprocess
-import time
+import urllib.error
+from collections.abc import Callable
 
 import pytest
 import supabase_backup as b
@@ -34,6 +37,10 @@ def copy(dest: pathlib.Path, days: float, photos: str, good: bool = True) -> pat
     if good:
         (c / "meta.json").write_text("{}")
     return c
+
+
+def answers(accounts: list[str]) -> Callable[..., None]:
+    return lambda box, *_a: (box / "next.part").write_text(json.dumps({"accounts": accounts})) and None
 
 
 def files(dest: pathlib.Path) -> str:
@@ -73,27 +80,79 @@ def test_alert(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch, days: float,
     copy(dest, days, "1", good=good)
     said: list[list[str]] = []
 
-    def ids(work: pathlib.Path, _sql: str) -> None:
-        (work / "live-ids.part").write_text(json.dumps({"taken": int(time.time()), "accounts": []}))
-
-    monkeypatch.setattr(b, "live_sql", ids)
+    monkeypatch.setattr(b, "live_sql", answers(["a"]))
     monkeypatch.setattr(b.subprocess, "run", lambda a, **_k: said.append(a))
     b.watch()
     assert [a[len(b.BERRY_ALERT)] for a in said] == [verb]
-    assert (dest / "live-ids.json").exists()
+    assert len(list((dest / "ids").glob("*Z.json"))) == 1
 
 
-def test_a_failed_id_list_keeps_the_last_one(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_data_loss_does_not_replace_the_list_from_before(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = iter(f"20261225T{h}0000Z" for h in range(10, 20))
+    monkeypatch.setattr(b, "stamp_now", lambda: next(now))
+    for accounts in (["a", "b"], ["a", "b"], []):
+        monkeypatch.setattr(b, "live_sql", answers(accounts))
+        b.list_ids()
+    lists = sorted((dest / "ids").iterdir())
+    assert [json.loads(x.read_text())["accounts"] for x in lists] == [["a", "b"], []]
+
+
+def test_old_lists_go_but_the_one_still_true_at_the_oldest_copy_stays(dest: pathlib.Path) -> None:
     copy(dest, 0, "1")
-    (dest / "live-ids.json").write_text('{"accounts": ["a"]}')
+    (dest / "ids").mkdir()
+    for days in (30, 20, 2):
+        at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)
+        (dest / "ids" / at.strftime("%Y%m%dT%H%M%SZ.json")).write_text(str(days))
+    b.prune()
+    assert sorted(x.read_text() for x in (dest / "ids").iterdir()) == ["2", "20"]
 
-    def down(_work: pathlib.Path, _sql: str) -> None:
-        raise subprocess.CalledProcessError(2, "docker")
 
-    monkeypatch.setattr(b, "live_sql", down)
-    monkeypatch.setattr(b.subprocess, "run", lambda *_a, **_k: None)
+def test_a_project_that_hangs_still_rings_the_alert(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    said: list[list[str]] = []
+
+    def hangs(*_a: object) -> None:
+        raise subprocess.TimeoutExpired("docker", 120)
+
+    monkeypatch.setattr(b, "live_sql", hangs)
+    monkeypatch.setattr(b.subprocess, "run", lambda a, **_k: said.append(a))
     b.watch()
-    assert json.loads((dest / "live-ids.json").read_text()) == {"accounts": ["a"]}
+    assert [a[len(b.BERRY_ALERT)] for a in said] == ["raise"]
+
+
+def test_two_backups_do_not_run_at_once(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(b, "dump", lambda: pytest.fail("ran next to another one"))
+    with (dest / "lock").open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert b.nightly() == 1
+
+
+def photo(data: bytes) -> dict:
+    return {"id": UID + "1", "version": "v1", "bucket": "x", "name": "y", "size": len(data),
+            "etag": hashlib.md5(data).hexdigest()}  # noqa: S324
+
+
+def test_a_photo_the_card_damaged_is_fetched_again(dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    o = photo(b"abc")
+    b.photo_file(o).write_bytes(b"")
+    monkeypatch.setattr(b.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(b"abc"))
+    assert [b.fetch_photo("http://x", "k", o) for _ in range(2)] == ["new", "kept"]
+    assert b.photo_file(o).read_bytes() == b"abc"
+
+
+@pytest.mark.parametrize(("code", "body", "want"), [
+    (400, b'{"statusCode":"404","error":"not_found","message":"Object not found"}', "gone"),
+    (400, b'{"statusCode":"403","error":"Unauthorized","message":"Invalid token"}', "failed"),
+    (404, b"<html>", "failed"),
+])
+def test_only_a_deleted_photo_may_be_missing(
+    dest: pathlib.Path, monkeypatch: pytest.MonkeyPatch, code: int, body: bytes, want: str
+) -> None:
+    def refuse(*_a: object, **_k: object) -> None:
+        raise urllib.error.HTTPError("http://x", code, "no", None, io.BytesIO(body))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(b.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(b.time, "sleep", lambda _s: None)
+    assert b.fetch_photo("http://x", "k", photo(b"abc")) == want
 
 
 def test_a_damaged_photo_is_not_sound() -> None:

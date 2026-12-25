@@ -3,7 +3,7 @@
 
   supabase_backup.py nightly  one new copy (database, row counts, new photo files), then
                               delete what is older than KEEP_DAYS (snoutbook-backup.service)
-  supabase_backup.py watch    write live-ids.json and tell berry-alert when the newest good
+  supabase_backup.py watch    list the ids that exist now, and tell berry-alert when the newest good
                               copy is older than ALERT_HOURS (snoutbook-backup-watch.timer)
 
 Read-only toward the project. Everything lands in DEST (mode 700, files 600):
@@ -14,23 +14,25 @@ Read-only toward the project. Everything lands in DEST (mode 700, files 600):
   DEST/db/<UTC stamp>/cron.jsonl    the scheduled jobs (pg_cron is not in the dump)
   DEST/db/<UTC stamp>/meta.json     written last: a copy without it is not a good one
   DEST/photos/<object id>.<version> the files, shared by all copies
-  DEST/live-ids.json                hourly: ids of the accounts, dogs and photos that exist.
-                                    A restore removes what this list lacks, so a deleted
-                                    account does not come back (README.md)
+  DEST/ids/<UTC stamp>.json         which accounts, dogs and photos existed from then on; a new
+                                    file only when that changed. For a restore: whatever the
+                                    last list from BEFORE the trouble lacks was deleted by its
+                                    owner and must be deleted again. Never use a later list.
 
 A copy is good only when every table in the dump holds as many rows as the
 project had in that snapshot, and every photo file has its recorded size and
 checksum. The password and the key are read from files here; they are never
 printed, never an argument, and never in a container's settings.
 
-Live sign-in sessions are left out on purpose (NO_DATA): a stolen copy must not
-let anyone into an account, and people can sign in again.
+Live sign-in sessions are left out (NO_DATA): people can sign in again. The copy still
+holds addresses and password hashes, so treat it like the database itself.
 """
 
 from __future__ import annotations
 
 import concurrent.futures
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -38,6 +40,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -94,9 +97,13 @@ def say(*a: object) -> None:
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def docker(work: pathlib.Path, *cmd: str, conf: pathlib.Path | None = None, net: bool = False) -> list[str]:
-    a = ["docker", "run", "--rm", "-i", "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop=ALL",
+def docker(work: pathlib.Path, *cmd: str, name: str = "", conf: pathlib.Path | None = None, net: bool = False) -> list[str]:
+    # --init and the group kill: without them a stopped job leaves pg_dump running.
+    a = ["docker", "run", "--rm", "-i", "--init", "-e", "TINI_KILL_PROCESS_GROUP=1",
+         "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop=ALL",
          "--memory=512m", "--tmpfs", "/tmp", "-v", f"{work}:/out"]
+    if name:
+        a += ["--name", name]
     if not net:
         a += ["--network=none"]
     if conf:
@@ -104,26 +111,32 @@ def docker(work: pathlib.Path, *cmd: str, conf: pathlib.Path | None = None, net:
     return [*a, IMAGE, *cmd]
 
 
-def live_sql(work: pathlib.Path, sql: str) -> None:
+def live_sql(work: pathlib.Path, sql: str, name: str, seconds: int) -> None:
     """Run ``sql`` on the project in a container that sees ``work`` as /out."""
     u = urllib.parse.urlsplit((SECRETS / "db-url").read_text().strip())
     service = {
         "host": u.hostname, "port": u.port or 5432, "user": urllib.parse.unquote(u.username or ""),
         "password": urllib.parse.unquote(u.password or ""), "dbname": u.path.lstrip("/") or "postgres",
-        "sslmode": "require",
+        "sslmode": "require", "connect_timeout": 15,
     }
     # The run folder is memory, not the SD card, and only this user can read it.
     run = os.environ.get("RUNTIME_DIRECTORY") or f"/run/user/{os.getuid()}"
     with tempfile.TemporaryDirectory(dir=run) as d:
         conf = pathlib.Path(d)
         (conf / "service").write_text("[live]\n" + "".join(f"{k}={v}\n" for k, v in service.items()))
-        subprocess.run(docker(work, "sh", "-c", "umask 077; exec psql -X -q -f -", conf=conf, net=True),
-                       input=sql.encode(), check=True)
+        gone = ["docker", "rm", "-f", name]
+        subprocess.run(gone, check=False, capture_output=True, timeout=60)  # a leftover
+        try:
+            subprocess.run(docker(work, "sh", "-c", "umask 077; exec psql -X -q -f -", name=name, conf=conf, net=True),
+                           input=sql.encode(), check=True, timeout=seconds)
+        finally:
+            subprocess.run(gone, check=False, capture_output=True, timeout=60)
 
 
 def dump_db(work: pathlib.Path) -> None:
     args = " ".join([*(f"-n {s}" for s in SCHEMAS), *(f"--exclude-table-data={t}" for t in NO_DATA)])
-    live_sql(work, SQL.replace("@SCHEMAS@", ", ".join(f"'{s}'" for s in SCHEMAS)).replace("@ARGS@", args))
+    live_sql(work, SQL.replace("@SCHEMAS@", ", ".join(f"'{s}'" for s in SCHEMAS)).replace("@ARGS@", args),
+             "snoutbook-backup-dump", 45 * 60)
     if not (work / "dumped").exists():
         raise SystemExit("pg_dump failed")
     (work / "dumped").unlink()
@@ -164,9 +177,19 @@ def sound(o: dict, data: bytes) -> bool:
         not re.fullmatch(r"[0-9a-f]{32}", tag) or hashlib.md5(data).hexdigest() == tag)  # noqa: S324
 
 
+def not_found(e: urllib.error.HTTPError) -> bool:
+    """Storage says 400 for a refused key too; only its own "no such object" means deleted."""
+    if e.code not in (400, 404):
+        return False
+    try:
+        return str(json.loads(e.read()).get("statusCode")) == "404"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def fetch_photo(base: str, key: str, o: dict) -> str:
     dst = photo_file(o)
-    if dst.exists():
+    if dst.exists() and sound(o, dst.read_bytes()):  # a file the SD card damaged is fetched again
         return "kept"
     url = f"{base}/storage/v1/object/authenticated/{o['bucket']}/{urllib.parse.quote(o['name'])}"
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "apikey": key,
@@ -176,18 +199,25 @@ def fetch_photo(base: str, key: str, o: dict) -> str:
             with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310
                 data = r.read()
         except urllib.error.HTTPError as e:
-            if e.code in (400, 404):
+            if not_found(e):
                 return "gone"
         except OSError:
             pass
         else:
             if sound(o, data):
                 part = dst.with_suffix(".part")
-                part.write_bytes(data)
+                with part.open("wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
                 part.rename(dst)
                 return "new"
         time.sleep(wait)
     return "failed"
+
+
+def stamp_now() -> str:
+    return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def project_url() -> str:
@@ -201,7 +231,7 @@ def dump() -> int:
     t0 = time.monotonic()
     (DEST / "db").mkdir(exist_ok=True)
     (DEST / "photos").mkdir(exist_ok=True)
-    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = stamp_now()
     work = DEST / "db" / f"{stamp}.partial"
     work.mkdir()
     dump_db(work)
@@ -228,16 +258,18 @@ def dump() -> int:
         say("NOT GOOD: photo files are missing")
         return 1
 
+    os.sync()  # everything is on the card before the copy is called good
     (work / "meta.json").write_text(json.dumps({
         "good": True, "taken": stamp, "tables": len(live), "rows": sum(held.values()), "photos": n,
         "photo_bytes": size, "seconds_db": round(t_db), "seconds_photos": round(t_ph)}))
+    os.sync()
     work.rename(DEST / "db" / stamp)
     say("good copy", stamp)
     return 0
 
 
 def taken(copy: pathlib.Path) -> float:
-    return datetime.datetime.strptime(copy.name + "+0000", "%Y%m%dT%H%M%SZ%z").timestamp()
+    return datetime.datetime.strptime(copy.name.removesuffix(".json") + "+0000", "%Y%m%dT%H%M%SZ%z").timestamp()
 
 
 def good_copies() -> list[pathlib.Path]:
@@ -256,6 +288,10 @@ def prune() -> None:
             shutil.rmtree(c)
     for p in (DEST / "db").glob("*.partial"):
         shutil.rmtree(p)
+    lists = sorted((DEST / "ids").glob("*Z.json"))
+    for i, nxt in zip(lists, lists[1:], strict=False):  # a list speaks until the next one starts
+        if now - taken(nxt) > KEEP_DAYS * 86400:
+            i.unlink()
     listed = {photo_file(json.loads(x)).name for c in good_copies()
               for x in (c / "photos.jsonl").read_text().splitlines()}
     old = [f for f in (DEST / "photos").iterdir() if f.name not in listed]
@@ -268,25 +304,36 @@ IDS_SQL = r"""
 \set ON_ERROR_STOP on
 \pset format unaligned
 \pset tuples_only on
-\o /out/live-ids.part
-select json_build_object('taken', extract(epoch from now())::bigint,
-  'accounts', (select coalesce(json_agg(id), '[]') from auth.users),
-  'dogs', (select coalesce(json_agg(id), '[]') from public.dogs),
-  'photos', (select coalesce(json_agg(id), '[]') from public.dog_photos));
+\o /out/next.part
+select json_build_object(
+  'accounts', (select coalesce(json_agg(id order by id), '[]') from auth.users),
+  'dogs', (select coalesce(json_agg(id order by id), '[]') from public.dogs),
+  'photos', (select coalesce(json_agg(id order by id), '[]') from public.dog_photos));
 """
+
+
+def list_ids() -> None:
+    box = DEST / "ids"
+    box.mkdir(exist_ok=True)
+    live_sql(box, IDS_SQL, "snoutbook-backup-ids", 120)
+    part, lists = box / "next.part", sorted(box.glob("*Z.json"))
+    json.loads(part.read_text())
+    if lists and lists[-1].read_bytes() == part.read_bytes():
+        part.unlink()
+        os.utime(lists[-1])  # its time says how lately it was still true
+    else:
+        part.rename(box / f"{stamp_now()}.json")
 
 
 def watch() -> int:
     try:
-        live_sql(DEST, IDS_SQL)
-        json.loads((DEST / "live-ids.part").read_text())
-        (DEST / "live-ids.part").rename(DEST / "live-ids.json")
+        list_ids()
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         say(f"live ids not read: {type(e).__name__}")  # told below once the list is old
-    copies, ids = good_copies(), DEST / "live-ids.json"
+    copies, lists = good_copies(), sorted((DEST / "ids").glob("*Z.json"))
     old = []
     for what, at in (("good copy", taken(copies[-1]) if copies else 0),
-                     ("list of live ids", ids.stat().st_mtime if ids.exists() else 0)):
+                     ("list of live ids", lists[-1].stat().st_mtime if lists else 0)):
         if time.time() - at > ALERT_HOURS * 3600:
             old.append(f"newest {what}: " + (time.strftime("%d %b %H:%M", time.localtime(at)) if at else "none"))
     args = (["raise", "snoutbook-backup", "--source", "snoutbook-backup", "--msg", "; ".join(old)] if old
@@ -296,13 +343,20 @@ def watch() -> int:
 
 
 def nightly() -> int:
-    r = dump()
-    if r == 0:
-        prune()
-    return r
+    with (DEST / "lock").open("w") as lock:  # one by hand and one by the timer would delete each other's work
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            say("another backup is running")
+            return 1
+        r = dump()
+        if r == 0:
+            prune()
+        return r
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the container goes too
     todo = {"nightly": nightly, "watch": watch}.get(" ".join(sys.argv[1:]))
     sys.exit(todo() if todo else __doc__)

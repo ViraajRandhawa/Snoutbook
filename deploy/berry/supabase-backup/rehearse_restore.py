@@ -133,7 +133,7 @@ def sh(what: str, script: str) -> bool:
 
 def new_project() -> bool:
     """What a new project has (auth, storage), then our migrations, then the rows."""
-    sql("drop schema if exists auth, storage cascade;")
+    sql("drop schema if exists auth, storage, supabase_migrations cascade;")
     os.environ["PGPASSWORD"] = os.environ["POSTGRES_PASSWORD"]
     return (
         sh("stand-in for a new project's auth and storage",
@@ -144,7 +144,15 @@ def new_project() -> bool:
            " && pg_restore -U supabase_admin -d postgres --data-only -n auth -t schema_migrations /copy/db.dump")
         and sql("select rolsuper from pg_roles where rolname = 'postgres';") == "f"
         and sh("all migrations, as postgres",
-               "psql -XqU postgres -v ON_ERROR_STOP=1 $(printf -- '-f %s ' /migrations/*.sql) >/dev/null")
+               # up to the copy's last one, and the list of them that `supabase db push` keeps
+           "last=$(pg_restore --data-only -n supabase_migrations -t schema_migrations -f - /copy/db.dump"
+           " | grep -oE '^[0-9]{14}' | sort | tail -n 1); cd /migrations;"
+           " files=$(ls | awk -v l=$last 'substr($0, 1, 14) <= l');"
+           " psql -XqU postgres -v ON_ERROR_STOP=1 $(printf -- '-f %s ' $files) >/dev/null &&"
+           " { echo 'create schema supabase_migrations; create table supabase_migrations.schema_migrations (version text);';"
+           " for f in $files; do"
+           " echo \"insert into supabase_migrations.schema_migrations values (left('$f', 14));\"; done; }"
+           " | psql -XqU postgres -v ON_ERROR_STOP=1")
         and sh("rows loaded, as postgres", "PGUSER=postgres sh /tool/load_rows.sh /copy/db.dump"))
 
 
