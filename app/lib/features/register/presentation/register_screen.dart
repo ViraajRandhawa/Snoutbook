@@ -1058,6 +1058,7 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
           button: true,
           enabled: widget.enabled,
           label: label,
+          onTap: widget.enabled ? widget.onAdd : null,
           excludeSemantics: true,
           child: GestureDetector(
             key: const Key('register-add'),
