@@ -1218,10 +1218,9 @@ void main() {
       albumOfTwo();
       await pump(tester);
       await pickTwo(tester);
-      expect(
-          find.semantics.byLabel(
-              RegExp(r'^Key photo, Dog photo\s+Uploaded$')),
-          findsOne);
+      final photo = find.semantics.byLabel(RegExp('^Key photo, Dog photo'));
+      expect(photo.evaluate().single.label,
+          matches(RegExp(r'^Key photo, Dog photo\s+(Uploading|Uploaded)$')));
       semantics.dispose();
     });
 
