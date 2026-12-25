@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
+import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
-import '../../../data/map/map_pin.dart' show DogKind;
 import '../../../data/map/map_pin_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart'
@@ -14,22 +15,6 @@ import '../../dog_profile/presentation/dog_profile_screen.dart'
 import '../../map/data/pin_cache.dart';
 import 'photo_upload_queue.dart';
 import 'register_wizard_controller.dart';
-
-/// A draft but its photos, to tell whether the form was changed.
-typedef _Words = ({Object text, DogKind? kind, String? pinCell});
-
-_Words _wordsOf(DogDraft draft) {
-  final d = draft.details;
-  return (
-    text: (
-      (d.name, d.sex, d.ageBand, d.earNotch, d.collar),
-      (d.temperamentTags.join(' '), d.notes, d.breedLabel),
-      (d.areaLabel, d.city, draft.geohash, draft.placeSource),
-    ),
-    kind: d.kind,
-    pinCell: draft.pinCell,
-  );
-}
 
 /// Drives the registration submit (S-07d confirm). `AsyncValue<void>` so the
 /// button reflects loading/error by construction; the screen navigates on
@@ -45,10 +30,6 @@ class RegisterController extends AsyncNotifier<void> {
 
   /// Draft ids this controller has already tried to save.
   final Set<String> _tried = {};
-
-  /// What the server may hold of each draft: the words of every try whose
-  /// answer never came.
-  final Map<String, Set<_Words>> _maySay = {};
 
   /// Registers [draft] as the signed-in user and returns the new dog id, then
   /// starts a fresh wizard draft. Throws (surfaced through [state]) if there
@@ -74,11 +55,11 @@ class RegisterController extends AsyncNotifier<void> {
       // fail here after the server has the batch). One read, and only on a
       // retry: if the dog is there, it is done, but for what was changed
       // since.
-      if (draftId != null &&
-          !_tried.add(draftId) &&
-          await dogs.getDog(draftId) != null) {
+      final again = draftId != null && !_tried.add(draftId);
+      final there = again ? await dogs.getDog(draftId) : null;
+      if (again && there != null) {
         uploads.registered(draftId);
-        await _saveChanges(draftId, draft);
+        await _correct(there, draft);
         state = const AsyncData<void>(null);
         _finish(draft, draftId, prefill);
         return draftId;
@@ -104,11 +85,14 @@ class RegisterController extends AsyncNotifier<void> {
         onPhotoSaved: (saved, total) =>
             progress.set((saved: saved, total: total)),
       );
-      // The dog is there. An earlier try can have landed just before this
-      // one, which then changed nothing.
       registerSent = false;
       uploads.registered(id);
-      await _saveChanges(id, draft);
+      if (again) {
+        // An earlier try can have landed just before this one, which then
+        // changed nothing.
+        final dog = await dogs.getDog(id);
+        if (dog != null) await _correct(dog, draft);
+      }
       state = const AsyncData<void>(null);
       _finish(draft, id, prefill);
       return id;
@@ -118,9 +102,6 @@ class RegisterController extends AsyncNotifier<void> {
       // it may still commit (#125 review). A server answer is never unknown.
       unknown = registerSent &&
           (error is TimeoutException || error is http.ClientException);
-      if (unknown && draft.dogId != null) {
-        (_maySay[draft.dogId!] ??= {}).add(_wordsOf(draft));
-      }
       state = AsyncError<void>(error, stack);
       rethrow;
     } finally {
@@ -134,16 +115,11 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 
-  /// An earlier try whose answer never came may have saved the dog, and the
-  /// form may have been corrected since: what it says now is what counts. Its
-  /// photos stay the ones that try sent.
-  Future<void> _saveChanges(String dogId, DogDraft draft) async {
-    final words = _wordsOf(draft);
-    final maySay = _maySay[dogId] ?? const <_Words>{};
-    final old = maySay.difference({words});
-    if (old.isEmpty) return;
-    // From here on it may be saved in part.
-    _maySay[dogId] = {...maySay, words};
+  /// Makes [dog], as the server has it, say what the form says now: an
+  /// earlier try whose answer never came may have saved it, and the form may
+  /// have been corrected since. Only what differs is written. Its photos stay
+  /// the ones that try sent.
+  Future<void> _correct(Dog dog, DogDraft draft) async {
     final dogs = ref.read(dogRepositoryProvider);
     final pins = ref.read(mapPinRepositoryProvider);
     final pinCell = draft.pinCell;
@@ -157,19 +133,40 @@ class RegisterController extends AsyncNotifier<void> {
             placeSource: source,
             evidence: draft.placeEvidence,
           );
-    await dogs.updateDetails(dogId, draft.details, place: place);
-    if (pinCell == null) {
-      if (old.any((w) => w.pinCell != null)) {
-        await pins.remove(dogId);
-        ref.read(pinCacheProvider).changed(dogId, off: true);
-      }
-    } else if (old.any((w) => w.pinCell != pinCell || w.kind != words.kind)) {
-      // Read after the update: with a new kind the server took the pin away.
-      final dog = await dogs.getDog(dogId);
-      if (dog != null && place != null) await pins.place(dog, place);
+    if (!_says(dog, draft)) {
+      await dogs.updateDetails(dog.id, draft.details, place: place);
+      ref.invalidate(dogByIdProvider(dog.id));
     }
-    _maySay[dogId] = {words};
-    ref.invalidate(dogByIdProvider(dogId));
+    // Read after that: a new place moves the pin, a new kind takes it away.
+    final pin = await pins
+        .watchPin(dog.id)
+        .first
+        .timeout(const Duration(seconds: 15));
+    if (pin?.cell == pinCell) return;
+    if (pinCell == null) {
+      await pins.remove(dog.id);
+      ref.read(pinCacheProvider).changed(dog.id, off: true);
+    } else if (place != null) {
+      final now = await dogs.getDog(dog.id);
+      if (now != null) await pins.place(now, place);
+    }
+  }
+
+  static bool _says(Dog dog, DogDraft draft) {
+    final d = draft.details;
+    return dog.name == d.name &&
+        dog.sex == d.sex &&
+        dog.ageBand == d.ageBand &&
+        dog.earNotch == d.earNotch &&
+        dog.collar == d.collar &&
+        listEquals(dog.temperamentTags, d.temperamentTags) &&
+        dog.notes == d.notes &&
+        dog.breedLabel == d.breedLabel &&
+        dog.areaLabel == d.areaLabel &&
+        dog.city == d.city &&
+        dog.kind == d.kind &&
+        dog.approxGeohash == draft.geohash &&
+        dog.placeSource == draft.placeSource;
   }
 
   /// Tells the map, links the scan this draft came from ([prefill], as it was
