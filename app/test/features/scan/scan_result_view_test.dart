@@ -19,12 +19,13 @@ import 'package:pawid/features/scan/presentation/scan_wait.dart';
 
 import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/fake_confirmation_repository.dart';
+import '../../fakes/spoken.dart';
 
 // A 1x1 PNG, so the photo decodes like a real one.
 final _photo = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
 
-Dog _dog(String id, String name, {String? breed}) => Dog(
+Dog _dog(String id, String name, {String? breed, String? photo}) => Dog(
       id: id,
       name: name,
       status: 'active',
@@ -35,6 +36,7 @@ Dog _dog(String id, String name, {String? breed}) => Dog(
       temperamentTags: const ['friendly'],
       registeredBy: 'alice',
       breedLabel: breed,
+      photoBase64: photo,
     );
 
 final _fofo = _dog('k7qm2xab', 'Fofo', breed: 'beagle');
@@ -140,6 +142,27 @@ Finder _semantics(String label) => find.byWidgetPredicate(
 
 void main() {
   group('the reveal', () {
+    // The result takes the wait's place on the same page, so nothing moves the
+    // screen reader there: the headline has to say itself.
+    for (final (what, result, headline) in [
+      ('a match', _result(ScanOutcome.match, dog: _fofo, score: 0.91), 'It’s Fofo.'),
+      ('a question', _result(ScanOutcome.uncertain, dog: _fofo, score: 0.74), 'Is it Fofo?'),
+      ('no match', _result(ScanOutcome.weak, dog: _fofo, score: 0.4), 'We don’t know this one yet'),
+      ('no dog', const ScanResult(outcome: ScanOutcome.rejected, rejectionReason: RejectionReason.noDog), 'We can’t see a dog'),
+      ('too far', const ScanResult(outcome: ScanOutcome.rejected, rejectionReason: RejectionReason.tooSmall), 'That’s a bit far away'),
+    ]) {
+      testWidgets('$what is announced, and every action is a button', (tester) async {
+        final semantics = tester.ensureSemantics();
+        _phone(tester);
+        await tester.pumpWidget(_app(_view(result)));
+        await tester.pumpAndSettle();
+        expect(announced(tester), [headline]);
+        expect(headings(tester), [headline]);
+        expect(unmarkedButtons(tester), isEmpty);
+        semantics.dispose();
+      });
+    }
+
     testWidgets('a match asserts, highlighted, with the three actions',
         (tester) async {
       _phone(tester);
@@ -241,6 +264,27 @@ void main() {
   });
 
   group('the other states', () {
+    // On Android a node that is also a picture is read as one, not as a button.
+    testWidgets('a row with the dog\'s photo is a button, not a picture',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      _phone(tester);
+      await tester.pumpWidget(_app(_view(_result(
+        ScanOutcome.uncertain,
+        dog: _dog('p', 'Fofo', photo: base64Encode(_photo)),
+        score: 0.74,
+        others: [ScanCandidate(dog: _bruno, score: 0.69)],
+      ))));
+      await tester.pumpAndSettle();
+      final row = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .map((node) => node.getSemanticsData())
+          .singleWhere((d) => d.label.startsWith('Fofo\n'));
+      expect(row.flagsCollection.isButton, isTrue);
+      expect(row.flagsCollection.isImage, isFalse);
+      semantics.dispose();
+    });
+
     testWidgets('several candidates line up to compare', (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(_view(_result(

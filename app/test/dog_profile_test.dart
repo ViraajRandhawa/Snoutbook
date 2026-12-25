@@ -26,6 +26,8 @@ import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
@@ -38,6 +40,7 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/features/dog_profile/presentation/remove_dog.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:pawid/features/dog_profile/presentation/photo_editor.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/my_dogs/presentation/my_dogs_screen.dart';
 
 import 'fakes/fake_comments_repository.dart';
@@ -112,9 +115,13 @@ class _FakeDogRepository implements DogRepository {
   /// What updateDetails throws, if anything.
   Object? updateFails;
 
+  /// Holds a Save until the test lets it go.
+  Completer<void>? updateGate;
+
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
       {HomePlace? place}) async {
+    await updateGate?.future;
     final fails = updateFails;
     if (fails != null) throw fails;
   }
@@ -204,6 +211,19 @@ class _FakeDogRepository implements DogRepository {
       .toList());
 }
 
+/// Whether the dog has a map pin; an error when that can't be read.
+class _Pins implements MapPinRepository {
+  _Pins(this.pin);
+  final Future<MapPin?> Function() pin;
+
+  @override
+  Stream<MapPin?> watchPin(String dogId) => Stream.fromFuture(pin());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
 class _NamedUserRepository implements UserRepository {
   _NamedUserRepository(this.names);
   final Map<String, String> names;
@@ -233,6 +253,7 @@ Widget _app(
   Stream<Uint8List> Function(int limit)? galleryPick,
   Future<Uint8List?> Function(ImageSource)? capture,
   Future<Uint8List?> Function(DogPhotoDoc)? photoBytes,
+  MapPinRepository? pins,
 }) {
   return ProviderScope(
     overrides: [
@@ -249,6 +270,7 @@ Widget _app(
       if (galleryPick != null) galleryPickProvider.overrideWithValue(galleryPick),
       if (capture != null) imageCaptureProvider.overrideWithValue(capture),
       if (photoBytes != null) photoBytesProvider.overrideWithValue(photoBytes),
+      if (pins != null) mapPinRepositoryProvider.overrideWithValue(pins),
       userRepositoryProvider.overrideWithValue(_NamedUserRepository(names)),
       if (usernames != null)
         usernameRepositoryProvider
@@ -1117,6 +1139,67 @@ void main() {
         expect(find.textContaining('Shorten'), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
       });
+
+      // Swiped away before the server answered.
+      Future<void> closeWhileSaving(WidgetTester tester) async {
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await frames(tester);
+        await tester.binding.handlePopRoute();
+        await frames(tester);
+        expect(find.byType(DogPhotoEditor), findsNothing);
+      }
+
+      testWidgets('closed while it saves: the page shows the change (sb49)',
+          (tester) async {
+        final repo = withPhotos(3)..updateGate = Completer<void>();
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo._dogs[0] = _dog(name: 'Bruno the Second');
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('Bruno the Second'), findsOneWidget);
+      });
+
+      testWidgets('closed while it saves: a Save that fails still says so '
+          '(sb49)', (tester) async {
+        final repo = withPhotos(3)
+          ..updateGate = Completer<void>()
+          ..updateFails = Exception('offline');
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        await closeWhileSaving(tester);
+        repo.updateGate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('didn’t save'), findsOneWidget);
+      });
+
+      // The pin carries the dog's name, kind, place and key photo, and the
+      // Map tab keeps what it loaded for ten minutes.
+      PinCache loadedMap(WidgetTester tester) => ProviderScope.containerOf(
+              tester.element(find.byType(DogProfileScreen)))
+          .read(pinCacheProvider)
+        ..put('tdr1v', const [], DateTime.now());
+
+      testWidgets('the map asks again after Save (sb49)', (tester) async {
+        await pump(
+            tester, _app(null, viewerUid: 'alice', repo: withPhotos(3)));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
+      });
+
+      testWidgets('the map asks again after a new key photo (sb49)',
+          (tester) async {
+        final repo = withPhotos(3);
+        await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+        final map = loadedMap(tester);
+        await openEdit(tester);
+        await act(tester, 'p2', 'photo-make-key');
+        expect(repo.log, ['key:p2']);
+        expect(map.toLoad(['tdr1v'], DateTime.now()), ['tdr1v']);
+      });
     });
 
     // R9-6: a dog's photos show they swipe, without words.
@@ -1440,7 +1523,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.restored, ['d1']);
       expect(find.textContaining('Bruno is back'), findsOneWidget);
+      // Its pin was only hidden: nothing to put on the map again (sb49).
+      expect(find.textContaining('Put them on the map'), findsNothing);
     });
+
+    // Archiving keeps the pin since 11 December; before, it was deleted.
+    final pin = MapPin(
+      dogId: 'd1',
+      cell: 'tdr1wxyz',
+      kind: DogKind.street,
+      name: 'Bruno',
+      seenAt: DateTime.now(),
+    );
+    for (final (what, read, words) in [
+      ('its pin', () async => pin, 'Bruno is back, and on the map again.'),
+      (
+        'no pin left',
+        () async => null,
+        'Bruno is back. You can put them on the map from their page.'
+      ),
+      (
+        'a pin that can’t be read',
+        () async => throw Exception('offline'),
+        'Bruno is back.'
+      ),
+    ]) {
+      testWidgets('restored with $what: the message says so (sb49)',
+          (tester) async {
+        final dog = _dog(status: 'archived', archivedAt: twoDaysAgo);
+        await pump(
+            tester,
+            _app(dog,
+                viewerUid: 'alice',
+                repo: _FakeDogRepository([dog]),
+                pins: _Pins(read)));
+        await openMenuItem(tester, 'Restore dog');
+        expect(find.text(words), findsOneWidget);
+      });
+    }
 
     testWidgets('a dog archived long ago can still be restored (no 30-day limit)',
         (tester) async {

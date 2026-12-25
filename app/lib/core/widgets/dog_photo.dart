@@ -30,8 +30,13 @@ class DogPhoto extends StatelessWidget {
       final Uint8List bytes = base64Decode(encoded);
       // Decoded at the size it shows, not the photo's full size (spec G13).
       final px = ((size ?? 400) * MediaQuery.devicePixelRatioOf(context)).round();
+      // Whoever shows it names it: a nameless picture would turn the button
+      // around it into a picture for TalkBack.
       child = Image.memory(bytes,
-          fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: px);
+          excludeFromSemantics: true,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          cacheWidth: px);
     } else {
       child = ColoredBox(
         color: t.skeleton,

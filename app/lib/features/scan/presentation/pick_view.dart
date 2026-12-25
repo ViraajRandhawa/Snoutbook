@@ -15,11 +15,16 @@ class _PickView extends ConsumerStatefulWidget {
     required this.photo,
     required this.round,
     required this.onReset,
+    this.takenAt,
     this.onConfirmPick,
     this.onChoosePlace,
   });
 
   final Uint8List photo;
+
+  /// When the camera took [photo], for "New dog": a scan tried again much
+  /// later is not a dog here now. Null for a gallery photo.
+  final DateTime? takenAt;
   final PickRound round;
   final VoidCallback onReset;
 
@@ -68,6 +73,24 @@ class _PickViewState extends ConsumerState<_PickView> {
 
   /// The round as offered now: a dog that is gone drops out of it.
   late PickRound _round = widget.round;
+
+  /// Over the scan limit, in the service's words: said before the pick, which
+  /// won't count, and again after it.
+  String? _limited;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.round.ticketLater?.then<void>((_) {}, onError: (Object e) {
+      if (e is! ScanLimitException || !mounted) return;
+      setState(() {
+        _limited = e.message;
+        if (_answer == null && !_busy) {
+          _problem = 'This scan won’t count. ${e.message}';
+        }
+      });
+    }).ignore();
+  }
 
   /// The answer, once given: [_none] or an index.
   int? _answer;
@@ -408,6 +431,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               ? HomeSource.here
               : HomeSource.pin,
       scanId: _scanId,
+      takenAt: widget.takenAt,
     ));
     unawaited(context.push('/register'));
   }
@@ -440,8 +464,8 @@ class _PickViewState extends ConsumerState<_PickView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Semantics(
-                header: true,
+              _Said(
+                'Which dog?',
                 child: Text('Which dog?', style: theme.textTheme.headlineLarge),
               ),
               const SizedBox(height: AppSpace.m),
@@ -465,7 +489,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               if (_problem case final problem?)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpace.xs),
-                  child: Text(
+                  child: _Problem(
                     problem,
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: t.redPencil),
@@ -543,8 +567,8 @@ class _PickViewState extends ConsumerState<_PickView> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppSpace.l, AppSpace.s, AppSpace.l, 0),
-            child: Semantics(
-              header: true,
+            child: _Said(
+              dog.name,
               child: Text(dog.name, style: theme.textTheme.displayLarge),
             ),
           ),
@@ -583,15 +607,15 @@ class _PickViewState extends ConsumerState<_PickView> {
                 ),
               if (_notSaved) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text(
+                _Problem(
                   'We couldn’t keep this pick, so it doesn’t count. '
-                  'Try scanning again in a few minutes.',
+                  '${_limited ?? 'Try scanning again in a few minutes.'}',
                   style: muted,
                 ),
               ],
               if (_problem case final problem?) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text(
+                _Problem(
                   problem,
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: t.redPencil),
@@ -669,7 +693,9 @@ class _PickViewState extends ConsumerState<_PickView> {
             beat: beat,
             children: [
               Semantics(
+                container: true,
                 header: true,
+                liveRegion: true,
                 child: Text(
                   picked
                       ? 'A dog we don’t know yet'
@@ -683,7 +709,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               ),
               const SizedBox(height: AppSpace.xs),
               if (_problem case final problem?) ...[
-                Text(
+                _Problem(
                   problem,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: t.redPencil),
@@ -744,6 +770,21 @@ String distanceTag(double metres) {
   if (metres < 1000) return '${math.max(10, (metres / 10).round() * 10)} M';
   final km = metres / 1000;
   return km < 10 ? '${km.toStringAsFixed(1)} KM' : '${km.round()} KM';
+}
+
+/// Why a pick didn't go through, said when it appears.
+class _Problem extends StatelessWidget {
+  const _Problem(this.words, {this.style});
+
+  final String words;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        liveRegion: true,
+        child: Text(words, style: style),
+      );
 }
 
 /// One choice in the grid: a tap is the pick. It gives a little under the
