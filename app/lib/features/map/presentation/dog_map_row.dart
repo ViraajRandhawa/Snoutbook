@@ -8,6 +8,7 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart' show HomePlace;
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
+import '../data/pin_cache.dart';
 import 'location_picker.dart';
 import 'map_share.dart';
 
@@ -38,10 +39,14 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action, {bool off = false}) async {
+    // Read before the await: this page may be closed by its end.
+    final map = ref.read(pinCacheProvider);
+    final dogId = _dog.id;
     setState(() => _busy = true);
     try {
       await action();
+      map.changed(dogId, off: off);
     } on PhotoNotAllowedException catch (e) {
       _say(e.message);
     } catch (_) {
@@ -76,7 +81,7 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
         // No DELETE reaches the dog-filtered watch: read it again, or the
         // switch stays on.
         if (mounted) ref.invalidate(dogPinProvider(_dog.id));
-      });
+      }, off: true);
       return;
     }
     if (_dog.kind == DogKind.pet && !await confirmPetOnMap(context)) return;
