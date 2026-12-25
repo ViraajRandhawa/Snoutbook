@@ -146,6 +146,9 @@ void main() {
     expect(tester.takeException(), isNull);
     _whole(tester, AddDogPhotosWords.cancel, [AddDogPhotosWords.title]);
     _whole(tester, AddDogPhotosWords.title, []);
+    expect(tester.getSize(find.byKey(const Key('add-dog-take-photo'))).height,
+        tester.getSize(find.byKey(const Key('add-dog-library'))).height,
+        reason: 'the two cards are as high as each other');
     for (final box in tester.renderObjectList<RenderParagraph>(find.descendant(
         of: find.text(AddDogPhotosWords.optional),
         matching: find.byType(RichText)))) {
