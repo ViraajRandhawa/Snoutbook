@@ -12,7 +12,7 @@ AI_PORT=8610
 
 say() { echo "stack: $(date +%T) $*"; }
 
-python3.11 -m venv "$DIR/venv"
+python3 -m venv "$DIR/venv"
 "$DIR/venv/bin/pip" install -q -r ai-service/requirements.txt >"$DIR/pip.log" 2>&1 & PIP=$!
 
 say "starting supabase"
