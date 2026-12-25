@@ -281,6 +281,8 @@ class SupabaseNotifier:
 QUIET_START_MINUTES = 21 * 60  # 21:00 IST
 QUIET_END_MINUTES = 8 * 60 + 30  # 08:30 IST
 NON_URGENT_KINDS = (CHECK_IN, WEEKLY_RECAP)
+# Apple down or our key refused: each row has three tries, so don't spend them all on it.
+GIVE_UP_AFTER = 5
 
 
 def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
@@ -297,8 +299,13 @@ def next_allowed_ist(now: dt.datetime) -> dt.datetime | None:
     return None
 
 
-# A web address, an email address or a phone number (a PIN code is shorter).
-_NOT_A_PLACE = re.compile(r"://|www\.|@|\w\.[a-z]{2,}|\d(?:[\s-]?\d){6,}", re.IGNORECASE)
+# A web address, an email address, or ten digits with little between them: a phone number.
+# "M.G.Road" and a PIN code are place names.
+_NOT_A_PLACE = re.compile(
+    r"://|www\.|@|\w\.(?:com|net|org|in|co|io|me|ly|app|xyz|info|shop|store|site|online|link)\b"
+    r"|\d(?:\D{0,3}\d){9}",
+    re.IGNORECASE,
+)
 
 
 def _area(label: Any) -> str:  # noqa: ANN401
@@ -414,9 +421,15 @@ def drain_queue(
     )
     sent = 0
     stop = time.monotonic() + budget
+    failing = 0  # sends in a row that did not go out
     for qid, kind, user_id, dog_id, payload, attempts in rows:
         if time.monotonic() > stop:
             logger.warning("push_queue: out of time, the rest goes with the next run")
+            break
+        if failing >= GIVE_UP_AFTER:
+            logger.warning(
+                "push_queue: %d sends in a row failed, the rest keeps its tries", failing
+            )
             break
         if kind in NON_URGENT_KINDS and defer_to is not None:
             db.one("update push_queue set not_before = %s where id = %s", (defer_to, qid))
@@ -456,12 +469,15 @@ def drain_queue(
         except PushNotSent as exc:  # retry on next sweep
             logger.warning("push_queue: send failed for id=%s (%s)", qid, exc)
             dead, delivered = exc.dead, False
+            failing += 1
         except Exception:  # noqa: BLE001 — retry on next sweep
             logger.warning("push_queue: send failed for id=%s", qid, exc_info=True)
+            failing += 1
             continue
         if dead:
             db.one("delete from push_devices where token = any(%s)", (dead,))
         if delivered:
+            failing = 0
             db.one("update push_queue set sent_at = now() where id = %s", (qid,))
             sent += 1
     return sent
