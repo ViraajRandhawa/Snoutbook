@@ -121,9 +121,12 @@ class PinCache extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [dogId] is back (undo, restore): its pin may show again.
+  /// [dogId] is back (undo, restore): its pin may show again. Asked for also
+  /// when this cache never heard it was gone: archived before the app was
+  /// started, or on another phone.
   void remember(String dogId) {
-    if (_forgotten.remove(dogId) != null) changed(dogId);
+    _forgotten.remove(dogId);
+    changed(dogId);
   }
 
   /// [dogId] was added, moved, edited or, with [off], switched off the map on

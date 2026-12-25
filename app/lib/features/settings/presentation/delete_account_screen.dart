@@ -9,6 +9,7 @@ import '../../../core/widgets/skeleton.dart';
 import '../../../data/account/account_deletion_repository.dart';
 import '../application/account_deletion_controller.dart';
 import '../../../core/widgets/busy.dart';
+import '../../../core/widgets/field_name.dart';
 
 /// DELETE ACCOUNT (F014-T2). The explanation comes *before* the confirmation,
 /// and it says plainly what survives: dogs keep their identities. That is
@@ -96,13 +97,13 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               const SizedBox(height: AppSpace.l),
               Text('Type $_phrase to confirm', style: text.labelLarge),
               const SizedBox(height: AppSpace.xs),
-              TextField(
+              FieldName('Type $_phrase to confirm', child: TextField(
                 controller: _confirm,
                 autocorrect: false,
                 enableSuggestions: false,
                 textCapitalization: TextCapitalization.characters,
                 decoration: const InputDecoration(hintText: _phrase),
-              ),
+              )),
               if (state case DeletionFailed(:final message)) ...[
                 const SizedBox(height: AppSpace.m),
                 Text(message, style: text.bodyMedium?.copyWith(color: scheme.error)),

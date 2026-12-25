@@ -234,7 +234,7 @@ class ScanStampView extends StatelessWidget {
           _Body(
             beat: beat,
             children: [
-              Text(title, style: theme.textTheme.headlineMedium),
+              _Headline(title),
               const SizedBox(height: AppSpace.xs),
               Text(
                 subtitle,
@@ -313,7 +313,9 @@ class _DogRevealView extends StatelessWidget {
               opacity: beat.stamp,
               // Only a confident match gets the highlighter: it marks a fact,
               // and a question is not one.
-              child: confident
+              child: _Said(
+                confident ? 'It’s ${dog.name}.' : 'Is it ${dog.name}?',
+                child: confident
                   ? Text.rich(
                       TextSpan(children: [
                         const TextSpan(text: 'It’s '),
@@ -330,6 +332,7 @@ class _DogRevealView extends StatelessWidget {
                       style: big,
                     )
                   : Text('Is it ${dog.name}?', style: big),
+              ),
             ),
           ),
           _Body(
@@ -469,8 +472,7 @@ class _SeveralDogsView extends StatelessWidget {
           _Body(
             beat: beat,
             children: [
-              Text('A few dogs look like this',
-                  style: theme.textTheme.headlineMedium),
+              const _Headline('A few dogs look like this'),
               const SizedBox(height: AppSpace.xs),
               Text(
                 'None is a sure match. Open one to compare.',
@@ -553,40 +555,43 @@ class _UnknownDogView extends StatelessWidget {
             beat: beat,
             children: [
               const SizedBox(height: AppSpace.s),
-              Text('We don’t know this one yet',
-                  style: theme.textTheme.headlineMedium),
+              const _Headline('We don’t know this one yet'),
               const SizedBox(height: AppSpace.xs),
               Text('Register them so others can find them.', style: quiet),
               if (closest case final c?) ...[
                 const SizedBox(height: AppSpace.m),
-                InkWell(
-                  onTap: () => context.push('/dog/${c.dog.id}'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
-                    decoration: BoxDecoration(
-                      border: Border(top: BorderSide(color: t.rule)),
-                    ),
-                    child: Row(
-                      children: [
-                        DogPhoto(dog: c.dog, size: 40, borderRadius: 2),
-                        const SizedBox(width: AppSpace.s),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(children: [
-                              const TextSpan(text: 'Closest we have is '),
-                              TextSpan(
-                                text: c.dog.name,
-                                style: TextStyle(color: t.ink),
-                              ),
-                              if (_percent(c.score) case final pct?)
-                                TextSpan(text: ' ($pct% similar)'),
-                              const TextSpan(text: ', probably not them.'),
-                            ]),
-                            style: quiet,
+                Semantics(
+                  container: true,
+                  button: true,
+                  child: InkWell(
+                    onTap: () => context.push('/dog/${c.dog.id}'),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: t.rule)),
+                      ),
+                      child: Row(
+                        children: [
+                          DogPhoto(dog: c.dog, size: 40, borderRadius: 2),
+                          const SizedBox(width: AppSpace.s),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(children: [
+                                const TextSpan(text: 'Closest we have is '),
+                                TextSpan(
+                                  text: c.dog.name,
+                                  style: TextStyle(color: t.ink),
+                                ),
+                                if (_percent(c.score) case final pct?)
+                                  TextSpan(text: ' ($pct% similar)'),
+                                const TextSpan(text: ', probably not them.'),
+                              ]),
+                              style: quiet,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                  ),
                   ),
                 ),
                 if (ticket != null) ...[
@@ -739,6 +744,7 @@ class _DogBadge extends StatelessWidget {
       padding: EdgeInsets.all(ring),
       child: ClipOval(
         child: Semantics(
+          container: true,
           label: '${dog.name}’s photo on file',
           image: true,
           child: DogPhoto(dog: dog, size: size - ring * 2, borderRadius: 0),
@@ -763,6 +769,7 @@ class _UnknownBadge extends StatelessWidget {
         child: Center(
           child: Text(
             '?',
+            semanticsLabel: '',
             style: Theme.of(context)
                 .textTheme
                 .displayLarge
@@ -964,45 +971,49 @@ class _CandidateRow extends StatelessWidget {
     final theme = Theme.of(context);
     final dog = candidate.dog;
     final pct = _percent(candidate.score);
-    return InkWell(
-      onTap: () => context.push('/dog/${dog.id}'),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 88),
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: t.rule)),
-        ),
-        child: Row(
-          children: [
-            DogPhoto(dog: dog, size: 64, borderRadius: 2),
-            const SizedBox(width: AppSpace.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(dog.name,
-                      style: theme.textTheme.headlineMedium
-                          ?.copyWith(fontSize: 26)),
-                  const SizedBox(height: 4),
-                  EntryLine(parts: [
-                    if (pct != null) '$pct% similar',
-                    if (dog.breed case final breed?)
-                      breed.confirmed
-                          ? breedDisplayName(breed.label)
-                          : 'Mostly ${breedDisplayName(breed.label)}',
-                    if (candidate.nearby == true) 'Seen around here',
-                  ]),
-                ],
+    return Semantics(
+      container: true,
+      button: true,
+      child: InkWell(
+        onTap: () => context.push('/dog/${dog.id}'),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 88),
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: t.rule)),
+          ),
+          child: Row(
+            children: [
+              DogPhoto(dog: dog, size: 64, borderRadius: 2),
+              const SizedBox(width: AppSpace.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(dog.name,
+                        style: theme.textTheme.headlineMedium
+                            ?.copyWith(fontSize: 26)),
+                    const SizedBox(height: 4),
+                    EntryLine(parts: [
+                      if (pct != null) '$pct% similar',
+                      if (dog.breed case final breed?)
+                        breed.confirmed
+                            ? breedDisplayName(breed.label)
+                            : 'Mostly ${breedDisplayName(breed.label)}',
+                      if (candidate.nearby == true) 'Seen around here',
+                    ]),
+                  ],
+                ),
               ),
-            ),
-            PencilGlyphIcon(
-              PencilGlyph.chevron,
-              size: 18,
-              seed: 'result-row',
-              color: t.inkMuted,
-            ),
-          ],
-        ),
+              PencilGlyphIcon(
+                PencilGlyph.chevron,
+                size: 18,
+                seed: 'result-row',
+                color: t.inkMuted,
+              ),
+            ],
+          ),
+      ),
       ),
     );
   }
@@ -1026,11 +1037,14 @@ class _ActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     final fg = filled ? t.onInk : t.ink;
-    return Material(
-      color: filled ? t.ink : Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: filled ? BorderSide.none : BorderSide(color: t.rule),
+    return Semantics(
+      container: true,
+      button: true,
+      child: Material(
+        color: filled ? t.ink : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: filled ? BorderSide.none : BorderSide(color: t.rule),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1057,8 +1071,42 @@ class _ActionTile extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
+}
+
+/// A heading the phone says by itself when it comes on screen. A result takes
+/// the place of the wait on the same page, where nothing else would tell
+/// somebody who can't see it.
+class _Said extends StatelessWidget {
+  const _Said(this.words, {required this.child});
+
+  final String words;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        header: true,
+        liveRegion: true,
+        label: words,
+        excludeSemantics: true,
+        child: child,
+      );
+}
+
+/// A result's headline.
+class _Headline extends StatelessWidget {
+  const _Headline(this.words);
+
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => _Said(
+        words,
+        child: Text(words, style: Theme.of(context).textTheme.headlineMedium),
+      );
 }
 
 /// The content under the photo, fading and rising in after the badge.
