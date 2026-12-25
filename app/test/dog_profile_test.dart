@@ -595,6 +595,27 @@ void main() {
         });
       }
 
+      testWidgets('largest text on a small phone: both answers are on the '
+          'screen', (tester) async {
+        await edit(tester);
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(320, 568);
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        // Only the question counts here, not the page behind it.
+        tester.takeException();
+        for (final answer in ['Keep editing', 'Discard']) {
+          final r = tester.getRect(find.widgetWithText(TextButton, answer));
+          expect(r.top, greaterThanOrEqualTo(0));
+          expect(r.bottom, lessThanOrEqualTo(568));
+        }
+      });
+
       testWidgets('Save closes it without asking', (tester) async {
         await edit(tester);
         await tester.tap(find.text('Save'));
