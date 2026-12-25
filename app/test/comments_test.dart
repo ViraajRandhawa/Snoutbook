@@ -457,25 +457,37 @@ void main() {
       expect(repo.posted, hasLength(2));
     });
 
-    testWidgets('words typed while a comment is being posted stay in the box '
-        '(sb49)', (tester) async {
-      final hold = Completer<void>();
-      final repo = FakeCommentsRepository()..hold = hold;
-      final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
-      await tester.pumpWidget(_app(repo, _section(), rules: rules));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Fed him');
-      await tester.tap(find.byKey(const Key('comment-post')));
-      await tester.pump();
-      await tester.pump();
-      expect(repo.ids, hasLength(1), reason: 'on its way');
+    // What was typed while 'Fed him' was on its way, and what the box holds
+    // once it is through: only what is still to be posted.
+    for (final (typed, left) in [
+      ('Fed him. He limps', 'He limps'),
+      ('Fed him ', ''),
+      ('Fed himself', 'Fed himself'),
+      ('He limps', 'He limps'),
+    ]) {
+      testWidgets('"$typed" typed while a comment is being posted leaves '
+          '"$left" in the box (sb49)', (tester) async {
+        final hold = Completer<void>();
+        final repo = FakeCommentsRepository()..hold = hold;
+        final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
+        await tester.pumpWidget(_app(repo, _section(), rules: rules));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Fed him');
+        await tester.tap(find.byKey(const Key('comment-post')));
+        await tester.pump();
+        await tester.pump();
+        expect(repo.ids, hasLength(1), reason: 'on its way');
 
-      await tester.enterText(find.byType(TextField), 'Fed him. He limps');
-      hold.complete();
-      await tester.pumpAndSettle();
-      expect(repo.posted.single.body, 'Fed him');
-      expect(find.text('Fed him. He limps'), findsOneWidget);
-    });
+        await tester.enterText(find.byType(TextField), typed);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(repo.posted.single.body, 'Fed him');
+        final box = tester.widget<TextField>(find.byType(TextField)).controller!;
+        expect(box.text, left);
+        // The keyboard closes only when there is nothing left to post.
+        expect(tester.testTextInput.isVisible, left.isNotEmpty);
+      });
+    }
 
     // IT Rules 3(1)(c): remind people of the rules at least once a year.
     testWidgets('the rules come back a year after agreeing', (tester) async {
