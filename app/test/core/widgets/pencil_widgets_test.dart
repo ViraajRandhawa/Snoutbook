@@ -129,9 +129,11 @@ void main() {
         expect(chip.shape, isA<PencilRRectBorder>());
         expect(chip.color!.resolve({WidgetState.selected}), t.ink);
         expect(chip.color!.resolve({}), Colors.transparent);
-        final label = chip.labelStyle! as WidgetStateTextStyle;
-        expect(label.resolve({WidgetState.selected}).color, t.onInk);
-        expect(label.resolve({}).color, t.ink);
+        // The colour, not the style: a chip resolves nothing else (what it
+        // draws is chip_label_test.dart).
+        final label = chip.labelStyle!.color! as WidgetStateColor;
+        expect(label.resolve({WidgetState.selected}), t.onInk);
+        expect(label.resolve({}), t.ink);
         expect(chip.checkmarkColor, t.onInk);
         expect(chip.showCheckmark, isTrue);
       });
