@@ -112,7 +112,9 @@ void main() {
     await push(_screen());
     expect(tester.getRect(back), plain);
     expect(deadButtons(tester), isEmpty);
-    tester.semantics.tap(find.semantics.byLabel('Back'));
+    // The button as the phone gets it: the merged node, not the part of it.
+    tester.semantics.tap(find.semantics.byPredicate((node) =>
+        !node.isMergedIntoParent && node.getSemanticsData().label == 'Back'));
     await tester.pumpAndSettle();
     expect(back, findsNothing);
     semantics.dispose();
