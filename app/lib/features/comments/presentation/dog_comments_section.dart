@@ -5,6 +5,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/state/told.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -93,26 +94,11 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     }
   }
 
-  Widget _notLoaded(String words) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(words,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: context.snout.inkMuted)),
-          AsyncButton.text(
-            buttonKey: const Key('comments-retry'),
-            // In line with the words above it.
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              alignment: AlignmentDirectional.centerStart,
-            ),
-            onPressed: () => readAgain(ref, dogCommentsProvider(widget.dogId),
-                () => ref.invalidate(dogCommentsProvider(widget.dogId))),
-            child: const Text('Try again'),
-          ),
-        ],
+  Widget _notLoaded(String words) => NotLoaded(
+        words,
+        retryKey: const Key('comments-retry'),
+        onRetry: () => readAgain(ref, dogCommentsProvider(widget.dogId),
+            () => ref.invalidate(dogCommentsProvider(widget.dogId))),
       );
 
   @override

@@ -22,6 +22,14 @@ final myDogsProvider = Provider<AsyncValue<List<Dog>>>((ref) {
       : ref.watch(_ownDogsProvider(uid)).told;
 });
 
+/// The list shown is the one read before: reading it again failed.
+final myDogsOutdatedProvider = Provider<bool>((ref) {
+  final uid = ref.watch(currentUserProvider)?.uid;
+  if (uid == null) return false;
+  return ref.watch(_ownDogsProvider(uid)
+      .select((read) => read.hasError && read.hasValue));
+});
+
 /// For Try again on My dogs: done once they have been read once more.
 Future<void> readMyDogsAgain(WidgetRef ref) async {
   final uid = ref.read(currentUserProvider)?.uid;
