@@ -370,6 +370,71 @@ def test_upkeep_signups_from_the_watermark(db: Db, ids: dict[str, str]) -> None:
     assert send_signups(db, lambda *m: mails.append(m), now=start) == 0
 
 
+def test_upkeep_notices_leave_room_for_other_mail(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_reports, send_signups
+
+    db.one("delete from upkeep_state")
+    mails: list[tuple[str, str, str]] = []
+    now = dt.datetime.now(dt.UTC)
+
+    def report(n: int) -> str:
+        rid = f"r{n}{ids['dog']}"
+        db.one(
+            "insert into reports (id, target_type, dog_id, body_snapshot, reason, reporter_id)"
+            " values (%s, 'dog', %s, '', 'spam', %s)",
+            (rid, ids["dog"], ids["other"]),
+        )
+        return rid
+
+    def reports(after: dt.timedelta) -> int:
+        return send_reports(db, lambda *m: mails.append(m), "proj", now=now + after)
+
+    report(1)
+    assert reports(dt.timedelta(0)) >= 1  # the first goes at once
+    second = report(2)
+    assert reports(dt.timedelta(minutes=30)) == 0  # the next one waits its turn
+    assert reports(dt.timedelta(hours=2)) == 1 and second in mails[-1][1]  # and is not lost
+
+    def signups(after: dt.timedelta) -> int:
+        return send_signups(db, lambda *m: mails.append(m), now=now + after)
+
+    def person() -> None:
+        uid = str(uuid.uuid4())
+        db.one("insert into auth.users (id) values (%s)", (uid,))
+        db.one("insert into profiles (id, display_name) values (%s, 'Zoya')", (uid,))
+
+    db.one("insert into upkeep_state (key, at) values ('signups', now())")
+    person()
+    assert signups(dt.timedelta(0)) == 1
+    person()
+    person()
+    assert signups(dt.timedelta(hours=2)) == 0
+    assert signups(dt.timedelta(hours=4)) == 2
+
+
+def test_a_notice_that_did_not_go_is_tried_at_the_next_run(db: Db, ids: dict[str, str]) -> None:
+    import datetime as dt
+
+    from app.admin.supa.upkeep import send_reports
+
+    db.one("delete from upkeep_state")
+    db.one(
+        "insert into reports (id, target_type, dog_id, body_snapshot, reason, reporter_id)"
+        " values (%s, 'dog', %s, '', 'spam', %s)",
+        (f"r{ids['dog']}", ids["dog"], ids["other"]),
+    )
+    now = dt.datetime.now(dt.UTC)
+
+    def down(*_m: str) -> None:
+        raise RuntimeError("Resend 503")
+
+    with pytest.raises(RuntimeError):
+        send_reports(db, down, "proj", now=now)
+    assert send_reports(db, lambda *_m: None, "proj", now=now + dt.timedelta(minutes=30)) >= 1
+
+
 def test_upkeep_purge_and_drafts(db: Db, ids: dict[str, str]) -> None:
     from app.admin.supa.upkeep import drafts, purge
 
