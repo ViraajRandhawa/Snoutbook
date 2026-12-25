@@ -81,7 +81,8 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     onInk: Color(0xFF12161F),
     highlighter: Color(0xFFF5C542),
     onHighlighter: Color(0xFF1E2944),
-    marker: Color(0xFFF5C542),
+    // The yellow would leave the pale ink at 1.4:1.
+    marker: Color(0xFF5C4A12),
     tomato: Color(0xFFFF8476),
     mint: Color(0xFF7BE695),
     // On the night page the highlighters themselves read as text (>= 6.8:1).
