@@ -79,15 +79,15 @@ select is(
 
 delete from push_queue;
 
--- c3 comments: owner gets dogNote with snippet, b2 gets noteReply without owner duplicate
+-- c3 comments: owner gets dogNote, b2 gets noteReply without owner duplicate
 insert into comments (id, dog_id, body, author_id, author_name) values
   ('c-new', 'dog-m3-1', 'Fed and asleep outside the metro gate.', '00000000-0000-0000-0000-0000000000c3', 'New');
 select is(
-  (select payload->>'dogName' || '|' || (payload->>'snippet')
+  (select payload->>'dogName' || '|' || (payload->>'commentId')
      from push_queue
     where kind = 'dogNote' and user_id = '00000000-0000-0000-0000-0000000000a1'),
-  'Kalu|Fed and asleep outside the metro gate.',
-  'dogNote payload has dogName and snippet'
+  'Kalu|c-new',
+  'dogNote payload has dogName and the note''s id'
 );
 select is(
   (select count(*)::int from push_queue where kind = 'noteReply' and user_id = '00000000-0000-0000-0000-0000000000a1'),
