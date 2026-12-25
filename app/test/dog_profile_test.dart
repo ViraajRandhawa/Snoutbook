@@ -1409,6 +1409,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.restored, ['d1']);
       expect(find.textContaining('Bruno is back'), findsOneWidget);
+      // Its pin was only hidden: nothing to put on the map again (sb49).
+      expect(find.textContaining('Put them on the map'), findsNothing);
     });
 
     testWidgets('a dog archived long ago can still be restored (no 30-day limit)',
