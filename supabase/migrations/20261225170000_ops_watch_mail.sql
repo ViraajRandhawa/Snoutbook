@@ -4,13 +4,13 @@
 
 -- Auth keeps only the time of each account's last mail, so "send it again" was never seen.
 -- One row per mail as it goes out: when, and to how many addresses. Not whose.
-create table public.auth_mails (
+create table public.mails_sent (
   at timestamptz not null default now(),
   n  int not null
 );
-create index auth_mails_at on public.auth_mails (at);
-alter table public.auth_mails enable row level security;
-revoke all on public.auth_mails from anon, authenticated;
+create index mails_sent_at on public.mails_sent (at);
+alter table public.mails_sent enable row level security;
+revoke all on public.mails_sent from anon, authenticated;
 
 create function public.tg_auth_mail() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -22,7 +22,7 @@ declare
              -- to the old address and to the new one
              + 2 * (new.email_change_sent_at is not null and new.email_change_sent_at is distinct from old.email_change_sent_at)::int;
 begin
-  if mails > 0 then insert into auth_mails (n) values (mails); end if;
+  if mails > 0 then insert into mails_sent (n) values (mails); end if;
   return null;
 exception when others then  -- a count must never stop someone signing up
   raise warning 'auth mail not counted: %', sqlerrm;
@@ -41,9 +41,9 @@ declare
   hour int;
   day int;
 begin
-  delete from auth_mails where at < now() - interval '2 days';
+  delete from mails_sent where at < now() - interval '2 days';
   select coalesce(sum(n) filter (where at > now() - interval '1 hour'), 0), coalesce(sum(n) filter (where at >= today), 0)
-    into hour, day from auth_mails;
+    into hour, day from mails_sent;
   day := day + (select count(*) from welcome_emails where sent_at >= today)
              + (select count(*) from waitlist_emails where sent_at >= today)
              + (select count(*) from waitlist_invites where sent_at >= today)
