@@ -27,12 +27,16 @@ class _Dogs implements DogRepository {
   @override
   Future<Dog?> getDog(String id) async {
     reads++;
+    await hold?.future;
     if (offline || pageOffline) throw Exception('no signal');
     return page;
   }
 
   /// Only the page's own read fails; else it gives [page].
   bool pageOffline = false;
+
+  /// While set, the page's read waits for it.
+  Completer<void>? hold;
   Dog? page;
 
   /// [uid]'s own dogs, and a later answer of the same live read.
@@ -213,30 +217,34 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('a page that could not be read again after an edit says so in '
-      'the end (sb47)', (tester) async {
+  testWidgets('a page that could not be read again after an edit says so, '
+      'also while Try again runs (sb47)', (tester) async {
     final dogs = _Dogs()
       ..offline = false
       ..page = _bruno();
-    late WidgetRef page;
-    await tester.pumpWidget(_app(
-      Consumer(builder: (_, ref, _) {
-        page = ref;
-        final dog = watchDogForPage(ref, 'a');
-        return Text(dog.hasError ? 'failed' : dog.value?.name ?? 'loading');
-      }),
-      dogs: dogs,
-    ));
+    await tester
+        .pumpWidget(_app(const DogProfileScreen(dogId: 'a'), dogs: dogs));
     await _settle(tester);
+    final retry = find.byKey(const Key('dog-retry'));
+    expect(retry, findsNothing);
     dogs.pageOffline = true;
-    page.invalidate(dogByIdProvider('a'));
+    ProviderScope.containerOf(tester.element(find.byType(DogProfileScreen)))
+        .invalidate(dogByIdProvider('a'));
     await _settle(tester);
-    expect(find.text('Bruno'), findsOneWidget);
-    // Past every retry: the old name must not pass for the saved one.
+    // The old copy would look as if the edit was lost.
+    expect(retry, findsOneWidget);
+    // Past every retry, then tapped with the signal still gone.
     for (var i = 0; i < 120; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
-    expect(find.text('failed'), findsOneWidget);
+    dogs.hold = Completer<void>();
+    await tester.tap(retry);
+    await _settle(tester);
+    expect(retry, findsOneWidget);
+    dogs.pageOffline = false;
+    dogs.hold!.complete();
+    await _settle(tester);
+    expect(retry, findsNothing);
     await _close(tester);
   });
 
@@ -257,6 +265,25 @@ void main() {
     container.invalidate(currentUserProvider);
     dogs.offline = false;
     expect(container.read(myDogsProvider), isA<AsyncLoading<List<Dog>>>());
+  });
+
+  testWidgets('comments that could not be read again stay, and say so (sb47)',
+      (tester) async {
+    final comments = _Comments()..offline = false;
+    await tester.pumpWidget(_app(
+      const Scaffold(
+          body: SingleChildScrollView(child: DogCommentsSection(dogId: 'a'))),
+      comments: comments,
+    ));
+    await _settle(tester);
+    expect(find.text('No comments yet.'), findsOneWidget);
+    comments.offline = true;
+    ProviderScope.containerOf(tester.element(find.byType(DogCommentsSection)))
+        .invalidate(dogCommentsProvider('a'));
+    await _settle(tester);
+    expect(find.text('No comments yet.'), findsOneWidget);
+    expect(find.byKey(const Key('comments-retry')), findsOneWidget);
+    await _close(tester);
   });
 
   testWidgets('comments say so once the read has failed, with a Try again '
