@@ -455,7 +455,14 @@ void main() {
       await tester.tap(find.byKey(const Key('set-password-sign-out')));
       await settle(tester);
       expect(find.byKey(const Key('set-password-field')), findsNothing);
-      expect(where(tester), '/map');
+      expect(
+          container
+              .read(routerProvider)
+              .routerDelegate
+              .currentConfiguration
+              .uri
+              .path,
+          '/signin');
     });
 
     testWidgets('a closed sheet leaves the person where they were',

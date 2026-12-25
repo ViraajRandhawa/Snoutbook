@@ -98,8 +98,8 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Password',
                       helperText: 'At least 8 characters',
-                      helperMaxLines: 2,
-                      errorMaxLines: 2,
+                      helperMaxLines: 3,
+                      errorMaxLines: 4,
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) => (v == null || v.length < 8)
@@ -114,7 +114,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                     autofillHints: const [AutofillHints.newPassword],
                     decoration: const InputDecoration(
                       labelText: 'Confirm password',
-                      errorMaxLines: 2,
+                      errorMaxLines: 4,
                       border: OutlineInputBorder(),
                     ),
                     validator: (v) => v != _password.text ? 'Passwords don’t match' : null,
