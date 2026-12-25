@@ -312,6 +312,25 @@ void main() {
       expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
     });
 
+    testWidgets('pulls that fail one after another say so once (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      board.offline = true;
+      for (var i = 0; i < 3; i++) {
+        await tester
+            .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+            .onRefresh!();
+        await tester.pumpAndSettle();
+      }
+      final words = find.textContaining('couldn’t refresh the board');
+      expect(words, findsOneWidget);
+      // Its four seconds, and no more of them waiting behind it.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(words, findsNothing);
+    });
+
     testWidgets('a failed pull in a new week does not show last week (sb47)',
         (tester) async {
       final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
