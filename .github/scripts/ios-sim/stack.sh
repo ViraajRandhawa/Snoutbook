@@ -4,8 +4,7 @@
 # branch's migrations, the ai-service from this branch (ai_server.py), and the
 # made-up people and dogs (world.py).
 # Usage: stack.sh <state-dir>   (repo root, macOS arm64; supabase on PATH)
-# Writes <state-dir>/env.sh as soon as the addresses are known, and
-# <state-dir>/ready when everything answers (ios-sim.yml builds meanwhile).
+# Writes <state-dir>/env.sh (the addresses) and world.json (who there is).
 set -euo pipefail
 DIR=$(mkdir -p "$1" && cd "$1" && pwd)
 export SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 SUPABASE_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1
@@ -51,6 +50,9 @@ for name, key in (("db-url", "DB_URL"), ("service-key", "SERVICE_ROLE_KEY")):
         f.write(env[key])
 PY
 . "$DIR/env.sh"
+. .github/scripts/ios-sim/local-key.sh
+[ "$SIM_PUBLISHABLE_KEY" = "$LOCAL_PUBLISHABLE_KEY" ] ||
+  { echo "::error::the CLI's local publishable key changed: update local-key.sh"; exit 1; }
 
 wait $PIP || { cat "$DIR/pip.log"; exit 1; }
 say "python packages are in"
@@ -72,4 +74,3 @@ echo
 say "ai-service is up"
 "$DIR/venv/bin/python" .github/scripts/ios-sim/world.py "$DIR" || { tail -40 "$DIR/ai.log"; exit 1; }
 say "ready"
-touch "$DIR/ready"

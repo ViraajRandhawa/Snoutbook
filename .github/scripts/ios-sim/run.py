@@ -67,9 +67,10 @@ def boot(udid: str) -> None:
     subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"])
     sim("boot", udid, check=False, timeout=180)
     sim("bootstatus", udid, "-b", timeout=900)
+    print(f"run: system up after {time.time() - started:.0f} s", flush=True)
     sim("status_bar", udid, "override", "--time", "9:41", "--batteryState", "charged",
-        "--batteryLevel", "100", "--wifiBars", "3", check=False)
-    sim("location", udid, "set", "28.6293,77.2335")
+        "--batteryLevel", "100", "--wifiBars", "3", timeout=300)
+    sim("location", udid, "set", "28.6293,77.2335", timeout=300)
     print(f"run: booted after {time.time() - started:.0f} s", flush=True)
 
 
