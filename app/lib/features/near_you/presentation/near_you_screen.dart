@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../data/map/map_pin.dart';
@@ -109,9 +110,9 @@ class NearYouScreen extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             ),
           ],
-          error: (_, _) => [_noLocation(ref)],
+          error: (_, _) => [_noLocation(context, ref)],
           data: (here) => here == null
-              ? [_noLocation(ref)]
+              ? [_noLocation(context, ref)]
               : _list(context, ref, here, (now ?? DateTime.now)()),
         ),
       ],
@@ -166,19 +167,44 @@ class NearYouScreen extends ConsumerWidget {
         );
   }
 
-  Widget _noLocation(WidgetRef ref) => _NoLocation(
-        onAllow: () => _allow(ref),
-        onResume: () => ref.invalidate(myPositionProvider),
-      );
+  Widget _noLocation(BuildContext context, WidgetRef ref) {
+    // Looks again and waits for the answer, so the button shows it.
+    Future<void> look() async {
+      ref.invalidate(myPositionProvider);
+      await ref.read(myPositionProvider.future);
+    }
 
-  Future<void> _allow(WidgetRef ref) async {
+    return switch (ref.watch(myLocationAccessProvider).value) {
+      null => const SliverToBoxAdapter(), // a moment, no more
+      MapAccess.granted => _NoLocation(
+          text: 'We couldn’t find where you are. Try again, outdoors if you '
+              'can.',
+          button: 'Try again',
+          buttonKey: const Key('near-try-again'),
+          onPressed: look,
+          onResume: () => ref.invalidate(myPositionProvider),
+        ),
+      _ => _NoLocation(
+          text: 'Snoutbook shows the dogs that live around you. Allow '
+              'location to see them.',
+          button: 'Allow location',
+          buttonKey: const Key('near-allow-location'),
+          onPressed: () => _allow(context, ref, look),
+          onResume: () => ref.invalidate(myPositionProvider),
+        ),
+    };
+  }
+
+  Future<void> _allow(BuildContext context, WidgetRef ref,
+      Future<void> Function() look) async {
     final access = await ref.read(mapLocationProvider).access(ask: true);
+    if (!context.mounted) return;
     // The phone won't ask again: only its settings can turn this on.
     if (access == MapAccess.deniedForever || access == MapAccess.serviceOff) {
       await ref.read(openLocationSettingsProvider)(access);
       return;
     }
-    ref.invalidate(myPositionProvider);
+    await look();
   }
 }
 
@@ -256,9 +282,18 @@ class _Empty extends StatelessWidget {
 }
 
 class _NoLocation extends StatefulWidget {
-  const _NoLocation({required this.onAllow, required this.onResume});
+  const _NoLocation({
+    required this.text,
+    required this.button,
+    required this.buttonKey,
+    required this.onPressed,
+    required this.onResume,
+  });
 
-  final VoidCallback onAllow;
+  final String text;
+  final String button;
+  final Key buttonKey;
+  final Future<void> Function() onPressed;
 
   /// Back from the phone's settings: look again.
   final VoidCallback onResume;
@@ -286,15 +321,13 @@ class _NoLocationState extends State<_NoLocation> {
   Widget build(BuildContext context) => SliverPadding(
         padding: const EdgeInsets.all(AppSpace.l),
         sliver: SliverList.list(children: [
-          Text('Snoutbook shows the dogs that live around you. Allow '
-              'location to see them.',
-              style: Theme.of(context).textTheme.bodyLarge),
+          Text(widget.text, style: Theme.of(context).textTheme.bodyLarge),
           const SizedBox(height: AppSpace.m),
-          FilledButton.icon(
-            key: const Key('near-allow-location'),
-            onPressed: widget.onAllow,
+          AsyncButton.filled(
+            key: widget.buttonKey,
+            onPressed: widget.onPressed,
             icon: Icon(PhosphorIcons.mapPin()),
-            label: const Text('Allow location'),
+            child: Text(widget.button),
           ),
           const SizedBox(height: AppSpace.s),
           OutlinedButton(
