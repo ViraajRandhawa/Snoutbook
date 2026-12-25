@@ -13,7 +13,6 @@
 // No retries and no fixed sleeps: a test that fails now and then has found
 // something.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
