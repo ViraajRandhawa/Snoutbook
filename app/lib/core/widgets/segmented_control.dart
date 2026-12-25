@@ -59,7 +59,8 @@ class NotebookSegmented<T> extends StatelessWidget {
         ),
         child: Container(
           height: height,
-          padding: const EdgeInsets.all(_inset),
+          // The inset is the thumb's: each segment is tapped over the full 44.
+          padding: const EdgeInsets.symmetric(horizontal: _inset),
           child: LayoutBuilder(builder: (context, box) {
             final w = box.maxWidth / values.length;
             return Stack(
@@ -69,8 +70,8 @@ class NotebookSegmented<T> extends StatelessWidget {
                     duration: AppMotion.durationOf(context, AppSprings.quick),
                     curve: AppMotion.curveOf(context, AppSprings.quick),
                     left: w * index,
-                    top: 0,
-                    bottom: 0,
+                    top: _inset,
+                    bottom: _inset,
                     width: w,
                     child: Padding(
                       padding:

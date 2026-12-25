@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/features/auth/application/signed_out.dart';
@@ -536,6 +537,31 @@ void main() {
       expect(repo.reports.single.commentId, 'c1');
       expect(repo.reports.single.reason, ReportReason.harassment);
       expect(find.text('Thanks for letting us know. We’ll review it.'), findsOneWidget);
+    });
+
+    testWidgets('report and delete are actions a screen reader offers (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(
+          FakeCommentsRepository(comments: [
+            _comment('c1', authorId: 'bob', authorName: 'Bob'),
+            _comment('c2', authorId: _me.uid, authorName: 'Me'),
+          ]),
+          _section()));
+      await tester.pumpAndSettle();
+      tester.semantics.customAction(
+          find.semantics.byAction(SemanticsAction.customAction).first,
+          const CustomSemanticsAction(label: 'Report or block'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report comment'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      tester.semantics.customAction(
+          find.semantics.byAction(SemanticsAction.customAction).last,
+          const CustomSemanticsAction(label: 'Delete comment'));
+      await tester.pumpAndSettle();
+      expect(find.text('It’ll show as deleted.'), findsOneWidget);
+      semantics.dispose();
     });
 
     testWidgets('long-press someone else\'s comment to block them',

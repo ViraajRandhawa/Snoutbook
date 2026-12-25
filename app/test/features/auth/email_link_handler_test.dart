@@ -69,7 +69,10 @@ void main() {
       initialLocation: '/email-link-error',
       routes: [
         GoRoute(path: '/email-link-error', builder: (_, _) => const EmailLinkErrorScreen()),
-        GoRoute(path: '/signup', builder: (_, _) => const Scaffold(body: Text('signup'))),
+        GoRoute(
+            path: '/signup',
+            builder: (_, _) =>
+                Scaffold(appBar: AppBar(), body: const Text('signup'))),
       ],
     );
     addTearDown(router.dispose);
@@ -83,6 +86,10 @@ void main() {
     await tester.tap(find.byKey(const Key('email-link-resend')));
     await tester.pumpAndSettle();
     expect(find.text('signup'), findsOneWidget);
+    // Somebody who has an account after all can go back and sign in (sb47).
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('email-link-sign-in')), findsOneWidget);
   });
 
   test('handles OAuth browser-fallback code and error callbacks', () async {
