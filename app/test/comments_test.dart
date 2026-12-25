@@ -475,6 +475,20 @@ void main() {
       expect(repo.posted.map((p) => p.body), ['Fed him today', 'And again']);
     });
 
+    testWidgets('why a comment was not posted is announced (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final repo = FakeCommentsRepository();
+      final rules = FakeCommentRulesStore()..agreed['me'] = DateTime.now();
+      await tester.pumpWidget(_app(repo, _section(), rules: rules));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'you chutiya');
+      await tester.tap(find.byKey(const Key('comment-post')));
+      await tester.pumpAndSettle();
+      expect(announced(tester), [kFilteredCommentMessage]);
+      semantics.dispose();
+    });
+
     testWidgets('Post again after a failure is the same comment; other words '
         'are a new one (sb44)', (tester) async {
       final repo = FakeCommentsRepository()..fail = true;

@@ -95,8 +95,12 @@ class _FakeDogRepository implements DogRepository {
           {required String registeredBy, PhotoSaved? onPhotoSaved}) async =>
       'new-id';
 
+  /// Holds the dog's page while it loads.
+  Completer<void>? getGate;
+
   @override
   Future<Dog?> getDog(String id) async {
+    await getGate?.future;
     if (getFails) throw Exception('offline');
     for (final dog in _dogs) {
       if (dog.id == id) return dog;
@@ -531,6 +535,36 @@ void main() {
           'No comments yet.',
         ]),
       );
+      semantics.dispose();
+    });
+
+    testWidgets('a wait is said after a second, not before (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final repo = _FakeDogRepository([_dog()])..getGate = Completer<void>();
+      await tester.pumpWidget(_app(null, viewerUid: 'bob', repo: repo));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(announced(tester), isEmpty);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(announced(tester), ['Loading']);
+      repo.getGate!.complete();
+      await tester.pumpAndSettle();
+      expect(announced(tester), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('an edit that did not save is announced (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final repo = _FakeDogRepository([_dog()])
+        ..updateFails = Exception('offline');
+      await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+      await openEdit(tester);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final words =
+          tester.widget<Text>(find.byKey(const Key('edit-error'))).data;
+      expect(announced(tester), [words]);
       semantics.dispose();
     });
 
