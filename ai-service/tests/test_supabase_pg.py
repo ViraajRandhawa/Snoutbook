@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import random
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -321,6 +322,19 @@ def test_an_accounts_scans_of_a_day_are_its_receipts(db: Db, ids: dict[str, str]
         )
     assert board.scans_today(ids["owner"]) == 2  # the third is older than a day
     assert board.scans_today(ids["other"]) == 0
+
+
+def test_the_count_gives_its_connection_back_when_the_database_hangs(
+    db: Db, ids: dict[str, str]
+) -> None:
+    import psycopg
+
+    with psycopg.connect(DSN) as other:
+        other.execute("lock table scan_receipts in access exclusive mode")
+        began = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            SupabaseBoard(db).scans_today(ids["owner"])
+        assert time.monotonic() - began < 5  # not the 30 s any statement may take
 
 
 def test_upkeep_report_alerts_once(db: Db, ids: dict[str, str]) -> None:

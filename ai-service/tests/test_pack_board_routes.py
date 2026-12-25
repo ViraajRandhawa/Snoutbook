@@ -149,6 +149,12 @@ def test_the_last_scan_of_a_day_still_answers() -> None:
     assert scan(client(FakePipeline(), OneLeft()))["match"]["band"] == "high"
 
 
+def test_a_limit_of_nothing_is_no_limit() -> None:
+    c = client(FakePipeline(), RecordingBoard())
+    c.app.dependency_overrides[get_settings] = lambda: Settings(dev_uid=ME, scans_per_day=0)
+    assert scan(c)["match"]["band"] == "high"
+
+
 @pytest.mark.parametrize("wait", [0.0, 0.5])
 def test_a_count_that_fails_or_hangs_lets_the_scan_through(
     wait: float, monkeypatch: pytest.MonkeyPatch
