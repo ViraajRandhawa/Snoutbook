@@ -17,19 +17,18 @@ import '../../auth/application/auth_controller.dart';
 /// public-read by ADR-0012.
 final myDogsProvider = Provider<AsyncValue<List<Dog>>>((ref) {
   final uid = ref.watch(currentUserProvider)?.uid;
-  final read = ref.watch(_ownDogsProvider);
-  // What is held may still be the account before's, or nobody's empty list.
-  if (read.value case final held? when held.uid == uid) {
-    return AsyncData(held.dogs);
-  }
-  return read.hasError
-      ? AsyncError(read.error!, read.stackTrace!)
-      : const AsyncLoading();
+  return uid == null
+      ? const AsyncData(<Dog>[])
+      : ref.watch(_ownDogsProvider(uid)).told;
 });
 
 /// For Try again on My dogs: done once they have been read once more.
-Future<void> readMyDogsAgain(WidgetRef ref) => readAgain(
-    ref, _ownDogsProvider, () => ref.invalidate(_ownDogsProvider));
+Future<void> readMyDogsAgain(WidgetRef ref) async {
+  final uid = ref.read(currentUserProvider)?.uid;
+  if (uid == null) return;
+  await readAgain(ref, _ownDogsProvider(uid),
+      () => refreshMyDogs(ProviderScope.containerOf(ref.context)));
+}
 
 /// Reads My Dogs and the Archive again, at once, after this phone deleted a
 /// dog for good (the realtime DELETE, A2, comes a moment later).
@@ -38,15 +37,10 @@ void refreshMyDogs(ProviderContainer app) {
   app.invalidate(removedDogsProvider);
 }
 
-final _ownDogsProvider =
-    StreamProvider<({String? uid, List<Dog> dogs})>((ref) {
-  final uid = ref.watch(currentUserProvider)?.uid;
-  if (uid == null) return Stream.value((uid: null, dogs: const <Dog>[]));
-  return ref
-      .watch(dogRepositoryProvider)
-      .watchMyDogs(uid)
-      .map((dogs) => (uid: uid, dogs: dogs));
-});
+/// By person, so one account's dogs or failed read never pass for the next
+/// one's.
+final _ownDogsProvider = StreamProvider.autoDispose.family<List<Dog>, String>(
+    (ref, uid) => ref.watch(dogRepositoryProvider).watchMyDogs(uid));
 
 /// The signed-in user's removed dogs (round 2): restorable for 30 days.
 final removedDogsProvider = StreamProvider.autoDispose<List<Dog>>((ref) {

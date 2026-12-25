@@ -26,11 +26,9 @@ Future<void> readAgain<T>(WidgetRef ref,
   final done = Completer<void>();
   late final ProviderSubscription<AsyncValue<T>> sub;
   sub = ref.listenManual(provider, (_, next) {
-    // The old failure stays until this read has ended.
-    if (done.isCompleted || (!next.hasValue && identical(next.error, before))) {
-      return;
-    }
-    done.complete();
+    // Still reading, unless this read has failed too and is being retried.
+    if (next.isLoading && identical(next.error, before)) return;
+    if (!done.isCompleted) done.complete();
   });
   invalidate();
   return done.future.whenComplete(sub.close);

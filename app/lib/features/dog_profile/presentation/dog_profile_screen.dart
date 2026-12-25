@@ -33,6 +33,7 @@ import '../../../data/supabase/refusal.dart';
 import '../../../data/users/user_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../my_dogs/application/my_dogs_providers.dart';
 import '../../comments/application/comments_controller.dart';
 import '../../comments/presentation/dog_comments_section.dart';
 import '../../confirmations/presentation/sightings_review.dart'
@@ -68,17 +69,22 @@ final dogByIdProvider = FutureProvider.autoDispose.family<Dog?, String>(
 );
 
 /// The dog for its page: until the read answers, or when it can't, the copy
-/// the lists already hold, so the page opens at once. The read's answer wins,
+/// My dogs already holds, so the page opens at once. The read's answer wins,
 /// "gone" included.
 AsyncValue<Dog?> watchDogForPage(WidgetRef ref, String id) {
   final read = ref.watch(dogByIdProvider(id));
-  if (!read.hasValue && ref.exists(dogsProvider)) {
-    // With no answer to come, the copy follows the lists: they are live.
-    final lists =
-        read.hasError ? ref.watch(dogsProvider) : ref.read(dogsProvider);
-    for (final dog in lists.value ?? const <Dog>[]) {
+  if (!read.hasValue && ref.exists(myDogsProvider)) {
+    // With no answer to come, the copy follows the list: it is live.
+    final mine =
+        read.hasError ? ref.watch(myDogsProvider) : ref.read(myDogsProvider);
+    for (final dog in mine.value ?? const <Dog>[]) {
       if (dog.id == id) return AsyncData<Dog?>(dog);
     }
+  }
+  // Read again after an edit and given up on: the old copy would look as if
+  // the edit was lost.
+  if (read.hasError && !read.isLoading) {
+    return AsyncError<Dog?>(read.error!, read.stackTrace!);
   }
   return read.told;
 }
