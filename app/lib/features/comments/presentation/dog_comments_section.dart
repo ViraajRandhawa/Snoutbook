@@ -80,10 +80,14 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
     switch (result) {
       case PostResult.posted:
         _id = null;
-        // Words typed meanwhile are the next comment: they stay.
-        if (_input.text != sent) break;
-        _input.clear();
-        FocusScope.of(context).unfocus();
+        final left = _notPosted(_input.text, sent);
+        if (left != _input.text) {
+          _input.value = TextEditingValue(
+            text: left,
+            selection: TextSelection.collapsed(offset: left.length),
+          );
+        }
+        if (left.isEmpty) FocusScope.of(context).unfocus();
       case PostResult.filtered:
         setState(() => _error = kFilteredCommentMessage);
       case PostResult.dailyLimit:
@@ -99,6 +103,20 @@ class _DogCommentsSectionState extends ConsumerState<DogCommentsSection> {
         break;
     }
   }
+
+  /// What of [now], in the box, is still to be posted after [sent] was: words
+  /// typed meanwhile are the next comment, and nothing goes out twice.
+  static String _notPosted(String now, String sent) {
+    if (now.trim() == sent.trim()) return '';
+    final gone = sent.trimRight();
+    final rest = now.startsWith(gone) ? now.substring(gone.length) : null;
+    // Rewritten, or a word made longer ("him" to "himself"): all of it.
+    if (rest == null || _inWord.hasMatch(rest)) return now;
+    return rest.replaceFirst(_leadIn, '');
+  }
+
+  static final _inWord = RegExp(r'^[\p{L}\p{M}\p{N}]', unicode: true);
+  static final _leadIn = RegExp(r'^[\s.,;:!?।]+');
 
   Widget _notLoaded(String words) => NotLoaded(
         words,
