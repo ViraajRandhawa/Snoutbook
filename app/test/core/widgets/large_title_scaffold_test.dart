@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/icons/phosphor_icons.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/widgets/large_title_scaffold.dart';
 
@@ -58,6 +59,21 @@ void main() {
     expect(small.top, greaterThanOrEqualTo(_notch));
     expect(small.bottom, lessThanOrEqualTo(_notch + 44));
     expect(find.byKey(const Key('gear')), findsOneWidget);
+  });
+
+  testWidgets('a bar button has its name on what is tapped (sb47)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(
+      theme: buildLightTheme(),
+      home: Center(
+        child: BarIconButton(
+            icon: PhosphorIcons.gear(), label: 'Settings', onPressed: () {}),
+      ),
+    ));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    semantics.dispose();
   });
 
   testWidgets('a pushed screen keeps the bar with its back button',
