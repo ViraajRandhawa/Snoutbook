@@ -147,8 +147,8 @@ Future<bool> confirmAndArchiveDog(
   return true;
 }
 
-/// Brings an archived dog back. Its map pin isn't recreated (where it was seen
-/// lived only in the pin), and the snackbar says so.
+/// Brings an archived dog back, with the map pin it had (archiving only hides
+/// it), and the snackbar says so.
 Future<bool> restoreArchivedDog(
     BuildContext context, Dog dog) async {
   final app = ProviderScope.containerOf(context, listen: false);
@@ -165,7 +165,7 @@ Future<bool> restoreArchivedDog(
   app.invalidate(dogByIdProvider(dog.id));
   app.read(pinCacheProvider).remember(dog.id);
   messenger?.showSnackBar(SnackBar(
-    content: Text('${dog.name} is back. Put them on the map again from their page.'),
+    content: Text('${dog.name} is back, and on the map again if it was there before.'),
   ));
   return true;
 }
