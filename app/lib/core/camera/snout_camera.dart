@@ -1446,6 +1446,8 @@ class _FlyInState extends State<_FlyIn> {
   @override
   Widget build(BuildContext context) {
     if (!widget.animate) return widget.child;
+    // Under Reduce Motion it fades in where it stays.
+    final reduced = AppMotion.reduced(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: AppMotion.durationOf(context, AppSprings.hero),
@@ -1458,8 +1460,9 @@ class _FlyInState extends State<_FlyIn> {
       builder: (context, v, child) => Opacity(
         opacity: v.clamp(0.0, 1.0),
         child: Transform.translate(
-          offset: Offset(0, (1 - v) * 90),
-          child: Transform.scale(scale: 0.4 + 0.6 * v, child: child),
+          offset: Offset(0, reduced ? 0 : (1 - v) * 90),
+          child: Transform.scale(
+              scale: reduced ? 1 : 0.4 + 0.6 * v, child: child),
         ),
       ),
       child: widget.child,
