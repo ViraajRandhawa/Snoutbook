@@ -48,6 +48,7 @@ Widget _app(
   bool reduceMotion = false,
   double textScale = 1.0,
   FakeConfirmationRepository? confirmations,
+  ThemeData? theme,
 }) {
   final router = GoRouter(routes: [
     GoRoute(path: '/', builder: (_, _) => Scaffold(body: home)),
@@ -73,7 +74,7 @@ Widget _app(
           confirmations ?? FakeConfirmationRepository()),
     ],
     child: MaterialApp.router(
-      theme: buildDarkTheme(),
+      theme: theme ?? buildDarkTheme(),
       routerConfig: router,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
@@ -141,6 +142,26 @@ Finder _semantics(String label) => find.byWidgetPredicate(
     (w) => w is Semantics && w.properties.label == label);
 
 void main() {
+  for (final theme in [buildLightContrastTheme(), buildDarkContrastTheme()]) {
+    testWidgets('Increase Contrast: the filled ticks stand out '
+        '(${theme.brightness.name}, sb52)', (tester) async {
+      await tester.pumpWidget(_app(
+          _view(_result(ScanOutcome.uncertain, dog: _fofo, score: 0.74)),
+          theme: theme));
+      await tester.pumpAndSettle();
+      final ticks = tester
+          .widgetList<Container>(find.descendant(
+              of: find.ancestor(
+                  of: find.text('74%'), matching: find.byType(Row)).first,
+              matching: find.byType(Container)))
+          .map((c) => c.color!.computeLuminance() + .05)
+          .toList();
+      expect(ticks, hasLength(20));
+      final ratio = ticks.first / ticks.last;
+      expect(ratio > 1 ? ratio : 1 / ratio, greaterThanOrEqualTo(4.5));
+    });
+  }
+
   group('the reveal', () {
     // The result takes the wait's place on the same page, so nothing moves the
     // screen reader there: the headline has to say itself.

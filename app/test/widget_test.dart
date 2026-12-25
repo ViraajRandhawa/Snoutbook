@@ -1252,6 +1252,9 @@ void main() {
           expect(contrast(t.rule, on), greaterThanOrEqualTo(3));
         }
         expect(contrast(t.onInk, t.ink), greaterThanOrEqualTo(7));
+        for (final fill in [t.highlighter, t.tomato, t.mint]) {
+          expect(contrast(t.onHighlighter, fill), greaterThanOrEqualTo(7));
+        }
       });
 
       testWidgets('signed in, every main screen shows it (${brightness.name})',
