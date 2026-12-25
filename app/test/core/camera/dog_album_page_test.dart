@@ -11,6 +11,8 @@ import 'package:pawid/core/camera/dog_library.dart';
 import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 
+import '../../fakes/bad_names.dart';
+
 // A 1x1 PNG, so thumbnails decode like real ones.
 final _png = Uint8List.fromList(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
@@ -82,6 +84,23 @@ void main() {
 
     await tester.tap(find.text('${CameraWords.next} (2)'));
     expect(h.next, [b, a], reason: '[0] is the KEY photo: the first picked');
+  });
+
+  testWidgets('every photo has a name of its own, and says when it is picked',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final library = FakeDogLibrary(
+      photos: [_photo('a'), _photo('b'), _photo('c')],
+      shots: {'b': _shot()},
+    );
+    await _pump(tester, library);
+    expect(badNames(tester), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('library:b')));
+    await tester.pumpAndSettle();
+    expect(badNames(tester), isEmpty);
+    expect(find.bySemanticsLabel(RegExp('^Dog photo 2, picked as photo 1')),
+        findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('deselecting renumbers the rest', (tester) async {

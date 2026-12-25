@@ -25,6 +25,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
 import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/fake_confirmation_repository.dart';
+import '../../fakes/spoken.dart';
 
 // A 1x1 PNG, so the photo decodes like a real one.
 final _photo = Uint8List.fromList(base64Decode(
@@ -127,6 +128,7 @@ void main() {
     WidgetTester tester,
     PickRound round, {
     bool camera = true,
+    DateTime? takenAt,
     double textScale = 1,
     bool reduceMotion = false,
     Future<MeetSlip?>? meet,
@@ -142,6 +144,7 @@ void main() {
         builder: (_, _) => Scaffold(
           body: ScanResultView(
             photo: _photo,
+            takenAt: takenAt,
             result: ScanResult(outcome: ScanOutcome.noMatch, round: round),
             onReset: () {},
             // Round 7: a camera pick is counted through onConfirmPick.
@@ -218,6 +221,23 @@ void main() {
         findsNothing);
     expect(find.textContaining('Snoutbook guessed'), findsNothing);
     expect(repo.picks, isEmpty);
+  });
+
+  testWidgets('the question, a failed save and the picked dog are announced',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    repo.pickError = StateError('permission-denied');
+    await show(tester, _round());
+    expect(announced(tester), ['Which dog?']);
+    expect(unmarkedButtons(tester), isEmpty);
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Couldn’t save that. Try again.'));
+
+    repo.pickError = null;
+    await pick(tester, 'Bruno');
+    expect(announced(tester), contains('Bruno'));
+    expect(unmarkedButtons(tester), isEmpty);
+    semantics.dispose();
   });
 
   // The service's own words: a minute or a day, only it knows (#274).
@@ -592,6 +612,18 @@ void main() {
     expect(prefill.cell, 'tf343vr2');
     expect(prefill.source, HomeSource.pin);
     expect(prefill.scanId, 'scan1');
+  });
+
+  testWidgets('New dog: Add dog is told when the camera took the photo, not '
+      'when the scan answered (sb49)', (tester) async {
+    // Failed in the street, tried again at home.
+    final shutter = DateTime.now().subtract(const Duration(hours: 1));
+    for (final takenAt in [shutter, null]) {
+      await show(tester, _round(), camera: takenAt != null, takenAt: takenAt);
+      await pick(tester, 'New dog');
+      expect(container.read(addDogPrefillProvider)!.takenAt, takenAt);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('a new dog that could not be saved is still added, unlinked',

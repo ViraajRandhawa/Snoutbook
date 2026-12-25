@@ -11,6 +11,7 @@ import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/confirmations/scan_confirmation.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/core/images/key_frame.dart';
+import 'package:pawid/core/motion/springs.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
@@ -216,6 +217,33 @@ class _NoMapLocation implements MapLocation {
 }
 
 void main() {
+  // An iPhone reports Reduce Motion as reduceMotion, never as
+  // disableAnimations (that is Android's "Remove animations").
+  for (final (phone, features) in [
+    ('an iPhone', const FakeAccessibilityFeatures(reduceMotion: true)),
+    ('Android', const FakeAccessibilityFeatures(disableAnimations: true)),
+  ]) {
+    testWidgets('Reduce Motion on $phone reaches every screen, also when '
+        'switched while the app is open', (tester) async {
+      final phoneSettings = tester.platformDispatcher;
+      addTearDown(phoneSettings.clearAccessibilityFeaturesTestValue);
+      bool reduced() => AppMotion.reduced(tester.element(find.byType(Navigator).first));
+
+      await tester.pumpWidget(_app(FakeAuthRepository()));
+      await tester.pump();
+      expect(reduced(), isFalse);
+
+      phoneSettings.accessibilityFeaturesTestValue = features;
+      await tester.pump();
+      expect(reduced(), isTrue);
+
+      phoneSettings.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures();
+      await tester.pump();
+      expect(reduced(), isFalse);
+      await tester.pumpAndSettle();
+    });
+  }
+
   setUp(() {
     // Some screens read local flags from shared_preferences.
     SharedPreferences.setMockInitialValues({});

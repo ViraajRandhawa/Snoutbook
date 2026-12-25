@@ -31,6 +31,7 @@ class ChoiceField extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final control = NotebookSegmented<String>(
+      question: label,
       values: options.keys.toList(),
       labels: options.values.toList(),
       selected: options.containsKey(value) ? value : null,

@@ -8,7 +8,9 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
@@ -82,6 +84,7 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
       );
     }
     final dogs = ref.watch(myDogsProvider);
+    final outdated = ref.watch(myDogsOutdatedProvider);
     // Archived dogs sit at the bottom until restored or deleted (ADR-0030). A
     // failed or slow load just leaves the section out; the list still shows.
     final removed = ref.watch(removedDogsProvider).value ?? const <Dog>[];
@@ -112,9 +115,9 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
             error: true,
             title: 'Sorry, we couldn’t load your dogs',
             subtitle: 'Check your connection and try again.',
-            action: TextButton(
-              key: const Key('my-dogs-retry'),
-              onPressed: () => ref.invalidate(myDogsProvider),
+            action: AsyncButton.text(
+              buttonKey: const Key('my-dogs-retry'),
+              onPressed: () => readMyDogsAgain(ref),
               child: const Text('Try again'),
             ),
           )),
@@ -139,6 +142,12 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.m, AppSpace.s, AppSpace.m, AppSpace.xl),
               sliver: SliverList.list(children: [
+                if (outdated)
+                  NotLoaded(
+                    'We couldn’t load the newest dogs.',
+                    retryKey: const Key('my-dogs-retry'),
+                    onRetry: () => readMyDogsAgain(ref),
+                  ),
                 _Tally(dogs: list.length, archived: removed.length),
                 CheckHomeList(dogs: list),
                 for (var i = 0; i < list.length; i++)
@@ -209,6 +218,7 @@ class _DogRow extends StatelessWidget {
       if (dog.sex != 'unknown') dog.sex,
     ].join(' · ').toUpperCase();
     final area = dog.areaLabel?.trim() ?? '';
+    final largeText = MediaQuery.textScalerOf(context).scale(10) > 13;
 
     // Swipe left to archive, or use the row's menu (Edit, Archive, Delete).
     // Either way the confirm decides; the row then leaves with the dog list,
@@ -281,8 +291,11 @@ class _DogRow extends StatelessWidget {
                                 const SizedBox(width: 4),
                                 Expanded(
                                   child: Text(area,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      // Large text left "Thir…" of it.
+                                      maxLines: largeText ? null : 1,
+                                      overflow: largeText
+                                          ? null
+                                          : TextOverflow.ellipsis,
                                       style: theme.textTheme.bodyMedium
                                           ?.copyWith(color: t.inkMuted)),
                                 ),

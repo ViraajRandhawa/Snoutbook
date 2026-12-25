@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/core/widgets/choice_field.dart';
 import 'package:pawid/core/widgets/inset_group.dart';
 import 'package:pawid/core/widgets/notebook/pencil.dart';
 import 'package:pawid/core/widgets/notebook/pencil_input_border.dart';
@@ -13,6 +14,8 @@ import 'package:pawid/core/widgets/pencil_chip.dart';
 import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/widgets/segmented_control.dart';
 import 'package:pawid/core/widgets/toggle_row.dart';
+
+import '../../fakes/bad_names.dart';
 
 /// WCAG 2.x contrast, as in notebook_contrast_test.dart.
 double _luminance(Color c) {
@@ -74,6 +77,27 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a choice says which question it answers, and "?" is said as '
+      'words', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(
+        tester,
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final label in ['Ear notch', 'Collar'])
+            ChoiceField(
+              label: label,
+              value: 'yes',
+              options: const {'yes': 'Yes', 'no': 'No', 'unsure': '?'},
+              onChanged: (_) {},
+            ),
+        ]));
+    expect(badNames(tester), isEmpty);
+    // The word on screen comes first: that is what Voice Control goes by.
+    expect(find.bySemanticsLabel('Yes, Collar'), findsOneWidget);
+    expect(find.bySemanticsLabel('Not sure, Ear notch'), findsOneWidget);
+    semantics.dispose();
+  });
+
   // The theme loads its fonts through the binding, even outside a widget test.
   TestWidgetsFlutterBinding.ensureInitialized();
   group('contrast (R9-10)', () {
@@ -129,9 +153,11 @@ void main() {
         expect(chip.shape, isA<PencilRRectBorder>());
         expect(chip.color!.resolve({WidgetState.selected}), t.ink);
         expect(chip.color!.resolve({}), Colors.transparent);
-        final label = chip.labelStyle! as WidgetStateTextStyle;
-        expect(label.resolve({WidgetState.selected}).color, t.onInk);
-        expect(label.resolve({}).color, t.ink);
+        // The colour, not the style: a chip resolves nothing else (what it
+        // draws is chip_label_test.dart).
+        final label = chip.labelStyle!.color! as WidgetStateColor;
+        expect(label.resolve({WidgetState.selected}), t.onInk);
+        expect(label.resolve({}), t.ink);
         expect(chip.checkmarkColor, t.onInk);
         expect(chip.showCheckmark, isTrue);
       });
