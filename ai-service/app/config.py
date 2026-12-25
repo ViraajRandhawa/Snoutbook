@@ -324,6 +324,9 @@ class Settings(BaseSettings):
     rate_limit_per_uid: int = 60  # 0 disables
     rate_limit_heavy_burst: int = 30
     rate_limit_heavy_per_minute: int = 15
+    # And in a day, on each server: twenty new dogs with all their photos (about 220
+    # calls) and well over a hundred scans still fit. 0 = no daily limit.
+    rate_limit_heavy_per_day: int = 500
 
     # --- Photos of a registered dog (sb26) -------------------------------------
     # An owner can't remove a photo below this many gallery photos: the number
