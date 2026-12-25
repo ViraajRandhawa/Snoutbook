@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart';
@@ -498,14 +499,20 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 onRetry: _retry,
               ),
               if (_walkIds.isNotEmpty)
-                _WalkCard(
-                  stops: _walk?.stops ?? _walkStops,
-                  walk: _walk,
-                  fromDog: _walkFromDog,
-                  planning: _planning,
-                  onPlan: _planWalk,
-                  onClear: _clearWalk,
-                  onOpenInMaps: _openInMaps,
+                ConstrainedBox(
+                  // A long walk scrolls in its card: the map stays in view,
+                  // and the card's button on the screen.
+                  constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height / 2),
+                  child: _WalkCard(
+                    stops: _walk?.stops ?? _walkStops,
+                    walk: _walk,
+                    fromDog: _walkFromDog,
+                    planning: _planning,
+                    onPlan: _planWalk,
+                    onClear: _clearWalk,
+                    onOpenInMaps: _openInMaps,
+                  ),
                 ),
             ],
           ),
@@ -591,16 +598,44 @@ class _WalkCard extends StatelessWidget {
                 TextButton(onPressed: onClear, child: const Text('Clear')),
               ],
             ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (var i = 0; i < n; i++)
-                  _StopChip(
-                    number: walk == null ? null : i + 1,
-                    name: stops[i].name,
-                  ),
-              ],
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (var i = 0; i < n; i++)
+                          _StopChip(
+                            number: walk == null ? null : i + 1,
+                            name: stops[i].name,
+                          ),
+                      ],
+                    ),
+                    if (walk != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '${walkDistanceLabel(walk.walkMetres)} · '
+                        '${walkTimeLabel(walk.minutes)} on foot',
+                        key: const Key('walk-summary'),
+                        style:
+                            theme.textTheme.titleSmall?.copyWith(color: t.ink),
+                      ),
+                      Text(
+                        '${fromDog ? 'From ${walk.stops.first.name}, as we '
+                                'couldn’t find you. ' : 'From where you are. '}'
+                        'Each stop is where the dog’s person put its pin. The '
+                        'dog is usually somewhere in the 100 m circle around '
+                        'it: look around when you get there.',
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: t.inkMuted),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 6),
             if (walk == null)
@@ -614,22 +649,7 @@ class _WalkCard extends StatelessWidget {
                     : Icon(PhosphorIcons.mapTrifold()),
                 label: Text(n == 1 ? 'Walk to this dog' : 'Plan the walk'),
               )
-            else ...[
-              Text(
-                '${walkDistanceLabel(walk.walkMetres)} · '
-                '${walkTimeLabel(walk.minutes)} on foot',
-                key: const Key('walk-summary'),
-                style: theme.textTheme.titleSmall?.copyWith(color: t.ink),
-              ),
-              Text(
-                '${fromDog ? 'From ${walk.stops.first.name}, as we couldn’t '
-                        'find you. ' : 'From where you are. '}'
-                'Each stop is where the dog’s person put its pin. The dog '
-                'is usually somewhere in the 100 m circle around it: look '
-                'around when you get there.',
-                style: theme.textTheme.bodySmall?.copyWith(color: t.inkMuted),
-              ),
-              const SizedBox(height: 6),
+            else
               FilledButton.icon(
                 onPressed: onOpenInMaps,
                 icon: Icon(_appleMaps
@@ -637,7 +657,6 @@ class _WalkCard extends StatelessWidget {
                     : PhosphorIcons.mapTrifold()),
                 label: Text('Open in $_mapsApp'),
               ),
-            ],
           ],
         ),
       ),
@@ -656,6 +675,7 @@ class _StopChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     final style = Theme.of(context).textTheme.bodySmall;
+    final dot = math.max(18.0, MediaQuery.textScalerOf(context).scale(18));
     return Container(
       padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
       decoration: BoxDecoration(
@@ -668,8 +688,8 @@ class _StopChip extends StatelessWidget {
         children: [
           if (number case final number?)
             Container(
-              width: 18,
-              height: 18,
+              width: dot,
+              height: dot,
               alignment: Alignment.center,
               margin: const EdgeInsets.only(right: 4),
               decoration: BoxDecoration(
@@ -685,7 +705,7 @@ class _StopChip extends StatelessWidget {
             )
           else
             const SizedBox(width: 4),
-          Text(name, style: style?.copyWith(color: t.ink)),
+          Flexible(child: Text(name, style: style?.copyWith(color: t.ink))),
         ],
       ),
     );

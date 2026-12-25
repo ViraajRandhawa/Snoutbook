@@ -120,8 +120,7 @@ class _DogSheetState extends State<DogSheet> {
               builder: (context, c) => OverflowBox(
                 alignment: Alignment.topCenter,
                 minHeight: 0,
-                maxHeight: math.max(c.maxHeight,
-                    _minContent + (widget.action == null ? 0 : _actionRow)),
+                maxHeight: math.max(c.maxHeight, _minHeight(context)),
                 child: NotebookPaper(
                   child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -166,6 +165,11 @@ class _DogSheetState extends State<DogSheet> {
 
   /// The header's extra row (the dog walk's button or note).
   static const _actionRow = 56.0;
+
+  double _minHeight(BuildContext context) {
+    final least = _minContent + (widget.action == null ? 0 : _actionRow);
+    return math.max(least, MediaQuery.textScalerOf(context).scale(least));
+  }
 }
 
 class _Header extends StatelessWidget {
