@@ -1,8 +1,9 @@
 -- M37: a held hero can't be written back by its owner; release lets it back, reject doesn't.
+-- And each held key photo of a dog waits with its own picture, not only the first.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(7);
+select plan(14);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000aa');
 insert into dogs (id, name, sex, age_band, ear_notch, kind, registered_by, photo_base64) values
@@ -31,6 +32,22 @@ select ok(hold_photo('h2', 'admin'), 'the new key photo is held');
 delete from held_heroes where photo_id = 'h2';
 delete from dog_photos where id = 'h2';
 select is((select count(*)::int from refused_images where photo_id = 'h2'), 1, 'a rejected hero stays refused');
+
+-- Two key photos of one dog, held one after the other.
+insert into dog_photos (id, dog_id, type, storage_path) values
+  ('h3', 'dH', 'body', 'dH/h3.jpg'), ('h4', 'dH', 'body', 'dH/h4.jpg');
+update dogs set primary_photo_id = 'h3', photo_base64 = 'VEhSRUU=' where id = 'dH';
+select ok(hold_photo('h3', 'admin'), 'a key photo is held');
+update dogs set primary_photo_id = 'h4', photo_base64 = 'Rk9VUg==' where id = 'dH';
+select ok(hold_photo('h4', 'admin'), 'and the next one');
+select results_eq($$select photo_id, photo_base64 from held_heroes where dog_id = 'dH' order by 1$$,
+  $$values ('h3', 'VEhSRUU='), ('h4', 'Rk9VUg==')$$, 'each waits with its own picture');
+select is((select count(*)::int from refused_images where photo_id in ('h3', 'h4')), 2, 'and both are on the list');
+select release_photo('h4');
+select is((select photo_base64 from dogs where id = 'dH'), 'Rk9VUg==', 'the approved one is back');
+select is((select count(*)::int from held_heroes where photo_id = 'h3'), 1, 'the other still waits');
+delete from dog_photos where id = 'h3';
+select is((select count(*)::int from held_heroes where photo_id = 'h3'), 0, 'a deleted photo leaves no copy here');
 
 select * from finish();
 rollback;
