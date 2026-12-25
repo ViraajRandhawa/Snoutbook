@@ -10,6 +10,7 @@ import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/presentation/dog_map_row.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart' show LatLon;
@@ -186,5 +187,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(pins.removed, ['moti']);
     expect(pins.placed, isEmpty);
+  });
+
+  // The Map tab keeps what it loaded for ten minutes, so it has to hear of a
+  // change made on this phone.
+  group('the Map tab', () {
+    final pin = MapPin(
+      dogId: 'moti',
+      cell: 'tdr1wxyz',
+      kind: DogKind.street,
+      name: 'Moti',
+      seenAt: DateTime.now(),
+    );
+
+    PinCache loaded(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(DogMapRow)))
+            .read(pinCacheProvider)
+          ..put('tdr1w', [pin], DateTime.now());
+
+    testWidgets('loses a pin switched off here (sb49)', (tester) async {
+      await pump(tester, _moti(), pin: pin);
+      final map = loaded(tester);
+      await tester.tap(find.byType(PencilSwitch));
+      await tester.pumpAndSettle();
+      expect(pins.removed, ['moti']);
+      expect(map.pins, isEmpty);
+    });
+
+    testWidgets('asks again after a pin is placed here (sb49)',
+        (tester) async {
+      await pump(tester, _moti(), pin: pin);
+      final map = loaded(tester);
+      await tester.tap(find.byKey(const Key('map-move-pin')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('place-done')));
+      await tester.pumpAndSettle();
+      expect(pins.placed, hasLength(1));
+      expect(map.toLoad(['tdr1w'], DateTime.now()), ['tdr1w']);
+    });
   });
 }
