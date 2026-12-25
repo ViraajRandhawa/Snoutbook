@@ -5,12 +5,13 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/core/theme/snout_tokens.dart';
 
 void main() {
-  for (final (name, theme, t) in [
-    ('light', buildLightTheme(), SnoutTokens.light),
-    ('dark', buildDarkTheme(), SnoutTokens.dark),
+  for (final (name, build, t) in [
+    ('light', buildLightTheme, SnoutTokens.light),
+    ('dark', buildDarkTheme, SnoutTokens.dark),
   ]) {
     testWidgets('a chip\'s label has its colour and font in $name mode',
         (tester) async {
+      final theme = build();
       await tester.pumpWidget(MaterialApp(
         theme: theme,
         home: Scaffold(
