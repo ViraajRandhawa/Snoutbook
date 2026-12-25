@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(19);
+select plan(28);
 
 -- taken out
 select is(_scrub('GET https://x.supabase.co/storage/v1/dog-photos/a/b.jpg?token=q failed', 200),
@@ -19,8 +19,16 @@ select is(_scrub('call +91 98765 43210 or 9876543210', 200), 'call <number> or <
 select is(_scrub('id 12345678901234567890 x', 200), 'id <number> x', 'a longer number');
 select is(_scrub('Key (username)=(asha) already exists', 200), 'Key (username)=(<value>) already exists',
   'the value in a database error');
-select is(_scrub(e'Failing row contains (Asha, asha, 1).\nnext (line)', 200),
-  e'Failing row contains (<row>).\nnext (line)', 'the row in a database error, and only that line');
+select is(_scrub(e'Failing row contains (id, Asha, by the\ntemple).', 200), 'Failing row contains (<row>)',
+  'the row in a database error, to the end: its values may have line breaks');
+select is(_scrub('Failing row contains (id, Asha, Bandra We', 200), 'Failing row contains (<row>)', 'also when it was cut off');
+select is(_scrub('Key (name)=(Asha (Bandra) West) already exists', 200), 'Key (name)=(<value>) already exists',
+  'a value with brackets in it');
+select is(_scrub('Key (name)=(Asha Bandra We', 200), 'Key (name)=(<value>)', 'and one that was cut off');
+select is(_scrub('Ph.9876543210 invalid', 200), 'Ph.<number> invalid', 'a number right after a full stop');
+select is(_scrub('key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY used', 200), 'key <redacted> used', 'a key with slashes in it');
+select is(_scrub('hash 9f86d081/884c7d65/9a2feaa0/c55ad015 used', 200), 'hash <redacted> used', 'as before: a hash with slashes');
+select is(_scrub('scan aBcDeFgHiJkLmNoPqRsT expired', 200), 'scan <id> expired', 'an identifier without a digit');
 select is(_scrub('mail asha@example.com token eyJhbGci.eyJzdWIi.c2ln', 200), 'mail <email> token <jwt>',
   'an email address and a sign-in token, as before');
 
@@ -29,6 +37,9 @@ select is(_scrub('#0 DogPage.build (package:snoutbook/features/dogs/dog_page.dar
   '#0 DogPage.build (package:snoutbook/features/dogs/dog_page.dart:1234:56)', 'where it happened');
 select is(_scrub('at supabase_account_deletion_repository.dart:374', 200),
   'at supabase_account_deletion_repository.dart:374', 'a long file name');
+select is(_scrub('package:snoutbook/features/dogs/presentation/Page2/dog_photo_page.dart:12:3', 200),
+  'package:snoutbook/features/dogs/presentation/Page2/dog_photo_page.dart:12:3', 'a long path');
+select is(_scrub('SupabaseUserProfiles was null', 200), 'SupabaseUserProfiles was null', 'a class name of 20 letters');
 select is(_scrub('_SupabaseConfirmationRepositoryState.initState', 200),
   '_SupabaseConfirmationRepositoryState.initState', 'a long class name');
 select is(_scrub('ios Version 18.2 (Build 22C150)', 200), 'ios Version 18.2 (Build 22C150)', 'the system''s version');
