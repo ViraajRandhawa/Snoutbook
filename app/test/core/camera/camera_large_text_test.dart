@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/camera/camera_session.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
 import 'package:pawid/core/camera/dog_library.dart';
 import 'package:pawid/core/camera/snout_camera.dart';
@@ -22,6 +23,7 @@ CameraShot _shot() => CameraShot(
 
 Future<void> _show(WidgetTester tester, Widget home,
     {FakeDogLibrary? library}) async {
+  CameraLock.reset();
   tester.view
     ..physicalSize = const Size(320, 568)
     ..devicePixelRatio = 1;
