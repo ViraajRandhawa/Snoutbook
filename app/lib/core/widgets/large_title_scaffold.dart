@@ -282,14 +282,17 @@ class BarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(44, 44),
-        onPressed: onPressed,
-        child: Icon(icon, color: context.snout.ink, size: 24),
+    // One node: CupertinoButton is a button of its own, which left the name
+    // on one and the tap on another.
+    return MergeSemantics(
+      child: Semantics(
+        label: label,
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(44, 44),
+          onPressed: onPressed,
+          child: Icon(icon, color: context.snout.ink, size: 24),
+        ),
       ),
     );
   }

@@ -130,6 +130,22 @@ void main() {
       expect(find.text('LEARNED PHOTOS'), findsNothing);
     });
 
+    testWidgets('each picture and its Remove say which (sb47)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_app(
+          const LearnedPhotosSection(dog: _fofo),
+          FakeConfirmationRepository(learned: [
+            _c('a', status: ConfirmationStatus.approved),
+            _c('b', status: ConfirmationStatus.approved),
+          ])));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Learned photo 2 of 2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove learned photo 1'), findsOneWidget);
+      expect(find.bySemanticsLabel('Remove learned photo 2'), findsOneWidget);
+      semantics.dispose();
+    });
+
     testWidgets('Remove asks, then deletes', (tester) async {
       final repo = FakeConfirmationRepository(learned: [
         _c('a', status: ConfirmationStatus.approved),

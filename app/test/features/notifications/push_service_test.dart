@@ -358,6 +358,22 @@ void main() {
     });
   });
 
+  test('a save that failed may have landed: the next one is sent, also back '
+      'to the old choices (sb47)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    expect(fake.saved, [('u1', 'tok-1', true)]);
+    // The answer is lost on the way back; the server may have the new choices.
+    fake.saveError = StateError('no answer');
+    await push
+        .choose('u1', (nearNew: true, nearSeen: true, dogScanned: false))
+        .then((_) {}, onError: (_) {});
+    await push.sync('u1').then((_) {}, onError: (_) {});
+    fake.saveError = null;
+    await push.choose('u1', kPushAll);
+    await push.sync('u1');
+    expect(fake.saved, [('u1', 'tok-1', true), ('u1', 'tok-1', true)]);
+  });
+
   testWidgets('a sync stuck for over a minute does not undo a switch (sb44)',
       (tester) async {
     push = PushService(fake, () async => cell);

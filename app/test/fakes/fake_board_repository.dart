@@ -14,6 +14,9 @@ class FakeBoardRepository implements BoardRepository {
   final Score? mine;
   final queries = <(BoardPeriod, BoardMetric, String)>[];
 
+  /// No signal: every read of a board fails.
+  bool offline = false;
+
   @override
   Stream<Score?> watchScore(String uid) => Stream.value(mine);
 
@@ -24,6 +27,7 @@ class FakeBoardRepository implements BoardRepository {
     required String week,
   }) async {
     queries.add((period, metric, week));
+    if (offline) throw Exception('no signal');
     final out = [
       for (final r in rows)
         if (r.score.value(period, metric, week) > 0) r,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/widgets/large_title_scaffold.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
@@ -76,15 +77,18 @@ class _Names implements DisplayNames {
 
 /// The pins of the map, read by the real "near you" path.
 class _Pins implements MapPinRepository {
-  _Pins(this.pins);
+  _Pins(this.pins, {this.down = false});
 
   final List<MapPin> pins;
+  final bool down;
 
   @override
-  Future<List<MapPin>> allPinsIn(String prefix) async => [
-        for (final p in pins)
-          if (p.cell.startsWith(prefix)) p,
-      ];
+  Future<List<MapPin>> allPinsIn(String prefix) async => down
+      ? throw Exception('no signal')
+      : [
+          for (final p in pins)
+            if (p.cell.startsWith(prefix)) p,
+        ];
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -109,6 +113,7 @@ Widget _app(
   bool reduceMotion = false,
   List<String>? areaIds,
   List<MapPin>? pins,
+  bool pinsDown = false,
   Duration fix = const Duration(milliseconds: 800),
   AppUser? user = _me,
   _Names? names,
@@ -116,6 +121,7 @@ Widget _app(
   bool dark = true,
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
+  DateTime Function()? clock,
 }) =>
     ProviderScope(
       overrides: [
@@ -129,7 +135,7 @@ Widget _app(
         else ...[
           myPositionProvider
               .overrideWith((_) => Future.delayed(fix, () => _here)),
-          mapPinRepositoryProvider.overrideWithValue(_Pins(pins)),
+          mapPinRepositoryProvider.overrideWithValue(_Pins(pins, down: pinsDown)),
         ],
         dogByIdProvider.overrideWith((_, _) async => null),
         displayNamesProvider.overrideWithValue(names ?? _Names()),
@@ -147,7 +153,7 @@ Widget _app(
         ),
         home: period == null
             ? YouScreen(now: () => _now)
-            : YouScreen(now: () => _now, initialPeriod: period),
+            : YouScreen(now: clock ?? () => _now, initialPeriod: period),
       ),
     );
 
@@ -289,6 +295,35 @@ void main() {
           (BoardPeriod.allTime, BoardMetric.points, _week));
       expect(find.text('Old Timer'), findsOneWidget);
       expect(find.byKey(const Key('board-resets')), findsNothing);
+    });
+
+    testWidgets('a pull that fails keeps the board and says so (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      expect(find.text('Asha'), findsOneWidget);
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
+    });
+
+    testWidgets('a failed pull in a new week does not show last week (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      var now = _now;
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      now = now.add(const Duration(days: 7));
+      board.offline = true;
+      await tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load the board'), findsOneWidget);
     });
 
     testWidgets('all time', (tester) async {
@@ -627,6 +662,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('couldn’t load'), findsNothing);
       expect(find.text('90 SCANS'), findsOneWidget);
+    });
+
+    testWidgets('near you with the pins unread says so, not location (sb47)',
+        (tester) async {
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await _show(tester, _app(board, pins: const [], pinsDown: true));
+      await tester.tap(find.byKey(const Key('board-dogs')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+      expect(find.textContaining('Turn on location'), findsNothing);
     });
 
     testWidgets('near you without a location says how to get one',

@@ -556,13 +556,21 @@ class _GalleryState extends ConsumerState<_Gallery>
               children: [
                 for (var i = 0; i < bodyPhotos.length; i++)
                   Center(
-                    child: GestureDetector(
-                      onTap: i == page ? null : () => _goTo(i),
-                      child: TapedPhoto(
-                        padding: many ? kPeekPrintPadding : kPrintPadding,
-                        photo: _GalleryPhoto(
-                            doc: bodyPhotos[i],
-                            frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
+                    // With more than one, the cues below say which photo this
+                    // is and move between them: the peeking edge would only
+                    // be a button with no name.
+                    child: Semantics(
+                      image: !many,
+                      label: many ? null : 'Photo of ${dog.name}',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        onTap: i == page ? null : () => _goTo(i),
+                        child: TapedPhoto(
+                          padding: many ? kPeekPrintPadding : kPrintPadding,
+                          photo: _GalleryPhoto(
+                              doc: bodyPhotos[i],
+                              frame: _frameOf(bodyPhotos[i], isKey: i == 0)),
+                        ),
                       ),
                     ),
                   ),

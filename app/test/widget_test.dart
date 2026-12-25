@@ -440,6 +440,31 @@ void main() {
       expect(find.text('No dogs yet'), findsOneWidget);
     });
 
+    testWidgets('signing out of Set a password leaves that page (sb47)',
+        (tester) async {
+      final auth = FakeAuthRepository();
+      await browse(tester, auth, otp: _FakeOtpAuth());
+      final container =
+          ProviderScope.containerOf(tester.element(find.byType(ShellMenu)));
+      await auth.createAccount(
+          displayName: 'Meera', email: 'm@example.test', password: 'first-one');
+      await container.read(pendingPasswordProvider.notifier).set(true);
+      container.invalidate(authControllerProvider);
+      await settle(tester);
+      expect(find.byKey(const Key('set-password-field')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('set-password-sign-out')));
+      await settle(tester);
+      expect(find.byKey(const Key('set-password-field')), findsNothing);
+      expect(
+          container
+              .read(routerProvider)
+              .routerDelegate
+              .currentConfiguration
+              .uri
+              .path,
+          '/signin');
+    });
+
     testWidgets('a closed sheet leaves the person where they were',
         (tester) async {
       await browse(tester, FakeAuthRepository());
