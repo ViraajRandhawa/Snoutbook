@@ -100,6 +100,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// budget: see [PinCache]). Shared with the rest of the app, so a dog
   /// removed anywhere leaves the map.
   late final PinCache _cache;
+
+  /// [PinCache.changes] as of the last query.
+  int _changes = 0;
   List<MapPin> _pinList = const [];
 
   /// Dogs picked for a walk, in the order they were added.
@@ -158,17 +161,24 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   /// A dog was taken off the map (removed here, or found archived or gone):
-  /// its pin, its sheet and its place on the walk go with it.
+  /// its pin, its sheet and its place on the walk go with it. Or one was
+  /// added or changed on this phone: its pin is read again.
   void _onCacheChanged() {
     if (!mounted) return;
     setState(() {
       _pinList = List.unmodifiable(_cache.pins);
       if (_open case final open? when _cache.forgot(open.id)) _open = null;
-      if (_walkIds.any(_cache.forgot)) {
-        _walkIds.removeWhere(_cache.forgot);
+      bool gone(String id) => _pinOf(id) == null;
+      if (_walkIds.any(gone)) {
+        _walkIds.removeWhere(gone);
         _replan();
       }
     });
+    // Changed on this phone: the map has no stop of its own to ask at, since
+    // the person was on another page.
+    if (_viewport case final v? when _cache.changes != _changes) {
+      unawaited(_onIdle(v));
+    }
   }
 
   // Coming back from Settings: look again.
@@ -210,6 +220,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // Every stop counts, one that asks nothing too: an earlier, slower query
     // must not put its answer over the strip for where the map is now.
     final load = ++_load;
+    final changes = _changes = _cache.changes;
     final cells = _cache.cellsFor(
         (south: v.south, west: v.west, north: v.north, east: v.east));
     if (cells == null) {
@@ -226,7 +237,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final repo = ref.read(mapPinRepositoryProvider);
     try {
       final results = await Future.wait(stale.map(repo.pinsIn));
-      if (!mounted) return;
+      // From before a change made here: the map has asked again since.
+      if (!mounted || changes != _cache.changes) return;
       for (var i = 0; i < stale.length; i++) {
         _cache.put(stale[i], results[i], now);
       }

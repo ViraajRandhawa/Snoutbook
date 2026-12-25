@@ -127,4 +127,25 @@ void main() {
       expect(cache.pins.single.dogId, 'moti');
     });
   });
+
+  group('changed (a dog added, moved or edited on this phone, sb49)', () {
+    test('asks for every area again, keeps the pins drawn, tells the map', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      var told = 0;
+      cache.addListener(() => told++);
+      cache.changed('moti');
+      expect(cache.toLoad({'tdr1v'}, _t0), ['tdr1v']);
+      expect(cache.pins.single.dogId, 'moti');
+      expect((told, cache.changes), (1, 1));
+    });
+
+    test('switched off: the pin goes at once, and may come back', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      cache.changed('moti', off: true);
+      expect(cache.pins, isEmpty);
+      expect(cache.forgot('moti'), isFalse);
+      cache.put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      expect(cache.pins.single.dogId, 'moti');
+    });
+  });
 }

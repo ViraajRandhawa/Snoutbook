@@ -7,6 +7,7 @@ import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../map/data/pin_cache.dart';
 import 'photo_upload_queue.dart';
 import 'register_wizard_controller.dart';
 
@@ -100,10 +101,11 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 
-  /// Links the scan this draft came from ([prefill], as it was at the tap) to
-  /// the new dog, best effort, and starts the next dog from an empty form with
-  /// a new id.
+  /// Tells the map, links the scan this draft came from ([prefill], as it was
+  /// at the tap) to the new dog, best effort, and starts the next dog from an
+  /// empty form with a new id.
   void _finish(DogDraft draft, String dogId, AddDogPrefill? prefill) {
+    ref.read(pinCacheProvider).changed(dogId);
     final scanId = prefill?.scanId;
     // Only while the scan's photo is still one of this dog's.
     if (scanId != null &&

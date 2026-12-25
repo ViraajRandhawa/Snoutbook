@@ -64,9 +64,10 @@ class _FakePins implements MapPinRepository {
   @override
   Future<List<MapPin>> pinsIn(String prefix) async {
     asked.add(prefix);
+    final found = [for (final p in pins) if (p.cell.startsWith(prefix)) p];
     if (gate case final gate?) await gate.future;
     if (fails) throw Exception('no network');
-    return [for (final p in pins) if (p.cell.startsWith(prefix)) p];
+    return found;
   }
 
   // The map screen only reads; the profile's controls write.
@@ -489,6 +490,56 @@ void main() {
       expect(find.byKey(const Key('dog-sheet')), findsNothing);
       expect(find.byType(MapScreen), findsOneWidget);
     });
+  });
+
+  testWidgets('a dog added while a query was out: its older answer is dropped '
+      '(sb49)', (tester) async {
+    final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+    final slow = Completer<void>();
+    final pins = _FakePins([_pin('moti', here, DogKind.street)])..gate = slow;
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around(here.substring(0, 5)));
+    await tester.pump();
+
+    pins
+      ..gate = null
+      ..pins.add(_pin('bruno', here, DogKind.street));
+    ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+        .read(pinCacheProvider)
+        .changed('bruno');
+    await tester.pumpAndSettle();
+    expect(props.pins.map((p) => p.dogId), containsAll(['moti', 'bruno']));
+
+    slow.complete();
+    await tester.pumpAndSettle();
+    expect(props.pins.map((p) => p.dogId), containsAll(['moti', 'bruno']));
+    expect(pins.asked, hasLength(2));
+  });
+
+  testWidgets('a dog switched off the map leaves the walk too (sb49)',
+      (tester) async {
+    final here = encodeGeohash(12.9716, 77.5946, precision: 7);
+    final pins = _FakePins([_pin('moti', here, DogKind.street)]);
+    await open(tester, _FakeLocation(MapAccess.granted), pins);
+    props.onReady();
+    props.onIdle(around(here.substring(0, 5)));
+    await tester.pumpAndSettle();
+    props.onPinTap('moti');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to walk'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('walk-card')), findsOneWidget);
+
+    pins.pins.clear();
+    ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+        .read(pinCacheProvider)
+        .changed('moti', off: true);
+    await tester.pumpAndSettle();
+    expect(props.pins, isEmpty);
+    expect(find.byKey(const Key('walk-card')), findsNothing);
+    expect(find.byKey(const Key('dog-sheet')), findsOneWidget,
+        reason: 'the page it was switched off on stays open');
   });
 
   group('a dog that is no longer active', () {
