@@ -139,6 +139,15 @@ void main() {
       expect((told, cache.changes), (1, 1));
     });
 
+    test('restored after a restart: the map asks again (sb49)', () {
+      // Archived in an earlier run or on another phone, so this cache never
+      // heard of it, and its area was loaded without it.
+      final cache = PinCache()..put('tdr1v', const [], _t0);
+      expect(cache.toLoad(['tdr1v'], _t0), isEmpty);
+      cache.remember('moti');
+      expect(cache.toLoad(['tdr1v'], _t0), ['tdr1v']);
+    });
+
     test('an archived dog that is edited stays off the map', () {
       final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
       cache.forget('moti', at: _t0.add(const Duration(minutes: 1)));

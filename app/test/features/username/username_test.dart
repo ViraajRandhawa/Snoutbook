@@ -14,6 +14,7 @@ import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/presentation/name_sheet.dart';
 import 'package:pawid/features/username/application/usernames.dart';
@@ -654,6 +655,39 @@ void main() {
       await tester.pumpWidget(line(FakeUsernameRepository(supported: false)));
       await tester.pumpAndSettle();
       expect(find.byType(InkWell), findsNothing);
+    });
+  });
+
+  group('the Username row in Settings', () {
+    final row = find.byKey(const Key('settings-username'));
+
+    testWidgets('unread (offline): never "Pick one", a tap reads again (sb49)',
+        (tester) async {
+      final repo = FakeUsernameRepository(names: {'me': 'asha'})..offline = true;
+      await tester.pumpWidget(_host(repo, const SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+      expect(find.text('Pick one'), findsNothing);
+
+      // Picking here would change the one they have, without saying so.
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsernameSheet), findsNothing);
+
+      repo.offline = false;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('@asha'), findsOneWidget);
+    });
+
+    testWidgets('none yet: "Pick one" opens the sheet', (tester) async {
+      await tester.pumpWidget(
+          _host(FakeUsernameRepository(), const SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Pick one'), findsOneWidget);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsernameSheet), findsOneWidget);
     });
   });
 
