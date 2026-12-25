@@ -20,7 +20,7 @@ import Vision
 /// Method `frame` (the camera's live "Dog in frame" chip, spec 3.1) takes one
 /// preview frame as the camera plugin streams it, `{width, height, format,
 /// planes: [{bytes, bytesPerRow}]}`, and answers `{available: true, dogs:
-/// [{area, confidence}], ms}`. Dart sends at most one at a time, ~5 a second.
+/// [{area, confidence, x?, y?}], ms}`. Dart sends at most one at a time, ~5 a second.
 ///
 /// Registering this plugin also registers [DogLibraryPlugin] (the album page's
 /// photo library), so AppDelegate keeps one line for both.
@@ -191,7 +191,16 @@ final class LiveFrames {
       }) else { continue }
       let box = observation.boundingBox
       let area = DogVisionPlugin.clamp01(Double(box.width)) * DogVisionPlugin.clamp01(Double(box.height))
-      dogs.append(["area": area, "confidence": Double(label.confidence)])
+      var dog: [String: Any] = ["area": area, "confidence": Double(label.confidence)]
+      // The middle of the dog, 0 to 1 from the left and from the top (Vision
+      // counts from the bottom). Only for a phone held upright: which way a
+      // landscape frame is turned is a guess, and a wrong side is worse than
+      // none.
+      if height >= width {
+        dog["x"] = DogVisionPlugin.clamp01(Double(box.midX))
+        dog["y"] = DogVisionPlugin.clamp01(1 - Double(box.midY))
+      }
+      dogs.append(dog)
     }
     return ["available": true, "dogs": dogs, "ms": (CACurrentMediaTime() - start) * 1000]
   }
