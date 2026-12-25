@@ -261,7 +261,8 @@ def prove_the_rest(copy: pathlib.Path) -> None:
     photo, shown = sql("""select d.primary_photo_id, d.id from public.dogs d where d.status = 'active' and
       (select count(*) from public.dog_photos p where p.dog_id = d.id) > 1 limit 1;""").split("|")
     ids["photos"].remove(photo)
-    dog = next(x for x in ids["dogs"] if x != shown)
+    dog = sql(f"""select id from public.dogs d where id <> '{shown}' and status = 'active' and not exists
+      (select 1 from public.reports r where r.dog_id = d.id and r.handled_at is null) limit 1;""")
     ids["dogs"].remove(dog)
     # Deleted by its owner too, but the copy still has an open report on it.
     reported = next(x for x in ids["dogs"] if x != shown)
