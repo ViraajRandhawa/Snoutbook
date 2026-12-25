@@ -15,11 +15,16 @@ class _PickView extends ConsumerStatefulWidget {
     required this.photo,
     required this.round,
     required this.onReset,
+    this.takenAt,
     this.onConfirmPick,
     this.onChoosePlace,
   });
 
   final Uint8List photo;
+
+  /// When the camera took [photo], for "New dog": a scan tried again much
+  /// later is not a dog here now. Null for a gallery photo.
+  final DateTime? takenAt;
   final PickRound round;
   final VoidCallback onReset;
 
@@ -58,10 +63,6 @@ final undoPickProvider = Provider<Future<bool> Function(String scanId)>(
 
 class _PickViewState extends ConsumerState<_PickView> {
   static const _none = -1;
-
-  /// About when a camera scan's photo was taken: its answer comes seconds
-  /// later.
-  final _shownAt = DateTime.now();
 
   /// The dog being saved, while it is: its tile shows a spinner.
   String? _saving;
@@ -412,7 +413,7 @@ class _PickViewState extends ConsumerState<_PickView> {
               ? HomeSource.here
               : HomeSource.pin,
       scanId: _scanId,
-      takenAt: widget.onConfirmPick == null ? null : _shownAt,
+      takenAt: widget.takenAt,
     ));
     unawaited(context.push('/register'));
   }

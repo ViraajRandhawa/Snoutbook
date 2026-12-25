@@ -124,6 +124,7 @@ void main() {
     WidgetTester tester,
     PickRound round, {
     bool camera = true,
+    DateTime? takenAt,
     double textScale = 1,
     bool reduceMotion = false,
     Future<MeetSlip?>? meet,
@@ -139,6 +140,7 @@ void main() {
         builder: (_, _) => Scaffold(
           body: ScanResultView(
             photo: _photo,
+            takenAt: takenAt,
             result: ScanResult(outcome: ScanOutcome.noMatch, round: round),
             onReset: () {},
             // Round 7: a camera pick is counted through onConfirmPick.
@@ -574,13 +576,14 @@ void main() {
     expect(prefill.scanId, 'scan1');
   });
 
-  testWidgets('New dog: Add dog is told whether the camera took the photo (sb49)',
-      (tester) async {
-    for (final camera in [true, false]) {
-      await show(tester, _round(), camera: camera);
+  testWidgets('New dog: Add dog is told when the camera took the photo, not '
+      'when the scan answered (sb49)', (tester) async {
+    // Failed in the street, tried again at home.
+    final shutter = DateTime.now().subtract(const Duration(hours: 1));
+    for (final takenAt in [shutter, null]) {
+      await show(tester, _round(), camera: takenAt != null, takenAt: takenAt);
       await pick(tester, 'New dog');
-      expect(container.read(addDogPrefillProvider)!.takenAt,
-          camera ? isNotNull : isNull);
+      expect(container.read(addDogPrefillProvider)!.takenAt, takenAt);
       await tester.pumpWidget(const SizedBox());
     }
   });
