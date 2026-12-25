@@ -129,7 +129,15 @@ class _YouScreenState extends ConsumerState<YouScreen> {
       });
     } on Object {
       if (!mounted) return;
-      setState(() => _errors.add(key));
+      final held =
+          tab == BoardTab.people ? _people[key] != null : _dogs[key] != null;
+      if (!held) {
+        setState(() => _errors.add(key));
+      } else if (generation == _generation) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'We couldn’t refresh the board. Check your connection.')));
+      }
     }
   }
 

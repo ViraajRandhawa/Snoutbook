@@ -45,7 +45,11 @@ String distanceLabel(double metres) {
 /// "seen today", "seen yesterday", "seen 3 days ago", "seen 2 weeks ago",
 /// "seen 4 months ago".
 String seenLabel(DateTime seenAt, DateTime now) {
-  final days = now.difference(seenAt).inDays;
+  // By the calendar: last night is yesterday, however few hours ago.
+  final a = seenAt.toLocal(), b = now.toLocal();
+  final days = DateTime.utc(b.year, b.month, b.day)
+      .difference(DateTime.utc(a.year, a.month, a.day))
+      .inDays;
   if (days <= 0) return 'seen today';
   if (days == 1) return 'seen yesterday';
   if (days < 14) return 'seen $days days ago';
