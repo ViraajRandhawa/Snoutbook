@@ -517,6 +517,22 @@ void main() {
       expect(find.text(nobody), findsOneWidget);
     });
 
+    testWidgets('the week ends while You is open: the new week is read (sb49)',
+        (tester) async {
+      var now = _now;
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      final left = weekLeft(now) + const Duration(seconds: 2);
+      now = now.add(left);
+      board.rows.add(BoardRow(
+          uid: 'zoya', score: _s(points: 12, week: weekKeyOf(now), name: 'Zoya')));
+      await tester.pump(left);
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+      expect(board.queries, hasLength(2));
+    });
+
     testWidgets('an old answer that comes late does not replace a newer board '
         '(sb49)', (tester) async {
       SharedPreferences.setMockInitialValues({});

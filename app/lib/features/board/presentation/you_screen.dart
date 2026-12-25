@@ -103,7 +103,7 @@ class _YouScreenState extends ConsumerState<YouScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final before = _shown;
-    _shown = TickerMode.of(context);
+    _shown = TickerMode.valuesOf(context).enabled;
     if (before == false && _shown!) _refresh();
   }
 
