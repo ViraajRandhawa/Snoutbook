@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/state/told.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
 import '../../auth/application/auth_controller.dart';
@@ -81,14 +83,19 @@ class SightingsReviewScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
-    final items = ref.watch(toReviewProvider);
+    final items = ref.watch(toReviewProvider).told;
     return Scaffold(
       appBar: AppBar(title: const Text('Sightings to review')),
       body: items.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => Center(
-          child: Text('Couldn’t load these.',
-              style: text.bodyMedium?.copyWith(color: t.inkMuted)),
+        error: (_, _) => Padding(
+          padding: const EdgeInsets.all(AppSpace.l),
+          child: NotLoaded(
+            'Couldn’t load these.',
+            retryKey: const Key('review-retry'),
+            onRetry: () => readAgain(ref, toReviewProvider,
+                () => ref.invalidate(toReviewProvider)),
+          ),
         ),
         data: (list) => list.isEmpty
             ? Center(
