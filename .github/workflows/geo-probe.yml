@@ -1,0 +1,27 @@
+name: geo probe
+on: { push: { branches: [tmp/sb50-geo-probe] } }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with: { flutter-version: 3.44.6, channel: stable, cache: true }
+      - run: cd app && flutter pub get >/dev/null && flutter analyze integration_test/places_shots_test.dart lib/features/map lib/features/register lib/features/dog_profile
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with: { flutter-version: 3.44.6, channel: stable, cache: true }
+      - run: flutter config --enable-swift-package-manager
+      - env: { SHOTS_TEST: places_shots_test.dart }
+        run: ./.github/scripts/site-shots.sh "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: places-shots, path: "${{ runner.temp }}/shots", retention-days: 3 }
