@@ -34,11 +34,17 @@ import '../../shell/presentation/main_shell.dart' show openAddDog;
 typedef NearDog = ({MapPin pin, double metres, int asOf});
 
 /// The dogs pinned around [here], nearest first. Null when the pins couldn't
-/// be read.
+/// be read. Read again when a dog changes on this phone.
 final nearDogsProvider =
     FutureProvider.autoDispose.family<List<NearDog>?, WalkPoint>((ref, here) async {
   final cache = ref.read(pinCacheProvider);
   final asOf = cache.mark;
+  void behind() {
+    if (cache.mark != asOf) ref.invalidateSelf();
+  }
+
+  cache.addListener(behind);
+  ref.onDispose(() => cache.removeListener(behind));
   final pins = await pinsAround(ref.read(mapPinRepositoryProvider), here);
   if (pins == null) return null;
   // A dog on the walk may have moved or gone.
@@ -181,7 +187,7 @@ class NearYouScreen extends ConsumerWidget {
                       ),
                       trailing:
                           Icon(PhosphorIcons.caretRight(), color: t.inkMuted),
-                      onTap: () => _open(context, here, pin.dogId),
+                      onTap: () => _open(context, pin.dogId),
                     );
                     // Pets are no walk stops, as on the map.
                     if (pin.kind == DogKind.pet) return row;
@@ -210,14 +216,13 @@ class NearYouScreen extends ConsumerWidget {
 
   /// Opens the dog. When its page finds it archived or gone, the list and the
   /// walk let go of it too.
-  Future<void> _open(BuildContext context, WalkPoint here, String dogId) async {
+  Future<void> _open(BuildContext context, String dogId) async {
     final app = ProviderScope.containerOf(context, listen: false);
     await context.push('/dog/$dogId');
     if (!app.exists(dogByIdProvider(dogId))) return;
     if (app.read(dogByIdProvider(dogId)) case AsyncData(:final value)
         when value?.status != 'active') {
       app.read(pinCacheProvider).changed(dogId, off: true);
-      app.invalidate(nearDogsProvider(here));
     }
   }
 

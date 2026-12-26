@@ -278,6 +278,33 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('made a pet or archived here: off the walk, and back with Undo',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final pins = [kali(), _pin('moti', 'Moti', 28.6150, 77.2091, 0)];
+      await _pump(tester, here: _here, pins: pins);
+      await add(tester, 'Kali');
+      expect(app(tester).read(walkPicksProvider), ['kali']);
+      final cache = app(tester).read(pinCacheProvider);
+      ScaffoldMessenger.of(tester.element(find.byType(NearYouScreen)))
+          .clearSnackBars();
+
+      pins[0] = kali(kind: DogKind.pet);
+      cache.changed('kali');
+      await tester.pumpAndSettle();
+      expect(app(tester).read(walkPicksProvider), isEmpty);
+
+      final moti = pins.removeLast();
+      cache.forget('moti');
+      await tester.pumpAndSettle();
+      expect(find.text('Moti'), findsNothing);
+      pins.add(moti);
+      cache.remember('moti');
+      await tester.pumpAndSettle();
+      expect(find.text('Moti'), findsOneWidget);
+      semantics.dispose();
+    });
+
     testWidgets('found archived here, restored elsewhere: goes on it',
         (tester) async {
       final semantics = tester.ensureSemantics();
