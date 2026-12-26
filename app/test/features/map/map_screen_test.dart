@@ -234,6 +234,11 @@ void main() {
       'reached and the map is in view (sb52)', (tester) async {
     smallPhoneLargestText(tester);
     await open(tester, _FakeLocation(MapAccess.denied));
+    // The highest strip: no dogs here.
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    await tester.pump();
     expect(tester.takeException(), isNull);
     // A bar at the side says there is more below the title.
     expect(
