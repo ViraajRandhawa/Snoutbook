@@ -22,7 +22,7 @@ Snoutbook
 Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — 3,078 used
+**Full description** (≤ 4000 chars) — 3,089 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
@@ -52,7 +52,7 @@ Snoutbook's guess is a guess. The person who met the dog has the last word.
 
 YOUR PRIVACY
 
-• Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on. If you turn on notifications about dogs near you, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it, until you turn those notifications off or delete your account.
+• Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on. While notifications about dogs near you are on, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it, until you turn those notifications off in Snoutbook or delete your account.
 • Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
 • No ads, no analytics or tracking SDK. We do not sell your data.
@@ -95,7 +95,7 @@ Give the dogs on your street a page with photos, a name and a place on the map. 
 street dog,stray,indie,pariah,desi dog,indian dog,dog map,dog walk,pet,animal,feeder,notebook
 ```
 
-**Description** (≤ 4,000) — 3,083 used
+**Description** (≤ 4,000) — 3,094 used
 ```
 Every neighbourhood has its dogs. There is the brown one by the tea stall, and the one with the notched ear who follows the kids to school. Everyone knows them, and nobody has written it down.
 
@@ -121,7 +121,7 @@ Location
 Snoutbook uses your precise location to show the map around you, to put a dog's pin on the right street, and to show the nearest dogs first when you scan. Location is optional. You can also choose a spot on the map by hand.
 
 • Your exact position stays on your phone. A scan sends an area about 5 km across, and that area isn't stored.
-• If you turn on notifications about dogs near you, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it. It deletes them when you turn those notifications off or delete your account.
+• While notifications about dogs near you are on, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it. It deletes them when you turn those notifications off in Snoutbook or delete your account.
 • For each scan, Snoutbook keeps a list of the dogs it offered for 24 hours, then deletes it within about a day. That list shows roughly where you scanned. Other users can't see it.
 • A dog's pin is saved to within about 40 m of the spot you choose. A pet stays off the map unless its owner puts it there.
 
@@ -159,7 +159,7 @@ The advice in Snoutbook is general. It is not veterinary or medical advice. Give
 
 They describe three demo dogs near Apple Park and the word filter on dog names, so they are only true once both are live. The demo email and password go into the console's own fields, never here.
 
-3,155 of 4,000 characters.
+3,183 of 4,000 characters.
 ```
 Snoutbook is a shared notebook for street dogs in India. People add a dog with photos, a name and a place on the map. Anyone who meets the dog later can find its page. The app is free and sells nothing.
 
@@ -187,7 +187,7 @@ USER CONTENT
 - People agree to the comment rules before their first comment. Contact: support@snoutbook.in.
 
 LOCATION
-Location is optional. The app uses it to show the dogs near you and to put a dog's pin on the map. The phone works out the distances. A scan sends an area about 5 km across. Notifications about dogs near you store the area the phone is in, about 5 km across, and the eight areas around it, until the person turns them off. A pin is saved to within about 40 m of the spot the person chooses.
+Location is optional. The app uses it to show the dogs near you and to put a dog's pin on the map. The phone works out the distances. A scan sends an area about 5 km across. While notifications about dogs near you are on, we store the area the phone is in, about 5 km across, and the eight areas around it, until the person turns them off in the app. A pin is saved to within about 40 m of the spot the person chooses.
 
 PHOTO LIBRARY
 The app opens the system photo picker and gets only the photos you choose. It does not ask for access to the whole library.
