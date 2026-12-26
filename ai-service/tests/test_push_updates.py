@@ -155,7 +155,7 @@ def test_an_area_that_is_not_a_place_name_is_left_out(area: str, title: str) -> 
     SupabaseNotifier(db, sender).dog_added("d1")
     assert [s[1].title for s in sender.sent] == [title]
 
-    where = title.removeprefix("New page ")
+    where = title.removeprefix("New page ").replace("in ", "near ", 1)
     db = _FakeDb(
         queue_rows=[(1, WEEKLY_RECAP, "u1", None, {"spotted": 2, "added": 0, "area": area})],
         comment_tokens={"u1": ["tok-u1"]},
@@ -360,5 +360,5 @@ def test_drain_queue_weekly_types_and_quiet_hours() -> None:
     assert checkin.title == "How is Biscuit doing?"
     assert "2 weeks" in checkin.body
     assert recap.title == "Your street this week"
-    assert recap.body == "4 dogs spotted and 1 new page added in Indiranagar."
+    assert recap.body == "4 dogs spotted and 1 new page added near Indiranagar."
     assert recap.data == {"type": WEEKLY_RECAP, "route": "/you"}
