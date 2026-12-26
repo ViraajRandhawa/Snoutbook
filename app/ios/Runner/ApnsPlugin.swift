@@ -16,13 +16,15 @@ import UserNotifications
 /// `request` (bool); `token` (hex string, or nil when the phone can't
 /// register); `unregister`; `launchTap` (the data of the notification that
 /// launched the app, once). Native calls `tap` with a tapped notification's data.
-final class ApnsPlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegate {
+final class ApnsPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate,
+  UNUserNotificationCenterDelegate
+{
   static let channelName = "snoutbook/apns"
 
-  /// Set by AppDelegate when a notification launched the app.
-  static var launchInfo: [AnyHashable: Any]?
-
   private let channel: FlutterMethodChannel
+
+  /// The notification that launched the app, until Dart asks for it (`launchTap`).
+  private var launchInfo: [AnyHashable: Any]?
   private var tokenWaiters: [FlutterResult] = []
 
   init(channel: FlutterMethodChannel) {
@@ -35,6 +37,7 @@ final class ApnsPlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegat
     let instance = ApnsPlugin(channel: channel)
     registrar.addMethodCallDelegate(instance, channel: channel)
     registrar.addApplicationDelegate(instance)
+    registrar.addSceneDelegate(instance)
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -63,12 +66,29 @@ final class ApnsPlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegat
       finishToken(nil)
       result(nil)
     case "launchTap":
-      let info = ApnsPlugin.launchInfo
-      ApnsPlugin.launchInfo = nil
+      let info = launchInfo
+      launchInfo = nil
       result(info.map { ApnsPlugin.data($0) })
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  // MARK: the notification that launched the app
+
+  /// The app runs in a scene, so iOS hands it over here: `didFinishLaunching` gets nothing,
+  /// and nobody is the notification centre's delegate yet.
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    if let response = connectionOptions?.notificationResponse,
+      response.actionIdentifier == UNNotificationDefaultActionIdentifier
+    {
+      launchInfo = response.notification.request.content.userInfo
+    }
+    return false
   }
 
   // MARK: the device token (forwarded by FlutterAppDelegate to plugins)

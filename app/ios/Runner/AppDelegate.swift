@@ -3,17 +3,6 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  override func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-  ) -> Bool {
-    // A notification that launched the app (Supabase build, ApnsPlugin.swift).
-    if let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
-      ApnsPlugin.launchInfo = info
-    }
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     // Before every other plugin: they get a notification in this order.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "FirstForNotifications") {
