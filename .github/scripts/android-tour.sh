@@ -33,6 +33,11 @@ tidy_bar() {
     $demo network -e wifi show -e level 4 -e fully true
     $demo network -e mobile show -e datatype none -e level 4 -e fully true
     $demo notifications -e visible false" </dev/null >/dev/null
+  # TEMP: which data type shows no "3G"
+  for t in not dis 4g 5g lte; do
+    adb shell "$demo network -e mobile show -e datatype $t -e level 4 -e fully true" </dev/null >/dev/null
+    sleep 2; adb exec-out screencap -p </dev/null > "$OUT/probe-$t.png"
+  done
 }
 
 # Grant camera + location as soon as flutter drive has installed the app, so

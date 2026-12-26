@@ -53,13 +53,16 @@ jobs:
 
   # The same setup as android-emulator.yml, which says why each step is there.
   play:
-    name: Android pictures (${{ matrix.phone }})
+    name: Android pictures (${{ matrix.gpu }} ${{ matrix.map }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        phone: [pixel_3, pixel_6]
+        include:
+          - { gpu: host, map: opengl }
+          - { gpu: swangle_indirect, map: opengl }
+          - { gpu: swiftshader_indirect, map: vulkan }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -97,6 +100,29 @@ jobs:
           channel: stable
           cache: true
 
+      - name: A display for the host GPU mode
+        if: matrix.gpu == 'host'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1-mesa-dri libglx-mesa0 libegl1 mesa-utils
+          Xvfb :99 -screen 0 1280x1024x24 +extension GLX >/dev/null 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          sleep 3; DISPLAY=:99 glxinfo -B | head -20
+
+      - name: The map engine's Vulkan build
+        if: matrix.map == 'vulkan'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/vulkan.gradle <<'G'
+          allprojects {
+            configurations.all {
+              resolutionStrategy.eachDependency { d ->
+                if (d.requested.group == 'org.maplibre.gl' && d.requested.name in ['android-sdk', 'android-sdk-opengl'])
+                  d.useTarget("org.maplibre.gl:android-sdk-vulkan:${d.requested.version}")
+              }
+            }
+          }
+          G
+
       - name: Build the test APK
         working-directory: app
         run: |
@@ -120,17 +146,17 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          profile: ${{ matrix.phone }}
-          cores: 2
-          ram-size: 2048M
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
           disk-size: 4000M
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          emulator-options: -no-snapshot -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
           script: ./.github/scripts/android-tour.sh "$RUNNER_TEMP/play-shots"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: snoutbook-play-shots-${{ matrix.phone }}
+          name: snoutbook-play-shots-${{ matrix.gpu }}-${{ matrix.map }}
           path: ${{ runner.temp }}/play-shots
           retention-days: 14

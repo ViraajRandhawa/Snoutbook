@@ -540,9 +540,11 @@ void main() {
       await wait(800);
     });
 
+    // The Android emulator draws its map in software, so it takes far longer.
+    final slow = Platform.isAndroid ? 30000 : 0;
     await section('map', () async {
       router().go('/map');
-      await shot('3-map', settle: 15000);
+      await shot('3-map', settle: 15000 + slow);
     });
     await section('walk', () async {
       // The pins are drawn by the phone's own map, which a test can't tap.
@@ -559,7 +561,7 @@ void main() {
       await tester.tap(find.byTooltip('Close').last);
       await wait(1200);
       await tester.tap(find.text('Plan the walk'));
-      await shot('5-walk', settle: 6000);
+      await shot('5-walk', settle: 6000 + slow);
     });
 
     await section('board', () async {
