@@ -152,8 +152,11 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       final e = next.error;
       if (e == null) return;
       // The answer is at the top of the list, which typing has scrolled away.
+      // Scrolled once it is laid out: a row that appears above moves the list.
       FocusScope.of(context).unfocus();
-      if (_scroll.hasClients) _scroll.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      });
       // An address waiting for its link: the next step is signing in.
       if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
         setState(() => _create = false);
