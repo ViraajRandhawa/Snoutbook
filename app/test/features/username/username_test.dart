@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/images/image_pipeline.dart';
@@ -425,7 +426,7 @@ void main() {
     }
 
     Future<void> pumpBoth(WidgetTester tester, _NoPhotoYet avatars,
-        {FakeUsernameRepository? usernames, Future<Uint8List?>? picked}) async {
+        {FakeUsernameRepository? usernames, Future<Uint8List?> Function()? pick}) async {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(ProviderScope(
         overrides: [
@@ -433,7 +434,7 @@ void main() {
           usernameRepositoryProvider.overrideWithValue(usernames ?? FakeUsernameRepository()),
           avatarRepositoryProvider.overrideWithValue(avatars),
           googlePhotoUrlProvider.overrideWithValue(null),
-          imageCaptureProvider.overrideWithValue((_) => picked ?? Future.value()),
+          imageCaptureProvider.overrideWithValue((_) async => pick?.call()),
           avatarMakerProvider.overrideWithValue((b) async => b),
           ageConfirmationRepositoryProvider.overrideWithValue(_Age(true)),
           currentUserProvider.overrideWithValue(_asha),
@@ -475,7 +476,7 @@ void main() {
       final picked = Completer<Uint8List?>();
       await pumpBoth(tester, avatars,
           usernames: FakeUsernameRepository()..delay = const Duration(milliseconds: 500),
-          picked: picked.future);
+          pick: () => picked.future);
       await tester.tap(find.byKey(const Key('avatar-prompt-choose')));
       await settle(tester);
       expect(photo, findsNothing);
@@ -487,18 +488,62 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('someone who signs in while the last person\'s name question '
-        'waits is asked too', (tester) async {
+    testWidgets('a photo that could not be picked says so before the next one', (tester) async {
+      await pumpBoth(tester, _NoPhotoYet(),
+          usernames: FakeUsernameRepository()..delay = const Duration(milliseconds: 500),
+          pick: () => throw PlatformException(code: 'photo_access_denied'));
+      await tester.tap(find.byKey(const Key('avatar-prompt-choose')));
+      await settle(tester);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(username, findsNothing, reason: 'over the message');
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(username, findsOneWidget);
+    });
+
+    /// [host] with another question open, until the returned one completes.
+    Future<Completer<void>> hold(WidgetTester tester, Widget host) async {
       SharedPreferences.setMockInitialValues({});
-      final names = _Names()..status = NameStatus.missing;
-      Widget host(AppUser? user) => _host(FakeUsernameRepository(),
-          const NameGate(child: Text('home')),
-          user: user, names: names);
-      await tester.pumpWidget(host(null));
+      await tester.pumpWidget(host);
       final open = Completer<void>();
       final turns = ProviderScope.containerOf(tester.element(find.text('home')))
           .read(oneQuestionProvider);
       unawaited(turns.ask(() => open.future));
+      return open;
+    }
+
+    for (final (what, gate, title, name) in [
+      ('name', const NameGate(child: Text('home')), kNameSheetTitle, ''),
+      ('username', const UsernameGate(child: Text('home')), kUsernameSheetTitle, 'Asha Kaur'),
+    ]) {
+      testWidgets('the $what question goes to who is signed in when its turn '
+          'comes, once', (tester) async {
+        final names = _Names()..status = NameStatus.missing;
+        Widget host(String? uid) => _host(FakeUsernameRepository(), gate,
+            user: uid == null ? null : AppUser(uid: uid, displayName: name), names: names);
+        final open = await hold(tester, host(null));
+        for (final uid in ['me', 'other', 'me']) {
+          await tester.pumpWidget(host(uid));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(title), findsNothing);
+        open.complete();
+        await settle(tester);
+        expect(find.text(title), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(tester);
+        expect(find.text(title), findsNothing, reason: 'asked twice');
+      });
+    }
+
+    testWidgets('someone who signs in while the last person\'s name question '
+        'waits is asked too', (tester) async {
+      final names = _Names()..status = NameStatus.missing;
+      Widget host(AppUser? user) => _host(FakeUsernameRepository(),
+          const NameGate(child: Text('home')),
+          user: user, names: names);
+      final open = await hold(tester, host(null));
       for (final uid in ['last', 'me']) {
         await tester.pumpWidget(host(AppUser(uid: uid, displayName: '')));
         await tester.pumpAndSettle();
@@ -507,6 +552,20 @@ void main() {
       open.complete();
       await tester.pumpAndSettle();
       expect(find.text(kNameSheetTitle), findsOneWidget);
+    });
+
+    testWidgets('a name changed while the username question waits is the one '
+        'it suggests', (tester) async {
+      Widget host(AppUser? user) => _host(FakeUsernameRepository(),
+          const UsernameGate(child: Text('home')), user: user);
+      final open = await hold(tester, host(null));
+      for (final name in ['Asha Kaur', 'Ash']) {
+        await tester.pumpWidget(host(AppUser(uid: 'me', displayName: name)));
+        await tester.pumpAndSettle();
+      }
+      open.complete();
+      await settle(tester);
+      expect(tester.widget<TextField>(_field).controller!.text, 'ash');
     });
   });
 
