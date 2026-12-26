@@ -9,6 +9,9 @@ import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/supabase/legacy_claim.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/application/claim_gate.dart';
+import 'package:pawid/features/notifications/application/push_service.dart';
+import 'package:pawid/features/scan/application/training_choice.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session implements ClaimSession {
   @override
@@ -62,6 +65,19 @@ class _Service {
         if (s == null) return Completer<http.Response>().future;
         return Future.value(http.Response(jsonEncode({'claimed': 3}), s));
       });
+}
+
+/// Notes for whom notifications were set up.
+class _PushSpy extends PushService {
+  _PushSpy() : super(null, () async => null);
+
+  final synced = <String>[];
+
+  @override
+  bool get available => true;
+
+  @override
+  Future<void> sync(String uid) async => synced.add(uid);
 }
 
 void main() {
@@ -153,6 +169,54 @@ void main() {
     expect(c.read(claimGateProvider), ClaimGate.settling);
     await tester.pump(kClaimWait);
     expect(c.read(claimGateProvider), ClaimGate.failed);
+  });
+
+  // Somebody who signs in from the sheet over a scan keeps that page and the
+  // tabs under it, and the first try to move the account can fail (sb49).
+  group('what was chosen in the old app counts after Try again too', () {
+    late _PushSpy push;
+
+    ProviderContainer app() {
+      final container = ProviderContainer(overrides: [
+        legacyClaimProvider.overrideWithValue(claim()),
+        currentUserProvider.overrideWithValue(_asha),
+        pushServiceProvider.overrideWithValue(push),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(claimGateProvider, (_, _) {});
+      return container;
+    }
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({'trainingOk.old': false});
+      push = _PushSpy();
+      service.status = 503;
+    });
+
+    testWidgets('photos that may not teach Snoutbook', (tester) async {
+      final c = app()..listen(trainingChoiceProvider, (_, _) {});
+      await tester.pump();
+      expect(c.read(claimGateProvider), ClaimGate.failed);
+      service.status = 200;
+      c.read(claimGateProvider.notifier).retry();
+      await tester.pump();
+      await tester.pump();
+      expect(c.read(claimGateProvider), ClaimGate.settled);
+      expect(c.read(trainingChoiceProvider), isFalse);
+    });
+
+    testWidgets('notifications, which are set up only then', (tester) async {
+      final c = app()..listen(pushSyncProvider, (_, _) {});
+      await tester.pump();
+      expect(c.read(claimGateProvider), ClaimGate.failed);
+      expect(push.synced, isEmpty, reason: 'the old switches are not here yet');
+      service.status = 200;
+      c.read(claimGateProvider.notifier).retry();
+      await tester.pump();
+      await tester.pump();
+      expect(c.read(claimGateProvider), ClaimGate.settled);
+      expect(push.synced, ['u1']);
+    });
   });
 
   test('settled on this phone already: no Finishing setup at all', () {

@@ -23,7 +23,8 @@ class FakeSession implements ClaimSession {
   bool signedIn;
 
   @override
-  String? get uid => signedIn ? 'new-uid' : null;
+  String? get uid => signedIn ? account : null;
+  String account = 'new-uid';
   int refreshes = 0;
   int signOuts = 0;
 
@@ -70,13 +71,16 @@ void main() {
   late MemoryStore store;
   late List<http.Request> calls;
 
-  LegacyClaim claim(LegacyAccount? old, {int status = 200, Object? body}) => LegacyClaim(
+  LegacyClaim claim(LegacyAccount? old,
+          {int status = 200, Object? body, void Function()? meanwhile}) =>
+      LegacyClaim(
         readLegacy: () async => old,
         session: session,
         aiBaseUrl: 'https://ai.test',
         store: store,
         client: MockClient((req) async {
           calls.add(req);
+          meanwhile?.call();
           return http.Response(jsonEncode(body ?? {'claimed': 7}), status);
         }),
       );
@@ -199,6 +203,15 @@ void main() {
       await claim(apple).run();
       final p = await SharedPreferences.getInstance();
       expect(p.getBool(trainingChoiceKey('new-uid')), isTrue);
+    });
+
+    test('somebody who signs in while the account moves gets none of it',
+        () async {
+      SharedPreferences.setMockInitialValues({'trainingOk.old-uid': false});
+      await claim(apple, meanwhile: () => session.account = 'next-uid').run();
+      final p = await SharedPreferences.getInstance();
+      expect(p.getBool(trainingChoiceKey('new-uid')), isFalse);
+      expect(p.getBool(trainingChoiceKey('next-uid')), isNull);
     });
 
     test('nothing goes to somebody the old account doesn’t belong to',
