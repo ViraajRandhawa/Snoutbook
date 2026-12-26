@@ -121,16 +121,17 @@ FoundPlace? _placeOf(Map<String, Object?> h, ({double lat, double lon})? near) {
   if (lat is! double || lon is! double) return null;
   // Never a house number in a dog's place, also when somebody searched for it.
   final number = (h['number'] as String?)?.trim() ?? '';
-  if (number.isNotEmpty && name.startsWith(number)) {
-    name = name.substring(number.length).replaceFirst(RegExp(r'^[\s,]+'), '');
-  }
+  String street(String s) => number.isNotEmpty && s.startsWith('$number ')
+      ? s.substring(number.length).trim()
+      : s;
+  name = street(name);
   if (name.isEmpty) return null;
   final parts = placeNameOfParts(h);
   final at = (lat: lat, lon: lon);
   final where = <String>[];
   for (var p in ((h['address'] as String?) ?? '').split(',')) {
     // "Delhi 110001"
-    p = p.trim().replaceFirst(RegExp(r'\s*\b\d{3}\s?\d{3}$'), '').trim();
+    p = street(p.trim().replaceFirst(RegExp(r'\s*\b\d{3}\s?\d{3}$'), '').trim());
     if (p.isEmpty || p == 'India' || p == number || sameName(p, name)) continue;
     if (!where.any((w) => sameName(w, p))) where.add(p);
   }
