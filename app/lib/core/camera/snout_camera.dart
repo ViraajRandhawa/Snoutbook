@@ -621,10 +621,8 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                   child: CustomPaint(painter: FramePainter(color: t.camInk, seed: _add ? 'add' : 'scan')),
                 ),
               ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: IgnorePointer(child: EntryStamp(date: DateTime.now())),
+              IgnorePointer(
+                child: EntryStampCorner(date: DateTime.now(), chip: dog != null),
               ),
               if (dog != null)
                 LayoutBuilder(
@@ -876,6 +874,8 @@ class ViewfinderEdgePainter extends CustomPainter {
 class EntryStamp extends StatelessWidget {
   const EntryStamp({required this.date, super.key});
 
+  static const padding = EdgeInsets.symmetric(horizontal: 9, vertical: 5);
+
   final DateTime date;
 
   @override
@@ -884,7 +884,7 @@ class EntryStamp extends StatelessWidget {
     return CamPencil(
       painter: CamPencilPainter(seed: 'entry', color: t.camInk, shape: PencilShape.rect, width: 1.4, radius: 2),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        padding: padding,
         child: Text(
           newEntryStamp(date),
           style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
@@ -893,6 +893,50 @@ class EntryStamp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The stamp in the viewfinder's top left corner. It is left out when it would
+/// run under the flash button or the live chip, as large text does: the chip
+/// is the one that says something.
+class EntryStampCorner extends StatelessWidget {
+  const EntryStampCorner({required this.date, required this.chip, super.key});
+
+  final DateTime date;
+
+  /// Whether the live chip is there, under the stamp.
+  final bool chip;
+
+  static const _inset = 12.0;
+
+  /// The flash button and the space round it.
+  static const _flash = 60.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final words = TextPainter(
+            text: TextSpan(
+                text: newEntryStamp(date),
+                style: Theme.of(context).textTheme.labelSmall),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final right = _inset + words.width + EntryStamp.padding.horizontal;
+          final bottom = _inset + words.height + EntryStamp.padding.vertical;
+          words.dispose();
+          final fits = right <= box.maxWidth - _flash &&
+              (!chip || bottom <= LiveDogChip.topIn(box.biggest));
+          if (!fits) return const SizedBox.shrink();
+          return Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: _inset, top: _inset),
+              child: EntryStamp(date: date),
+            ),
+          );
+        },
+      );
 }
 
 /// The preview filling its box (BoxFit.cover), centred.
