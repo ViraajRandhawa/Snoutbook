@@ -368,12 +368,6 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             context,
             '$name is added. Your last changes may not be saved yet. '
             '${why ?? 'Check your connection and tap Add again, or make them on $name’s page.'}'));
-      } else {
-        // The form is gone, and the changes with it.
-        messenger.showSnackBar(SnackBar(
-          content: Text('$name is added, but your last changes may not be '
-              'saved. Check them on $name’s page.'),
-        ));
       }
     } catch (e) {
       Haptics.error();

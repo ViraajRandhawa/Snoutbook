@@ -1811,7 +1811,8 @@ void main() {
       await tap(tester, find.text('Discard'));
       expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
 
-      repo.unreadable = true;
+      // The dog is found; its pin can't be read.
+      repo.pins!.unreadable = true;
       held.complete();
       await tester.pumpAndSettle();
       expect(find.textContaining('Laddu is added'), findsOneWidget);
