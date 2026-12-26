@@ -660,6 +660,24 @@ void main() {
       expect(find.text('No dogs yet'), findsOneWidget);
     });
 
+    testWidgets('My dogs: with an account, the sheet is for seeing your dogs',
+        (tester) async {
+      await browse(tester, FakeAuthRepository());
+      ProviderScope.containerOf(tester.element(find.byType(ShellMenu)))
+          .read(routerProvider)
+          .go('/my-dogs');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('my-dogs-sign-up')));
+      await settle(tester);
+      expect(tester.widget<Text>(title).data, 'Create an account to keep your dogs');
+      final mode = find.byKey(const Key('account-sheet-mode'));
+      await tester.ensureVisible(mode);
+      await settle(tester);
+      await tester.tap(mode);
+      await settle(tester);
+      expect(tester.widget<Text>(title).data, 'Sign in to see your dogs');
+    });
+
     testWidgets('a sign-up link opened with the sheet up asks for the password '
         'in the sheet and stays put (sb43)', (tester) async {
       final auth = FakeAuthRepository();
