@@ -10,15 +10,23 @@ import '../application/policy_notice.dart';
 
 /// What changed. DRAFT for Vortex, not approved.
 const kPolicyNoticeLines = [
-  'People without an account can now see dog pages, map pins, comments and '
-      'the pack board, with the names shown on them.',
+  'While notifications about dogs near you are on, we store the rough area '
+      'you’re in and the eight around it.',
+  'We keep our own backups for about 14 days.',
+  'When we approve a pick, its picture can teach Snoutbook to recognise '
+      'dogs. The switch for this is gone. If you turned it off, it stays off '
+      'for this account on this phone.',
+  'When the app runs into an error, it sends us a report.',
+  // Of 10 December: for who comes from an older build, or never tapped OK.
+  'People without an account can see dog pages, the pins of street dogs, '
+      'comments and the pack board, with the names shown on them.',
 ];
 
 /// The row's title (G4).
 const kPolicyNoticeTitle = 'Privacy Policy updated';
 
 /// The one line the small card shows. DRAFT for Vortex, not approved.
-const kPolicyNoticeShort = 'What people without an account can see.';
+const kPolicyNoticeShort = 'Your area, backups and picks.';
 
 /// Tells a signed-in person, once, that the Privacy Policy changed (clause
 /// 19.1). Round 8 (G4): the top row of Settings, with a dot on You and the
