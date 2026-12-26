@@ -128,6 +128,14 @@ void main() {
       expect((await push.extraKinds('u1')).comments, isTrue);
     });
 
+    test('stay off when one of the others is turned on again', () async {
+      SharedPreferences.setMockInitialValues(older(near: false, dog: false));
+      const dog = (nearNew: false, nearSeen: false, dogScanned: true);
+      expect(await push.choose('u1', dog), isTrue);
+      expect(await push.kinds('u1'), dog);
+      expect(await push.extraKinds('u1'), (comments: false, weekly: false));
+    });
+
     test('stay on when the three others are turned off in this app', () async {
       SharedPreferences.setMockInitialValues({});
       expect(await push.choose('u1', kPushOff), isTrue);
