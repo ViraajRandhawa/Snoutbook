@@ -15,6 +15,7 @@ class _PickView extends ConsumerStatefulWidget {
     required this.photo,
     required this.round,
     required this.onReset,
+    this.onRetry,
     this.takenAt,
     this.onConfirmPick,
     this.onChoosePlace,
@@ -27,6 +28,9 @@ class _PickView extends ConsumerStatefulWidget {
   final DateTime? takenAt;
   final PickRound round;
   final VoidCallback onReset;
+
+  /// See [ScanResultView.onRetry].
+  final Future<void> Function()? onRetry;
 
   /// Counts a saved pick (`POST /v1/meets`). Null for a gallery photo: it
   /// counts nothing.
@@ -469,7 +473,20 @@ class _PickViewState extends ConsumerState<_PickView> {
                 'Which dog?',
                 child: Text('Which dog?', style: theme.textTheme.headlineLarge),
               ),
-              const SizedBox(height: AppSpace.m),
+              // Before the dogs: "New dog" for one who has a page makes a
+              // second one.
+              if (widget.onRetry case final retry? when _round.someUnread)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.xs),
+                  child: NotLoaded(
+                    'We couldn’t load all the dogs around here, so this one '
+                    'may be missing.',
+                    retryKey: const Key('pick-retry'),
+                    onRetry: retry,
+                  ),
+                )
+              else
+                const SizedBox(height: AppSpace.m),
               for (var i = 0; i < count; i += 2) ...[
                 IntrinsicHeight(
                   child: Row(

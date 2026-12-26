@@ -22,6 +22,7 @@ import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
+import '../../../core/widgets/not_loaded.dart';
 import '../../../core/widgets/points_pop.dart';
 import '../../../data/ai_client/ai_client.dart';
 import '../../../data/auth/app_user.dart';
@@ -65,6 +66,7 @@ class ScanResultView extends StatelessWidget {
     required this.photo,
     required this.result,
     required this.onReset,
+    this.onRetry,
     this.takenAt,
     this.rejectedAction,
     this.onConfirmMeet,
@@ -84,6 +86,10 @@ class ScanResultView extends StatelessWidget {
   /// Scan again at a spot put on the map.
   final VoidCallback? onChoosePlace;
   final VoidCallback onReset;
+
+  /// Scans the same photo again, when some of the dogs around it couldn't be
+  /// read.
+  final Future<void> Function()? onRetry;
   final Widget? rejectedAction;
 
   /// "Yes, it's them" on a "Could this be…?" result (ADR-0031). Null hides
@@ -132,6 +138,7 @@ class ScanResultView extends StatelessWidget {
         takenAt: takenAt,
         round: round,
         onReset: onReset,
+        onRetry: onRetry,
         onConfirmPick: onConfirmPick,
         onChoosePlace: onChoosePlace,
       );

@@ -203,6 +203,7 @@ void main() {
   test('a cut area list is not complete', () async {
     final round = await build(_offer(areaTruncated: true));
     expect(round.complete, isFalse);
+    expect(round.someUnread, isFalse);
   });
 
   test('no place: the candidates, and not complete', () async {
@@ -217,6 +218,7 @@ void main() {
         pins: _Pins([_pin('a')]), dogs: _Dogs()..fail = true);
     expect(round.options, isEmpty);
     expect(round.complete, isFalse);
+    expect(round.someUnread, isTrue);
   });
 
   test('a dog that is gone does not', () async {

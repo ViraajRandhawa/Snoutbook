@@ -185,6 +185,7 @@ class PickRound {
     this.topName,
     this.place,
     this.complete = true,
+    this.someUnread = false,
     this.ticketLater,
     this.metres = const {},
   });
@@ -218,6 +219,11 @@ class PickRound {
   /// not mean no dogs.
   final bool complete;
 
+  /// A read failed, so a dog may be missing that trying again could bring.
+  /// Not the same as not [complete]: where more dogs live than one scan looks
+  /// up, trying again brings no others.
+  final bool someUnread;
+
   /// The name of the service's guess, for the reveal; null when there was no
   /// guess or the dog can't be read.
   final String? topName;
@@ -242,6 +248,7 @@ class PickRound {
         topName: topName,
         place: place,
         complete: complete,
+        someUnread: someUnread,
         ticketLater: ticketLater,
         metres: metres,
       );

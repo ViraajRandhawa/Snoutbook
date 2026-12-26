@@ -146,6 +146,26 @@ void main() {
     final r = await round(broken: 1, known: [mine]);
     expect([for (final d in r.options) d.id], ['mine']);
     expect(r.complete, isFalse);
+    expect(r.someUnread, isTrue);
+  });
+
+  test('one of two dogs could not be read: the other is offered, and it is '
+      'known that one is missing', () async {
+    final r = await round(
+        pins: [_pin('a'), _pin('b')], known: [_dog('a')], dogsFail: true);
+    expect([for (final d in r.options) d.id], ['a']);
+    expect(r.someUnread, isTrue);
+  });
+
+  test('more dogs than a scan looks up is nothing that trying again helps',
+      () async {
+    final ids = [for (var i = 0; i <= kMaxPickLookups; i++) 'd$i'];
+    final r = await round(
+        pins: [for (final id in ids) _pin(id)],
+        dogs: [for (final id in ids) _dog(id)]);
+    expect(r.options, isNotEmpty);
+    expect(r.complete, isFalse);
+    expect(r.someUnread, isFalse);
   });
 
   test('everything read and nobody there: no dogs on file', () async {
