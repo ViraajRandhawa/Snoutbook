@@ -21,6 +21,13 @@ const kAiMatching = bool.fromEnvironment('AI_MATCHING');
 /// How long a read for the area may take before it counts as failed.
 const _readTimeout = Duration(seconds: 8);
 
+/// The dogs around a scan couldn't be read, for want of signal mostly. Not an
+/// answer: "no dogs here, register this one" would give a dog who lives here a
+/// second page.
+class AreaUnread implements Exception {
+  const AreaUnread();
+}
+
 /// The dogs of one area, read the way a scan and the home list both need:
 /// the pins of the place's ~4.9 km cell and the eight around it, so the query
 /// says no more than the cell; the distances are worked out here and go
@@ -32,6 +39,7 @@ class AreaRead {
     required this.metAt,
     required this.ownUnpinned,
     required this.complete,
+    required this.failed,
   });
 
   /// Every dog this read could show, by id.
@@ -47,6 +55,10 @@ class AreaRead {
 
   /// False when a part of it couldn't be read: no dogs is then not "nobody".
   final bool complete;
+
+  /// Whether a read failed. A crowded area, where only the nearest are read,
+  /// isn't complete either, but nothing went wrong there.
+  final bool failed;
 
   /// Every dog id a pick here may name (the receipt's `area`, built the same
   /// way by the service).
@@ -65,7 +77,8 @@ typedef AreaReader = Future<AreaRead> Function(
 });
 
 /// Reads the area around [cell] (a geohash of any precision ≥ 5; only its
-/// first five characters are used).
+/// first five characters are used). Throws [AreaUnread] when no pin could be
+/// read at all.
 final areaReaderProvider = Provider<AreaReader>((ref) {
   return (cell, known, {here}) async {
     final repoPins = ref.read(mapPinRepositoryProvider);
@@ -79,7 +92,8 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
       ]),
       _or(() => ref.read(metDogsProvider)(uid), const <String, DateTime>{}),
     ).wait;
-    var complete = !lists.contains(null);
+    if (lists.every((l) => l == null)) throw const AreaUnread();
+    var failed = lists.contains(null);
     final pins = [
       for (final list in lists)
         for (final pin in list ?? const <MapPin>[])
@@ -105,13 +119,12 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
         final by = away(a).compareTo(away(b));
         return by != 0 ? by : a.compareTo(b);
       });
-    if (missing.length > kMaxPickLookups) complete = false;
     final fetched = await Future.wait([
       for (final id in missing.take(kMaxPickLookups))
         _or<(Dog?,)?>(() async => (await repo.getDog(id),), null),
     ]);
     for (final read in fetched) {
-      if (read == null) complete = false;
+      if (read == null) failed = true;
       if (read?.$1 case final dog?) dogs[dog.id] = dog;
     }
     return AreaRead(
@@ -119,13 +132,15 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
       pins: pins,
       metAt: metAt,
       ownUnpinned: ownUnpinned,
-      complete: complete,
+      complete: !failed && missing.length <= kMaxPickLookups,
+      failed: failed,
     );
   };
 });
 
 /// Builds a scan's round from the area alone ([kAiMatching] off): the nearest
-/// dogs first, then ones the person knows; nothing from the AI.
+/// dogs first, then ones the person knows; nothing from the AI. Throws
+/// [AreaUnread] when there is nobody to offer because a read failed.
 typedef AreaRoundBuilder = Future<PickRound> Function(
   ScanPlace? place,
   List<Dog> known,
@@ -170,6 +185,7 @@ final areaRoundProvider = Provider<AreaRoundBuilder>((ref) {
       metAt: area.metAt,
       areaMode: true,
     ));
+    if (options.isEmpty && area.failed) throw const AreaUnread();
     final shown = {for (final d in options) d.id};
     return PickRound(
       offer: offer,

@@ -15,6 +15,7 @@ import '../../../data/supabase/refusal.dart';
 import '../../../data/scan/scan_result.dart';
 import '../../shell/application/tab_reset.dart';
 import '../../shell/presentation/main_shell.dart';
+import '../application/area_round.dart' show AreaUnread;
 import '../application/scan_controller.dart';
 import 'ask_place.dart';
 import 'scan_result_view.dart';
@@ -402,6 +403,8 @@ String failureSubtitle(Object error) => switch (error) {
       AiClientException(:final message) => message,
       TimeoutException() =>
         'Snoutbook took too long to answer. Check your connection and try again.',
+      AreaUnread() =>
+        'We couldn’t load the dogs around here. Check your connection and try again.',
       FormatException() => 'This photo couldn’t be read. Try another one.',
       _ => refusalOf(error)?.message ?? 'Try again.',
     };
