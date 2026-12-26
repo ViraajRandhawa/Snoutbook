@@ -85,6 +85,15 @@ class PushService {
   /// it. Null while one runs, and after one that didn't get everything done.
   bool? _settled;
 
+  /// How many requests got through after their time was up. One that does while
+  /// a [sync] runs may undo what that sync just did.
+  int _lates = 0;
+
+  void _cameLate() {
+    _lates++;
+    _settled = null;
+  }
+
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
 
@@ -228,7 +237,7 @@ class PushService {
   }
 
   Future<void> _sync(String uid, bool Function() ok) async {
-    final epoch = _epoch;
+    final epoch = _epoch, lates = _lates;
     void live() {
       if (!ok()) throw const PushSignedOut();
     }
@@ -251,7 +260,9 @@ class PushService {
       if (repo is PushRefusal && await (repo as PushRefusal).refused()) {
         await _clear(live, uid: uid, keepWanted: true);
         // With the token still noted, the server's row is still there.
-        if (ok() && p.getString(_tokenKey) == null) _settled = false;
+        if (ok() && _lates == lates && p.getString(_tokenKey) == null) {
+          _settled = false;
+        }
       }
       return;
     }
@@ -301,7 +312,7 @@ class PushService {
         await p.remove(_savedKey(uid));
         if (e is TimeoutException) {
           save.then((_) {
-            _settled = null;
+            _cameLate();
             return p.remove(_savedKey(uid));
           }).ignore();
         }
@@ -368,7 +379,7 @@ class PushService {
       // Also when a newer sync took over: it waits, and goes on from here.
       if (epoch == _epoch) await note(may, open);
     }
-    if (ok() && open.isEmpty && _late.isEmpty) _settled = true;
+    if (ok() && _lates == lates && open.isEmpty) _settled = true;
   }
 
   /// Null when [answer] takes longer than [limit]. Not `onTimeout: () => null`:
@@ -387,7 +398,7 @@ class PushService {
     final epoch = _epoch;
     return _step(live, step, onLate: () async {
       if (epoch != _epoch) return;
-      _settled = null;
+      _cameLate();
       _late.add(t);
       // On disk too: the app may be closed before the next sync.
       final p = await SharedPreferences.getInstance();
@@ -506,7 +517,7 @@ class PushService {
               onLate: () {
             // It may have taken a newer row with it, cells and all.
             if (epoch != _epoch) return;
-            _settled = null;
+            _cameLate();
             _late.addAll(p.getStringList(_topicsKey) ?? const []);
             p.remove(_savedKey(uid)).ignore();
           }));
