@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/core/theme/snout_tokens.dart';
+import 'package:pawid/core/widgets/notebook/highlighter.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
 import 'package:pawid/features/shell/presentation/shell_menu.dart';
 
@@ -138,4 +140,25 @@ void main() {
     expect(icon.dx, closeTo(mid, 1));
     expect(icon.dy - menu.top, closeTo(r - ShellMenu.scanRaise, 1));
   });
+
+  for (final t in [SnoutTokens.light, SnoutTokens.dark]) {
+    testWidgets('the tab you are on: ink words on the marker '
+        '(${t.brightness.name}, sb52)', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: t.brightness == Brightness.dark
+            ? buildDarkTheme()
+            : buildLightTheme(),
+        home: Scaffold(
+          bottomNavigationBar:
+              ShellMenu(currentIndex: ShellTab.scan, onSelect: (_) {}),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.text('SCAN')).style!.color, t.ink);
+      expect(
+          find.ancestor(
+              of: find.text('SCAN'), matching: find.byType(HighlighterSwipe)),
+          paints..path(color: t.marker));
+    });
+  }
 }
