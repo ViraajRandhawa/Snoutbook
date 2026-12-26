@@ -156,24 +156,38 @@ void main() {
       expect(cache.pins, isEmpty);
     });
 
-    test('a pin another page still holds is kept only when it is newer', () {
-      final cache = PinCache()
-        ..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0)
+    test('another page\'s pin is kept unless the dog changed since', () {
+      final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
+      final before = cache.mark;
+      cache
         ..changed('moti', off: true)
-        ..forget('kali')
-        ..keep(_pin('moti', 'tdr1vab'))
-        ..keep(_pin('kali', 'tdr1vab'))
-        ..keep(_pin('bruno', 'tdr1vab'));
-      expect(cache.pins.map((p) => p.dogId), ['bruno']);
-      cache.keep(MapPin(
-        dogId: 'moti',
-        cell: 'tdr1vab',
-        kind: DogKind.street,
-        name: 'moti',
-        seenAt: DateTime.now().add(const Duration(minutes: 1)),
-      ));
-      expect(cache.pins.map((p) => p.dogId), contains('moti'),
-          reason: 'placed again since');
+        ..forget('kali');
+      for (final id in ['moti', 'kali']) {
+        expect(cache.keep(_pin(id, 'tdr1vab'), asOf: before), isFalse);
+      }
+      expect(cache.pins, isEmpty);
+      expect(cache.keep(_pin('bruno', 'tdr1vab'), asOf: before), isTrue);
+      expect(cache.keep(_pin('moti', 'tdr1vab'), asOf: cache.mark), isTrue);
+    });
+
+    test('another page\'s look moves and removes what is here, adds nothing', () {
+      final cache = PinCache()
+        ..put('tdr1v', [
+          _pin('moves', 'tdr1vab'),
+          _pin('gone', 'tdr1vab'),
+          _pin('edited', 'tdr1vab'),
+        ], _t0)
+        ..put('tdr2v', [_pin('elsewhere', 'tdr2vab')], _t0);
+      final before = cache.mark;
+      cache
+        ..changed('edited')
+        ..refresh(['tdr1v'], [_pin('moves', 'tdr1vcd'), _pin('new', 'tdr1vab')],
+            asOf: before);
+      expect({for (final p in cache.pins) p.dogId: p.cell}, {
+        'moves': 'tdr1vcd',
+        'edited': 'tdr1vab',
+        'elsewhere': 'tdr2vab',
+      });
     });
 
     test('switched off: the pin goes at once, and may come back', () {
