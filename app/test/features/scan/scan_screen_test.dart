@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +19,7 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/ai_client/ai_client.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
@@ -27,6 +28,7 @@ import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../fakes/fake_comments_repository.dart';
 import '../../fakes/small_phone.dart';
 import '../../fakes/spoken.dart';
 
@@ -67,21 +69,30 @@ MapPin _pin(String name, {double lat = _lat}) => MapPin(
       seenAt: DateTime.now(),
     );
 
-/// Bruno lives here, Kalu in the next square, which can't be read while
-/// [weak].
-class _Pins implements MapPinRepository {
-  _Pins({required this.weak});
+/// What can't be read: a square, by the dog in it, or all nine.
+enum _Down { nothing, kalu, bruno, all }
 
-  bool weak;
+/// Bruno lives here, Kalu in the next square.
+class _Pins implements MapPinRepository {
+  _Pins(this.down);
+
+  _Down down;
+
+  /// When set, the reads wait for it.
+  Future<void>? hold;
 
   @override
   Future<List<MapPin>> allPinsIn(String prefix) async {
-    final next = _pin('Kalu', lat: _nextLat);
-    if (weak && next.cell.startsWith(prefix)) throw StateError('offline');
-    return [
-      for (final pin in [_pin('Bruno'), next])
+    await hold;
+    final here = [
+      for (final pin in [_pin('Bruno'), _pin('Kalu', lat: _nextLat)])
         if (pin.cell.startsWith(prefix)) pin,
     ];
+    if (down == _Down.all ||
+        here.any((p) => p.name.toLowerCase() == down.name)) {
+      throw StateError('offline');
+    }
+    return here;
   }
 
   @override
@@ -102,8 +113,17 @@ class _Dogs implements DogRepository {
 }
 
 void main() {
+  /// Photos sent to the service.
+  var sent = 0;
+
   /// Scans a photo from the library, as a person would.
-  Future<FakeDogVision> scan(WidgetTester tester, _Pins pins) async {
+  Future<void> scan(WidgetTester tester, _Pins pins) async {
+    sent = 0;
+    // High enough for the whole page.
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 1600);
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     CameraLock.reset();
     const channel = MethodChannel('plugins.flutter.io/camera');
@@ -112,15 +132,15 @@ void main() {
     messenger.setMockMethodCallHandler(
         channel, (_) async => throw PlatformException(code: 'CameraInUse'));
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final vision = FakeDogVision();
     final auth = FakeAuthRepository(
         initialUser: const AppUser(uid: 'me', displayName: 'Meera'));
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(auth),
+        commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
         dogLibraryProvider.overrideWithValue(FakeDogLibrary()),
         dogRepositoryProvider.overrideWithValue(_Dogs()),
-        dogVisionProvider.overrideWithValue(vision),
+        dogVisionProvider.overrideWithValue(FakeDogVision()),
         mapPinRepositoryProvider.overrideWithValue(pins),
         metDogsProvider.overrideWithValue((_) async => const {}),
         scanGalleryPickProvider.overrideWithValue(() async => (
@@ -128,8 +148,11 @@ void main() {
               place: const ScanPlace(lat: _lat, lon: _lon),
             )),
         aiClientProvider.overrideWithValue(AiClient(
-          MockClient((_) async => http.Response('', 500)),
-          const EnvConfig(env: AppEnv.dev, aiBaseUrl: ''),
+          MockClient((request) async {
+            if (request.method == 'POST') sent++;
+            return http.Response('{}', 200);
+          }),
+          const EnvConfig(env: AppEnv.dev, aiBaseUrl: 'https://ai.example'),
           auth,
         )),
       ],
@@ -141,7 +164,14 @@ void main() {
     await tester.tap(find.text(CameraWords.choosePhoto));
     await _pump(tester);
     expect(find.text('Which dog?'), findsOneWidget);
-    return vision;
+    expect(sent, 1);
+  }
+
+  Future<void> tryAgain(WidgetTester tester) async {
+    await tester.tap(find.text('Try again'));
+    await _pump(tester);
+    expect(find.text('Which dog?'), findsOneWidget);
+    expect(sent, 1, reason: 'the scan goes on, it is not a second one');
   }
 
   Finder tile(String name) => find.byWidgetPredicate(
@@ -155,13 +185,9 @@ void main() {
 
   testWidgets('a part of the dogs around could not be read: "Which dog?" says '
       'so above them, and Try again brings the rest', (tester) async {
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = const Size(390, 1600);
-    addTearDown(tester.view.reset);
     final semantics = tester.ensureSemantics();
-    final pins = _Pins(weak: true);
-    final vision = await scan(tester, pins);
+    final pins = _Pins(_Down.kalu);
+    await scan(tester, pins);
 
     expect(tile('Bruno'), findsOneWidget);
     expect(tile('Kalu'), findsNothing);
@@ -170,31 +196,59 @@ void main() {
     expect(tester.getBottomLeft(find.text(_words)).dy,
         lessThan(tester.getTopLeft(tile('New dog')).dy));
 
-    pins.weak = false;
-    await tester.tap(find.text('Try again'));
-    await _pump(tester);
-    expect(find.text('Which dog?'), findsOneWidget);
+    pins.down = _Down.nothing;
+    await tryAgain(tester);
     expect(tile('Bruno'), findsOneWidget);
     expect(tile('Kalu'), findsOneWidget);
     expect(find.text(_words), findsNothing);
     expect(find.text('Try again'), findsNothing);
-    expect(vision.calls, [_photo, _photo], reason: 'the same photo again');
     semantics.dispose();
     await close(tester);
   });
 
-  testWidgets('still no better: it says so again', (tester) async {
-    await scan(tester, _Pins(weak: true));
-    await tester.ensureVisible(find.text('Try again'));
+  for (final (what, down) in [
+    ('the same part fails', _Down.kalu),
+    ('another part fails', _Down.bruno),
+    ('nothing can be read', _Down.all),
+  ]) {
+    testWidgets('tried again and $what: the dogs that were there stay',
+        (tester) async {
+      final pins = _Pins(_Down.kalu);
+      await scan(tester, pins);
+      pins.down = down;
+      await tryAgain(tester);
+      expect(tile('Bruno'), findsOneWidget);
+      expect(find.text(_words), findsOneWidget);
+      // And once more, now with signal.
+      pins.down = _Down.nothing;
+      await tryAgain(tester);
+      expect(tile('Kalu'), findsOneWidget);
+      await close(tester);
+    });
+  }
+
+  testWidgets('an answer given while it reads again is not taken away',
+      (tester) async {
+    final pins = _Pins(_Down.kalu);
+    await scan(tester, pins);
+    final read = Completer<void>();
+    pins
+      ..down = _Down.nothing
+      ..hold = read.future;
     await tester.tap(find.text('Try again'));
+    await tester.pump();
+    // The service gave no ticket, so nothing is saved: Bruno is just shown.
+    await tester.tap(tile('Bruno'));
     await _pump(tester);
-    expect(find.text('Which dog?'), findsOneWidget);
-    expect(find.text(_words), findsOneWidget);
+    read.complete();
+    await _pump(tester);
+    expect(find.text('Which dog?'), findsNothing);
+    expect(find.text('Open page'), findsOneWidget);
     await close(tester);
   });
 
   testWidgets('all of them read: nothing about missing dogs', (tester) async {
-    await scan(tester, _Pins(weak: false));
+    await scan(tester, _Pins(_Down.nothing));
     expect(find.text(_words), findsNothing);
     expect(find.text('Try again'), findsNothing);
     await close(tester);
@@ -202,7 +256,7 @@ void main() {
 
   testWidgets('the words are whole and Try again can be reached on a small '
       'phone at the largest text', (tester) async {
-    await scan(tester, _Pins(weak: true));
+    await scan(tester, _Pins(_Down.kalu));
     smallPhoneLargestText(tester);
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);

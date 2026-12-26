@@ -56,6 +56,7 @@ PickRound _round({
   bool ticket = true,
   ScanPlace? place,
   bool complete = true,
+  bool someUnread = false,
   Map<String, VisualScore> area = const {
     'b': (score: 0.83, breedAgreement: null),
     's': (score: 0.41, breedAgreement: null),
@@ -85,6 +86,7 @@ PickRound _round({
       topName: top == null ? null : 'Bruno',
       place: place,
       complete: complete,
+      someUnread: someUnread,
       metres: metres,
       ticketLater: ticketLater,
     );
@@ -553,6 +555,23 @@ void main() {
     expect(find.text('Still saving. Check your connection.'), findsNothing);
     expect(repo.picks.single.dogId, 'b');
     expect(met, ['b']);
+  });
+
+  testWidgets('dogs may be missing: no Try again under a save on its way',
+      (tester) async {
+    final hold = Completer<void>();
+    repo.pickHold = hold.future;
+    await show(tester, _round(someUnread: true));
+    VoidCallback? retry() => tester
+        .widget<TextButton>(find.byKey(const Key('pick-retry')))
+        .onPressed;
+    expect(retry(), isNotNull);
+    await tester.tap(option('Bruno'));
+    await tester.pump();
+    expect(retry(), isNull);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(repo.picks.single.dogId, 'b');
   });
 
   testWidgets('an expired session says sign in, not scan again (H6)',

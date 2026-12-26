@@ -13,7 +13,9 @@ class NotLoaded extends StatelessWidget {
 
   final String words;
   final Key retryKey;
-  final Future<void> Function() onRetry;
+
+  /// Null turns the button off.
+  final Future<void> Function()? onRetry;
 
   @override
   Widget build(BuildContext context) => ReadApart(child: Column(
