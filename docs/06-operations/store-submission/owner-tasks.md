@@ -10,7 +10,7 @@ Written 2026-08-01, when the production backend was built out as far as credenti
 
 Ordered by lead time, not by effort. Item 1 has a queue measured in days; the rest are minutes-to-hours once you sit down.
 
-**Cleared since this was written (all on 2026-08-01):** item 2 (Admin-SDK credentials — never actually a blocker, and now granted anyway), item 3 (Google Sign-In on prod), and item 8 (Play feature graphic — drawn, see [assets/play/](assets/play/)).
+**Cleared since this was written (all on 2026-08-01):** item 2 (Admin-SDK credentials — never actually a blocker, and now granted anyway), item 3 (Google Sign-In on prod), and item 8 (Play feature graphic — drawn).
 
 > **⚠️ Re-scoped 2026-08-01 (session 004): the Mac is gone, and the project pivoted to Android.** Two consequences you need to know about:
 >
@@ -162,6 +162,8 @@ After the first upload, copy the **app signing key**'s SHA-1 from Play Console a
 ---
 
 ## 8. ✅ Play feature graphic — **DONE 2026-08-01**
+
+> Out of date since 2026-12-26: these files and their script showed PawID and the old paw icon, and are removed. Today's: [listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics).
 
 Drawn from the app's own paw mark and palette by `tools/make_play_assets.py`, so the listing and the launcher icon cannot drift apart: `assets/play/feature-graphic-1024x500.png`.
 

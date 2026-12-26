@@ -41,7 +41,7 @@ Green, measured today, not remembered:
 | Export compliance | `ITSAppUsesNonExemptEncryption=false` — no per-upload question |
 | Permission strings | camera / photos / when-in-use location, all written in plain words |
 | Account deletion | built and reachable at Settings → Delete my account |
-| Screenshots | 8 real ones at 1320 × 2868 (6.9") in `assets/screenshots/` |
+| Screenshots | 8 real ones at 1320 × 2868 (6.9"), see [listing-copy.md § Screenshots](listing-copy.md#screenshots) |
 
 **Neither the build nor the backend is blocking you any more.** Four things are, all in Phase 0, and [owner-tasks.md](owner-tasks.md) says why each needs a human.
 
@@ -218,7 +218,7 @@ Fill in this order — the questionnaires gate the submit button:
 | Support URL | required; a GitHub Pages contact page is acceptable |
 | App Privacy (nutrition labels) | [data-declarations.md § Apple](data-declarations.md#apple--privacy-nutrition-labels-app-store-connect--app-privacy) |
 | Age Rating questionnaire | [data-declarations.md § Content rating](data-declarations.md#content-rating-questionnaire) |
-| Screenshots — 6.9" required | `assets/screenshots/` (8 shots, already the right size) |
+| Screenshots — 6.9" required | [listing-copy.md § Screenshots](listing-copy.md#screenshots) (8 shots, already the right size) |
 | App Review notes + demo account | [listing-copy.md § App Review notes](listing-copy.md#app-review-notes-paste-into-notes-in-app-store-connect) |
 | Category | Primary: Lifestyle. Secondary: Utilities |
 | Pricing | Free |
