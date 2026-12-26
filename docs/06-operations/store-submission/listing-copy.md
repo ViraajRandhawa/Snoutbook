@@ -22,7 +22,7 @@ Snoutbook
 Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — 3,089 used
+**Full description** (≤ 4000 chars) — 3,104 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
@@ -52,7 +52,7 @@ Snoutbook's guess is a guess. The person who met the dog has the last word.
 
 YOUR PRIVACY
 
-• Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on. While notifications about dogs near you are on, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it, until you turn those notifications off in Snoutbook or delete your account.
+• Your exact location is never saved. A scan sends only a rough area of about 5 km, which isn't stored. A record of the dogs it offered, which shows roughly where you scanned, is kept for 24 hours and deleted within about a day after that. A dog's pin is saved to within about 40 m of the spot you choose, and pets stay off the map unless their owner turns their pin on. While notifications about dogs near you are on, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it. It deletes them when you turn those notifications off in Snoutbook or delete your account.
 • Location data in photos is removed on your phone before they are uploaded.
 • Dogs are public. People are not. Your email is never shown to anyone.
 • No ads, no analytics or tracking SDK. We do not sell your data.
@@ -73,7 +73,7 @@ The advice in Snoutbook is general guidance, not veterinary or medical advice. D
 
 ## Apple App Store
 
-Approved by the owner on 2026-12-25, and the wording under "Location" on 2026-12-26. The review notes were not part of either. Checked against the app on the same day (sb50).
+Approved by the owner on 2026-12-25, and the wording under "Location" on 2026-12-26. The review notes were not part of either. All of it was checked against the app (sb50).
 
 **App name** (≤ 30) — 9 used
 ```
