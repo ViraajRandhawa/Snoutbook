@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/camera/camera_shot.dart';
@@ -109,6 +110,17 @@ void main() {
     await _pump(tester, FakeDogLibrary(photos: [_photo('x')]));
     expect(find.text(AlbumWords.allPhotos), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // "Cancel" is on one line, inside the bar.
+    final cancel = tester.renderObject<RenderParagraph>(find.descendant(
+        of: find.text(AlbumWords.cancel), matching: find.byType(RichText)));
+    expect(
+        cancel.getBoxesForSelection(const TextSelection(
+            baseOffset: 0, extentOffset: AlbumWords.cancel.length)),
+        hasLength(1));
+    final bar = tester.getRect(find.byType(AppBar));
+    final words = tester.getRect(find.text(AlbumWords.cancel));
+    expect(words.top, greaterThanOrEqualTo(bar.top));
+    expect(words.bottom, lessThanOrEqualTo(bar.bottom));
   });
 
   testWidgets('deselecting renumbers the rest', (tester) async {
