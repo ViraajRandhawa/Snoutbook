@@ -1,0 +1,72 @@
+# Opens the app with a sign-in link on an iPhone simulator, as Mail does, with
+# Firebase not started (app/integration_test/open_link_test.dart). A crash
+# there is native, so the widget tests can't see it. No secrets, no signing.
+
+name: iOS links
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/ios/**"
+      - "app/pubspec.lock"
+      - "app/integration_test/open_link_test.dart"
+      - ".github/workflows/ios-links.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-links-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    name: a sign-in link opens the app
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.44.6
+          channel: stable
+          cache: true
+      - run: flutter config --enable-swift-package-manager
+      - run: flutter pub get
+      - name: Open a link
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
+          print(next(d["udid"] for d in devs if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b >/dev/null
+          flutter test integration_test/open_link_test.dart -d "$UDID" --timeout 5m --reporter expanded
+      - name: Why it stopped
+        if: failure()
+        run: |
+          # The report is written some seconds after the crash.
+          for _ in $(seq 12); do
+            ls ~/Library/Logs/DiagnosticReports/Runner* >/dev/null 2>&1 && break
+            sleep 5
+          done
+          python3 - <<'PY' || true
+          import glob, json, os
+          files = glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/Runner*'))
+          print(len(files), 'crash reports')
+          for f in files:
+              head, _, body = open(f, errors='replace').read().partition('\n')
+              r = json.loads(body)
+              print('==', os.path.basename(f), r.get('exception'), r.get('termination'))
+              print('said:', r.get('asi'))
+              images = r['usedImages']
+              for fr in r['threads'][r['faultingThread']]['frames'][:16]:
+                  print('  ', images[fr['imageIndex']].get('name'), fr.get('symbol'))
+          PY
+          xcrun simctl spawn booted log show --last 15m --style compact \
+            --predicate 'process == "Runner" AND eventMessage CONTAINS[c] "fatal"' | tail -8 | cut -c1-400
