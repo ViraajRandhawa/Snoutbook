@@ -15,6 +15,9 @@ class _Session implements ClaimSession {
   bool signedIn = true;
 
   @override
+  String? get uid => signedIn ? 'u1' : null;
+
+  @override
   Future<String?> accessToken() async => signedIn ? 'supabase-token' : null;
 
   @override
@@ -37,7 +40,11 @@ class _Store implements ClaimStore {
 Future<String?> _token() async => 'firebase-token';
 
 const _apple =
-    LegacyAccount(anonymous: false, providers: ['apple.com'], idToken: _token);
+    LegacyAccount(
+        uid: 'old',
+        anonymous: false,
+        providers: ['apple.com'],
+        idToken: _token);
 const _asha = AppUser(uid: 'u1', displayName: 'Asha');
 
 /// The claim service: [status] for each call; null hangs.

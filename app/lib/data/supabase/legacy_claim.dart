@@ -19,11 +19,13 @@ import '../auth/auth_repository.dart';
 /// The Firebase account found on this phone.
 class LegacyAccount {
   const LegacyAccount({
+    required this.uid,
     required this.anonymous,
     required this.providers,
     required this.idToken,
   });
 
+  final String uid;
   final bool anonymous;
 
   /// Firebase provider ids: `apple.com`, `google.com`, `password`.
@@ -34,6 +36,9 @@ class LegacyAccount {
 /// What the claim needs from the Supabase session.
 abstract class ClaimSession {
   bool get signedIn;
+
+  /// Who is signed in now; null when nobody is.
+  String? get uid;
   Future<String?> accessToken();
 
   /// A fresh token, so `app_metadata` copied by the claim (admin) shows.
@@ -48,6 +53,9 @@ class SupabaseClaimSession implements ClaimSession {
 
   @override
   bool get signedIn => _auth.currentSession != null;
+
+  @override
+  String? get uid => _auth.currentSession?.user.id;
 
   @override
   Future<String?> accessToken() async {

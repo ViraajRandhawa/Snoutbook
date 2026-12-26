@@ -152,6 +152,7 @@ Future<LegacyAccount?> _firebaseAccount() async {
       .timeout(const Duration(seconds: 5), onTimeout: () => FirebaseAuth.instance.currentUser);
   if (u == null) return null;
   return LegacyAccount(
+    uid: u.uid,
     anonymous: u.isAnonymous,
     providers: [for (final p in u.providerData) p.providerId],
     // A disabled, deleted or signed-out old account never gives a token

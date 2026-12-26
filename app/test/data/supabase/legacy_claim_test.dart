@@ -8,12 +8,18 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
 import 'package:pawid/data/supabase/legacy_claim.dart';
 import 'package:pawid/features/auth/presentation/sign_in_screen.dart';
+import 'package:pawid/features/notifications/application/push_service.dart';
+import 'package:pawid/features/scan/application/training_choice.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeSession implements ClaimSession {
   FakeSession({this.signedIn = false});
 
   @override
   bool signedIn;
+
+  @override
+  String? get uid => signedIn ? 'new-uid' : null;
   int refreshes = 0;
   int signOuts = 0;
 
@@ -40,8 +46,8 @@ class MemoryStore implements ClaimStore {
   Future<void> markDone() async => done = true;
 }
 
-const guest = LegacyAccount(anonymous: true, providers: [], idToken: _token);
-const apple = LegacyAccount(anonymous: false, providers: ['apple.com'], idToken: _token);
+const guest = LegacyAccount(uid: 'old-guest', anonymous: true, providers: [], idToken: _token);
+const apple = LegacyAccount(uid: 'old-uid', anonymous: false, providers: ['apple.com'], idToken: _token);
 
 Future<String?> _token() async => 'firebase-token';
 
@@ -62,6 +68,7 @@ void main() {
       );
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     session = FakeSession();
     store = MemoryStore();
     calls = [];
@@ -82,6 +89,51 @@ void main() {
 
     expect((await c.run()).outcome, ClaimOutcome.nothing);
     expect(calls, hasLength(1));
+  });
+
+  // Kept on the phone per account, and the account gets a new id (sb49).
+  group('what was chosen in the old app', () {
+    PushService push() => PushService(null, () async => null);
+
+    setUp(() => session.signedIn = true);
+
+    test('a notification switched off stays off', () async {
+      SharedPreferences.setMockInitialValues({
+        'push.old-uid.asked': true,
+        'push.old-uid.nearNew': false,
+        'push.old-uid.nearSeen': false,
+        'push.old-uid.dogScanned': true,
+      });
+      expect((await claim(apple).run()).outcome, ClaimOutcome.claimed);
+      expect(await push().kinds('new-uid'),
+          (nearNew: false, nearSeen: false, dogScanned: true));
+      expect(await push().asked('new-uid'), isTrue);
+    });
+
+    test('photos that may not teach Snoutbook still may not', () async {
+      SharedPreferences.setMockInitialValues({'trainingOk.old-uid': false});
+      await claim(apple).run();
+      final p = await SharedPreferences.getInstance();
+      expect(p.getBool(trainingChoiceKey('new-uid')), isFalse);
+    });
+
+    test('a choice made with the new account counts', () async {
+      SharedPreferences.setMockInitialValues({
+        'trainingOk.old-uid': false,
+        'trainingOk.new-uid': true,
+      });
+      await claim(apple).run();
+      final p = await SharedPreferences.getInstance();
+      expect(p.getBool(trainingChoiceKey('new-uid')), isTrue);
+    });
+
+    test('nothing goes to somebody the old account doesn’t belong to',
+        () async {
+      SharedPreferences.setMockInitialValues({'trainingOk.old-uid': false});
+      await claim(apple, status: 409).run();
+      final p = await SharedPreferences.getInstance();
+      expect(p.getBool(trainingChoiceKey('new-uid')), isNull);
+    });
   });
 
   test('no Firebase account: nothing to do, and never asked again', () async {
@@ -179,6 +231,7 @@ void main() {
     session.signedIn = true;
     final r = await LegacyClaim(
       readLegacy: () async => LegacyAccount(
+        uid: 'old-uid',
           anonymous: false, providers: const ['apple.com'], idToken: () async => null),
       session: session,
       aiBaseUrl: 'https://ai.test',

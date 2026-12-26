@@ -112,6 +112,9 @@ class _Session implements ClaimSession {
   bool signedIn = false;
 
   @override
+  String? get uid => signedIn ? 'new' : null;
+
+  @override
   Future<String?> accessToken() async => signedIn ? 'token' : null;
 
   @override
@@ -419,6 +422,7 @@ void main() {
     final atStart = claim.run(); // signed out: nothing to post yet
     final queued = claim.run();
     account.complete(LegacyAccount(
+        uid: 'old',
         anonymous: false,
         providers: const ['apple.com'],
         idToken: () async => 'firebase'));
