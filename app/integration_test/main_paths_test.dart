@@ -205,10 +205,18 @@ Future<void> _firstRun(Phone p) async {
   await p.shot('age');
   await p.tap(find.widgetWithText(FilledButton, 'Continue'));
   await p.gone(find.text('Confirm your age'));
-  await p.see(key('avatar-prompt'));
-  await p.shot('after-sign-up');
-  await p.tap(key('avatar-prompt-later'));
-  await p.tap(key('username-sheet-later'));
+  // Two questions, whichever is ready first, but never one over the other.
+  final photo = key('avatar-prompt-later'), username = key('username-sheet-later');
+  await p.until(() => p.shows(photo) || p.shows(username), 'a first question');
+  await p.shot('first-question');
+  final (one, other) = p.shows(photo) ? (photo, username) : (username, photo);
+  expect(other, findsNothing, reason: 'one question at a time');
+  await p.tap(one);
+  await p.gone(one);
+  await p.see(other);
+  await p.shot('second-question');
+  await p.tap(other);
+  await p.gone(other);
   await p.see(find.text('No dogs yet'));
   await p.shot('my-dogs-empty');
 

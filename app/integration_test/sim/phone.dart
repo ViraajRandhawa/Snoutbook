@@ -68,6 +68,10 @@ class Phone {
     await askMac('/shot', {'name': name});
   }
 
+  /// What [f] looks for. Not '$f': that lists what it found last, and fails on
+  /// one that has left the screen since.
+  String _name(Finder f) => f.describeMatch(Plurality.many);
+
   /// In the phone's log, with the time: where a slow or stuck one was.
   void _say(String step) => debugPrint('step: $step');
 
@@ -105,11 +109,13 @@ class Phone {
     }
   }
 
+  bool shows(Finder f) => f.evaluate().isNotEmpty;
+
   Future<void> see(Finder f, {int seconds = 20}) =>
-      until(() => f.evaluate().isNotEmpty, '$f', seconds: seconds);
+      until(() => f.evaluate().isNotEmpty, _name(f), seconds: seconds);
 
   Future<void> gone(Finder f, {int seconds = 20}) =>
-      until(() => f.evaluate().isEmpty, '$f to go', seconds: seconds);
+      until(() => f.evaluate().isEmpty, '${_name(f)} to go', seconds: seconds);
 
   /// Every text a person could read now.
   String words() => find
@@ -130,9 +136,9 @@ class Phone {
       await tester.ensureVisible(f.first);
       await tester.pump(const Duration(milliseconds: 400));
     }
-    await until(() => f.hitTestable().evaluate().isNotEmpty, '$f to be reachable', seconds: seconds);
+    await until(() => f.hitTestable().evaluate().isNotEmpty, '${_name(f)} to be reachable', seconds: seconds);
     await _still(f.hitTestable().first);
-    _say('tap $f');
+    _say('tap ${_name(f)}');
     await tester.tap(f.hitTestable().first);
     await tester.pump(const Duration(milliseconds: 300));
   }
@@ -161,7 +167,7 @@ class Phone {
 
   Future<void> type(Finder field, String text) async {
     await tap(field);
-    if (field.evaluate().isEmpty) fail('$field went away when it was tapped; the screen says: ${words()}');
+    if (field.evaluate().isEmpty) fail('${_name(field)} went away when it was tapped; the screen says: ${words()}');
     await tester.enterText(field, text);
     await tester.pump(const Duration(milliseconds: 200));
   }
