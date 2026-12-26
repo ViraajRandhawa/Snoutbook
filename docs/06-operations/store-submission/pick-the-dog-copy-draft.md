@@ -37,7 +37,7 @@ The existing "Your data" paragraph there says the crop "helps us know them" once
 
 ## Notice that the policy changed (in the app, clause 19.1)
 
-Shown once per account and phone, above the bottom menu, to anyone who didn't accept the new policy in this build. Off until `kPolicyDate` (`app/lib/features/shell/application/policy_notice.dart`) is set to the policy's "Last updated" date on release day; a dispatched build without it fails. The card shows the title, one line and the buttons; tapping it opens the two lines in full. Text is a draft for Vortex:
+Shown once per account and phone, above the bottom menu, to anyone who didn't accept the new policy in this build. Off until `kPolicyDate` (`app/lib/features/shell/application/policy_notice.dart`) is set to the policy's "Last updated" date on release day; a dispatched build without it fails. The card shows the title, one line and the buttons; tapping it opens the lines in full. The text below is the one of 2 December 2026. The app's text of 26 December, approved by the owner, is in `app/lib/features/shell/presentation/policy_notice_card.dart`.
 
 > **Our Privacy Policy has changed**
 > What we keep when you pick a dog, and for how long.

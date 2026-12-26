@@ -8,7 +8,7 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/policy_notice.dart';
 
-/// What changed. DRAFT for Vortex, not approved.
+/// What changed. Approved by the owner on 26 December 2026.
 const kPolicyNoticeLines = [
   'While notifications about dogs near you are on, we store the rough area '
       'you’re in and the eight around it.',
@@ -25,7 +25,7 @@ const kPolicyNoticeLines = [
 /// The row's title (G4).
 const kPolicyNoticeTitle = 'Privacy Policy updated';
 
-/// The one line the small card shows. DRAFT for Vortex, not approved.
+/// The one line the small card shows. Approved with the lines above.
 const kPolicyNoticeShort = 'Your area, backups and picks.';
 
 /// Tells a signed-in person, once, that the Privacy Policy changed (clause

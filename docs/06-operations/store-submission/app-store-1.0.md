@@ -11,13 +11,13 @@ The owner decided to submit. This replaces the lists below where they differ.
 - **Text:** new and approved, in [listing-copy.md](listing-copy.md). The description, keywords, promotional text and subtitle are in App Store Connect since 25 December. The description there still leaves out that notifications about dogs nearby store the areas around the phone; the new wording is in listing-copy.md, approved on 26 December, and has to go up before anything is submitted. The review notes follow when the demo dogs are live and the build has the word filter for dog names (#288).
 - **Screenshots:** made in CI from the app's own screens ([how](listing-copy.md#screenshots)), not on the owner's phone.
 - **App Privacy:** eleven types, in [data-declarations.md](data-declarations.md).
-- **Backend:** Supabase, build with `env=dev`. The Firebase choice under [Decisions](#decisions) is settled.
+- **Backend:** Supabase, build with `env=dev`. See [Decisions](#decisions).
 - **Reviewer outside India:** three demo dogs near Apple Park, because the map there is empty otherwise. They are removed after the review.
 - **Still open for the owner:** the Sign in with Apple key on berry (step 3 below), the demo account, the review contact, App Privacy (web only), and the yes to build and to submit.
 
-Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on GitHub, and the live site. Nothing was uploaded or submitted.
-
 ## 2026-12-16: what App Store Connect holds, and what is left (sb41)
+
+Kept as history. Where it differs from the section above, the section above is right: the policy text, the number of data types and the pictures have moved on.
 
 On 2026-12-16 a session filled, through the App Store Connect API, everything the API can set on version 1.0
 (app 6834338651). Nothing was submitted. Each field can still be changed in App Store Connect.
@@ -54,11 +54,13 @@ On 2026-12-16 a session filled, through the App Store Connect API, everything th
 
 ## Where it stands
 
+Audited on 2026-11-27 against `build/round5` at `b88094b`, the workflow runs on GitHub, and the live site. Nothing was uploaded or submitted.
+
 | Area | State | Notes |
 |---|---|---|
 | Signing and upload | ✅ Works | Run 146 (25 Nov) built, signed and uploaded build **1461** with no errors. One warning: from April 2027 uploads need the iOS 27 SDK (Xcode 27) |
 | Bundle ID / version | ✅ | `com.snoutbook.app`, marketing version `1.0.0` from `pubspec.yaml`, build number = `run_number × 10 + attempt` |
-| Which backend the build talks to | ⚠️ **Decision needed** | Build 1461 was **`ENV=dev`**. `ENV=prod` still points at the Cloud Run service that closed with the Google billing account on 16 Nov ([BUG-042](../../07-tracking/bugs.md)). See [Decisions](#decisions) |
+| Which backend the build talks to | ✅ Settled | Supabase with `env=dev`. Build 1461 was **`ENV=dev`** too. `ENV=prod` still points at the Cloud Run service that closed with the Google billing account on 16 Nov ([BUG-042](../../07-tracking/bugs.md)). See [Decisions](#decisions) |
 | Icons, launch screen | ✅ | Real icon set, alpha-free 1024; `LaunchScreen.storyboard` |
 | iPhone only, portrait | ✅ | `TARGETED_DEVICE_FAMILY = 1`, so no iPad screenshots are needed |
 | Permission strings | ✅ Fixed in this PR | Camera and photo library were fine. The location string described the old pin sizes (150 m / 1 km); pins are ~38 × 19 m since ADR-0033 |
@@ -72,27 +74,25 @@ On 2026-12-16 a session filled, through the App Store Connect API, everything th
 | Scan shows the wrong dog past 200 dogs | ✅ Fixed in this PR | [BUG-040](../../07-tracking/bugs.md), flagged "before the first public release" |
 | Listing copy, App Privacy, age rating | ✅ Written | [listing-copy.md](listing-copy.md) (Apple section), [data-declarations.md](data-declarations.md) (Apple labels, age rating) |
 | Public pages | ✅ Live | `https://www.snoutbook.in` with `/privacy`, `/terms`, `/support`, `/delete-account` (Vercel `snoutbook-site`, production READY from `build/round5`; since 2026-12-01 with the privacy policy of 25 November 2026) |
-| Screenshots | ❌ Needed | The August set shows screens that no longer exist. See [Screenshots](#screenshots) |
+| Screenshots | ✅ Made in CI | Eight pictures, waiting for the owner's last look. See [Screenshots](#screenshots) |
 
 ## Decisions
 
-1. **Backend for the store build — open, the owner's call.** Today everything that works runs on one stack: Firebase `pawid-app-dev2`, scans on berry with Modal as the fallback ([ADR-0032](../../02-architecture/decisions/ADR-0032-ai-service-on-berry.md)). Prod (`pawid-app-prod2`) has no scan service since Cloud Run closed, and no one has checked what state its Firebase project is in.
-   - **A. Ship on the working stack (recommended).** Build the App Store binary with `env: dev`. Nothing new to stand up and it is the stack TestFlight has exercised. Costs: test dogs in `dev2` become visible to the public (clean them up first), and later experiments need the emulator or a new test project instead of `dev2`.
-   - **B. Stand prod up first.** Deploy rules and indexes to `prod2`, turn on Apple and Google sign-in there, make a service-account key, run a second Modal app (and later a Pi) against it, and point `ENV=prod` at it. Cleaner split, several hours of console work, and a backend nobody has tested.
+1. **Backend for the store build: Supabase, `env=dev`, `backend=supabase`.** Settled in December 2026. The choice of November was between two Firebase projects, and the app has moved off Firebase since. `env=prod` still points the AI at the Cloud Run service that closed.
 2. **Availability: India only for 1.0.** The policy is written for the DPDP Act, scans go to berry in India first, and leaving the EU out means no Digital Services Act trader declaration. Widen later.
 3. **Licence: Apple's standard EULA.** The site's Terms still apply. A custom EULA would bring Apple's minimum terms, including a postal address, which the site does not publish.
 4. **Age rating: 18+ by override**, to match the in-app 18+ gate ([data-declarations.md](data-declarations.md#apple-age-rating-app-information--age-ratings-2026-questionnaire)).
 
 ## Screenshots
 
-Apple wants 3 to 10 at 6.9" (1320 × 2868). The quickest honest set is from the owner's own iPhone on the TestFlight build, with real dogs: the eight screens listed in [listing-copy.md § Screenshots](listing-copy.md#screenshots). A smaller iPhone's shots are re-canvassed to 1320 × 2868 by script (the same way `tools/make_play_assets.py` made the Play set), so the phone's size doesn't matter. The fake-data screen tour from PR #51 is for checking layouts, not for the store.
+Apple wants 3 to 10 at 6.9" (1320 × 2868). The eight pictures are made in CI from the app's own screens: [listing-copy.md § Screenshots](listing-copy.md#screenshots). Nobody has to take any on a phone.
 
 ## Owner steps, in order
 
 Everything not listed here is done or will be done by a session.
 
-1. **Choose the backend** (A or B above).
-2. **App Store Connect → Snoutbook**: paste the Apple section of [listing-copy.md](listing-copy.md) (version page and App Information), answer **App Privacy** from [data-declarations.md](data-declarations.md) (seven data types, no tracking), answer **Age Ratings** and set the 18+ override, set **Pricing** to free and **Availability** to India. Fill **App Review Information**: your name, phone and email, "Sign-in required" with the demo account, and the notes from listing-copy.md.
+1. **Choose the backend.** Done: Supabase, `env=dev`.
+2. **App Store Connect → Snoutbook**: the text fields are filled; only the description has to be replaced by the one approved on 26 December in [listing-copy.md](listing-copy.md). Leave the App Review notes for step 7. Answer **App Privacy** from [data-declarations.md](data-declarations.md) (eleven data types, no tracking). The age rating, the price and India only are filled since 16 December. Fill **App Review Information**: your name, phone and email, "Sign-in required" with the demo account.
 3. **Sign in with Apple key on berry** (account deletion revokes the Apple tokens, guideline 5.1.1(v)).
    - First check the push key, which berry already has. Go to developer.apple.com → Certificates, Identifiers &
      Profiles → **Keys**, and open the key used for push notifications. If its services list shows **Sign in with
@@ -109,12 +109,13 @@ Everything not listed here is done or will be done by a session.
    - Check: delete a throwaway Apple account on the TestFlight build. `berry logs snoutbook-ai | grep "apple revoke"`
      shows `revoked: true`.
 
-4. **Screenshots**: on the TestFlight build, take the eight shots listed in listing-copy.md and send them in the chat. A session sizes them and gives back the upload set.
-5. **Say yes to the App Store build.** A session then runs **iOS TestFlight** with the chosen `env` and `upload: on`.
-6. **Check that build on your phone** (about 10 minutes): Sign in with Apple, a scan, adding a dog, and deleting a throwaway account.
-7. **Say yes to submit.** Then in App Store Connect: pick the build on the 1.0 page and press **Add for Review → Submit**. Review usually takes one to three days.
+4. **Screenshots**: look at the eight pictures and say yes. Nothing to photograph.
+5. **Say yes to the App Store build.** A session then runs **iOS TestFlight** with `env=dev`, `backend=supabase` and `upload: on`.
+6. **Check that build on your phone** (about 10 minutes): Sign in with Apple, a scan, adding a dog, and deleting a throwaway account. Look through the dogs on the map and in the lists too: the store build shows the same dogs as TestFlight, and everybody will see them. The guest and test accounts were deleted on 10 December, but nobody has written down a check for test dogs. Name any that should go, and a session removes them.
+7. **App Review notes**: paste them from [listing-copy.md](listing-copy.md) once the demo dogs are live and the build has the word filter for dog names (#288). Before that they describe things the reviewer can't find.
+8. **Say yes to submit.** Then in App Store Connect: pick the build on the 1.0 page and press **Add for Review → Submit**. Review usually takes one to three days.
 
 ## Waits on the owner's yes
 
 - Build for TestFlight with the release `env` (step 5).
-- Submit for review in App Store Connect (step 7).
+- Submit for review in App Store Connect (step 8).
