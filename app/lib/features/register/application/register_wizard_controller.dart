@@ -150,6 +150,9 @@ class WizardState {
   /// Still asking the phone where it is.
   final bool locating;
 
+  /// The words may say where exactly the dog is.
+  bool get namesTheSpot => kind != DogKind.pet && onMap;
+
   /// The source shown in the trust chip and stored: [PlaceSource.conflict]
   /// while [question] is open.
   PlaceSource? get placeSource =>
@@ -522,10 +525,9 @@ class RegisterWizardController extends Notifier<WizardState> {
     ]);
     if (!ref.mounted) return;
     if (state.place == place && names[0] != null) {
+      final words = names[0]!.words(exact: state.namesTheSpot);
       state = state.copyWith(
-          areaLabel: names[0]!.areaFor(state.kind),
-          city: names[0]!.city,
-          found: names[0]);
+          areaLabel: words.area, city: words.city, found: names[0]);
     }
     if (question != null && state.question == question && names[1] != null) {
       state = state.copyWith(questionName: names[1]);
@@ -569,14 +571,13 @@ class RegisterWizardController extends Notifier<WizardState> {
     final picked = pickQuestion ? question : place;
     final other = pickQuestion ? place : question;
     final name = state.questionName;
+    final words = name?.words(exact: state.namesTheSpot);
     state = state.copyWith(
       resetPlace: true,
       place: PlaceCandidate(picked.point, answeredSource(picked)),
       evidence: other,
-      areaLabel: pickQuestion
-          ? (name?.areaFor(state.kind) ?? '')
-          : state.areaLabel,
-      city: pickQuestion ? (name?.city ?? '') : state.city,
+      areaLabel: pickQuestion ? (words?.area ?? '') : state.areaLabel,
+      city: pickQuestion ? (words?.city ?? '') : state.city,
       found: pickQuestion ? name : state.found,
       placeTouched: true,
     );
@@ -624,18 +625,20 @@ class RegisterWizardController extends Notifier<WizardState> {
   /// "show" that was meant for a street dog.
   void setKind(DogKind v) {
     if (v == state.kind) return;
-    // A pet's words stop at the district. Words a person wrote stay.
-    final found = state.found;
-    state = state.copyWith(
-      kind: v,
-      resetShowOnMap: true,
-      areaLabel: found != null && state.areaLabel == found.areaFor(state.kind)
-          ? found.areaFor(v)
-          : null,
-    );
+    _reword(state.copyWith(kind: v, resetShowOnMap: true));
   }
 
-  void setShowOnMap(bool v) => state = state.copyWith(showOnMap: v);
+  void setShowOnMap(bool v) => _reword(state.copyWith(showOnMap: v));
+
+  /// Takes on [next], whose words may name the spot while the ones before
+  /// didn't, or the other way round. Words a person wrote stay.
+  void _reword(WizardState next) {
+    final before = state.found?.words(exact: state.namesTheSpot);
+    final after = state.found?.words(exact: next.namesTheSpot);
+    state = before == null || after == null || state.areaLabel != before.area
+        ? next
+        : next.copyWith(areaLabel: after.area, city: after.city);
+  }
 
   void toggleTemperamentTag(String tag) {
     final tags = [...state.temperamentTags];

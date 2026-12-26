@@ -915,6 +915,7 @@ class _HomePicker extends ConsumerWidget {
       initialCity: (picked == null ? dog.city : picked.city) ?? '',
       initialCell: picked == null ? start : picked.cell,
       initialSource: picked?.placeSource,
+      onMap: cell != null,
       onChanged: onChanged,
     );
   }

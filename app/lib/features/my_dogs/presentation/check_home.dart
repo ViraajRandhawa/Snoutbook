@@ -7,6 +7,7 @@ import '../../../core/widgets/heading.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
+import '../../../data/map/map_pin_repository.dart';
 import '../../map/data/pin_cache.dart';
 import '../../map/presentation/location_picker.dart';
 import '../application/home_fixup.dart';
@@ -145,6 +146,7 @@ class _CheckHomeSheetState extends ConsumerState<CheckHomeSheet> {
             dogName: dog.name,
             initialAreaLabel: dog.areaLabel ?? '',
             initialCity: dog.city ?? '',
+            onMap: ref.watch(dogPinProvider(dog.id)).value != null,
             onChanged: (p) => setState(() => _picked = p),
           ),
         ],

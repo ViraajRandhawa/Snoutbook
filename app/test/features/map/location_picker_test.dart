@@ -72,7 +72,7 @@ class _Namer implements PlaceNamer {
   _Namer([this.name = _domlur]);
 
   static const _domlur =
-      (area: 'Domlur Layout', district: 'Domlur', city: 'Bengaluru');
+      (spot: 'Domlur Layout', district: 'Domlur', city: 'Bengaluru');
 
   PlaceName? name;
 
@@ -661,7 +661,7 @@ void main() {
       expect(h.last.areaLabel, 'Domlur');
       expect(h.last.cell, cell);
       expect(h.last.source, isNull, reason: 'the pin was not set anew');
-      expect(find.text('Domlur, New Delhi'), findsOneWidget);
+      expect(find.text('Domlur, Bengaluru'), findsOneWidget);
     });
 
     testWidgets('a person’s own words stay when the kind changes',

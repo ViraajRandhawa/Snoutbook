@@ -109,8 +109,8 @@ class _Namer implements PlaceNamer {
 
   @override
   Future<PlaceName?> nameOf(double lat, double lon) async => lat < 20
-      ? (area: 'Havelock Island', district: 'Port Blair', city: '')
-      : (area: 'Lajpat Nagar', district: 'South Delhi', city: 'Delhi');
+      ? (spot: 'Havelock Island', district: 'Port Blair', city: '')
+      : (spot: 'Lajpat Nagar', district: 'South Delhi', city: 'Delhi');
 }
 
 /// A device that will not give a location — the common real case (permission
@@ -727,6 +727,11 @@ void main() {
       expect(state().areaLabel, 'South Delhi');
       wizard().setKind(DogKind.street);
       expect(state().areaLabel, 'Lajpat Nagar');
+      wizard().setShowOnMap(false);
+      expect(state().areaLabel, 'South Delhi',
+          reason: 'kept off the map, its words must not tell where it is');
+      wizard().setShowOnMap(true);
+      expect(state().areaLabel, 'Lajpat Nagar');
     });
 
     test('words a person wrote stay when the dog turns out to be a pet (sb50)',
@@ -761,7 +766,7 @@ void main() {
       expect(state().placeSource, PlaceSource.conflict);
       expect(state().placeSource!.chip, 'CHECK');
       expect(state().areaLabel, 'Lajpat Nagar', reason: 'the phone is kept');
-      expect(state().questionName?.area, 'Havelock Island');
+      expect(state().questionName?.spot, 'Havelock Island');
       expect(state().canAdd, isTrue,
           reason: 'an open question never blocks Add; it is stored as low');
       var draft = state().toDraft();

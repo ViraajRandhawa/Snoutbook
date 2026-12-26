@@ -23,6 +23,9 @@ import 'map_attribution.dart';
 import 'picker_map_view.dart';
 import 'place_words_sheet.dart';
 
+/// Whether a dog's words may name its spot ([PlaceNameWords.words]).
+bool namesSpot(DogKind? kind, bool onMap) => kind != DogKind.pet && onMap;
+
 /// Where the picker stands.
 enum PickStatus {
   /// No place yet.
@@ -76,8 +79,8 @@ class PickedLocation {
   final PlaceSource? placeSource;
 
   /// What the phone calls the place, when the words come from there: a dog
-  /// that turns out to be a pet gets the district out of it. Null for words a
-  /// person wrote.
+  /// that turns out to be a pet gets the neighbourhood out of it. Null for
+  /// words a person wrote.
   final PlaceName? found;
 
   /// The dog's ~5 km area (`approxLocation.geohash`): the cell's first five
@@ -482,6 +485,7 @@ Future<PickedLocation?> showPlaceSheet(
   PlaceSource? startSource,
   String startArea = '',
   String startCity = '',
+  bool onMap = true,
   Widget Function(PickerMapProps props)? mapBuilder,
 }) =>
     Navigator.of(context, rootNavigator: true).push<PickedLocation>(
@@ -496,6 +500,7 @@ Future<PickedLocation?> showPlaceSheet(
             startSource: startSource,
             startArea: startArea,
             startCity: startCity,
+            onMap: onMap,
             mapBuilder: mapBuilder,
           ),
         ),
@@ -517,12 +522,16 @@ class PlaceSheet extends ConsumerStatefulWidget {
     this.startSource,
     this.startArea = '',
     this.startCity = '',
+    this.onMap = true,
     this.mapBuilder,
   });
 
   final DogKind kind;
   final String? dogName;
   final String verb;
+
+  /// The dog is on the map, or is being put there.
+  final bool onMap;
   final String? startCell;
   final PlaceSource? startSource;
   final String startArea;
@@ -763,8 +772,9 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _nameLookup = null;
       if (name == null) return;
       _found = name;
-      _area = name.areaFor(widget.kind);
-      _city = name.city;
+      final words = name.words(exact: namesSpot(widget.kind, widget.onMap));
+      _area = words.area;
+      _city = words.city;
       _wordsAt = at;
     });
   }
@@ -1109,8 +1119,12 @@ class LocationPicker extends ConsumerStatefulWidget {
     this.initialCity = '',
     this.initialCell,
     this.initialSource,
+    this.onMap = true,
     this.mapBuilder,
   });
+
+  /// The dog is on the map: a street dog's words then name its spot.
+  final bool onMap;
 
   /// Decides the stored precision. When it changes, [onChanged] reports the
   /// pin again at the new precision.
@@ -1159,8 +1173,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
     }
   }
 
-  /// A pet's words stop at the district, a street dog's name the spot. Words
-  /// a person wrote stay.
+  /// A pet's words stop at the neighbourhood, a street dog's name the spot.
+  /// Words a person wrote stay.
   Future<void> _kindChanged(DogKind old) async {
     final before = _picked;
     if (before != null) widget.onChanged(before);
@@ -1175,14 +1189,19 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
           .nameOf(c.centreLatitude, c.centreLongitude);
       if (!mounted || !identical(_picked, before)) return;
     }
-    if (found == null || _area != found.areaFor(old)) return;
-    final area = found.areaFor(widget.kind);
+    if (found == null ||
+        _area != found.words(exact: namesSpot(old, widget.onMap)).area) {
+      return;
+    }
+    final (:area, :city) =
+        found.words(exact: namesSpot(widget.kind, widget.onMap));
     if (area == _area) return;
     setState(() {
       _area = area;
+      _city = city;
       _picked = PickedLocation(
         areaLabel: area,
-        city: _city,
+        city: city,
         status: before?.status ?? PickStatus.placed,
         cell: cell,
         source: before?.source,
@@ -1203,6 +1222,7 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       startSource: _source,
       startArea: _area,
       startCity: _city,
+      onMap: widget.onMap,
       mapBuilder: widget.mapBuilder,
     );
     if (picked == null || !mounted) return;

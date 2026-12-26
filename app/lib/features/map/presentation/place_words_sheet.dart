@@ -10,9 +10,7 @@ import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/map/map_pin.dart';
 import '../../comments/application/comment_filter.dart';
-
-/// The words for a place, as a person wrote them.
-typedef PlaceWords = ({String area, String city});
+import '../data/place_namer.dart';
 
 const kPlaceWordsTitle = 'What is this place called?';
 
