@@ -21,6 +21,7 @@ import '../data/map_location.dart';
 import '../data/place_namer.dart';
 import 'map_attribution.dart';
 import 'picker_map_view.dart';
+import 'place_words_sheet.dart';
 
 /// Where the picker stands.
 enum PickStatus {
@@ -52,6 +53,7 @@ class PickedLocation {
     this.cell,
     this.source,
     this.placeSource,
+    this.found,
   });
 
   /// The area or street, as the row shows it; '' if nothing.
@@ -72,6 +74,11 @@ class PickedLocation {
 
   /// How sure the place is (ADR-0047); null as for [source].
   final PlaceSource? placeSource;
+
+  /// What the phone calls the place, when the words come from there: a dog
+  /// that turns out to be a pet gets the district out of it. Null for words a
+  /// person wrote.
+  final PlaceName? found;
 
   /// The dog's ~5 km area (`approxLocation.geohash`): the cell's first five
   /// characters.
@@ -97,11 +104,12 @@ class PickedLocation {
       other.status == status &&
       other.cell == cell &&
       other.source == source &&
-      other.placeSource == placeSource;
+      other.placeSource == placeSource &&
+      other.found == found;
 
   @override
   int get hashCode =>
-      Object.hash(areaLabel, city, status, cell, source, placeSource);
+      Object.hash(areaLabel, city, status, cell, source, placeSource, found);
 
   @override
   String toString() => 'PickedLocation($status, ${placeSource?.name})';
@@ -532,6 +540,9 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   static const minPinZoom = 13.0;
   static const _india = (lat: 22.5, lon: 79.0);
 
+  /// A pin moved less than this is still at the place its words name.
+  static const _samePlaceMetres = 300.0;
+
   final _search = TextEditingController();
   int _seq = 0;
   int _lookup = 0;
@@ -541,6 +552,20 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   PlaceSource? _source;
   String _area = '';
   String _city = '';
+
+  /// What the phone calls the place, while the words are its own.
+  PlaceName? _found;
+
+  /// Where the words belong. A pin moved away from there loses them, also
+  /// when the phone has no new ones: no words are better than wrong ones.
+  LatLon? _wordsAt;
+
+  /// The person wrote the words: a nudge of the pin keeps them.
+  bool _wordsByHand = false;
+
+  /// The lookup of the pin's name that is running.
+  Future<void>? _nameLookup;
+  bool _closing = false;
   bool _searching = false;
   bool _locating = false;
   String? _problem;
@@ -562,6 +587,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       final c = decodeGeohash(cell);
       _point = (lat: c.centreLatitude, lon: c.centreLongitude);
       _source = widget.startSource;
+      _wordsAt = _point;
       _start = _point!;
       _startZoom = _zoom = _pinZoom;
     } else {
@@ -638,6 +664,9 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _source = PlaceSource.typed;
       _area = (comma < 0 ? q : q.substring(0, comma)).trim();
       _city = comma < 0 ? '' : q.substring(comma + 1).trim();
+      _wordsAt = hit;
+      _wordsByHand = false;
+      _dropNaming();
     });
     _move(hit, _pinZoom);
   }
@@ -675,7 +704,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
           : PlaceSource.pinned;
     });
     _move(at, _pinZoom);
-    unawaited(_name(at));
+    _name(at);
   }
 
   void _onIdle(LatLon centre, double zoom) {
@@ -699,24 +728,74 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _source = PlaceSource.pinned;
       _problem = null;
     });
-    unawaited(_name(centre));
+    _name(centre);
+  }
+
+  /// A lookup still running is over: its words must not replace newer ones.
+  void _dropNaming() {
+    _naming++;
+    _nameLookup = null;
+    _found = null;
   }
 
   /// Names the pin's place on the phone, for the row's words.
-  Future<void> _name(LatLon at) async {
-    final token = ++_naming;
-    final name = await ref.read(placeNamerProvider).nameOf(at.lat, at.lon);
-    if (!mounted || token != _naming || name == null) return;
+  void _name(LatLon at) {
+    final from = _wordsAt;
+    final moved = from == null || placeMetres(from, at) > _samePlaceMetres;
+    if (_wordsByHand && !moved) return;
     setState(() {
-      _area = name.area;
+      _dropNaming();
+      _wordsByHand = false;
+      if (moved) {
+        _area = _city = '';
+        _wordsAt = null;
+      }
+    });
+    final token = _naming;
+    final lookup = _askName(at, token);
+    setState(() => _nameLookup = lookup);
+  }
+
+  Future<void> _askName(LatLon at, int token) async {
+    final name = await ref.read(placeNamerProvider).nameOf(at.lat, at.lon);
+    if (!mounted || token != _naming) return;
+    setState(() {
+      _nameLookup = null;
+      if (name == null) return;
+      _found = name;
+      _area = name.areaFor(widget.kind);
       _city = name.city;
+      _wordsAt = at;
     });
   }
 
-  void _done() {
+  /// Other words for the place, the pin untouched.
+  Future<void> _editWords() async {
+    final at = _point;
+    if (at == null) return;
+    final words = await showPlaceWordsSheet(context,
+        kind: widget.kind, area: _area, city: _city);
+    if (words == null || !mounted) return;
+    setState(() {
+      _dropNaming();
+      _area = words.area;
+      _city = words.city;
+      _wordsAt = at;
+      _wordsByHand = true;
+    });
+  }
+
+  Future<void> _done() async {
     final cell = _cell;
-    if (cell == null) return;
+    if (cell == null || _closing) return;
     Haptics.light();
+    final lookup = _nameLookup;
+    if (lookup != null) {
+      // The pin's name is on its way. With no signal it may never come.
+      _closing = true;
+      await lookup.timeout(const Duration(seconds: 3), onTimeout: () {});
+      if (!mounted) return;
+    }
     final source = _source;
     Navigator.of(context).pop(PickedLocation(
       areaLabel: clampRunes(_area, kMaxPlaceLength),
@@ -725,6 +804,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       cell: cell,
       source: source?.legacyHomeSource,
       placeSource: source,
+      found: _found,
     ));
   }
 
@@ -884,6 +964,20 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                if (_cell != null && !_searching)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.6,
+                      child: _PlaceWordsRow(
+                        words: _area.isEmpty && _city.isEmpty
+                            ? null
+                            : placeText(_area, _city),
+                        looking: _nameLookup != null,
+                        onTap: _editWords,
+                      ),
+                    ),
+                  ),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Padding(
@@ -925,6 +1019,75 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The words for the pin's place, over the map: a tap changes them and leaves
+/// the pin alone.
+class _PlaceWordsRow extends StatelessWidget {
+  const _PlaceWordsRow(
+      {required this.words, required this.looking, required this.onTap});
+
+  /// Null while the place has none.
+  final String? words;
+  final bool looking;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    final text = Theme.of(context).textTheme;
+    final shown =
+        words ?? (looking ? 'Finding the name…' : 'Give this place a name');
+    return Semantics(
+      button: true,
+      label: words == null ? shown : 'This place is called $words',
+      hint: 'Changes the words, not the pin',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: t.raised,
+        elevation: 3,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('place-words'),
+          onTap: onTap,
+          child: PencilBorder(
+            seed: 'place-words',
+            shape: PencilShape.rect,
+            radius: 12,
+            width: 1.4,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        shown,
+                        maxLines: largeText(context) ? null : 2,
+                        overflow:
+                            largeText(context) ? null : TextOverflow.ellipsis,
+                        style: text.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: words == null ? t.inkMuted : t.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Icon(PhosphorIcons.pencilSimple(),
+                        size: 18, color: t.ink),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -988,13 +1151,46 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   @override
   void didUpdateWidget(LocationPicker old) {
     super.didUpdateWidget(old);
-    final picked = _picked;
-    if (old.kind != widget.kind && picked != null) {
+    if (old.kind != widget.kind) {
       // After the frame: the parent is mid-build.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onChanged(picked);
+        if (mounted) unawaited(_kindChanged(old.kind));
       });
     }
+  }
+
+  /// A pet's words stop at the district, a street dog's name the spot. Words
+  /// a person wrote stay.
+  Future<void> _kindChanged(DogKind old) async {
+    final before = _picked;
+    if (before != null) widget.onChanged(before);
+    final cell = _cell;
+    var found = before?.found;
+    if (before == null && cell != null && _area.isNotEmpty) {
+      // Saved before, and nobody noted who wrote the words: the phone's own
+      // are the ones it would give again.
+      final c = decodeGeohash(cell);
+      found = await ref
+          .read(placeNamerProvider)
+          .nameOf(c.centreLatitude, c.centreLongitude);
+      if (!mounted || !identical(_picked, before)) return;
+    }
+    if (found == null || _area != found.areaFor(old)) return;
+    final area = found.areaFor(widget.kind);
+    if (area == _area) return;
+    setState(() {
+      _area = area;
+      _picked = PickedLocation(
+        areaLabel: area,
+        city: _city,
+        status: before?.status ?? PickStatus.placed,
+        cell: cell,
+        source: before?.source,
+        placeSource: before?.placeSource,
+        found: found,
+      );
+    });
+    widget.onChanged(_picked!);
   }
 
   Future<void> _open() async {

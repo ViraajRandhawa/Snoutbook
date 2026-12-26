@@ -16,6 +16,7 @@ import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/map_attribution.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart';
+import 'package:pawid/features/map/presentation/place_words_sheet.dart';
 
 import '../../fakes/bad_names.dart';
 import '../../fakes/small_phone.dart';
@@ -68,9 +69,21 @@ class _FakeLocation implements MapLocation {
 }
 
 class _Namer implements PlaceNamer {
+  _Namer([this.name = _domlur]);
+
+  static const _domlur =
+      (area: 'Domlur Layout', district: 'Domlur', city: 'Bengaluru');
+
+  PlaceName? name;
+
+  /// A slow answer: held back until this completes.
+  Completer<void>? hold;
+
   @override
-  Future<PlaceName?> nameOf(double lat, double lon) async =>
-      (area: 'Domlur', city: 'Bengaluru');
+  Future<PlaceName?> nameOf(double lat, double lon) async {
+    await hold?.future;
+    return name;
+  }
 }
 
 class _Harness {
@@ -86,6 +99,7 @@ Future<_Harness> _pump(
   DogKind kind = DogKind.street,
   _FakeGeocoder? geocoder,
   _FakeLocation? location,
+  _Namer? namer,
   String? initialCell,
   PlaceSource? initialSource,
   String initialArea = '',
@@ -99,7 +113,7 @@ Future<_Harness> _pump(
         areaGeocoderProvider.overrideWithValue(
             geocoder ?? _FakeGeocoder({'indiranagar': _indiranagar})),
         mapLocationProvider.overrideWithValue(location ?? _FakeLocation()),
-        placeNamerProvider.overrideWithValue(_Namer()),
+        placeNamerProvider.overrideWithValue(namer ?? _Namer()),
       ],
       child: MaterialApp(
         theme: buildLightTheme(),
@@ -390,6 +404,16 @@ void main() {
       expect(h.last.placeSource, PlaceSource.pinned);
       expect(h.last.source, HomeSource.pin);
       expect(h.last.placedByHand, isTrue);
+      expect(h.last.areaLabel, 'Domlur Layout');
+    });
+
+    testWidgets('a pet moved by hand gets the district, not the spot (sb50)',
+        (tester) async {
+      final h = await _pump(tester, kind: DogKind.pet);
+      await _open(tester);
+      await _moveMap(tester, h, (lat: 12.9605, lon: 77.6380), 16);
+      expect(find.text('Domlur, Bengaluru'), findsOneWidget);
+      await _done(tester);
       expect(h.last.areaLabel, 'Domlur');
     });
 
@@ -489,6 +513,184 @@ void main() {
       expect(h.last.cell, cell);
       expect(h.last.placeSource, PlaceSource.photo);
       expect(h.last.areaLabel, 'Indiranagar');
+    });
+  });
+
+  group('the words of a place (sb50)', () {
+    const far = (lat: 12.9605, lon: 77.6380);
+    const cell = 'tdr1y7b2';
+
+    Future<_Harness> saved(WidgetTester tester,
+            {_Namer? namer,
+            DogKind kind = DogKind.street,
+            String area = 'Connaught Place'}) =>
+        _pump(tester,
+            namer: namer,
+            kind: kind,
+            initialCell: cell,
+            initialSource: PlaceSource.photo,
+            initialArea: area,
+            initialCity: 'New Delhi');
+
+    Future<void> write(WidgetTester tester, String area) async {
+      await tester.tap(find.byKey(const Key('place-words')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('place-words-area')), area);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('place-words-save')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('can be corrected, and the pin stays where it is',
+        (tester) async {
+      final h = await saved(tester);
+      await _open(tester);
+      expect(find.text('Connaught Place, New Delhi'), findsOneWidget);
+      await write(tester, 'Mandi House');
+      expect(find.text('Mandi House, New Delhi'), findsOneWidget);
+      await _done(tester);
+      expect(h.last.areaLabel, 'Mandi House');
+      expect(h.last.city, 'New Delhi');
+      expect(h.last.cell, cell);
+      expect(h.last.placeSource, PlaceSource.photo);
+    });
+
+    testWidgets('a word nobody should read is refused, a real place is not',
+        (tester) async {
+      await saved(tester);
+      await _open(tester);
+      await write(tester, 'Shit Nagar');
+      expect(find.text(kPlaceWordsRefused), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const Key('place-words-area')), 'Bhangi Colony');
+      await tester.pump();
+      expect(find.text(kPlaceWordsRefused), findsNothing);
+      await tester.tap(find.byKey(const Key('place-words-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bhangi Colony, New Delhi'), findsOneWidget);
+    });
+
+    testWidgets('a nudge of the pin keeps what the person wrote, a new place '
+        'does not', (tester) async {
+      final h = await saved(tester);
+      await _open(tester);
+      await write(tester, 'Mandi House');
+      final at = _centreOf(cell);
+      await _moveMap(tester, h, (lat: at.lat + 0.001, lon: at.lon), 16);
+      expect(find.text('Mandi House, New Delhi'), findsOneWidget);
+      await _moveMap(tester, h, far, 16);
+      expect(find.text('Domlur Layout, Bengaluru'), findsOneWidget);
+    });
+
+    testWidgets('a pin moved away with no signal keeps no old words',
+        (tester) async {
+      final h = await saved(tester, namer: _Namer(null));
+      await _open(tester);
+      await _moveMap(tester, h, far, 16);
+      expect(find.text('Give this place a name'), findsOneWidget);
+      await _done(tester);
+      expect(h.last.areaLabel, '');
+      expect(h.last.city, '');
+      expect(find.text('Pinned on the map'), findsOneWidget);
+    });
+
+    testWidgets('Done waits for the name that is on its way', (tester) async {
+      final namer = _Namer()..hold = Completer();
+      final h = await saved(tester, namer: namer);
+      await _open(tester);
+      h.map!.onIdle(far, 16);
+      await tester.pump();
+      expect(find.text('Finding the name…'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('place-done')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.reports, isEmpty);
+      namer.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(h.last.areaLabel, 'Domlur Layout');
+    });
+
+    testWidgets('Done does not wait for ever', (tester) async {
+      final namer = _Namer()..hold = Completer();
+      final h = await saved(tester, namer: namer);
+      await _open(tester);
+      h.map!.onIdle(far, 16);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('place-done')));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(h.last.areaLabel, '');
+      namer.hold!.complete();
+      await tester.pump();
+    });
+
+    testWidgets('a name still on its way does not replace a searched place',
+        (tester) async {
+      final namer = _Namer()..hold = Completer();
+      final h = await saved(tester, namer: namer);
+      await _open(tester);
+      h.map!.onIdle(far, 16);
+      await tester.pump();
+      await _search(tester, 'Indiranagar, Bengaluru');
+      namer.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Indiranagar, Bengaluru'), findsWidgets);
+      await _done(tester);
+      expect(h.last.areaLabel, 'Indiranagar');
+    });
+
+    testWidgets('street dog to pet: the spot becomes the district, and back',
+        (tester) async {
+      final h = await _pump(tester);
+      await _open(tester);
+      await _moveMap(tester, h, far, 16);
+      await _done(tester);
+      expect(h.last.areaLabel, 'Domlur Layout');
+      h.setKind(DogKind.pet);
+      await tester.pumpAndSettle();
+      expect(h.last.areaLabel, 'Domlur');
+      h.setKind(DogKind.street);
+      await tester.pumpAndSettle();
+      expect(h.last.areaLabel, 'Domlur Layout');
+    });
+
+    testWidgets('street dog to pet: saved words of the phone become the '
+        'district too, a person’s own stay', (tester) async {
+      final h = await saved(tester, area: 'Domlur Layout');
+      h.setKind(DogKind.pet);
+      await tester.pumpAndSettle();
+      expect(h.last.areaLabel, 'Domlur');
+      expect(h.last.cell, cell);
+      expect(h.last.source, isNull, reason: 'the pin was not set anew');
+      expect(find.text('Domlur, New Delhi'), findsOneWidget);
+    });
+
+    testWidgets('a person’s own words stay when the kind changes',
+        (tester) async {
+      final h = await saved(tester, area: 'Behind the tea stall');
+      h.setKind(DogKind.pet);
+      await tester.pumpAndSettle();
+      expect(h.reports, isEmpty);
+      expect(find.text('Behind the tea stall, New Delhi'), findsOneWidget);
+    });
+
+    testWidgets('largest text on a small phone: the words and the sheet work',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      smallPhoneLargestText(tester);
+      await saved(tester);
+      await _open(tester);
+      expect(badNames(tester), isEmpty);
+      await tester.tap(find.byKey(const Key('place-words')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expectWhole(tester, kPlaceWordsTitle);
+      expect(badNames(tester), isEmpty);
+      await tester.ensureVisible(find.byKey(const Key('place-words-save')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('place-words-save')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('place-words-save')), findsNothing);
+      semantics.dispose();
     });
   });
 

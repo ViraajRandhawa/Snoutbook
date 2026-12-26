@@ -417,6 +417,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       city: picked.city,
       cell: cell,
       source: picked.placeSource ?? PlaceSource.pinned,
+      found: picked.found,
     );
   }
 
@@ -525,7 +526,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             if (w.question != null && w.questionName != null) ...[
               const SizedBox(height: 8),
               PlaceQuestion(
-                photoPlace: w.questionName!.area,
+                photoPlace: w.questionName!.areaFor(kind),
                 otherPlace: w.areaLabel,
                 dogName: name,
                 onAnswer: (photo) =>

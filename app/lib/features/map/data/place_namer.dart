@@ -1,10 +1,24 @@
+import 'dart:ui' show Locale;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 
-/// A place's name as people say it: the neighbourhood and the town.
-typedef PlaceName = ({String area, String city});
+import '../../../data/map/map_pin.dart';
 
-/// Names a point ("Lajpat Nagar", "Delhi") with the phone's own geocoder
+/// A place's name as people say it. `area` is the spot ("Mandi House",
+/// "Babar Road, Connaught Place"), `district` only the neighbourhood
+/// ("Connaught Place"), `city` the town, or '' when there is none to add.
+typedef PlaceName = ({String area, String district, String city});
+
+extension PlaceWordsFor on PlaceName {
+  /// The words for a dog of this [kind]. A street dog's name the spot. A pet
+  /// may live in somebody's home, so its words stop at the district.
+  String areaFor(DogKind? kind) => kind == DogKind.pet ? district : area;
+}
+
+/// Names a point ("Mandi House", "New Delhi") with the phone's own geocoder
 /// (Apple's CLGeocoder, Android's Geocoder), like [AreaGeocoder] in reverse:
 /// free, no key, and nothing of ours is stored. The point goes to Apple or
 /// Google as any Maps lookup would, and stays on the phone otherwise
@@ -18,6 +32,10 @@ abstract class PlaceNamer {
 class PhonePlaceNamer implements PlaceNamer {
   PhonePlaceNamer();
 
+  /// ios/Runner/Places.swift: the geocoding package leaves out the landmarks.
+  @visibleForTesting
+  static const channel = MethodChannel('snoutbook/places');
+
   Geocoding? _geocoding;
 
   static const _timeout = Duration(seconds: 8);
@@ -25,11 +43,20 @@ class PhonePlaceNamer implements PlaceNamer {
   @override
   Future<PlaceName?> nameOf(double lat, double lon) async {
     try {
-      final marks = await (_geocoding ??= Geocoding())
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final parts = await channel.invokeMapMethod<String, Object?>(
+            'placeParts', {'lat': lat, 'lon': lon}).timeout(_timeout);
+        return parts == null ? null : placeNameOfParts(parts);
+      }
+      // In English on every phone, as on the iPhone: everybody reads the
+      // words this phone saves.
+      final marks = await (_geocoding ??=
+              Geocoding(locale: const Locale('en', 'IN')))
           .placemarkFromCoordinates(lat, lon)
           .timeout(_timeout);
       for (final m in marks) {
         final name = placeNameOf(
+          street: m.thoroughfare,
           subLocality: m.subLocality,
           locality: m.locality,
           subAdministrativeArea: m.subAdministrativeArea,
@@ -44,28 +71,18 @@ class PhonePlaceNamer implements PlaceNamer {
   }
 }
 
-/// The area and city from a placemark's parts: the neighbourhood when there
-/// is one, the town, else the district or state (an island has no town).
-/// Null when there is nothing to call it.
-PlaceName? placeNameOf({
-  String? subLocality,
-  String? locality,
-  String? subAdministrativeArea,
-  String? administrativeArea,
-}) {
-  String? clean(String? s) {
-    final t = s?.trim();
-    return t == null || t.isEmpty ? null : t;
-  }
-
-  final city = clean(locality) ??
-      clean(subAdministrativeArea) ??
-      clean(administrativeArea);
-  final area = clean(subLocality);
-  if (city == null && area == null) return null;
-  if (area == null || area == city) return (area: city!, city: '');
-  return (area: area, city: city ?? '');
-}
+/// [placeNameOf] for what ios/Runner/Places.swift answers.
+PlaceName? placeNameOfParts(Map<String, Object?> parts) => placeNameOf(
+      landmarks: [
+        for (final l in parts['landmarks'] as List? ?? const [])
+          if (l is String) l,
+      ],
+      street: parts['street'] as String?,
+      subLocality: parts['subLocality'] as String?,
+      locality: parts['locality'] as String?,
+      subAdministrativeArea: parts['subAdministrativeArea'] as String?,
+      administrativeArea: parts['administrativeArea'] as String?,
+    );
 
 /// Overridden in tests with a fake.
 final placeNamerProvider = Provider<PlaceNamer>((ref) => PhonePlaceNamer());

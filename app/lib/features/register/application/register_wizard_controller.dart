@@ -41,6 +41,7 @@ class WizardState {
     this.notes = '',
     this.areaLabel = '',
     this.city = '',
+    this.found,
     this.place,
     this.question,
     this.questionName,
@@ -122,6 +123,10 @@ class WizardState {
   /// [place]'s name, as the location row shows it.
   final String areaLabel;
   final String city;
+
+  /// What the phone calls [place], while [areaLabel] comes from there; null
+  /// for words a person wrote.
+  final PlaceName? found;
 
   /// Where the dog lives and where that came from (ADR-0047). While a
   /// conflict is open this is the side kept unless the person picks
@@ -243,6 +248,7 @@ class WizardState {
     String? notes,
     String? areaLabel,
     String? city,
+    PlaceName? found,
     bool resetPlace = false,
     PlaceCandidate? place,
     PlaceCandidate? question,
@@ -272,6 +278,7 @@ class WizardState {
         areaLabel: areaLabel ?? this.areaLabel,
         city: city ?? this.city,
         // A new place replaces place, question and both names together.
+        found: resetPlace ? found : (found ?? this.found),
         place: resetPlace ? place : (place ?? this.place),
         question: resetPlace ? question : (question ?? this.question),
         questionName:
@@ -493,6 +500,7 @@ class RegisterWizardController extends Notifier<WizardState> {
       question: j.question,
       areaLabel: j.place == state.place ? state.areaLabel : '',
       city: j.place == state.place ? state.city : '',
+      found: j.place == state.place ? state.found : null,
     );
     unawaited(_name());
   }
@@ -514,7 +522,10 @@ class RegisterWizardController extends Notifier<WizardState> {
     ]);
     if (!ref.mounted) return;
     if (state.place == place && names[0] != null) {
-      state = state.copyWith(areaLabel: names[0]!.area, city: names[0]!.city);
+      state = state.copyWith(
+          areaLabel: names[0]!.areaFor(state.kind),
+          city: names[0]!.city,
+          found: names[0]);
     }
     if (question != null && state.question == question && names[1] != null) {
       state = state.copyWith(questionName: names[1]);
@@ -529,6 +540,7 @@ class RegisterWizardController extends Notifier<WizardState> {
     required String city,
     required String cell,
     required PlaceSource source,
+    PlaceName? found,
   }) {
     final c = decodeGeohash(cell);
     final picked = PlaceCandidate(
@@ -542,6 +554,7 @@ class RegisterWizardController extends Notifier<WizardState> {
       question: j.question,
       areaLabel: areaLabel,
       city: city,
+      found: found,
       placeTouched: true,
     );
     if (j.question != null) unawaited(_name());
@@ -560,8 +573,11 @@ class RegisterWizardController extends Notifier<WizardState> {
       resetPlace: true,
       place: PlaceCandidate(picked.point, answeredSource(picked)),
       evidence: other,
-      areaLabel: pickQuestion ? (name?.area ?? '') : state.areaLabel,
+      areaLabel: pickQuestion
+          ? (name?.areaFor(state.kind) ?? '')
+          : state.areaLabel,
       city: pickQuestion ? (name?.city ?? '') : state.city,
+      found: pickQuestion ? name : state.found,
       placeTouched: true,
     );
     if (pickQuestion && name == null) unawaited(_name());
@@ -608,7 +624,15 @@ class RegisterWizardController extends Notifier<WizardState> {
   /// "show" that was meant for a street dog.
   void setKind(DogKind v) {
     if (v == state.kind) return;
-    state = state.copyWith(kind: v, resetShowOnMap: true);
+    // A pet's words stop at the district. Words a person wrote stay.
+    final found = state.found;
+    state = state.copyWith(
+      kind: v,
+      resetShowOnMap: true,
+      areaLabel: found != null && state.areaLabel == found.areaFor(state.kind)
+          ? found.areaFor(v)
+          : null,
+    );
   }
 
   void setShowOnMap(bool v) => state = state.copyWith(showOnMap: v);
