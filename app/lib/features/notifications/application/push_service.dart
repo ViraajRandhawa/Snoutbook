@@ -114,17 +114,19 @@ class PushService {
   /// Whether the backend stores the two M3 toggles.
   bool get extras => _repo is PushPrefsWriter;
 
-  /// M3 toggles: default on only once OS notification permission is granted.
+  /// M3 toggles: default on only once OS notification permission is granted,
+  /// and off for somebody who had turned off every kind there was before.
   Future<PushExtraKinds> extraKinds(String uid) async {
     if (!extras) return kPushExtraOff;
     final p = await SharedPreferences.getInstance();
     final savedComments = p.getBool(_kindKey(uid, 'comments'));
     final savedWeekly = p.getBool(_kindKey(uid, 'weekly'));
-    final osOk =
-        (savedComments == null || savedWeekly == null) && await allowed();
+    final start = (savedComments == null || savedWeekly == null) &&
+        (await kinds(uid)).any &&
+        await allowed();
     return (
-      comments: savedComments ?? osOk,
-      weekly: savedWeekly ?? osOk,
+      comments: savedComments ?? start,
+      weekly: savedWeekly ?? start,
     );
   }
 
@@ -171,6 +173,16 @@ class PushService {
       return false;
     }
     final p = await SharedPreferences.getInstance();
+    // The other two start from these three ([extraKinds]), so what they are now
+    // is saved first: they don't change along. Off only because the phone
+    // doesn't allow notifications yet is not a choice.
+    final extra = await extraKinds(uid);
+    if (extras && (extra.comments || !prev.any)) {
+      await p.setBool(_kindKey(uid, 'comments'), extra.comments);
+    }
+    if (extras && (extra.weekly || !prev.any)) {
+      await p.setBool(_kindKey(uid, 'weekly'), extra.weekly);
+    }
     await p.setBool(_kindKey(uid, 'nearNew'), next.nearNew);
     await p.setBool(_kindKey(uid, 'nearSeen'), next.nearSeen);
     await p.setBool(_kindKey(uid, 'dogScanned'), next.dogScanned);
