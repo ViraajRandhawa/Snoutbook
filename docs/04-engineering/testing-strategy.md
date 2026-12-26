@@ -22,7 +22,7 @@ Repositories against real Firebase are covered by emulator-backed tests (below),
 
 What breaks *between* screens: sign up through the mail's link, stay signed in, scan and pick, scan and add, comment, archive, restore, delete, no signal, killed halfway through adding, an older saved login, delete the account. Runs on GitHub (`.github/workflows/ios-sim.yml`, free on a public repository) and keeps a picture of every step for 14 days.
 
-- **Real:** the app as built, a local Supabase with this branch's migrations and rules, this branch's ai-service. **Stand-ins:** the camera (`SimCamera`) and the AI's models, which answer in shapes recorded from the real service. Never the live project; its hosts are blocked on the runner.
+- **Real:** the app as built, a local Supabase with this branch's migrations and rules, this branch's ai-service. **Stand-ins:** the camera (`SimCamera`) and the AI's three models (`ai_server.py`: a photo's average colour decides which dog it is, and every dog is a Labrador); the service around them is the shipped code, so its answers have their real shape. Never the live project; its hosts are blocked on the runner.
 - **One launch of the app per scenario** (`.github/scripts/ios-sim/run.py`), so a kill is a real kill. An error nobody caught fails the launch. There are no retries: a test that fails now and then has a cause.
 - **To read a failure:** `gh run download <run> -n ios-simulator-pictures`, then `summary.md`, the `failed` picture, and the `step:` lines in `phone.log`.
 - **Not covered:** Sign in with Apple or Google, the system photo picker, push, the real models, the claim of old Firebase accounts, a real older build, a real phone.
