@@ -6,6 +6,7 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
@@ -377,7 +378,7 @@ class AuthErrorCard extends StatelessWidget {
     };
 
     final t = context.snout;
-    return Container(
+    return Announced(Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -400,7 +401,7 @@ class AuthErrorCard extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

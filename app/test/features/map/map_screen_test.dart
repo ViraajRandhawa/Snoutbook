@@ -13,6 +13,7 @@ import 'package:pawid/features/map/application/dog_walk.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
+import 'package:pawid/features/map/presentation/map_attribution.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
@@ -234,7 +235,18 @@ void main() {
     smallPhoneLargestText(tester);
     await open(tester, _FakeLocation(MapAccess.denied));
     expect(tester.takeException(), isNull);
-    expect(tester.getSize(find.byKey(mapKey)).height, greaterThan(150));
+    // A bar at the side says there is more below the title.
+    expect(
+        tester.widget<Scrollbar>(find.descendant(
+            of: find.byKey(const Key('map-no-location')),
+            matching: find.byType(Scrollbar))).thumbVisibility,
+        isTrue);
+    // What is left between the strip on the map and the map's credit.
+    final credit = tester.getRect(find.byType(MapAttribution));
+    final strip = tester
+        .getRect(find.text('Register a street dog and it shows up here.'));
+    expect(credit.top - strip.bottom, greaterThan(100));
+    expect(credit.right, lessThanOrEqualTo(320));
     await tester.ensureVisible(find.text('Open Settings'));
     await tester.pump();
     expect(find.text('Open Settings').hitTestable(), findsOneWidget);
