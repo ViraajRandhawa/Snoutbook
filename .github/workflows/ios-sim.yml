@@ -24,8 +24,12 @@ on:
       only:
         description: "Scenarios, comma separated (empty: all)"
         default: ""
-  push:
-    branches: ["ci/sb51-with-fixes"]
+  # Not a required check: it has to prove itself first.
+  pull_request:
+    paths:
+      - "app/**"
+      - ".github/workflows/ios-sim.yml"
+      - ".github/scripts/ios-sim/**"
 
 permissions:
   contents: read
@@ -35,18 +39,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.44.6
-          channel: stable
-          cache: true
-      - run: cd app && flutter pub get && flutter analyze integration_test
-
   build:
     runs-on: macos-26
     timeout-minutes: 25
