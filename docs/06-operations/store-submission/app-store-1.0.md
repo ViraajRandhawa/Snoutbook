@@ -8,7 +8,7 @@
 
 The owner decided to submit. This replaces the lists below where they differ.
 
-- **Text:** new and approved, in [listing-copy.md](listing-copy.md). The description, keywords, promotional text and subtitle are in App Store Connect since 25 December. The review notes follow when the demo dogs are live and the build has the word filter for dog names (#288).
+- **Text:** new and approved, in [listing-copy.md](listing-copy.md). The description, keywords, promotional text and subtitle are in App Store Connect since 25 December. The description there still leaves out that notifications about dogs nearby store the areas around the phone; the new wording is in listing-copy.md and goes up after the owner's yes. The review notes follow when the demo dogs are live and the build has the word filter for dog names (#288).
 - **Screenshots:** made in CI from the app's own screens ([how](listing-copy.md#screenshots)), not on the owner's phone.
 - **App Privacy:** eleven types, in [data-declarations.md](data-declarations.md).
 - **Backend:** Supabase, build with `env=dev`. The Firebase choice under [Decisions](#decisions) is settled.
