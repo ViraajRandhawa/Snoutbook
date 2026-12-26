@@ -397,7 +397,8 @@ class SupabaseDogRepository implements DogRepository, DraftPhotoStore {
                 .select(readColumns)
                 .eq('registered_by', uid)
                 .eq('status', 'archived')
-                .limit(50))
+                .order('archived_at', ascending: false)
+                .limit(FirestoreDogRepository.maxOwnDogs))
             .map(dog)
             .toList(),
         filter: sb.PostgresChangeFilter(
