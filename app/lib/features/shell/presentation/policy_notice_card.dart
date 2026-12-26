@@ -14,9 +14,12 @@ const kPolicyNoticeLines = [
       'you’re in and the eight around it.',
   'We keep our own backups for about 14 days.',
   'When we approve a pick, its picture can teach Snoutbook to recognise '
-      'dogs. The switch for this is gone. If you turned it off on this phone, '
-      'it stays off here.',
+      'dogs. The switch for this is gone. If you turned it off, it stays off '
+      'for this account on this phone.',
   'When the app runs into an error, it sends us a report.',
+  // Of 10 December: for who comes from an older build, or never tapped OK.
+  'People without an account can see dog pages, the pins of street dogs, '
+      'comments and the pack board, with the names shown on them.',
 ];
 
 /// The row's title (G4).
