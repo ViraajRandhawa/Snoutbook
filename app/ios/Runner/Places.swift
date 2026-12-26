@@ -15,10 +15,16 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
 
   /// How far a station may be to give its name to a place.
   static let stopMetres = 300.0
+
+  /// Asked for in a wider circle than counts: within 300 m of the west side of Mandi House,
+  /// Apple named four bus stops and left out the station 180 m away.
+  static let askStopMetres = 500.0
   static let sightMetres = 250.0
 
-  /// How long the stops and sights may keep the address waiting.
-  static let nearbySeconds = 2.0
+  /// How long the stops and sights may keep the address waiting. The first question after the
+  /// app starts took Apple 3 s.
+  static let nearbySeconds = 4.0
+
 
   /// What people know a place by. Apple files more of them since iOS 18.
   static var sights: [MKPointOfInterestCategory] {
@@ -72,12 +78,16 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
     }
 
     all.enter()
-    Self.names(of: [.publicTransport], within: Self.stopMetres, of: here) {
+    Self.names(
+      of: [.publicTransport], within: Self.stopMetres, asking: Self.askStopMetres, of: here
+    ) {
       stops = $0
       all.leave()
     }
     all.enter()
-    Self.names(of: Self.sights, within: Self.sightMetres, of: here) {
+    Self.names(
+      of: Self.sights, within: Self.sightMetres, asking: Self.sightMetres, of: here
+    ) {
       sights = $0
       all.leave()
     }
@@ -97,10 +107,10 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   /// The names Apple has for things of these kinds, nearest first; none when it can't be
   /// asked or takes too long: the place then goes without them.
   static func names(
-    of kinds: [MKPointOfInterestCategory], within metres: Double, of here: CLLocation,
-    then done: @escaping ([String]) -> Void
+    of kinds: [MKPointOfInterestCategory], within metres: Double, asking radius: Double,
+    of here: CLLocation, then done: @escaping ([String]) -> Void
   ) {
-    let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: metres)
+    let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: radius)
     request.pointOfInterestFilter = MKPointOfInterestFilter(including: kinds)
     let search = MKLocalSearch(request: request)
     // Both ways end on the main thread, and only the first one counts.

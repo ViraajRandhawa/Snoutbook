@@ -833,7 +833,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       // The pin's name is on its way. With no signal it may never come. Until
       // then nothing here can be tapped or moved.
       setState(() => _closing = true);
-      await lookup.timeout(const Duration(seconds: 3), onTimeout: () {});
+      await lookup.timeout(const Duration(seconds: 5), onTimeout: () {});
       if (!mounted) return;
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
         setState(() => _closing = false);
