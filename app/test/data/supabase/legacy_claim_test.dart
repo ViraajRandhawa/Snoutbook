@@ -51,6 +51,19 @@ class MemoryStore implements ClaimStore {
   Future<void> markDone() async => done = true;
 }
 
+/// A phone that can't keep anything more.
+class _FullPhone implements SharedPreferences {
+  @override
+  bool? getBool(String key) => key == 'trainingOk.old-uid' ? false : null;
+
+  @override
+  Future<bool> setBool(String key, bool value) async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 /// A phone that lets Snoutbook notify.
 class _AllowedPhone implements PushRepository, PushPrefsWriter {
   @override
@@ -72,8 +85,13 @@ void main() {
   late List<http.Request> calls;
 
   LegacyClaim claim(LegacyAccount? old,
-          {int status = 200, Object? body, void Function()? meanwhile}) =>
+          {int status = 200,
+          Object? body,
+          void Function()? meanwhile,
+          Future<SharedPreferences> Function() prefs =
+              SharedPreferences.getInstance}) =>
       LegacyClaim(
+        prefs: prefs,
         readLegacy: () async => old,
         session: session,
         aiBaseUrl: 'https://ai.test',
@@ -212,6 +230,19 @@ void main() {
       final p = await SharedPreferences.getInstance();
       expect(p.getBool(trainingChoiceKey('new-uid')), isFalse);
       expect(p.getBool(trainingChoiceKey('next-uid')), isNull);
+    });
+
+    test('what could not be kept on the phone is copied at the next start',
+        () async {
+      SharedPreferences.setMockInitialValues({'trainingOk.old-uid': false});
+      final first = await claim(apple, prefs: () async => _FullPhone()).run();
+      expect(first.outcome, ClaimOutcome.claimed);
+      expect(store.done, isFalse, reason: 'nobody would look again');
+
+      await claim(apple, body: {'claimed': 0}).run();
+      expect(store.done, isTrue);
+      final p = await SharedPreferences.getInstance();
+      expect(p.getBool(trainingChoiceKey('new-uid')), isFalse);
     });
 
     test('nothing goes to somebody the old account doesn’t belong to',

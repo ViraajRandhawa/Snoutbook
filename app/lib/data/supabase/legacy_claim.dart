@@ -138,6 +138,7 @@ class LegacyClaim {
     ClaimStore? store,
     this._done = false,
     this.timeout = const Duration(seconds: 12),
+    this.prefs = SharedPreferences.getInstance,
   })  : _client = client ?? http.Client(),
         _store = store ?? PrefsClaimStore();
 
@@ -147,6 +148,9 @@ class LegacyClaim {
   final http.Client _client;
   final ClaimStore _store;
   final Duration timeout;
+
+  /// Where this phone keeps what somebody chose.
+  final Future<SharedPreferences> Function() prefs;
 
   /// The last outcome, for the sign-in screen's note.
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
@@ -264,8 +268,8 @@ class LegacyClaim {
   /// What the person chose in the old app is kept on this phone under the old
   /// id, and would count as never chosen under the new one: everything on.
   /// What they chose under the new id already is left alone.
-  static Future<void> _carryChoices(String from, String to) async {
-    final p = await SharedPreferences.getInstance();
+  Future<void> _carryChoices(String from, String to) async {
+    final p = await prefs();
     Future<void> put(String key, bool? value) async {
       if (value != null && p.getBool(key) == null) await p.setBool(key, value);
     }
