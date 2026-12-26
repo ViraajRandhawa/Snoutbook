@@ -344,7 +344,9 @@ def _compose_queued(kind: str, dog_id: str | None, payload: dict[str, Any]) -> P
         if spotted + added <= 0:
             return None
         area = _area(payload.get("area"))
-        where = f"in {area}" if area else "near you"
+        # "near": the counts are for an area of about 5 km, and its name is that of one
+        # dog's place, which may be a single landmark ("Mandi House").
+        where = f"near {area or 'you'}"
         parts = []
         if spotted > 0:
             parts.append(f"{spotted} dog spotted" if spotted == 1 else f"{spotted} dogs spotted")
