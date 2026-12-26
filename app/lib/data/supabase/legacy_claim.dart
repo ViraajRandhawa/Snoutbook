@@ -138,7 +138,6 @@ class LegacyClaim {
     ClaimStore? store,
     this._done = false,
     this.timeout = const Duration(seconds: 12),
-    this.prefs = SharedPreferences.getInstance,
   })  : _client = client ?? http.Client(),
         _store = store ?? PrefsClaimStore();
 
@@ -148,9 +147,6 @@ class LegacyClaim {
   final http.Client _client;
   final ClaimStore _store;
   final Duration timeout;
-
-  /// Where this phone keeps what somebody chose.
-  final Future<SharedPreferences> Function() prefs;
 
   /// The last outcome, for the sign-in screen's note.
   final ValueNotifier<ClaimResult?> last = ValueNotifier(null);
@@ -243,12 +239,12 @@ class LegacyClaim {
         final moved = (jsonDecode(res.body) as Map)['claimed'];
         try {
           if (uid != null) await _carryChoices(old.uid, uid);
-          await _markDone();
         } on Object catch (e) {
-          // The account has moved all the same. Not done: the next start asks
-          // again, hears so, and copies them then.
+          // The account has moved, whatever becomes of these. Asking again at
+          // the next start would hold somebody offline on Finishing setup.
           reportFailure('old choices', e);
         }
+        await _markDone();
         try {
           await session.refresh();
         } on Object {
@@ -270,11 +266,10 @@ class LegacyClaim {
   /// What the person chose in the old app is kept on this phone under the old
   /// id, and would count as never chosen under the new one: everything on.
   /// What they chose under the new id already is left alone.
-  Future<void> _carryChoices(String from, String to) async {
-    final p = await prefs();
+  static Future<void> _carryChoices(String from, String to) async {
+    final p = await SharedPreferences.getInstance();
     Future<void> put(String key, bool? value) async {
-      if (value == null || p.getBool(key) != null) return;
-      if (!await p.setBool(key, value)) throw StateError('not stored');
+      if (value != null && p.getBool(key) == null) await p.setBool(key, value);
     }
 
     await put('trainingOk.$to', p.getBool('trainingOk.$from'));

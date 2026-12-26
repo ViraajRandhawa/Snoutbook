@@ -200,8 +200,9 @@ void main() {
       expect(c.read(claimGateProvider), ClaimGate.failed);
       service.status = 200;
       c.read(claimGateProvider.notifier).retry();
-      await tester.pump();
-      await tester.pump();
+      // Time too: a container without widgets rebuilds on a timer.
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 10));
       expect(c.read(claimGateProvider), ClaimGate.settled);
       expect(c.read(trainingChoiceProvider), isFalse);
     });
@@ -213,8 +214,9 @@ void main() {
       expect(push.synced, isEmpty, reason: 'the old switches are not here yet');
       service.status = 200;
       c.read(claimGateProvider.notifier).retry();
-      await tester.pump();
-      await tester.pump();
+      // Time too: a container without widgets rebuilds on a timer.
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 10));
       expect(c.read(claimGateProvider), ClaimGate.settled);
       expect(push.synced, ['u1']);
     });
