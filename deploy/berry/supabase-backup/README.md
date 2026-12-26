@@ -49,6 +49,7 @@ cat rules.conf.add >> /srv/docker/ops/berry-alert/rules.conf
 berry-alert rule snoutbook-backup          # not "UNCLASSIFIED"
 sudo cp snoutbook-backup.service snoutbook-backup.timer snoutbook-backup-watch.service snoutbook-backup-watch.timer /etc/systemd/system/
 sudo systemctl daemon-reload
+sudo idle-gate disarm snoutbook-backup.service   # before the job file: a new one counts as queued and starts at once
 cp snoutbook-backup.job /srv/docker/ops/idle-gate/jobs.d/
 berry snap "snoutbook backup: nightly gated job and its alert"
 

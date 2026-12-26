@@ -21,6 +21,13 @@ const kAiMatching = bool.fromEnvironment('AI_MATCHING');
 /// How long a read for the area may take before it counts as failed.
 const _readTimeout = Duration(seconds: 8);
 
+/// Nothing around a scan could be read, for want of signal mostly. Not an
+/// answer: "register this dog" would give one who lives here a second page.
+/// When only a part is missing the round is given, and isn't complete.
+class AreaUnread implements Exception {
+  const AreaUnread();
+}
+
 /// The dogs of one area, read the way a scan and the home list both need:
 /// the pins of the place's ~4.9 km cell and the eight around it, so the query
 /// says no more than the cell; the distances are worked out here and go
@@ -65,7 +72,8 @@ typedef AreaReader = Future<AreaRead> Function(
 });
 
 /// Reads the area around [cell] (a geohash of any precision ≥ 5; only its
-/// first five characters are used).
+/// first five characters are used). Throws [AreaUnread] when no cell could be
+/// read.
 final areaReaderProvider = Provider<AreaReader>((ref) {
   return (cell, known, {here}) async {
     final repoPins = ref.read(mapPinRepositoryProvider);
@@ -79,6 +87,7 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
       ]),
       _or(() => ref.read(metDogsProvider)(uid), const <String, DateTime>{}),
     ).wait;
+    if (lists.every((l) => l == null)) throw const AreaUnread();
     var complete = !lists.contains(null);
     final pins = [
       for (final list in lists)
@@ -125,7 +134,8 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
 });
 
 /// Builds a scan's round from the area alone ([kAiMatching] off): the nearest
-/// dogs first, then ones the person knows; nothing from the AI.
+/// dogs first, then ones the person knows; nothing from the AI. Throws
+/// [AreaUnread] as [areaReaderProvider] does.
 typedef AreaRoundBuilder = Future<PickRound> Function(
   ScanPlace? place,
   List<Dog> known,
