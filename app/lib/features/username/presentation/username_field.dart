@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widgets/large_text.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/field_name.dart';
@@ -155,7 +154,9 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
       onSubmitted: (_) => widget.onSubmitted?.call(),
       decoration: InputDecoration(
         prefixText: '@',
-        hint: const FieldWords('e.g. priya_k'),
+        hintText: 'e.g. priya_k',
+        // At large text sizes it doesn't fit on one line.
+        hintMaxLines: 2,
         error: fieldError(error),
         helper: helper == null
             ? null
