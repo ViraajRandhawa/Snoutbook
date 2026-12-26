@@ -232,7 +232,7 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
         if (!didPop) unawaited(_cancel());
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: narrowBar(AppBar(
           automaticallyImplyLeading: false,
           leadingWidth: 96,
           leading: TextButton(
@@ -256,7 +256,7 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
             ),
             const SizedBox(width: 4),
           ],
-        ),
+        )),
         body: _body(),
       ),
     );
@@ -606,18 +606,23 @@ class _AllPhotosTile extends StatelessWidget {
         onTap: onTap,
         child: ColoredBox(
           color: t.skeleton,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(PhosphorIcons.images(), size: 26, color: t.inkMuted),
-              const SizedBox(height: 6),
-              ExcludeSemantics(
-                child: Text(
-                  AlbumWords.allPhotos,
-                  style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle()).copyWith(color: t.inkMuted),
-                ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.images(), size: 26, color: t.inkMuted),
+                  const SizedBox(height: 6),
+                  ExcludeSemantics(
+                    child: Text(
+                      AlbumWords.allPhotos,
+                      style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle()).copyWith(color: t.inkMuted),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

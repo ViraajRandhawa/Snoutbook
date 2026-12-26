@@ -742,6 +742,9 @@ void main() {
         isFalse);
     expect(find.text(kPushRefused), findsOneWidget);
     expect(find.widgetWithText(SnackBarAction, 'Settings'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(kPushRefused), findsNothing, reason: 'it goes by itself');
   });
 
   testWidgets('Settings: a switch turned off stays off when push is refused',

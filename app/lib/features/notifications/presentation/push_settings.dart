@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/inset_group.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../core/widgets/message_stays.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/pencil_paw.dart';
 import '../../../core/widgets/toggle_row.dart';
@@ -82,6 +83,7 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
         content: const Text(kPushRefused),
+        persist: messageStays(messenger),
         action: SnackBarAction(
           label: 'Settings',
           onPressed: () => unawaited(ref.read(openNotificationSettingsProvider)()),
@@ -113,6 +115,7 @@ class _PushSettingsSectionState extends ConsumerState<PushSettingsSection> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
           content: const Text(kPushRefused),
+          persist: messageStays(messenger),
           action: SnackBarAction(
             label: 'Settings',
             onPressed: () =>

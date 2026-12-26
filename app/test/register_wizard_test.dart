@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -50,6 +50,7 @@ import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/bad_names.dart';
+import 'fakes/small_phone.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -1150,6 +1151,49 @@ void main() {
       await tap(tester, find.byKey(const ValueKey('library:b')));
       await tap(tester, find.text('${CameraWords.next} (2)'));
     }
+
+    testWidgets('largest text on a small phone: "Add Laddu" is whole (sb52)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      await name(tester, 'Laddu');
+      smallPhoneLargestText(tester);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final words = find.text('Add Laddu');
+      final para = tester.renderObject<RenderParagraph>(
+          find.descendant(of: words, matching: find.byType(RichText)));
+      expect(para.didExceedMaxLines, isFalse);
+      expect(para.size.height,
+          greaterThanOrEqualTo(para.getMinIntrinsicHeight(para.size.width)));
+      final button = tester.getRect(find.byKey(const Key('register-add')));
+      final r = tester.getRect(words);
+      expect(r.top, greaterThanOrEqualTo(button.top));
+      expect(r.bottom, lessThanOrEqualTo(button.bottom));
+    });
+
+    testWidgets('large text: Sex, Age, Ear notch and Collar are whole (sb52)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      smallPhoneLargestText(tester);
+      for (final scale in [1.5, 2.0, 3.1]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        for (final label in ['Sex', 'Age', 'Ear notch', 'Collar']) {
+          await tester.scrollUntilVisible(find.text(label), 60,
+              scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          expectWhole(tester, label);
+        }
+        expect(tester.takeException(), isNull, reason: 'x$scale');
+        await tester.drag(
+            find.byType(Scrollable).first, const Offset(0, 5000));
+        await tester.pumpAndSettle();
+      }
+    });
 
     testWidgets('short traits share a row (sb47)', (tester) async {
       albumOfTwo();

@@ -904,6 +904,7 @@ class AddFlaggedPhotoDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final one = count == 1;
     return AlertDialog(
+      scrollable: true,
       title: Text(one ? 'Add this photo?' : 'Add these photos?'),
       content: Text(one
           ? 'It may not show the dog clearly (${tags.first}). '
@@ -937,6 +938,7 @@ class RemovePhotoDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Remove this photo?'),
       content: Text([
         "It goes from $dogName's page.",

@@ -493,8 +493,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // A 4-inch phone with large text has no room for both: the card's own text
     // must stay in reach, and the map can be moved by hand.
     if (screen < 600) return screen / 2;
-    // The strip, one line of small text at the normal size.
-    final strip = MediaQuery.textScalerOf(context).scale(10) * 3.8;
+    // The strip, one line of small text at the normal size, at most twice as
+    // large.
+    final strip = MediaQuery.textScalerOf(context)
+            .clamp(maxScaleFactor: 2)
+            .scale(10) *
+        3.8;
     return math.min(
         screen / 2, math.max(160, height - strip - kWalkRoom));
   }
@@ -568,7 +572,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
             ),
           ),
         ),
-        const Positioned(left: 0, bottom: 0, child: MapAttribution()),
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            heightFactor: 1,
+            child: MapAttribution(),
+          ),
+        ),
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
@@ -816,36 +829,40 @@ class _CountStrip extends StatelessWidget {
           color: t.raised,
           border: Border(bottom: BorderSide(color: t.rule)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Icon(
-                state == _PinsState.failed
-                    ? PhosphorIcons.wifiSlash()
-                    : PhosphorIcons.dog(),
-                size: 18,
-                color: t.ink,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(text.toUpperCase(), style: label),
-                    if (hint != null)
-                      Text(
-                        hint,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: t.inkMuted),
-                      ),
-                  ],
+        // Bigger than 200 %, it would cover a small phone's map.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 2,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  state == _PinsState.failed
+                      ? PhosphorIcons.wifiSlash()
+                      : PhosphorIcons.dog(),
+                  size: 18,
+                  color: t.ink,
                 ),
-              ),
-              if (state == _PinsState.failed)
-                TextButton(onPressed: onRetry, child: const Text('Try again')),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(text.toUpperCase(), style: label),
+                      if (hint != null)
+                        Text(
+                          hint,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: t.inkMuted),
+                        ),
+                    ],
+                  ),
+                ),
+                if (state == _PinsState.failed)
+                  TextButton(onPressed: onRetry, child: const Text('Try again')),
+              ],
+            ),
           ),
         ),
       ),
@@ -854,15 +871,29 @@ class _CountStrip extends StatelessWidget {
 }
 
 /// Above the map when it can't see where you are: why, and the way to fix it.
-class _NoLocation extends StatelessWidget {
+class _NoLocation extends StatefulWidget {
   const _NoLocation({required this.access, required this.onRetry});
 
   final MapAccess access;
   final VoidCallback onRetry;
 
   @override
+  State<_NoLocation> createState() => _NoLocationState();
+}
+
+class _NoLocationState extends State<_NoLocation> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final MapAccess access = widget.access;
     final serviceOff = access == MapAccess.serviceOff;
     return Material(
       key: const Key('map-no-location'),
@@ -872,40 +903,46 @@ class _NoLocation extends StatelessWidget {
       child: ConstrainedBox(
         constraints:
             BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.3),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('We can’t see where you are',
-                  style: theme.textTheme.titleSmall),
-              const SizedBox(height: 2),
-              Text(
-                serviceOff
-                    ? 'Location is off on this phone. Turn it on to see dogs near '
-                        'you. Your location stays on your phone.'
-                    : 'Turn on location for Snoutbook in Settings to see dogs '
-                        'near you. Your location stays on your phone.',
-                style: theme.textTheme.bodySmall,
-              ),
-              Wrap(
-                alignment: WrapAlignment.end,
-                children: [
-                  if (access == MapAccess.denied)
-                    TextButton(onPressed: onRetry, child: const Text('Try again')),
-                  TextButton.icon(
-                    onPressed: () => AppSettings.openAppSettings(
-                      type: serviceOff
-                          ? AppSettingsType.location
-                          : AppSettingsType.settings,
+        // The bar is drawn only when there is more than fits.
+        child: Scrollbar(
+          controller: _scroll,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('We can’t see where you are',
+                    style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  serviceOff
+                      ? 'Location is off on this phone. Turn it on to see dogs near '
+                          'you. Your location stays on your phone.'
+                      : 'Turn on location for Snoutbook in Settings to see dogs '
+                          'near you. Your location stays on your phone.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (access == MapAccess.denied)
+                      TextButton(onPressed: widget.onRetry, child: const Text('Try again')),
+                    TextButton.icon(
+                      onPressed: () => AppSettings.openAppSettings(
+                        type: serviceOff
+                            ? AppSettingsType.location
+                            : AppSettingsType.settings,
+                      ),
+                      icon: Icon(PhosphorIcons.gear()),
+                      label: const Text('Open Settings'),
                     ),
-                    icon: Icon(PhosphorIcons.gear()),
-                    label: const Text('Open Settings'),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
