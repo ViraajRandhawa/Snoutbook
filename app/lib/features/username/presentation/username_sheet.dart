@@ -12,6 +12,7 @@ import '../../../data/auth/app_user.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../shell/application/one_question.dart';
 import '../application/usernames.dart';
 import 'username_field.dart';
 
@@ -231,19 +232,28 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
   Future<void> _check(AppUser user) async {
     final repo = ref.read(usernameRepositoryProvider);
     if (!repo.supported) return;
+    final asked = usernameAskedKey(user.uid);
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(usernameAskedKey(user.uid)) == true) return;
+      if (prefs.getBool(asked) == true) return;
       final mine = await repo.mine(user.uid);
       // No name on the profile: the name sheet is open and asks for both.
       if (!mine.named) return;
-      await prefs.setBool(usernameAskedKey(user.uid), true);
-      if (mine.username != null || !mounted) return;
+      if (mine.username != null) {
+        await prefs.setBool(asked, true);
+        return;
+      }
+      if (!mounted) return;
+      await ref.read(oneQuestionProvider).ask(() async {
+        final now = mounted ? ref.read(currentUserProvider) : null;
+        if (now?.uid != user.uid || prefs.getBool(asked) == true) return;
+        await prefs.setBool(asked, true);
+        if (!mounted) return;
+        // Not user.name: the name sheet may have been before this one.
+        await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(now?.name), optional: true);
+      });
     } on Object catch (e) {
       debugPrint('username check: $e'); // offline: ask next launch
-      return;
     }
-    if (!mounted) return;
-    await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
   }
 }
