@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/pick_failed.dart';
 import '../../../core/widgets/inset_group.dart';
+import '../../../core/widgets/message_stays.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/users/age_confirmation_repository.dart';
@@ -121,6 +122,7 @@ void _tell(ScaffoldMessengerState? messenger, ProviderContainer container, Strin
   final canRetry = container.read(avatarEditProvider).retry != null;
   messenger.showSnackBar(SnackBar(
     content: Text(error),
+    persist: canRetry && messageStays(messenger),
     action: canRetry
         ? SnackBarAction(
             key: const Key('avatar-retry'),
