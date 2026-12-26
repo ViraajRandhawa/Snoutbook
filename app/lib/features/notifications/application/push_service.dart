@@ -81,6 +81,19 @@ class PushService {
   /// Cells whose request got through after its time was up.
   final _late = <String>{};
 
+  /// The phone's permission as the last [sync] left everything in step with
+  /// it. Null while one runs, and after one that didn't get everything done.
+  bool? _settled;
+
+  /// How many requests got through after their time was up. One that does while
+  /// a [sync] runs may undo what that sync just did.
+  int _lates = 0;
+
+  void _cameLate() {
+    _lates++;
+    _settled = null;
+  }
+
   /// Whether this phone can use push at all (Firebase is set up).
   bool get available => _repo != null;
 
@@ -171,6 +184,18 @@ class PushService {
   /// Whether the phone lets Snoutbook notify now; false with no push.
   Future<bool> allowed() async => await _repo?.allowed() ?? false;
 
+  /// [uid] is back in the app, maybe from the phone's own settings. Syncs when
+  /// notifications were turned on or off there, or the last [sync] isn't done
+  /// or left something open. Otherwise it only reads the permission: the phone
+  /// isn't located.
+  Future<void> returned(String uid) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final epoch = _epoch;
+    final on = await repo.allowed();
+    if (epoch == _epoch && on != _settled) await sync(uid);
+  }
+
   /// Settings' "Allow notifications". Shows the phone's prompt while it can
   /// still ask: true when allowed after it (and push is brought in step for
   /// [uid]), false when refused. Null when the phone won't ask again: only
@@ -192,6 +217,7 @@ class PushService {
   /// is signed in ([PushSignedOut]); the next sign-in syncs again.
   Future<void> sync(String uid) {
     final epoch = _epoch, turn = ++_turn, before = _last;
+    _settled = null;
     Future<void> run() async {
       try {
         if (before != null) await before;
@@ -211,7 +237,7 @@ class PushService {
   }
 
   Future<void> _sync(String uid, bool Function() ok) async {
-    final epoch = _epoch;
+    final epoch = _epoch, lates = _lates;
     void live() {
       if (!ok()) throw const PushSignedOut();
     }
@@ -227,7 +253,19 @@ class PushService {
       await _clear(live, uid: uid);
       return;
     }
-    if (!await repo.allowed()) return;
+    if (!await repo.allowed()) {
+      // A clear no from the phone: nothing sent would show, so the server has
+      // no use for where the phone is. The choices stay for when it is on
+      // again. No answer, or not asked yet, is not a no.
+      if (repo is PushRefusal && await (repo as PushRefusal).refused()) {
+        await _clear(live, uid: uid, keepWanted: true);
+        // With the token still noted, the server's row is still there.
+        if (ok() && _lates == lates && p.getString(_tokenKey) == null) {
+          _settled = false;
+        }
+      }
+      return;
+    }
 
     // Longer than the repository's own wait, which falls back on the token it
     // had before.
@@ -273,7 +311,10 @@ class PushService {
         // unknown, so the next sync sends the choices again.
         await p.remove(_savedKey(uid));
         if (e is TimeoutException) {
-          save.then((_) => p.remove(_savedKey(uid))).ignore();
+          save.then((_) {
+            _cameLate();
+            return p.remove(_savedKey(uid));
+          }).ignore();
         }
         rethrow;
       }
@@ -338,6 +379,7 @@ class PushService {
       // Also when a newer sync took over: it waits, and goes on from here.
       if (epoch == _epoch) await note(may, open);
     }
+    if (ok() && _lates == lates && open.isEmpty) _settled = true;
   }
 
   /// Null when [answer] takes longer than [limit]. Not `onTimeout: () => null`:
@@ -356,6 +398,7 @@ class PushService {
     final epoch = _epoch;
     return _step(live, step, onLate: () async {
       if (epoch != _epoch) return;
+      _cameLate();
       _late.add(t);
       // On disk too: the app may be closed before the next sync.
       final p = await SharedPreferences.getInstance();
@@ -419,25 +462,36 @@ class PushService {
   void _newEpoch() {
     _epoch++;
     _last = null;
+    _settled = null;
     _late.clear();
   }
 
-  Future<void> _forgetCells(SharedPreferences p) => Future.wait([
-        for (final key in [_topicsKey, _wantedKey, _unsureKey, _tokenKey])
+  Future<void> _forgetCells(SharedPreferences p, {bool keepWanted = false}) =>
+      Future.wait([
+        for (final key in [
+          _topicsKey,
+          if (!keepWanted) _wantedKey,
+          _unsureKey,
+          _tokenKey,
+        ])
           p.remove(key),
       ]);
 
   /// Unsubscribes every topic, takes the token off [uid]'s doc when given,
   /// and deletes it. The choices stay, for the next sign-in on this phone.
-  /// [live] throws once someone else has taken over.
-  Future<void> _clear(void Function() live, {String? uid}) async {
+  /// [live] throws once someone else has taken over. [keepWanted] leaves the
+  /// cells noted on the phone, for a [sync] that can't locate it later.
+  Future<void> _clear(void Function() live,
+      {String? uid, bool keepWanted = false}) async {
     final repo = _repo;
     if (repo == null) return;
     final p = await SharedPreferences.getInstance();
     live();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
-    if (topics.isEmpty && token == null) return _forgetCells(p);
+    if (topics.isEmpty && token == null) {
+      return _forgetCells(p, keepWanted: keepWanted);
+    }
     await p.setStringList(_unsureKey, topics);
     // A server that says nobody is signed in is no reason to leave the phone
     // registered: only a sign-out or a newer sync stops this.
@@ -463,6 +517,7 @@ class PushService {
               onLate: () {
             // It may have taken a newer row with it, cells and all.
             if (epoch != _epoch) return;
+            _cameLate();
             _late.addAll(p.getStringList(_topicsKey) ?? const []);
             p.remove(_savedKey(uid)).ignore();
           }));
@@ -470,7 +525,7 @@ class PushService {
     await _step(live, repo.deleteToken);
     live();
     // With the row still there, the next sync tries again.
-    if (gone) await _forgetCells(p);
+    if (gone) await _forgetCells(p, keepWanted: keepWanted);
   }
 }
 
@@ -510,7 +565,8 @@ final pushAskedProvider =
 
 /// Brings push in step for whoever is signed in. Watched by the shell, so it
 /// runs when the app opens; invalidated when the phone's position is read
-/// again, which is how a new cell gets its topics.
+/// again, which is how a new cell gets its topics. Paused while a page covers
+/// the shell; coming back to the app is [PushService.returned].
 final pushSyncProvider = FutureProvider<void>((ref) async {
   final push = ref.watch(pushServiceProvider);
   if (!push.available) return;

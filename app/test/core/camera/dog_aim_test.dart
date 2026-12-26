@@ -5,6 +5,7 @@ import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/images/dog_vision.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 
+import '../../fakes/small_phone.dart';
 import '../../fakes/spoken.dart';
 
 Duration ms(int v) => Duration(milliseconds: v);
@@ -142,6 +143,29 @@ void main() {
       expect(voice.said, DogAim.none);
       expect(voice.waiting, isFalse);
     });
+  });
+
+  testWidgets('the chip fits the picture at the largest text (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    for (final dog in [true, false]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(),
+        home: Center(
+          child: SizedBox(
+            width: 280,
+            child: Center(child: LiveDogChip(dogInFrame: dog)),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final words = tester.getRect(
+          find.text((dog ? CameraWords.dogInFrame : CameraWords.noDogYet)
+              .toUpperCase()));
+      expect(words.left, greaterThanOrEqualTo(20));
+      expect(words.right, lessThanOrEqualTo(300));
+    }
   });
 
   testWidgets('the chip says where the dog is; the words on it stay',

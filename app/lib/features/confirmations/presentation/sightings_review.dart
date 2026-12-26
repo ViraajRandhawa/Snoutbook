@@ -332,6 +332,7 @@ class LearnedPhotosSection extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Remove this photo?'),
         content: const Text('Snoutbook stops using it and deletes it.'),
         actions: [
