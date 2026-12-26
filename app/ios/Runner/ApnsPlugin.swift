@@ -58,6 +58,9 @@ final class ApnsPlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegat
       }
     case "unregister":
       UIApplication.shared.unregisterForRemoteNotifications()
+      // A request iOS never answered (no network) must not hold up the next
+      // one: only the first in line asks iOS.
+      finishToken(nil)
       result(nil)
     case "launchTap":
       let info = ApnsPlugin.launchInfo
