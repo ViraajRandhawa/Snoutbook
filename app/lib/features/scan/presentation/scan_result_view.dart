@@ -18,6 +18,7 @@ import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
 import '../../../core/widgets/heading.dart';
+import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
@@ -916,7 +917,7 @@ class _ScoreBar extends StatelessWidget {
                     Expanded(
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 1),
-                        color: i < filled ? color : t.rule,
+                        color: i < filled ? color : t.faint,
                       ),
                     ),
                 ],

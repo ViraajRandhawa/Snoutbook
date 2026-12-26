@@ -1,0 +1,50 @@
+# Takes the App Store pictures of the app on a 6.9" iPhone simulator
+# (app/integration_test/store_shots_test.dart) and keeps them as an artifact.
+#
+# Fake repositories and CC0 photos only (tools/fixtures/store-dogs): it reads
+# and writes no real data, signs nothing and uploads nothing to Apple.
+# tools/store_shots/ puts the captions around them.
+
+name: App Store pictures
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/integration_test/store_shots_test.dart"
+      - "tools/fixtures/store-dogs/**"
+      - ".github/scripts/site-shots.sh"
+      - ".github/workflows/store-shots.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    name: iPhone 6.9" pictures
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.44.6
+          channel: stable
+          cache: true
+      - run: flutter config --enable-swift-package-manager
+      - name: Take the pictures
+        env:
+          SHOTS_TEST: store_shots_test.dart
+          SHOTS_PHONE: max
+          SHOTS_PHOTOS: tools/fixtures/store-dogs
+        run: ./.github/scripts/site-shots.sh "$RUNNER_TEMP/store-shots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: snoutbook-store-shots
+          path: ${{ runner.temp }}/store-shots
+          retention-days: 14

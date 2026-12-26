@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/skeleton.dart';
 // DeletionStep and its `label` copy live with the repository that defines the
 // sequence, so the step names and their user-facing wording stay together.
@@ -106,7 +107,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               )),
               if (state case DeletionFailed(:final message)) ...[
                 const SizedBox(height: AppSpace.m),
-                Text(message, style: text.bodyMedium?.copyWith(color: scheme.error)),
+                Announced(Text(message, style: text.bodyMedium?.copyWith(color: scheme.error))),
               ],
               const SizedBox(height: AppSpace.l),
               AsyncButton.filled(

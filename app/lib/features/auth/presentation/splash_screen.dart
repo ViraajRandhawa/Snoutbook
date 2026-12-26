@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/users/age_confirmation_repository.dart';
@@ -55,7 +56,7 @@ class SplashScreen extends ConsumerWidget {
     }
 
     return const Scaffold(
-      body: Center(child: SkeletonBlock(width: 160, height: 28)),
+      body: Loading(child: Center(child: SkeletonBlock(width: 160, height: 28))),
     );
   }
 }

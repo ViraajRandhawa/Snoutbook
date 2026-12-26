@@ -158,19 +158,21 @@ For every type below: **Linked to the user = Yes**, **Used for tracking = No**, 
 
 | Apple category | Type | Notes |
 |---|---|---|
-| Contact Info | Email Address | Firebase Auth |
+| Contact Info | Email Address | Sign-in and account emails |
 | Contact Info | Name | Chosen display name |
-| Identifiers | User ID | Firebase UID |
+| Identifiers | User ID | The account identifier and the @username |
+| Identifiers | Device ID | The notification token, stored with the account while notifications are on (policy § 5.10), and the random install code on error reports sent while signed out. Added 2026-12-25 |
 | Location | Coarse Location | geohash-5 (~5 km): a dog's area; the scan-time cell is discarded after ranking |
 | Location | Precise Location | a dog's map pin, geohash-8 (~38 × 19 m), at a spot the user picks (ADR-0033, policy § 6.2). Added 2026-11-27 |
 | User Content | Photos or Videos | Dog photos; EXIF stripped client-side |
 | User Content | Other User Content | Comments on dog pages, reports, dog pages, "Is this the dog?" scan confirmations |
+| Usage Data | Other Usage Data | Points: which dogs the user met or added, and when (policy § 8). Play has the same under App activity → Other actions. Added 2026-12-25 |
 | Diagnostics | Crash Data | Error reports (`app_errors`) for crashes; linked because a signed-in report holds the account id. Added 2026-12-16 |
 | Diagnostics | Other Diagnostic Data | Error reports for failures the app caught and logged; same table and rules. Added 2026-12-16 |
 
-Do **not** declare: Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Usage Data, Advertising Data, Sensitive Info. (The @username is covered by Identifiers → User ID.)
+Do **not** declare: Purchases, Financial Info, Health & Fitness, Contacts, Browsing/Search History, Product Interaction, Advertising Data, Sensitive Info. (The @username is covered by Identifiers → User ID.)
 
-This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same nine types plus one required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, reason `CA92.1`, for `shared_preferences`).
+This must match `app/ios/Runner/PrivacyInfo.xcprivacy`, which declares the same eleven types plus one required-reason API (`NSPrivacyAccessedAPICategoryUserDefaults`, reason `CA92.1`, for `shared_preferences`).
 
 ---
 

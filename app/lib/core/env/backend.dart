@@ -10,8 +10,10 @@ const String kSupabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String kSupabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 /// The cutover build claims this phone's old Firebase account
-/// (`lib/data/supabase/legacy_claim.dart`, ADR-0049 § 8). The build after it
-/// passes `--dart-define=CLAIM_FIREBASE=false`, then drops Firebase.
+/// (`lib/data/supabase/legacy_claim.dart`, ADR-0049 § 8). Release builds pass
+/// `--dart-define=CLAIM_FIREBASE=false` since 2026-12-25, so Firebase never
+/// starts in them: starting it sends Google the phone's notification token.
+/// Email, Apple and Google accounts were moved in the cutover and just sign in.
 const bool kClaimFirebase = bool.fromEnvironment('CLAIM_FIREBASE', defaultValue: true);
 
 /// The public URL of a photo in the `dog-photos` bucket. [storagePath] is the

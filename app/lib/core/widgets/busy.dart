@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import '../errors/crash_reporter.dart';
+import 'announced.dart';
 
 /// No dead buttons: anything that waits shows it at once and takes no second
 /// tap. [AsyncButton] for a button, [whileBusy] for work started from a menu,
@@ -111,16 +112,18 @@ class _AsyncButtonState extends State<AsyncButton> {
           maintainSize: true,
           maintainAnimation: true,
           maintainState: true,
+          // Or a screen reader has a button without a name.
+          maintainSemantics: true,
           child: label,
         ),
         if (busy)
           Builder(
             builder: (context) => SizedBox.square(
               dimension: 18,
-              child: CircularProgressIndicator(
+              child: InProgress(child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: DefaultTextStyle.of(context).style.color,
-              ),
+              )),
             ),
           ),
       ],
@@ -208,17 +211,17 @@ class _VeilState extends State<_Veil> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CupertinoActivityIndicator(radius: 14),
+              const Loading(child: CupertinoActivityIndicator(radius: 14)),
               if (_slow)
                 const Card(
                   margin: EdgeInsets.all(24),
                   child: Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text(
+                    child: Announced(Text(
                       'This is taking longer than usual. '
                       'Check your connection.',
                       key: Key('busy-veil-slow'),
-                    ),
+                    )),
                   ),
                 ),
             ],

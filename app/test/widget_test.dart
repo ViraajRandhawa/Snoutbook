@@ -1217,6 +1217,46 @@ void main() {
     for (final brightness in Brightness.values) {
       final tokens = SnoutTokens.of(brightness);
 
+      testWidgets('Increase Contrast on the phone: stronger words and lines '
+          '(${brightness.name}, sb52)', (tester) async {
+        double contrast(Color a, Color b) {
+          final (x, y) = (a.computeLuminance() + .05, b.computeLuminance() + .05);
+          return x > y ? x / y : y / x;
+        }
+
+        final phone = tester.platformDispatcher
+          ..platformBrightnessTestValue = brightness;
+        addTearDown(phone.clearPlatformBrightnessTestValue);
+        addTearDown(phone.clearAccessibilityFeaturesTestValue);
+        await pumpApp(tester, _app(FakeAuthRepository()));
+        SnoutTokens now() => tester
+            .element(find.byType(Scaffold).first)
+            .snout;
+        expect(now().ink, tokens.ink);
+
+        phone.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(highContrast: true);
+        await settle(tester);
+        final t = now();
+        expect(t.brightness, brightness);
+        for (final on in [t.paper, t.raised, t.grid]) {
+          for (final words in [
+            t.ink,
+            t.inkMuted,
+            t.tomatoInk,
+            t.mintInk,
+            t.highlighterInk,
+          ]) {
+            expect(contrast(words, on), greaterThanOrEqualTo(7));
+          }
+          expect(contrast(t.rule, on), greaterThanOrEqualTo(3));
+        }
+        expect(contrast(t.onInk, t.ink), greaterThanOrEqualTo(7));
+        for (final fill in [t.highlighter, t.tomato, t.mint]) {
+          expect(contrast(t.onHighlighter, fill), greaterThanOrEqualTo(7));
+        }
+      });
+
       testWidgets('signed in, every main screen shows it (${brightness.name})',
           (tester) async {
         tester.platformDispatcher.platformBrightnessTestValue = brightness;

@@ -126,7 +126,9 @@ jobs:
             if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
               echo "::error::backend=supabase needs the SUPABASE_URL variable and the SUPABASE_ANON_KEY secret"; exit 1
             fi
-            BACKEND_DEFINES=(--dart-define=BACKEND=supabase --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY")
+            # CLAIM_FIREBASE=false: Firebase never starts. Once started, its messaging part
+            # sends the phone's notification token to Google, whatever its settings say.
+            BACKEND_DEFINES=(--dart-define=BACKEND=supabase --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" --dart-define=CLAIM_FIREBASE=false)
           fi
           for kind in appbundle apk; do
             flutter build "$kind" --release --dart-define=ENV="$APP_ENV" ${BACKEND_DEFINES[@]+"${BACKEND_DEFINES[@]}"} --build-number="$BUILD_NUMBER"

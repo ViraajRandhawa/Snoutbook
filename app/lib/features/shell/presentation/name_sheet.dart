@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/field_name.dart';
 import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
@@ -244,7 +245,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               decoration: InputDecoration(
                 hintText: 'e.g. Priya',
                 counterText: runeCounterText(_field.text, kMaxNameLength),
-                errorText: _error ?? hint,
+                error: fieldError(_error ?? hint),
               ),
             )),
             if (_withUsername) ...[
@@ -267,8 +268,8 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 child: _saving
                     ? SizedBox.square(
                         dimension: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: t.onHighlighter),
+                        child: InProgress(child: CircularProgressIndicator(
+                            strokeWidth: 2, color: t.onHighlighter)),
                       )
                     : const Text('Save'),
               ),

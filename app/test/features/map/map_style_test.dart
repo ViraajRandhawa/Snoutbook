@@ -41,6 +41,29 @@ void main() {
     expect(ground(SnoutTokens.light), isNot(ground(SnoutTokens.dark)));
   });
 
+  test('main roads stand out more than side streets, always (sb52)', () {
+    for (final t in [
+      SnoutTokens.light,
+      SnoutTokens.dark,
+      SnoutTokens.lightStrong,
+      SnoutTokens.darkStrong,
+    ]) {
+      double fromPaper(String road) {
+        final paint = layers(t).firstWhere((l) => l['id'] == road)['paint']! as Map;
+        final [r, g, b, a] = RegExp(r'[\d.]+')
+            .allMatches(paint['line-color'] as String)
+            .map((m) => double.parse(m[0]!))
+            .toList();
+        final seen = Color.alphaBlend(
+            Color.fromRGBO(r.round(), g.round(), b.round(), a), t.paper);
+        return (seen.computeLuminance() - t.paper.computeLuminance()).abs();
+      }
+
+      expect(fromPaper('road-major'), greaterThan(fromPaper('road-minor')),
+          reason: '${t.brightness.name} ${t.rule}');
+    }
+  });
+
   test('the style is valid JSON', () {
     expect(() => jsonEncode(notebookMapStyle(SnoutTokens.dark)), returnsNormally);
   });
