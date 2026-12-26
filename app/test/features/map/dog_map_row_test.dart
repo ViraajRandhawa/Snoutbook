@@ -11,6 +11,7 @@ import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
+import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/dog_map_row.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart' show LatLon;
@@ -36,6 +37,15 @@ class _NoGps implements MapLocation {
       throw StateError('the map row used the phone’s position');
 }
 
+class _Namer implements PlaceNamer {
+  @override
+  Future<PlaceName?> nameOf(double lat, double lon) async => (
+        spot: 'Babar Road, Connaught Place',
+        district: 'Connaught Place',
+        city: 'New Delhi'
+      );
+}
+
 class _Placed {
   _Placed(this.place, this.areaLabel, this.city);
   final HomePlace place;
@@ -46,6 +56,8 @@ class _Placed {
 class _FakePins implements MapPinRepository {
   final placed = <_Placed>[];
   final removed = <String>[];
+  final worded = <(String, String)>[];
+  bool wordsFail = false;
 
   @override
   Future<void> place(Dog dog, HomePlace place,
@@ -55,6 +67,13 @@ class _FakePins implements MapPinRepository {
 
   @override
   Future<void> remove(String dogId) async => removed.add(dogId);
+
+  @override
+  Future<void> setWords(String dogId,
+      {required String areaLabel, required String city}) async {
+    if (wordsFail) throw Exception('offline');
+    worded.add((areaLabel, city));
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -91,6 +110,7 @@ void main() {
         dogPinProvider.overrideWith((ref, id) => Stream.value(pin)),
         areaGeocoderProvider.overrideWithValue(_FakeGeocoder()),
         mapLocationProvider.overrideWithValue(_NoGps()),
+        placeNamerProvider.overrideWithValue(_Namer()),
         pickerMapBuilderProvider
             .overrideWithValue((props) => const SizedBox.expand()),
       ],
@@ -187,6 +207,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(pins.removed, ['moti']);
     expect(pins.placed, isEmpty);
+    expect(pins.worded, isEmpty, reason: 'there were no words to change');
+  });
+
+  group('off the map, the words no longer name the spot (sb50):', () {
+    final pin = MapPin(
+      dogId: 'moti',
+      cell: 'ttnfv2u8',
+      kind: DogKind.street,
+      name: 'Moti',
+      seenAt: DateTime.now(),
+    );
+
+    testWidgets('the phone’s words become the neighbourhood', (tester) async {
+      await pump(
+          tester, _moti(area: 'Babar Road, Connaught Place', city: 'New Delhi'),
+          pin: pin);
+      await tester.tap(find.byType(PencilSwitch));
+      await tester.pumpAndSettle();
+      expect(pins.removed, ['moti']);
+      expect(pins.worded, [('Connaught Place', 'New Delhi')]);
+    });
+
+    testWidgets('a person’s own words stay', (tester) async {
+      await pump(tester, _moti(area: 'Behind the tea stall', city: 'New Delhi'),
+          pin: pin);
+      await tester.tap(find.byType(PencilSwitch));
+      await tester.pumpAndSettle();
+      expect(pins.removed, ['moti']);
+      expect(pins.worded, isEmpty);
+    });
+
+    testWidgets('when that fails, the owner is told what still shows',
+        (tester) async {
+      await pump(
+          tester, _moti(area: 'Babar Road, Connaught Place', city: 'New Delhi'),
+          pin: pin);
+      pins.wordsFail = true;
+      await tester.tap(find.byType(PencilSwitch));
+      await tester.pumpAndSettle();
+      expect(pins.removed, ['moti']);
+      expect(
+          find.text('Moti is off the map, but their page still says “Babar '
+              'Road, Connaught Place”. You can change that in Edit details.'),
+          findsOneWidget);
+    });
   });
 
   // The Map tab keeps what it loaded for ten minutes, so it has to hear of a

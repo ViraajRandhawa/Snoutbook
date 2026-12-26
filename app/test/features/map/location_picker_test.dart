@@ -638,39 +638,57 @@ void main() {
       expect(h.last.areaLabel, 'Indiranagar');
     });
 
-    testWidgets('street dog to pet: the spot becomes the district, and back',
-        (tester) async {
+    testWidgets('opened again: Done without a change keeps where the words '
+        'come from', (tester) async {
       final h = await _pump(tester);
       await _open(tester);
       await _moveMap(tester, h, far, 16);
       await _done(tester);
-      expect(h.last.areaLabel, 'Domlur Layout');
-      h.setKind(DogKind.pet);
-      await tester.pumpAndSettle();
-      expect(h.last.areaLabel, 'Domlur');
-      h.setKind(DogKind.street);
-      await tester.pumpAndSettle();
-      expect(h.last.areaLabel, 'Domlur Layout');
+      final first = h.last;
+      expect(first.found, isNotNull);
+      await _open(tester);
+      await _done(tester);
+      expect(h.reports, hasLength(2));
+      expect(h.last.found, first.found);
+      expect(h.last.wordsByHand, isFalse);
     });
 
-    testWidgets('street dog to pet: saved words of the phone become the '
-        'district too, a person’s own stay', (tester) async {
-      final h = await saved(tester, area: 'Domlur Layout');
-      h.setKind(DogKind.pet);
-      await tester.pumpAndSettle();
-      expect(h.last.areaLabel, 'Domlur');
-      expect(h.last.cell, cell);
-      expect(h.last.source, isNull, reason: 'the pin was not set anew');
-      expect(find.text('Domlur, Bengaluru'), findsOneWidget);
-    });
-
-    testWidgets('a person’s own words stay when the kind changes',
+    testWidgets('opened again: a nudge still keeps what the person wrote',
         (tester) async {
-      final h = await saved(tester, area: 'Behind the tea stall');
-      h.setKind(DogKind.pet);
+      final h = await saved(tester);
+      await _open(tester);
+      await write(tester, 'Behind the tea stall');
+      await _done(tester);
+      expect(h.last.wordsByHand, isTrue);
+      expect(h.last.found, isNull);
+      await _open(tester);
+      final at = _centreOf(cell);
+      await _moveMap(tester, h, (lat: at.lat + 0.001, lon: at.lon), 16);
+      await _done(tester);
+      expect(h.last.areaLabel, 'Behind the tea stall');
+      expect(h.last.wordsByHand, isTrue);
+    });
+
+    testWidgets('while Done waits, nothing else can be tapped or moved',
+        (tester) async {
+      final namer = _Namer()..hold = Completer();
+      final h = await saved(tester, namer: namer);
+      await _open(tester);
+      h.map!.onIdle(far, 16);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('place-done')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('place-words')),
+          warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('place-words-save')), findsNothing);
+      h.map!.onIdle((lat: 28.6257, lon: 77.2342), 16);
+      await tester.pump();
+      namer.hold!.complete();
       await tester.pumpAndSettle();
-      expect(h.reports, isEmpty);
-      expect(find.text('Behind the tea stall, New Delhi'), findsOneWidget);
+      expect(find.byKey(const Key('place-done')), findsNothing);
+      expect(h.last.areaLabel, 'Domlur Layout');
+      expect(h.last.cell, encodeGeohash(far.lat, far.lon, precision: 8));
     });
 
     testWidgets('largest text on a small phone: the words and the sheet work',

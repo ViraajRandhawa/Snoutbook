@@ -42,6 +42,7 @@ class WizardState {
     this.areaLabel = '',
     this.city = '',
     this.found,
+    this.wordsByHand = false,
     this.place,
     this.question,
     this.questionName,
@@ -127,6 +128,9 @@ class WizardState {
   /// What the phone calls [place], while [areaLabel] comes from there; null
   /// for words a person wrote.
   final PlaceName? found;
+
+  /// The person wrote [areaLabel].
+  final bool wordsByHand;
 
   /// Where the dog lives and where that came from (ADR-0047). While a
   /// conflict is open this is the side kept unless the person picks
@@ -252,6 +256,7 @@ class WizardState {
     String? areaLabel,
     String? city,
     PlaceName? found,
+    bool wordsByHand = false,
     bool resetPlace = false,
     PlaceCandidate? place,
     PlaceCandidate? question,
@@ -282,6 +287,7 @@ class WizardState {
         city: city ?? this.city,
         // A new place replaces place, question and both names together.
         found: resetPlace ? found : (found ?? this.found),
+        wordsByHand: resetPlace ? wordsByHand : this.wordsByHand,
         place: resetPlace ? place : (place ?? this.place),
         question: resetPlace ? question : (question ?? this.question),
         questionName:
@@ -504,6 +510,7 @@ class RegisterWizardController extends Notifier<WizardState> {
       areaLabel: j.place == state.place ? state.areaLabel : '',
       city: j.place == state.place ? state.city : '',
       found: j.place == state.place ? state.found : null,
+      wordsByHand: j.place == state.place && state.wordsByHand,
     );
     unawaited(_name());
   }
@@ -543,6 +550,7 @@ class RegisterWizardController extends Notifier<WizardState> {
     required String cell,
     required PlaceSource source,
     PlaceName? found,
+    bool wordsByHand = false,
   }) {
     final c = decodeGeohash(cell);
     final picked = PlaceCandidate(
@@ -557,6 +565,7 @@ class RegisterWizardController extends Notifier<WizardState> {
       areaLabel: areaLabel,
       city: city,
       found: found,
+      wordsByHand: wordsByHand,
       placeTouched: true,
     );
     if (j.question != null) unawaited(_name());
@@ -579,6 +588,7 @@ class RegisterWizardController extends Notifier<WizardState> {
       areaLabel: pickQuestion ? (words?.area ?? '') : state.areaLabel,
       city: pickQuestion ? (words?.city ?? '') : state.city,
       found: pickQuestion ? name : state.found,
+      wordsByHand: !pickQuestion && state.wordsByHand,
       placeTouched: true,
     );
     if (pickQuestion && name == null) unawaited(_name());

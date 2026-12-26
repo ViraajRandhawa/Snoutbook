@@ -57,6 +57,7 @@ class PickedLocation {
     this.source,
     this.placeSource,
     this.found,
+    this.wordsByHand = false,
   });
 
   /// The area or street, as the row shows it; '' if nothing.
@@ -83,6 +84,21 @@ class PickedLocation {
   /// words a person wrote.
   final PlaceName? found;
 
+  /// The person wrote the words.
+  final bool wordsByHand;
+
+  /// The same place under other words.
+  PickedLocation withWords(PlaceWords words) => PickedLocation(
+        areaLabel: words.area,
+        city: words.city,
+        status: status,
+        cell: cell,
+        source: source,
+        placeSource: placeSource,
+        found: found,
+        wordsByHand: wordsByHand,
+      );
+
   /// The dog's ~5 km area (`approxLocation.geohash`): the cell's first five
   /// characters.
   String? get areaGeohash => cell?.substring(0, kGeohashPrecision);
@@ -108,11 +124,12 @@ class PickedLocation {
       other.cell == cell &&
       other.source == source &&
       other.placeSource == placeSource &&
-      other.found == found;
+      other.found == found &&
+      other.wordsByHand == wordsByHand;
 
   @override
-  int get hashCode =>
-      Object.hash(areaLabel, city, status, cell, source, placeSource, found);
+  int get hashCode => Object.hash(areaLabel, city, status, cell, source,
+      placeSource, found, wordsByHand);
 
   @override
   String toString() => 'PickedLocation($status, ${placeSource?.name})';
@@ -485,6 +502,8 @@ Future<PickedLocation?> showPlaceSheet(
   PlaceSource? startSource,
   String startArea = '',
   String startCity = '',
+  PlaceName? startFound,
+  bool startByHand = false,
   bool onMap = true,
   Widget Function(PickerMapProps props)? mapBuilder,
 }) =>
@@ -500,6 +519,8 @@ Future<PickedLocation?> showPlaceSheet(
             startSource: startSource,
             startArea: startArea,
             startCity: startCity,
+            startFound: startFound,
+            startByHand: startByHand,
             onMap: onMap,
             mapBuilder: mapBuilder,
           ),
@@ -522,9 +543,16 @@ class PlaceSheet extends ConsumerStatefulWidget {
     this.startSource,
     this.startArea = '',
     this.startCity = '',
+    this.startFound,
+    this.startByHand = false,
     this.onMap = true,
     this.mapBuilder,
   });
+
+  /// Where the words it starts with come from, as for [PickedLocation.found]
+  /// and [PickedLocation.wordsByHand].
+  final PlaceName? startFound;
+  final bool startByHand;
 
   final DogKind kind;
   final String? dogName;
@@ -597,6 +625,8 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _point = (lat: c.centreLatitude, lon: c.centreLongitude);
       _source = widget.startSource;
       _wordsAt = _point;
+      _found = widget.startFound;
+      _wordsByHand = widget.startByHand;
       _start = _point!;
       _startZoom = _zoom = _pinZoom;
     } else {
@@ -675,6 +705,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _city = comma < 0 ? '' : q.substring(comma + 1).trim();
       _wordsAt = hit;
       _wordsByHand = false;
+      _found = null;
       _dropNaming();
     });
     _move(hit, _pinZoom);
@@ -693,7 +724,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       _problem = null;
     });
     final fix = await ref.read(mapLocationProvider).pinCell(widget.kind);
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     setState(() => _locating = false);
     final cell = fix.cell;
     if (cell == null) {
@@ -717,7 +748,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   }
 
   void _onIdle(LatLon centre, double zoom) {
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     setState(() => _zoom = zoom);
     final p = _point;
     // The camera arriving where the sheet sent it is not a move by hand.
@@ -744,7 +775,6 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   void _dropNaming() {
     _naming++;
     _nameLookup = null;
-    _found = null;
   }
 
   /// Names the pin's place on the phone, for the row's words.
@@ -752,17 +782,16 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     final from = _wordsAt;
     final moved = from == null || placeMetres(from, at) > _samePlaceMetres;
     if (_wordsByHand && !moved) return;
+    _dropNaming();
     setState(() {
-      _dropNaming();
-      _wordsByHand = false;
       if (moved) {
         _area = _city = '';
         _wordsAt = null;
+        _wordsByHand = false;
+        _found = null;
       }
+      _nameLookup = _askName(at, _naming);
     });
-    final token = _naming;
-    final lookup = _askName(at, token);
-    setState(() => _nameLookup = lookup);
   }
 
   Future<void> _askName(LatLon at, int token) async {
@@ -788,6 +817,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     if (words == null || !mounted) return;
     setState(() {
       _dropNaming();
+      _found = null;
       _area = words.area;
       _city = words.city;
       _wordsAt = at;
@@ -796,16 +826,21 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   }
 
   Future<void> _done() async {
-    final cell = _cell;
-    if (cell == null || _closing) return;
+    if (_cell == null || _closing) return;
     Haptics.light();
     final lookup = _nameLookup;
     if (lookup != null) {
-      // The pin's name is on its way. With no signal it may never come.
-      _closing = true;
+      // The pin's name is on its way. With no signal it may never come. Until
+      // then nothing here can be tapped or moved.
+      setState(() => _closing = true);
       await lookup.timeout(const Duration(seconds: 3), onTimeout: () {});
       if (!mounted) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+        setState(() => _closing = false);
+        return;
+      }
     }
+    final cell = _cell!;
     final source = _source;
     Navigator.of(context).pop(PickedLocation(
       areaLabel: clampRunes(_area, kMaxPlaceLength),
@@ -815,6 +850,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       source: source?.legacyHomeSource,
       placeSource: source,
       found: _found,
+      wordsByHand: _wordsByHand,
     ));
   }
 
@@ -823,7 +859,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     final name = _nameOr(widget.dogName);
-    final canDone = _cell != null && !_searching;
+    final canDone = _cell != null && !_searching && !_closing;
     final props = PickerMapProps(
       start: _start,
       startZoom: _startZoom,
@@ -837,7 +873,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     return Scaffold(
       backgroundColor: t.paper,
       resizeToAvoidBottomInset: false,
-      body: Stack(
+      body: AbsorbPointer(absorbing: _closing, child: Stack(
         children: [
           Positioned.fill(
             child: Semantics(
@@ -1029,7 +1065,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -1119,9 +1155,16 @@ class LocationPicker extends ConsumerStatefulWidget {
     this.initialCity = '',
     this.initialCell,
     this.initialSource,
+    this.initialFound,
+    this.initialByHand = false,
     this.onMap = true,
     this.mapBuilder,
   });
+
+  /// Where the initial words come from, as for [PickedLocation.found] and
+  /// [PickedLocation.wordsByHand].
+  final PlaceName? initialFound;
+  final bool initialByHand;
 
   /// The dog is on the map: a street dog's words then name its spot.
   final bool onMap;
@@ -1160,56 +1203,28 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
   late String _city = widget.initialCity.trim();
   late String? _cell = widget.initialCell;
   late PlaceSource? _source = widget.initialSource;
+  late PlaceName? _found = widget.initialFound;
+  late bool _byHand = widget.initialByHand;
   PickedLocation? _picked;
 
   @override
   void didUpdateWidget(LocationPicker old) {
     super.didUpdateWidget(old);
-    if (old.kind != widget.kind) {
+    if (old.initialAreaLabel != widget.initialAreaLabel ||
+        old.initialCity != widget.initialCity) {
+      // The parent changed the words (another kind), or repeats the ones just
+      // picked here.
+      _area = widget.initialAreaLabel.trim();
+      _city = widget.initialCity.trim();
+      _picked = _picked?.withWords((area: _area, city: _city));
+    }
+    final picked = _picked;
+    if (old.kind != widget.kind && picked != null) {
       // After the frame: the parent is mid-build.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_kindChanged(old.kind));
+        if (mounted) widget.onChanged(picked);
       });
     }
-  }
-
-  /// A pet's words stop at the neighbourhood, a street dog's name the spot.
-  /// Words a person wrote stay.
-  Future<void> _kindChanged(DogKind old) async {
-    final before = _picked;
-    if (before != null) widget.onChanged(before);
-    final cell = _cell;
-    var found = before?.found;
-    if (before == null && cell != null && _area.isNotEmpty) {
-      // Saved before, and nobody noted who wrote the words: the phone's own
-      // are the ones it would give again.
-      final c = decodeGeohash(cell);
-      found = await ref
-          .read(placeNamerProvider)
-          .nameOf(c.centreLatitude, c.centreLongitude);
-      if (!mounted || !identical(_picked, before)) return;
-    }
-    if (found == null ||
-        _area != found.words(exact: namesSpot(old, widget.onMap)).area) {
-      return;
-    }
-    final (:area, :city) =
-        found.words(exact: namesSpot(widget.kind, widget.onMap));
-    if (area == _area) return;
-    setState(() {
-      _area = area;
-      _city = city;
-      _picked = PickedLocation(
-        areaLabel: area,
-        city: city,
-        status: before?.status ?? PickStatus.placed,
-        cell: cell,
-        source: before?.source,
-        placeSource: before?.placeSource,
-        found: found,
-      );
-    });
-    widget.onChanged(_picked!);
   }
 
   Future<void> _open() async {
@@ -1222,6 +1237,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       startSource: _source,
       startArea: _area,
       startCity: _city,
+      startFound: _found,
+      startByHand: _byHand,
       onMap: widget.onMap,
       mapBuilder: widget.mapBuilder,
     );
@@ -1232,6 +1249,8 @@ class _LocationPickerState extends ConsumerState<LocationPicker> {
       _city = picked.city;
       _cell = picked.cell;
       _source = picked.placeSource;
+      _found = picked.found;
+      _byHand = picked.wordsByHand;
     });
     widget.onChanged(picked);
   }

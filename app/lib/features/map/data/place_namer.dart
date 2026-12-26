@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 
 import '../../../core/format/text_limits.dart';
+import '../../../core/location/geohash.dart';
 
 /// The words shown for a place: "Mandi House" and "New Delhi".
 typedef PlaceWords = ({String area, String city});
@@ -51,6 +52,11 @@ class PhonePlaceNamer implements PlaceNamer {
 
   @override
   Future<PlaceName?> nameOf(double lat, double lon) async {
+    // The middle of the pin's cell: a saved pin asked for later gets the same
+    // answer, which [widerWords] compares with.
+    final cell = decodeGeohash(encodeGeohash(lat, lon, precision: kPinPrecision));
+    lat = cell.centreLatitude;
+    lon = cell.centreLongitude;
     try {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
         final parts = await channel.invokeMapMethod<String, Object?>(
@@ -78,6 +84,29 @@ class PhonePlaceNamer implements PlaceNamer {
     }
     return null;
   }
+}
+
+/// The words a saved place gets when its exact spot may no longer be named:
+/// the dog became a pet, or is off the map. Words a person wrote stay; asking
+/// for the name at the pin's [cell] again tells them apart. With no answer
+/// (or no [cell]) they could be the exact spot, so only the part after the
+/// comma or the town is left.
+Future<PlaceWords> widerWords(PlaceNamer namer,
+    {required String? cell, required PlaceWords words}) async {
+  if (words.area.isEmpty) return words;
+  final at = cell == null ? null : decodeGeohash(cell);
+  final name = at == null
+      ? null
+      : await namer.nameOf(at.centreLatitude, at.centreLongitude);
+  if (name != null) {
+    return words.area == name.words(exact: true).area
+        ? name.words(exact: false)
+        : words;
+  }
+  final cut = words.area.lastIndexOf(', ');
+  return cut < 0
+      ? (area: words.city, city: '')
+      : (area: words.area.substring(cut + 2), city: words.city);
 }
 
 /// [placeNameOf] for what ios/Runner/Places.swift answers.
@@ -114,11 +143,21 @@ final _road = RegExp(
 final _tooBig = RegExp(r'\b(islands?|archipelago|port|peninsula)\b',
     caseSensitive: false);
 
-/// The name of a metro or railway station, not of a bus or police station.
+/// The name of a metro or railway station, not of a bus or police station, nor
+/// a stop called just "Metro Station".
 final _station = RegExp(r'^(.+?)\s*(?:\b(?:metro|railway)\b)?\s*\bstation$',
     caseSensitive: false);
 final _otherStation = RegExp(
-    r'/|\b(bus|police|petrol|gas|fire|filling|charging|power)\b',
+    r'/|\b(bus|police|petrol|gas|fire|filling|charging|power|taxi|auto)\b',
+    caseSensitive: false);
+final _noName = RegExp(
+    r'^(the|main|new|old|city|local|metro|railway|train|rail|subway|\s)*$',
+    caseSensitive: false);
+
+/// What a neighbourhood is not called: a street, or a street with its number.
+final _streetLine = RegExp(
+    r'^\d|\b(road|rd|marg|street|st|lane|sarani|salai|gali|avenue|ave|highway|'
+    r'flyover)\b',
     caseSensitive: false);
 
 String? _clean(String? s) {
@@ -150,7 +189,13 @@ String? _join(String? fine, String? wide) {
 /// ("371, KHB Colony, 5th Cross Road, Block 5, Koramangala, Bengaluru, 560095,
 /// …" gives "Koramangala"). [subLocality] has only the smaller piece,
 /// "Block 5".
-String? _neighbourhood(List<String> address, String? locality) {
+///
+/// A pet is called after it, so it must never be the street or the building:
+/// where the address has no neighbourhood, those stand before the town.
+String? _neighbourhood(List<String> address, String? locality,
+    {required String? subLocality,
+    required String? street,
+    required List<String> landmarks}) {
   if (locality == null) return null;
   final pin = RegExp(r'^\d{6}$');
   var town = -1;
@@ -165,10 +210,13 @@ String? _neighbourhood(List<String> address, String? locality) {
   }
   if (town < 0) return null;
   final part = address[town - 1];
-  // Not the town once more, and not a house number.
-  return part == locality || !RegExp(r'\p{L}{3}', unicode: true).hasMatch(part)
-      ? null
-      : part;
+  if (part == subLocality) return part;
+  final other = part == locality ||
+      _streetLine.hasMatch(part) ||
+      (street != null && _alike(part, street)) ||
+      landmarks.any((l) => _alike(part, l)) ||
+      !RegExp(r'\p{L}{3}', unicode: true).hasMatch(part);
+  return other ? null : part;
 }
 
 /// What people call a place, from what the phone's map knows of it. Null when
@@ -191,21 +239,30 @@ PlaceName? placeNameOf({
   final state = _clean(administrativeArea);
   final town = _clean(locality);
   final city = town ?? _clean(subAdministrativeArea) ?? state;
+  // Google's words for a road that has none.
+  final named = _clean(street);
+  final road = named == null || _bare(named) == 'unnamedroad' ? null : named;
   final parts = [
     for (final p in (address ?? '').split(',')) ?_clean(p),
   ];
   var small = _clean(subLocality);
   // Apple files Havelock under "Port Blair", 50 km away, and leaves that out
   // of the address. An address in another script than the parts says nothing.
-  final readable = [town, _clean(street), ...landmarks].any(parts.contains);
+  final readable = [town, road, ...landmarks].any(parts.contains);
   if (small == city || (readable && !parts.contains(small))) small = null;
-  final wide = _neighbourhood(parts, town) ?? small;
+  final wide = _neighbourhood(parts, town,
+          subLocality: small, street: road, landmarks: landmarks) ??
+      small;
 
   String? station;
   for (final s in stops) {
     if (_otherStation.hasMatch(s)) continue;
-    station = _clean(_station.firstMatch(s)?.group(1));
-    if (station != null) break;
+    final name = _clean(_station.firstMatch(s)?.group(1));
+    // "Jaipur Railway Station" would say no more than the town.
+    if (name == null || _noName.hasMatch(name)) continue;
+    if (name == city || name == state) continue;
+    station = name;
+    break;
   }
   String? landmark;
   for (final l in landmarks) {
@@ -215,7 +272,6 @@ PlaceName? placeNameOf({
     landmark = name;
     break;
   }
-  final road = _clean(street);
 
   final String? spot;
   if (landmark != null) {

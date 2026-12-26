@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart'
     show placeText;
@@ -14,6 +15,14 @@ String _text(PlaceName? name, {required bool exact}) {
 }
 
 String _bare(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+
+class _Fixed implements PlaceNamer {
+  _Fixed(this.name);
+  final PlaceName? name;
+
+  @override
+  Future<PlaceName?> nameOf(double lat, double lon) async => name;
+}
 
 void main() {
   // What Apple answered on 26 December 2026 for 85 known public places in
@@ -49,7 +58,7 @@ void main() {
       String now(Map<String, dynamic> p) => _text(nameOf(p), exact: true);
       String before(Map<String, dynamic> p) => p['today'] as String;
       expect(places.where((p) => p['toCheck'] == true), hasLength(32));
-      expect((count(false, before), count(true, before)), (21, 17));
+      expect((count(false, before), count(true, before)), (22, 17));
       expect(count(false, now), greaterThanOrEqualTo(47));
       expect(count(true, now), greaterThanOrEqualTo(29));
     });
@@ -108,6 +117,70 @@ void main() {
     }
   });
 
+  test('a stop with no name of its own gives none', () {
+    for (final stop in ['Metro Station', 'Railway Station', 'Taxi Station']) {
+      expect(
+          placeNameOf(
+              stops: [stop], subLocality: 'Domlur', locality: 'Bengaluru'),
+          (spot: 'Domlur', district: 'Domlur', city: 'Bengaluru'),
+          reason: stop);
+    }
+  });
+
+  test('a station called like its town says less than the neighbourhood', () {
+    final name = placeNameOf(
+        stops: ['Jaipur Railway Station'],
+        street: 'Station Road',
+        subLocality: 'Gopalbari',
+        locality: 'Jaipur');
+    expect(name?.spot, 'Station Road, Gopalbari');
+  });
+
+  test('a pet is never called after its street or building', () {
+    for (final (address, street) in [
+      ('12 MG Road, Pune, 411001, Maharashtra, India', 'MG Road'),
+      ('MG Road, Pune, 411001, Maharashtra, India', 'MG Road'),
+      ('14, Shanti Lane, Pune, 411001, Maharashtra, India', null),
+      ('Rose Villa, Pune, 411001, Maharashtra, India', 'Rose Villa'),
+      ('B-12 Rose Villa, Pune, 411001, Maharashtra, India', 'Rose Villa'),
+    ]) {
+      final name = placeNameOf(
+          address: address,
+          street: street,
+          locality: 'Pune',
+          administrativeArea: 'Maharashtra');
+      expect(_text(name, exact: false), 'Pune', reason: address);
+    }
+  });
+
+  group('wider words, for a dog that became a pet or left the map', () {
+    const mandi =
+        (spot: 'Mandi House', district: 'Connaught Place', city: 'New Delhi');
+    const cell = 'ttnfv2u8';
+    Future<PlaceWords> wider(PlaceName? name, String area,
+            {String? at = cell}) =>
+        widerWords(_Fixed(name), cell: at, words: (area: area, city: 'New Delhi'));
+
+    test('the phone’s own words become the neighbourhood', () async {
+      expect(await wider(mandi, 'Mandi House'),
+          (area: 'Connaught Place', city: 'New Delhi'));
+    });
+
+    test('a person’s words and an older neighbourhood stay', () async {
+      for (final area in ['Behind the tea stall', 'Connaught Place', '']) {
+        expect(await wider(mandi, area), (area: area, city: 'New Delhi'));
+      }
+    });
+
+    test('no answer: nothing that could be the exact spot is left', () async {
+      expect(await wider(null, 'Babar Road, Connaught Place'),
+          (area: 'Connaught Place', city: 'New Delhi'));
+      expect(await wider(null, 'Mandi House'), (area: 'New Delhi', city: ''));
+      expect(await wider(mandi, 'Mandi House', at: null),
+          (area: 'New Delhi', city: ''));
+    });
+  });
+
   test('words too long to save are cut between names, not inside one', () {
     const long = 'Jawaharlal Nehru Memorial Botanical Garden';
     expect(
@@ -120,6 +193,14 @@ void main() {
   });
 
   group('Android: no landmarks, no address', () {
+    test('a road without a name is no road', () {
+      final name = placeNameOf(
+          street: 'Unnamed Road',
+          subLocality: 'Lajpat Nagar',
+          locality: 'New Delhi');
+      expect(_text(name, exact: true), 'Lajpat Nagar, New Delhi');
+    });
+
     test('the road and the neighbourhood', () {
       final name = placeNameOf(
           street: 'Babar Road',
@@ -191,7 +272,10 @@ void main() {
       final name = await PhonePlaceNamer().nameOf(28.6257, 77.2342);
       debugDefaultTargetPlatformOverride = null;
       expect(asked.single.method, 'placeParts');
-      expect(asked.single.arguments, {'lat': 28.6257, 'lon': 77.2342});
+      // The middle of the pin's cell, so that a saved pin gets the same answer.
+      final at = asked.single.arguments as Map;
+      final cell = decodeGeohash(encodeGeohash(28.6257, 77.2342, precision: 8));
+      expect(at, {'lat': cell.centreLatitude, 'lon': cell.centreLongitude});
       expect(name?.spot, 'Mandi House');
     });
 

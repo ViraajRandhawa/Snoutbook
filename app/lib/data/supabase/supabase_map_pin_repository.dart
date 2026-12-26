@@ -109,4 +109,13 @@ class SupabaseMapPinRepository implements MapPinRepository {
   Future<void> remove(String dogId) async {
     await _db.from('map_pins').delete().eq('dog_id', dogId);
   }
+
+  @override
+  Future<void> setWords(String dogId,
+      {required String areaLabel, required String city}) async {
+    await _db.from('dogs').update({
+      'area_label': areaLabel.isEmpty ? null : areaLabel,
+      'city': city.isEmpty ? null : city,
+    }).eq('id', dogId);
+  }
 }

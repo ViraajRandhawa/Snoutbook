@@ -114,6 +114,15 @@ class MapPinRepository {
   /// Takes the dog off the map at once.
   Future<void> remove(String dogId) =>
       _db.collection('mapPins').doc(dogId).delete();
+
+  /// Other words for the dog's place, and nothing else ('' for none).
+  Future<void> setWords(String dogId,
+          {required String areaLabel, required String city}) =>
+      _db.collection('dogs').doc(dogId).update({
+        'areaLabel': areaLabel.isEmpty ? FieldValue.delete() : areaLabel,
+        'city': city.isEmpty ? FieldValue.delete() : city,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
 }
 
 /// The 96 px pin thumbnail from a dog's base64 hero, or null.

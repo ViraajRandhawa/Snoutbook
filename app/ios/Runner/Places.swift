@@ -17,6 +17,9 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   static let stopMetres = 300.0
   static let sightMetres = 250.0
 
+  /// How long the stops and sights may keep the address waiting.
+  static let nearbySeconds = 2.0
+
   /// What people know a place by. Apple files more of them since iOS 18.
   static var sights: [MKPointOfInterestCategory] {
     let always: [MKPointOfInterestCategory] = [
@@ -92,14 +95,25 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   }
 
   /// The names Apple has for things of these kinds, nearest first; none when it can't be
-  /// asked: the place then goes without them.
+  /// asked or takes too long: the place then goes without them.
   static func names(
     of kinds: [MKPointOfInterestCategory], within metres: Double, of here: CLLocation,
     then done: @escaping ([String]) -> Void
   ) {
     let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: metres)
     request.pointOfInterestFilter = MKPointOfInterestFilter(including: kinds)
-    MKLocalSearch(request: request).start { answer, _ in
+    let search = MKLocalSearch(request: request)
+    // Both ways end on the main thread, and only the first one counts.
+    var waiting = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + nearbySeconds) {
+      guard waiting else { return }
+      waiting = false
+      search.cancel()
+      done([])
+    }
+    search.start { answer, _ in
+      guard waiting else { return }
+      waiting = false
       let near = (answer?.mapItems ?? []).compactMap { item -> (String, Double)? in
         guard let name = item.name, let at = item.placemark.location else { return nil }
         return (name, at.distance(from: here))
