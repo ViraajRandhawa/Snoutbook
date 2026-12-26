@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/theme/app_theme.dart';
@@ -142,6 +143,18 @@ void main() {
       await tester.tap(_field);
       await tester.pumpAndSettle();
       expectWhole(tester, 'e.g. priya_k');
+    });
+
+    testWidgets('the example looks like an example, not like a name (sb52)',
+        (tester) async {
+      await tester.pumpWidget(field(FakeUsernameRepository()));
+      await tester.tap(_field);
+      await tester.pumpAndSettle();
+      final example = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.text('e.g. priya_k'), matching: find.byType(RichText)));
+      final typed = tester.widget<EditableText>(find.byType(EditableText));
+      expect(example.text.style?.color, isNot(typed.style.color));
+      expect(example.text.style?.fontSize, typed.style.fontSize);
     });
 
     testWidgets('a free name is checked once typing stops, then ticked',
