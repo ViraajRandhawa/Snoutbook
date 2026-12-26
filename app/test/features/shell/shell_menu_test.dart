@@ -21,7 +21,91 @@ Future<List<int>> _pump(WidgetTester tester, {required int current}) async {
   return taps;
 }
 
+Future<List<int>> _pumpLarge(WidgetTester tester,
+    {double width = 390, double scale = 3.1}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = Size(width, 700);
+  addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  return _pump(tester, current: ShellTab.scan);
+}
+
 void main() {
+  for (final width in [320.0, 390.0]) {
+    for (final scale in [1.0, 1.35, 3.1]) {
+      testWidgets(
+          'at $width wide and ${scale}x every label is whole and apart (sb52)',
+          (tester) async {
+        await _pumpLarge(tester, width: width, scale: scale);
+        expect(tester.takeException(), isNull);
+        final bar = tester.getRect(find.byType(ShellMenu));
+        final labels = [
+          for (final l in ['NEAR YOU', 'MY DOGS', 'SCAN', 'ADD DOG', 'YOU'])
+            tester.getRect(find.text(l)),
+        ];
+        for (final r in labels) {
+          expect(r.left, greaterThanOrEqualTo(bar.left));
+          expect(r.right, lessThanOrEqualTo(bar.right));
+          expect(r.bottom, lessThanOrEqualTo(bar.bottom));
+        }
+        for (var i = 1; i < labels.length; i++) {
+          expect(labels[i].left - labels[i - 1].right, greaterThanOrEqualTo(3));
+        }
+      });
+    }
+  }
+
+  testWidgets('large text: holding a tab shows it large, letting go opens it '
+      '(sb52)', (tester) async {
+    final taps = await _pumpLarge(tester);
+    tester.takeException();
+    final small = tester.getSize(find.text('YOU')).height;
+    for (final (label, name, branch) in [
+      ('YOU', 'You', ShellTab.you),
+      ('SCAN', 'Scan', ShellTab.scan),
+    ]) {
+      taps.clear();
+      final finger = await tester.startGesture(tester.getCenter(find.text(label)));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.text(name), findsOneWidget);
+      expect(tester.getSize(find.text(name)).height, greaterThan(small * 2));
+      expect(taps, isEmpty);
+      await finger.up();
+      await tester.pump();
+      expect(find.text(name), findsNothing);
+      expect(taps, [branch]);
+    }
+  });
+
+  testWidgets('large text: sliding off a held tab opens nothing (sb52)',
+      (tester) async {
+    final taps = await _pumpLarge(tester);
+    tester.takeException();
+    final finger = await tester.startGesture(tester.getCenter(find.text('YOU')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.text('You'), findsOneWidget);
+    await finger.moveBy(const Offset(0, -300));
+    await finger.up();
+    await tester.pump();
+    expect(find.text('You'), findsNothing);
+    expect(taps, isEmpty);
+  });
+
+  testWidgets('ordinary text: holding a tab shows nothing extra (sb52)',
+      (tester) async {
+    await _pumpLarge(tester, scale: 1);
+    final finger = await tester.startGesture(tester.getCenter(find.text('YOU')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.text('You'), findsNothing);
+    await finger.up();
+    await tester.pump();
+  });
+
   testWidgets('a screen reader can press every tab', (tester) async {
     final semantics = tester.ensureSemantics();
     final taps = await _pump(tester, current: ShellTab.you);
