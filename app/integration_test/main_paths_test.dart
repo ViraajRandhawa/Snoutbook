@@ -201,12 +201,17 @@ Future<void> _firstRun(Phone p) async {
   // which nothing here can answer.
   expect(await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication), isTrue);
   await p.type(key('set-password-field'), password);
+  await p.down(key('set-password-again'));
   await p.type(key('set-password-again'), password);
   await p.shot('set-password');
+  await p.down(key('set-password-save'));
   await p.tap(key('set-password-save'));
 
+  await p.see(find.text('Confirm your age'));
+  await p.down(find.text('I am 18 or older'));
   await p.tap(find.text('I am 18 or older'));
   await p.shot('age');
+  await p.down(find.widgetWithText(FilledButton, 'Continue'));
   await p.tap(find.widgetWithText(FilledButton, 'Continue'));
   await p.gone(find.text('Confirm your age'));
   // Two questions, whichever is ready first, but never one over the other.
