@@ -83,11 +83,6 @@ const _walkHeight = 80.0;
 /// The map a planned walk needs below whatever covers the map's top.
 const kWalkRoom = _overStop + _underStop + _walkHeight;
 
-/// How long the map takes to a planned walk. Never leave it out: the iPhone's
-/// map then centres the walk on the whole map, behind the card, and takes only
-/// the zoom from the margins (maplibre_gl 0.27.1, `camera#animate`).
-const _walkFlight = Duration(milliseconds: 500);
-
 /// The margins above and below a planned walk on a map [height] tall whose top
 /// [covered] is under the strip and the card.
 ({double top, double bottom}) walkMargins(double height, double covered) {
@@ -97,6 +92,52 @@ const _walkFlight = Duration(milliseconds: 500);
   return (
     top: math.max(0.0, math.min(top, height - bottom - _underStop)),
     bottom: bottom,
+  );
+}
+
+/// Left and right of a planned walk.
+const _besideStop = 48.0;
+
+/// How far the map zooms.
+const _zoomRange = MinMaxZoomPreference(3, 18);
+
+/// The camera that fits [path] between the [margins] of a map of this [size],
+/// facing north and seen from straight above, as the map always is.
+///
+/// Worked out here because `CameraUpdate.newLatLngBounds` doesn't do it on an
+/// iPhone: its margins are dropped, or with a duration they stay on the map
+/// and the next zoom jumps by them (maplibre_gl 0.27.1).
+CameraPosition walkCamera(
+  Size size,
+  ({double top, double bottom}) margins,
+  List<WalkPoint> path,
+) {
+  // Web Mercator, the whole world 1 wide and 1 high.
+  final xs = [for (final p in path) (p.lon + 180) / 360];
+  final ys = [
+    for (final p in path)
+      0.5 -
+          math.log(math.tan(math.pi / 4 + p.lat * math.pi / 360)) /
+              (2 * math.pi),
+  ];
+  final west = xs.reduce(math.min), east = xs.reduce(math.max);
+  final north = ys.reduce(math.min), south = ys.reduce(math.max);
+  final width = math.max(1.0, size.width - 2 * _besideStop);
+  final height = math.max(1.0, size.height - margins.top - margins.bottom);
+  // The world is 512 points wide at zoom 0. One place alone has no size: the
+  // closest zoom.
+  final fits = math.min(width / (east - west), height / (south - north));
+  final zoom = (math.log(fits / 512) / math.ln2)
+      .clamp(_zoomRange.minZoom!, _zoomRange.maxZoom!);
+  final world = 512 * math.pow(2, zoom);
+  final y = (north + south) / 2 - (margins.top - margins.bottom) / 2 / world;
+  final a = math.pi * (1 - 2 * y);
+  return CameraPosition(
+    target: LatLng(
+      math.atan((math.exp(a) - math.exp(-a)) / 2) * 180 / math.pi,
+      (west + east) / 2 * 360 - 180,
+    ),
+    zoom: zoom,
   );
 }
 
@@ -196,25 +237,15 @@ class _DogMapViewState extends State<DogMapView> {
 
   Future<void> _drawWalk(MapLibreMapController c) async {
     if (!_styleReady) return;
-    final margins = walkMargins(
-        context.size?.height ?? 0, widget.props.covered?.call() ?? 0);
+    final size = context.size ?? Size.zero;
+    final margins =
+        walkMargins(size.height, widget.props.covered?.call() ?? 0);
     await c.setGeoJsonSource(_walkSource, _walkFeatures());
     if (!_isOpen(c)) return;
     final walk = widget.props.walk;
     if (walk == null) return;
-    final path = walk.path;
-    final lats = path.map((p) => p.lat);
-    final lons = path.map((p) => p.lon);
-    await c.animateCamera(CameraUpdate.newLatLngBounds(
-      LatLngBounds(
-        southwest: LatLng(lats.reduce(math.min), lons.reduce(math.min)),
-        northeast: LatLng(lats.reduce(math.max), lons.reduce(math.max)),
-      ),
-      left: 48,
-      right: 48,
-      top: margins.top,
-      bottom: margins.bottom,
-    ), duration: _walkFlight);
+    await c.animateCamera(CameraUpdate.newCameraPosition(
+        walkCamera(size, margins, walk.path)));
   }
 
   Map<String, Object?> _walkFeatures() {
@@ -656,7 +687,7 @@ class _DogMapViewState extends State<DogMapView> {
           compassEnabled: false,
           rotateGesturesEnabled: false,
           tiltGesturesEnabled: false,
-          minMaxZoomPreference: const MinMaxZoomPreference(3, 18),
+          minMaxZoomPreference: _zoomRange,
           foregroundLoadColor: t.paper,
         ),
         Positioned(

@@ -251,4 +251,21 @@ void main() {
       });
     }
   }
+
+  test('a walk wider than high reaches from side to side; one dog alone is as '
+      'near as the map goes', () {
+    const size = Size(440, 744), margins = (top: 332.0, bottom: 64.0);
+    final wide = walkCamera(size, margins, const [
+      (lat: 12.9716, lon: 77.59),
+      (lat: 12.9720, lon: 77.60),
+    ]);
+    // 440 less 48 on either side.
+    expect(0.01 / 360 * 512 * math.pow(2, wide.zoom), closeTo(344, 0.01));
+    expect(wide.target.longitude, closeTo(77.595, 1e-9));
+
+    final one = walkCamera(size, margins, const [(lat: 12.9716, lon: 77.59)]);
+    expect(one.zoom, 18);
+    // The middle of the map is north of it: the dog is below the middle.
+    expect(one.target.latitude, greaterThan(12.9716));
+  });
 }
