@@ -159,6 +159,7 @@ void main() {
       ..devicePixelRatio = 1
       ..physicalSize = const Size(390, 1600);
     addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
     final pins = _Pins(weak: true);
     final vision = await scan(tester, pins);
 
@@ -178,6 +179,7 @@ void main() {
     expect(find.text(_words), findsNothing);
     expect(find.text('Try again'), findsNothing);
     expect(vision.calls, [_photo, _photo], reason: 'the same photo again');
+    semantics.dispose();
     await close(tester);
   });
 
