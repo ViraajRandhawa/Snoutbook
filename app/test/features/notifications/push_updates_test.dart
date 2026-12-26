@@ -89,6 +89,53 @@ void main() {
     expect(await push.extraKinds('u1'), (comments: true, weekly: true));
   });
 
+  // Build 3331 had only the three older kinds. Its update must not switch
+  // new ones on for somebody who wanted none (General, 26 December).
+  group('comments and the weekly recap after an update', () {
+    Map<String, Object> older({required bool near, required bool dog}) => {
+          'push.u1.asked': true,
+          'push.u1.nearNew': near,
+          'push.u1.nearSeen': near,
+          'push.u1.dogScanned': dog,
+        };
+
+    setUp(() => fake.asked = true); // the phone allows notifications
+
+    test('start as off for somebody who had turned everything off', () async {
+      SharedPreferences.setMockInitialValues(older(near: false, dog: false));
+      expect(await push.extraKinds('u1'), (comments: false, weekly: false));
+      await push.sync('u1');
+      expect(fake.savedPrefs, isEmpty, reason: 'set up on the server');
+    });
+
+    test('start as on for everybody else', () async {
+      for (final before in [
+        older(near: false, dog: true),
+        older(near: true, dog: false),
+        <String, Object>{},
+      ]) {
+        SharedPreferences.setMockInitialValues(before);
+        expect(await push.extraKinds('u1'), (comments: true, weekly: true),
+            reason: '$before');
+      }
+    });
+
+    test('stay on when switched on by hand', () async {
+      SharedPreferences.setMockInitialValues({
+        ...older(near: false, dog: false),
+        'push.u1.comments': true,
+      });
+      expect((await push.extraKinds('u1')).comments, isTrue);
+    });
+
+    test('stay on when the three others are turned off in this app', () async {
+      SharedPreferences.setMockInitialValues({});
+      expect(await push.choose('u1', kPushOff), isTrue);
+      expect(await push.kinds('u1'), kPushOff);
+      expect(await push.extraKinds('u1'), (comments: true, weekly: true));
+    });
+  });
+
   test('chooseExtra prompts OS once when turning on and syncs prefs', () async {
     expect(
       await push.chooseExtra('u1', (comments: true, weekly: false)),
