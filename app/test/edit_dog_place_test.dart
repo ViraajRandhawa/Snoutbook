@@ -276,7 +276,7 @@ void main() {
     testWidgets('street dog to pet, with the place’s row out of sight',
         (tester) async {
       await openEdit(tester, dog: spot);
-      tester.view.physicalSize = const Size(800, 900);
+      tester.view.physicalSize = const Size(800, 600);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Pet'));
       await tester.pumpAndSettle();

@@ -127,13 +127,22 @@ void main() {
     }
   });
 
-  test('a station called like its town says less than the neighbourhood', () {
+  test('a station called like its town keeps the word station', () {
     final name = placeNameOf(
         stops: ['Jaipur Railway Station'],
         street: 'Station Road',
         subLocality: 'Gopalbari',
         locality: 'Jaipur');
-    expect(name?.spot, 'Station Road, Gopalbari');
+    expect(name?.spot, 'Jaipur Station');
+  });
+
+  test('a neighbourhood may have a street in its name', () {
+    final name = placeNameOf(
+        address: '12, Park Street, Park Street Area, Kolkata, 700016, '
+            'West Bengal, India',
+        street: 'Park Street',
+        locality: 'Kolkata');
+    expect(_text(name, exact: false), 'Park Street Area, Kolkata');
   });
 
   test('a pet is never called after its street or building', () {

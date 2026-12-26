@@ -154,10 +154,12 @@ final _noName = RegExp(
     r'^(the|main|new|old|city|local|metro|railway|train|rail|subway|\s)*$',
     caseSensitive: false);
 
-/// What a neighbourhood is not called: a street, or a street with its number.
+/// What a neighbourhood is not called: a street ("MG Road", but "Park Street
+/// Area" is one), or anything after a house number ("12 MG Road", "B-12 Rose
+/// Villa").
 final _streetLine = RegExp(
-    r'^\d|\b(road|rd|marg|street|st|lane|sarani|salai|gali|avenue|ave|highway|'
-    r'flyover)\b',
+    r'^([a-z]{1,2}[- ]?)?\d|\b(road|rd|marg|street|st|lane|sarani|salai|gali|'
+    r'avenue|ave|highway|flyover)$',
     caseSensitive: false);
 
 String? _clean(String? s) {
@@ -213,8 +215,7 @@ String? _neighbourhood(List<String> address, String? locality,
   if (part == subLocality) return part;
   final other = part == locality ||
       _streetLine.hasMatch(part) ||
-      (street != null && _alike(part, street)) ||
-      landmarks.any((l) => _alike(part, l)) ||
+      [?street, ...landmarks].any((s) => _bare(s) == _bare(part)) ||
       !RegExp(r'\p{L}{3}', unicode: true).hasMatch(part);
   return other ? null : part;
 }
@@ -258,10 +259,9 @@ PlaceName? placeNameOf({
   for (final s in stops) {
     if (_otherStation.hasMatch(s)) continue;
     final name = _clean(_station.firstMatch(s)?.group(1));
-    // "Jaipur Railway Station" would say no more than the town.
     if (name == null || _noName.hasMatch(name)) continue;
-    if (name == city || name == state) continue;
-    station = name;
+    // "Jaipur" alone would say no more than the town.
+    station = name == city || name == state ? '$name Station' : name;
     break;
   }
   String? landmark;

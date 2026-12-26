@@ -559,7 +559,7 @@ void main() {
         (tester) async {
       await saved(tester);
       await _open(tester);
-      await write(tester, 'Shit Nagar');
+      await write(tester, 'Chutiya Nagar');
       expect(find.text(kPlaceWordsRefused), findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('place-words-area')), 'Bhangi Colony');

@@ -129,8 +129,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Area or street'), findsOneWidget,
         reason: 'the full-screen map sheet');
-    expect(find.text('Indiranagar, Bengaluru'), findsOneWidget,
-        reason: 'the saved area is looked up');
+    expect(find.text('Indiranagar, Bengaluru'), findsNWidgets(2),
+        reason: 'the saved area is looked up, and it is the place’s name');
 
     await tester.tap(find.byKey(const Key('place-done')));
     await tester.pumpAndSettle();
