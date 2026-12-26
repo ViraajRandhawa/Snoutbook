@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
-import 'package:pawid/data/dogs/dog.dart' show DogKind;
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;

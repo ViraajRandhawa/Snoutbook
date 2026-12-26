@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,7 +13,6 @@ import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
-import '../../../data/dogs/dog.dart' show DogKind;
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../board/application/area_dogs.dart';
