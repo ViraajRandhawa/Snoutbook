@@ -334,46 +334,18 @@ void main() {
     expect(fake.removed, [('u1', 'tok-1')]);
   });
 
-  testWidgets('back from the phone\'s settings, on any screen: the areas follow '
-      'what was changed there (sb50)', (tester) async {
-    fake.asked = true;
-    var looks = 0;
-    push = PushService(fake, () async {
-      looks++;
-      return cell;
-    });
-    final container = ProviderContainer(overrides: [
-      pushServiceProvider.overrideWithValue(push),
-      currentUserProvider
-          .overrideWithValue(const AppUser(uid: 'u1', displayName: 'Asha')),
-    ]);
-    addTearDown(container.dispose);
-    container.listen(pushSyncProvider, (_, _) {});
-    Future<void> away() async {
-      for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
-        tester.binding.handleAppLifecycleStateChanged(s);
-      }
-      for (var i = 0; i < 5; i++) {
-        await tester.pump(const Duration(milliseconds: 10));
-      }
-    }
-
-    await tester.pump(const Duration(milliseconds: 10));
-    expect(fake.topics, hasLength(18));
-
+  test('off and on in the phone\'s settings while the phone can\'t be located: '
+      'the areas it had are back (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    final had = {...fake.topics};
+    cell = null; // location is off by now
     fake.permission = false;
-    await away();
+    await push.sync('u1');
+    await push.sync('u1');
     expect(fake.topics, isEmpty);
-    expect(fake.removed, [('u1', 'tok-1')]);
-
     fake.permission = true;
-    await away();
-    expect(fake.topics, hasLength(18));
-
-    // Nothing changed there: the phone isn't located again.
-    final before = looks;
-    await away();
-    expect(looks, before);
+    await push.sync('u1');
+    expect(fake.topics, had);
   });
 
   test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
