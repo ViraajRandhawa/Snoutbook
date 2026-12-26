@@ -32,12 +32,12 @@ Future<void> _open(WidgetTester tester, FakeAuthRepository auth) async {
 
 /// The sheet as a person opens it: over a page, the keyboard still down.
 Future<void> _openOver(WidgetTester tester, FakeAuthRepository auth,
-    {required Size size, double text = 1}) async {
+    {required Size size, double statusBar = 20, double text = 1}) async {
   tester.view
     ..physicalSize = size
     ..devicePixelRatio = 1
-    ..padding = const FakeViewPadding(top: 20)
-    ..viewPadding = const FakeViewPadding(top: 20);
+    ..padding = FakeViewPadding(top: statusBar)
+    ..viewPadding = FakeViewPadding(top: statusBar);
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -137,21 +137,22 @@ void main() {
 
   // Seen on a simulator (sb51): the keyboard grew its Passwords bar, and "Sign
   // in" was half behind it. 320 wide is an iPhone SE with Display Zoom.
-  for (final (name, size, keyboard, text) in [
-    ('iPhone 17', const Size(402, 874), 291.0, 1.0),
-    ('small iPhone', const Size(320, 568), 216.0, 1.0),
-    ('small iPhone, large text', const Size(320, 568), 216.0, 1.6),
-    ('small iPhone, the largest text', const Size(320, 568), 216.0, 3.1),
+  for (final (name, size, statusBar, keyboard, text) in [
+    ('iPhone 17', const Size(402, 874), 62.0, 291.0, 1.0),
+    ('small iPhone', const Size(320, 568), 20.0, 216.0, 1.0),
+    ('small iPhone, large text', const Size(320, 568), 20.0, 216.0, 1.6),
+    ('small iPhone, the largest text', const Size(320, 568), 20.0, 216.0, 3.1),
   ]) {
     for (final create in [true, false]) {
       testWidgets(
           '$name: "${create ? 'Create account' : 'Sign in'}" is above the keyboard, whichever field',
           (tester) async {
-        await _openOver(tester, FakeAuthRepository(), size: size, text: text);
+        await _openOver(tester, FakeAuthRepository(), size: size, statusBar: statusBar, text: text);
         if (!create) await _switchMode(tester);
         for (final label in [if (create) 'Your name', 'Email', 'Password']) {
           final field = find.widgetWithText(TextFormField, label);
-          await _reach(tester, field);
+          // Tapped where it is: scrolling to it first moves the button up too.
+          if (field.hitTestable().evaluate().isEmpty) await _reach(tester, field);
           await tester.showKeyboard(field);
           // The second is with the Passwords bar.
           for (final height in [keyboard, keyboard + 44]) {
