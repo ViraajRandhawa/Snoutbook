@@ -16,9 +16,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # The whole screen shows, below the caption. Google wants a caption on 20 % of the picture
-# at most, and its sheet is wider than a phone: the screens are 1080 x 2160 there.
+# at most, and its sheet is wider than a phone: the screens are 1080 x 2400 there.
 APPLE = dict(w=1320, h=2868, sw=1050, top=500, grid=66, line=3, font=158, side=70, caption_h=470, radius=96)
-PLAY = dict(w=1080, h=1920, sw=774, top=336, grid=54, line=2, font=116, side=50, caption_h=310, radius=30)
+PLAY = dict(w=1080, h=1920, sw=696, top=336, grid=54, line=2, font=116, side=50, caption_h=310, radius=30)
 FONTS = pathlib.Path(__file__).resolve().parents[2] / "app/assets/google_fonts"
 
 # In the order of the store page. The first three show in search results.
