@@ -23,6 +23,8 @@ def rank(d):
     return (bool(m), bool(m and m.group(2)), int(m.group(1)) if m else 0)
 devs = [d for d in devs if d["name"].startswith("iPhone")]
 print(max(devs, key=rank)["udid"] if devs else "")')
+UDID=${SHOTS_UDID:-$UDID}
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 [ -n "$UDID" ] || { echo "::error::no iPhone simulator on this runner"; exit 1; }
 echo "site-shots: $(xcrun simctl list devices | grep "$UDID")"
 xcrun simctl boot "$UDID" 2>/dev/null || true
@@ -54,7 +56,7 @@ flutter pub get >/dev/null
   pkill -f flutter_tools; xcrun simctl shutdown "$UDID" ) </dev/null & WATCHDOG=$!
 flutter drive --driver=test_driver/integration_test.dart \
   --target="integration_test/${SHOTS_TEST:-site_shots_test.dart}" -d "$UDID" \
-  --dart-define=ENV="${APP_ENV:-dev}" 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
+  --dart-define=ENV="${APP_ENV:-dev}" --dart-define=PHONE="${SHOTS_NAME:-}" 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
   case "$line" in
     *"SITE:SHOT "*)
       name=${line##*SITE:SHOT }; name=${name//[^A-Za-z0-9_-]/}
