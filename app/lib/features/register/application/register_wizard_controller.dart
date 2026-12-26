@@ -41,6 +41,8 @@ class WizardState {
     this.notes = '',
     this.areaLabel = '',
     this.city = '',
+    this.found,
+    this.wordsByHand = false,
     this.place,
     this.question,
     this.questionName,
@@ -123,6 +125,13 @@ class WizardState {
   final String areaLabel;
   final String city;
 
+  /// What the phone calls [place], while [areaLabel] comes from there; null
+  /// for words a person wrote.
+  final PlaceName? found;
+
+  /// The person wrote [areaLabel].
+  final bool wordsByHand;
+
   /// Where the dog lives and where that came from (ADR-0047). While a
   /// conflict is open this is the side kept unless the person picks
   /// [question].
@@ -144,6 +153,9 @@ class WizardState {
 
   /// Still asking the phone where it is.
   final bool locating;
+
+  /// The words may say where exactly the dog is.
+  bool get namesTheSpot => kind != DogKind.pet && onMap;
 
   /// The source shown in the trust chip and stored: [PlaceSource.conflict]
   /// while [question] is open.
@@ -243,6 +255,8 @@ class WizardState {
     String? notes,
     String? areaLabel,
     String? city,
+    PlaceName? found,
+    bool wordsByHand = false,
     bool resetPlace = false,
     PlaceCandidate? place,
     PlaceCandidate? question,
@@ -272,6 +286,8 @@ class WizardState {
         areaLabel: areaLabel ?? this.areaLabel,
         city: city ?? this.city,
         // A new place replaces place, question and both names together.
+        found: resetPlace ? found : (found ?? this.found),
+        wordsByHand: resetPlace ? wordsByHand : this.wordsByHand,
         place: resetPlace ? place : (place ?? this.place),
         question: resetPlace ? question : (question ?? this.question),
         questionName:
@@ -493,6 +509,8 @@ class RegisterWizardController extends Notifier<WizardState> {
       question: j.question,
       areaLabel: j.place == state.place ? state.areaLabel : '',
       city: j.place == state.place ? state.city : '',
+      found: j.place == state.place ? state.found : null,
+      wordsByHand: j.place == state.place && state.wordsByHand,
     );
     unawaited(_name());
   }
@@ -514,7 +532,9 @@ class RegisterWizardController extends Notifier<WizardState> {
     ]);
     if (!ref.mounted) return;
     if (state.place == place && names[0] != null) {
-      state = state.copyWith(areaLabel: names[0]!.area, city: names[0]!.city);
+      final words = names[0]!.words(exact: state.namesTheSpot);
+      state = state.copyWith(
+          areaLabel: words.area, city: words.city, found: names[0]);
     }
     if (question != null && state.question == question && names[1] != null) {
       state = state.copyWith(questionName: names[1]);
@@ -529,6 +549,8 @@ class RegisterWizardController extends Notifier<WizardState> {
     required String city,
     required String cell,
     required PlaceSource source,
+    PlaceName? found,
+    bool wordsByHand = false,
   }) {
     final c = decodeGeohash(cell);
     final picked = PlaceCandidate(
@@ -542,6 +564,8 @@ class RegisterWizardController extends Notifier<WizardState> {
       question: j.question,
       areaLabel: areaLabel,
       city: city,
+      found: found,
+      wordsByHand: wordsByHand,
       placeTouched: true,
     );
     if (j.question != null) unawaited(_name());
@@ -556,12 +580,15 @@ class RegisterWizardController extends Notifier<WizardState> {
     final picked = pickQuestion ? question : place;
     final other = pickQuestion ? place : question;
     final name = state.questionName;
+    final words = name?.words(exact: state.namesTheSpot);
     state = state.copyWith(
       resetPlace: true,
       place: PlaceCandidate(picked.point, answeredSource(picked)),
       evidence: other,
-      areaLabel: pickQuestion ? (name?.area ?? '') : state.areaLabel,
-      city: pickQuestion ? (name?.city ?? '') : state.city,
+      areaLabel: pickQuestion ? (words?.area ?? '') : state.areaLabel,
+      city: pickQuestion ? (words?.city ?? '') : state.city,
+      found: pickQuestion ? name : state.found,
+      wordsByHand: !pickQuestion && state.wordsByHand,
       placeTouched: true,
     );
     if (pickQuestion && name == null) unawaited(_name());
@@ -608,10 +635,20 @@ class RegisterWizardController extends Notifier<WizardState> {
   /// "show" that was meant for a street dog.
   void setKind(DogKind v) {
     if (v == state.kind) return;
-    state = state.copyWith(kind: v, resetShowOnMap: true);
+    _reword(state.copyWith(kind: v, resetShowOnMap: true));
   }
 
-  void setShowOnMap(bool v) => state = state.copyWith(showOnMap: v);
+  void setShowOnMap(bool v) => _reword(state.copyWith(showOnMap: v));
+
+  /// Takes on [next], whose words may name the spot while the ones before
+  /// didn't, or the other way round. Words a person wrote stay.
+  void _reword(WizardState next) {
+    final before = state.found?.words(exact: state.namesTheSpot);
+    final after = state.found?.words(exact: next.namesTheSpot);
+    state = before == null || after == null || state.areaLabel != before.area
+        ? next
+        : next.copyWith(areaLabel: after.area, city: after.city);
+  }
 
   void toggleTemperamentTag(String tag) {
     final tags = [...state.temperamentTags];

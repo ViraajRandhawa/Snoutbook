@@ -30,6 +30,7 @@ import '../../../data/ai_client/ai_client.dart'
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../comments/application/comment_filter.dart';
+import '../../map/data/place_namer.dart' show PlaceNameWords;
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
 import '../../shell/presentation/name_sheet.dart';
@@ -409,6 +410,9 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       startSource: w.placeSource,
       startArea: w.areaLabel,
       startCity: w.city,
+      startFound: w.found,
+      startByHand: w.wordsByHand,
+      onMap: w.onMap,
     );
     final cell = picked?.cell;
     if (picked == null || cell == null) return;
@@ -417,6 +421,8 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       city: picked.city,
       cell: cell,
       source: picked.placeSource ?? PlaceSource.pinned,
+      found: picked.found,
+      wordsByHand: picked.wordsByHand,
     );
   }
 
@@ -525,7 +531,9 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             if (w.question != null && w.questionName != null) ...[
               const SizedBox(height: 8),
               PlaceQuestion(
-                photoPlace: w.questionName!.area,
+                photoPlace: w.questionName!
+                    .words(exact: w.namesTheSpot)
+                    .area,
                 otherPlace: w.areaLabel,
                 dogName: name,
                 onAnswer: (photo) =>

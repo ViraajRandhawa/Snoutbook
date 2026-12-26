@@ -45,6 +45,7 @@ import '../../confirmations/presentation/sightings_review.dart'
 import '../../comments/presentation/report_sheet.dart';
 import '../../../data/map/map_pin_repository.dart' show dogPinProvider;
 import '../../map/data/pin_cache.dart';
+import '../../map/data/place_namer.dart';
 import '../../map/presentation/dog_map_row.dart';
 import '../../map/presentation/location_picker.dart';
 import '../../map/presentation/map_share.dart';
@@ -879,11 +880,16 @@ class _HomePicker extends ConsumerWidget {
   const _HomePicker(
       {required this.dog,
       required this.kind,
+      required this.words,
       required this.picked,
       required this.onChanged});
 
   final Dog dog;
   final DogKind kind;
+
+  /// What the place is called now, picked or not: the sheet rewords it when
+  /// the kind changes.
+  final PlaceWords words;
 
   /// The place picked in this sheet. The sheet keeps it, not this row: the
   /// list builds the row anew when it was scrolled away, and when a line above
@@ -911,10 +917,14 @@ class _HomePicker extends ConsumerWidget {
     return LocationPicker(
       kind: kind,
       dogName: dog.name,
-      initialAreaLabel: (picked == null ? dog.areaLabel : picked.areaLabel) ?? '',
-      initialCity: (picked == null ? dog.city : picked.city) ?? '',
+      initialAreaLabel: words.area,
+      initialCity: words.city,
       initialCell: picked == null ? start : picked.cell,
       initialSource: picked?.placeSource,
+      initialFound: picked?.found,
+      initialByHand: picked?.wordsByHand ?? false,
+      // Another kind takes the dog off the map.
+      onMap: cell != null && kind == dog.kind,
       onChanged: onChanged,
     );
   }
@@ -973,12 +983,18 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   late DogKind? _kind = widget.dog.kind;
   bool _saving = false;
 
+  /// The place's name is being looked up for another kind; counted, so that an
+  /// older answer never replaces a newer one.
+  bool _rewording = false;
+  int _rewordings = 0;
+
   /// Why the last Save failed, shown in the sheet itself: a snackbar sat
   /// behind it, under the 85% sheet (M5).
   String? _error;
 
   bool get _valid =>
       _placeReady &&
+      !_rewording &&
       _name.trim().isNotEmpty &&
       runeLength(_name.trim()) <= kMaxNameLength &&
       runeLength(_notes.trim()) <= kMaxNotesLength;
@@ -998,6 +1014,70 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
         _source != null ||
         _breedLabel != dog.breedLabel ||
         _kind != dog.kind;
+  }
+
+  /// Another kind: the place's words must fit it before anything is saved. A
+  /// street dog on the map is named by its spot, a pet or a dog that comes off
+  /// the map (another kind does that) only by its neighbourhood.
+  Future<void> _setKind(DogKind? kind) async {
+    final dog = widget.dog;
+    final token = ++_rewordings;
+    final saved = (
+      area: (dog.areaLabel ?? '').trim(),
+      city: (dog.city ?? '').trim(),
+    );
+    final picked = _picked;
+    setState(() {
+      _kind = kind;
+      _rewording = false;
+      if (picked?.found case final found?) {
+        final onMap = kind == dog.kind &&
+            ref.read(dogPinProvider(dog.id)).value != null;
+        final words = found.words(exact: namesSpot(kind, onMap));
+        _picked = picked!.withWords(words);
+        _area = words.area;
+        _city = words.city;
+      } else if (picked == null) {
+        _area = saved.area;
+        _city = saved.city;
+        // A pet's words are the neighbourhood already.
+        _rewording = kind != dog.kind &&
+            dog.kind != DogKind.pet &&
+            saved.area.isNotEmpty;
+      }
+    });
+    if (!_rewording) return;
+    final namer = ref.read(placeNamerProvider);
+    var words = saved;
+    try {
+      final pin = await ref
+          .read(dogPinProvider(dog.id).future)
+          .timeout(const Duration(seconds: 4));
+      if (pin != null) {
+        words = await widerWords(namer, cell: pin.cell, words: saved);
+      }
+    } catch (_) {
+      // Nobody knows whether it is on the map.
+      words = await widerWords(namer, cell: null, words: saved);
+    }
+    if (!mounted || token != _rewordings) return;
+    setState(() {
+      _rewording = false;
+      _area = words.area;
+      _city = words.city;
+    });
+  }
+
+  /// Under the kind: what happened to the place's words, if anything.
+  String? get _newWords {
+    if (_kind == widget.dog.kind || _picked != null) return null;
+    if (_rewording) return 'Finding the neighbourhood’s name…';
+    final area = _area.trim(), city = _city.trim();
+    if (area == (widget.dog.areaLabel ?? '').trim()) return null;
+    final words = [area, city].where((w) => w.isNotEmpty).join(', ');
+    return words.isEmpty
+        ? 'The place no longer has a name. You can give it one below.'
+        : 'The place now reads “$words”.';
   }
 
   Future<void> _askThenClose() async {
@@ -1090,6 +1170,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Kept for [_setKind]: the place's row is not built while it is scrolled
+    // out of sight.
+    ref.watch(dogPinProvider(widget.dog.id));
     return PopScope(
       // While it saves, closing is fine: the page behind it says how it went.
       canPop: _saving || !_changed,
@@ -1143,8 +1226,17 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             options: {
               for (final k in DogKind.values) k.name: kindLabel(k),
             },
-            onChanged: (v) => setState(() => _kind = DogKind.parse(v)),
+            onChanged: (v) => unawaited(_setKind(DogKind.parse(v))),
           ),
+          if (_newWords case final words?) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              words,
+              key: const Key('kind-place-words'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                  color: context.snout.inkMuted, height: 1.4),
+            ),
+          ],
           if (widget.dog.kind != null && _kind != widget.dog.kind) ...[
             const SizedBox(height: AppSpace.xs),
             Text(
@@ -1233,8 +1325,11 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             _HomePicker(
               dog: widget.dog,
               kind: _kind!,
+              words: (area: _area, city: _city),
               picked: _picked,
               onChanged: (p) => setState(() {
+                _rewordings++;
+                _rewording = false;
                 _picked = p;
                 _area = p.areaLabel;
                 _city = p.city;

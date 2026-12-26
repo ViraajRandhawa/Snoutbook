@@ -17,6 +17,10 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HapticsPlugin") {
       HapticsPlugin.register(with: registrar)
     }
+    // What Apple calls a point, for a dog's place (Places.swift).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PlacesPlugin") {
+      PlacesPlugin.register(with: registrar)
+    }
     // APNs without Firebase, used only by the Supabase build (ApnsPlugin.swift).
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ApnsPlugin") {
       ApnsPlugin.register(with: registrar)

@@ -613,7 +613,7 @@ class _DogUpdatesPreview extends StatelessWidget {
                 '“Fed and asleep outside the metro gate.”', '1h'),
             const SizedBox(height: 8),
             row(t.highlighter, 'Weekly pack recap',
-                '3 dogs spotted in Indiranagar this week.', 'Mon'),
+                '3 dogs spotted near Indiranagar this week.', 'Mon'),
           ],
         ),
       ),

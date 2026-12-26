@@ -8,7 +8,10 @@ import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart' show HomePlace;
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
+import '../../dog_profile/presentation/dog_profile_screen.dart'
+    show dogByIdProvider;
 import '../data/pin_cache.dart';
+import '../data/place_namer.dart';
 import 'location_picker.dart';
 import 'map_share.dart';
 
@@ -39,7 +42,8 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _run(Future<void> Function() action, {bool off = false}) async {
+  /// Whether [action] went through.
+  Future<bool> _run(Future<void> Function() action, {bool off = false}) async {
     // Read before the await: this page may be closed by its end.
     final map = ref.read(pinCacheProvider);
     final dogId = _dog.id;
@@ -47,6 +51,7 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
     try {
       await action();
       map.changed(dogId, off: off);
+      return true;
     } on PhotoNotAllowedException catch (e) {
       _say(e.message);
     } catch (_) {
@@ -54,6 +59,35 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
           'again.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+    return false;
+  }
+
+  /// Off the map, the dog's words must not say where it is either: "Babar
+  /// Road, Connaught Place" becomes "Connaught Place". [cell] is where its pin
+  /// was. A pet's words are the neighbourhood already.
+  Future<void> _widen(String cell) async {
+    final dog = _dog;
+    if (dog.kind == DogKind.pet) return;
+    // Read before the await: the page may be closed by its end.
+    final app = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final pins = app.read(mapPinRepositoryProvider);
+    final saved = (
+      area: (dog.areaLabel ?? '').trim(),
+      city: (dog.city ?? '').trim(),
+    );
+    final words = await widerWords(app.read(placeNamerProvider),
+        cell: cell, words: saved);
+    if (words == saved) return;
+    try {
+      await pins.setWords(dog.id, areaLabel: words.area, city: words.city);
+      app.invalidate(dogByIdProvider(dog.id));
+    } catch (_) {
+      messenger?.showSnackBar(SnackBar(
+        content: Text('${dog.name} is off the map, but their page still says '
+            '“${saved.area}”. You can change that in Edit details.'),
+      ));
     }
   }
 
@@ -76,12 +110,14 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
 
   Future<void> _toggle(bool on) async {
     if (!on) {
-      await _run(() async {
+      final cell = ref.read(dogPinProvider(_dog.id)).value?.cell;
+      final off = await _run(() async {
         await ref.read(mapPinRepositoryProvider).remove(_dog.id);
         // No DELETE reaches the dog-filtered watch: read it again, or the
         // switch stays on.
         if (mounted) ref.invalidate(dogPinProvider(_dog.id));
       }, off: true);
+      if (off && cell != null && mounted) await _widen(cell);
       return;
     }
     if (_dog.kind == DogKind.pet && !await confirmPetOnMap(context)) return;

@@ -109,8 +109,8 @@ class _Namer implements PlaceNamer {
 
   @override
   Future<PlaceName?> nameOf(double lat, double lon) async => lat < 20
-      ? (area: 'Havelock Island', city: '')
-      : (area: 'Lajpat Nagar', city: 'Delhi');
+      ? (spot: 'Havelock Island', district: 'Port Blair', city: '')
+      : (spot: 'Lajpat Nagar', district: 'South Delhi', city: 'Delhi');
 }
 
 /// A device that will not give a location — the common real case (permission
@@ -715,6 +715,37 @@ void main() {
       expect(draft.geohash, encodeGeohash(_lajpat.lat, _lajpat.lon));
     });
 
+    test('a pet is named by its district, a street dog by the spot (sb50)',
+        () async {
+      phone.place = ScanPlace(
+          lat: _lajpat.lat, lon: _lajpat.lon, accuracyMetres: 30, fromPhone: true);
+      wizard().setShots([camera(1), camera(2)]);
+      wizard().openDetails();
+      await pumpEventQueue();
+      expect(state().areaLabel, 'Lajpat Nagar');
+      wizard().setKind(DogKind.pet);
+      expect(state().areaLabel, 'South Delhi');
+      wizard().setKind(DogKind.street);
+      expect(state().areaLabel, 'Lajpat Nagar');
+      wizard().setShowOnMap(false);
+      expect(state().areaLabel, 'South Delhi',
+          reason: 'kept off the map, its words must not tell where it is');
+      wizard().setShowOnMap(true);
+      expect(state().areaLabel, 'Lajpat Nagar');
+    });
+
+    test('words a person wrote stay when the dog turns out to be a pet (sb50)',
+        () async {
+      wizard().setShots([camera(1)]);
+      wizard().setPlace(
+          areaLabel: 'Behind the tea stall',
+          city: 'Delhi',
+          cell: encodeGeohash(_lajpat.lat, _lajpat.lon, precision: 8),
+          source: PlaceSource.pinned);
+      wizard().setKind(DogKind.pet);
+      expect(state().areaLabel, 'Behind the tea stall');
+    });
+
     test('no location and no photo GPS: no place, Add stays off', () async {
       wizard().setShots([camera(1), camera(2)]);
       wizard().setName('Tim');
@@ -735,7 +766,7 @@ void main() {
       expect(state().placeSource, PlaceSource.conflict);
       expect(state().placeSource!.chip, 'CHECK');
       expect(state().areaLabel, 'Lajpat Nagar', reason: 'the phone is kept');
-      expect(state().questionName?.area, 'Havelock Island');
+      expect(state().questionName?.spot, 'Havelock Island');
       expect(state().canAdd, isTrue,
           reason: 'an open question never blocks Add; it is stored as low');
       var draft = state().toDraft();
