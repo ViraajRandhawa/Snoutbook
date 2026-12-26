@@ -13,6 +13,7 @@ import 'package:pawid/features/register/presentation/celebration.dart';
 
 import '../../fakes/fake_board_repository.dart';
 import '../../fakes/spoken.dart';
+import '../../fakes/small_phone.dart';
 
 // Saturday 21 Nov 2026 in India: week 2026-W47.
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -238,6 +239,14 @@ void main() {
     expect(find.text('ENTRY K7Q2XD'), findsOneWidget);
     expect(find.text('#2 THIS WEEK'), findsOneWidget);
     expect(haptics, ['HapticFeedbackType.mediumImpact']);
+  });
+
+  testWidgets('fits a small phone at the largest text (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    await tester.pumpWidget(_app(_board, textScale: 3.1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('fits a small phone at 1.5x text in dark', (tester) async {

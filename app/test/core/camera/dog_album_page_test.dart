@@ -12,6 +12,7 @@ import 'package:pawid/core/camera/snout_camera.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 
 import '../../fakes/bad_names.dart';
+import '../../fakes/small_phone.dart';
 
 // A 1x1 PNG, so thumbnails decode like real ones.
 final _png = Uint8List.fromList(base64Decode(
@@ -101,6 +102,13 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Dog photo 2, picked as photo 1')),
         findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('the last tile fits at the largest text (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    await _pump(tester, FakeDogLibrary(photos: [_photo('x')]));
+    expect(find.text(AlbumWords.allPhotos), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('deselecting renumbers the rest', (tester) async {
