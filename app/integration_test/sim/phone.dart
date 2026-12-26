@@ -136,18 +136,27 @@ class Phone {
 
   // ---- touching
 
-  /// Taps [f] once a finger could: it is there, scrolled to, and nothing
-  /// covers it.
+  /// Taps [f] once a finger could: it is there, scrolled to, nothing covers it
+  /// and it stands still, so the tap lands where it is. One look for all of
+  /// it: the keyboard can grow over a button that was free a moment ago (its
+  /// Passwords bar did, run 51923558147).
   Future<void> tap(Finder f, {int seconds = 20}) async {
     await see(f, seconds: seconds);
-    if (f.hitTestable().evaluate().isEmpty) {
-      await tester.ensureVisible(f.first);
-      await tester.pump(const Duration(milliseconds: 400));
-    }
-    await until(() => f.hitTestable().evaluate().isNotEmpty, '${_name(f)} to be reachable', seconds: seconds);
-    await _still(f.hitTestable().first);
+    final free = f.hitTestable();
+    Rect? last;
+    await until(() async {
+      if (free.evaluate().isEmpty) {
+        if (last != null) _say('covered again: ${_name(f)}');
+        last = null;
+        if (shows(f)) await tester.ensureVisible(f.first);
+        return false;
+      }
+      final now = tester.getRect(free.first), still = now == last;
+      last = now;
+      return still;
+    }, '${_name(f)} to be reachable and still', seconds: seconds);
     _say('tap ${_name(f)}');
-    await tester.tap(f.hitTestable().first);
+    await tester.tap(free.first);
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -158,19 +167,6 @@ class Phone {
     await see(pages);
     await tester.scrollUntilVisible(f, 300, scrollable: pages.last);
     await tester.pump(const Duration(milliseconds: 300));
-  }
-
-  /// Waits out a slide or a rise: a tap lands where the thing is, not where
-  /// it was.
-  Future<void> _still(Finder f) async {
-    var last = tester.getRect(f);
-    for (var i = 0; i < 50; i++) {
-      await tester.pump(const Duration(milliseconds: 80));
-      if (f.evaluate().isEmpty) return;
-      final now = tester.getRect(f);
-      if (now == last) return;
-      last = now;
-    }
   }
 
   /// The keyboard is up and [field] sits above it. A page scrolls to its field
