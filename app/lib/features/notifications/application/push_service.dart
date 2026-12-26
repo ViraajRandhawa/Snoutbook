@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -172,14 +171,20 @@ class PushService {
   /// Whether the phone lets Snoutbook notify now; false with no push.
   Future<bool> allowed() async => await _repo?.allowed() ?? false;
 
-  /// Whether the phone's own settings may have changed since the last [sync]:
+  /// [uid] is back in the app, maybe from the phone's own settings. Syncs when
   /// notifications are off and this phone is still registered, or on and it
-  /// isn't. Cheap: it doesn't locate the phone.
-  Future<bool> outOfStep() async {
+  /// isn't. Otherwise it only reads the permission: the phone isn't located.
+  Future<void> returned(String uid) async {
     final repo = _repo;
-    if (repo == null) return false;
+    if (repo == null) return;
+    final epoch = _epoch;
+    final on = await repo.allowed();
     final p = await SharedPreferences.getInstance();
-    return await repo.allowed() != (p.getString(_tokenKey) != null);
+    if (epoch != _epoch) return;
+    final token = p.getString(_tokenKey) != null;
+    // A removal the server didn't take leaves the token without this.
+    final saved = p.getString(_savedKey(uid)) != null;
+    if (on ? !(token && saved) : token) await sync(uid);
   }
 
   /// Settings' "Allow notifications". Shows the phone's prompt while it can
@@ -243,7 +248,7 @@ class PushService {
       // no use for where the phone is. The choices stay for when it is on
       // again. No answer, or not asked yet, is not a no.
       if (repo is PushRefusal && await (repo as PushRefusal).refused()) {
-        await _clear(live, uid: uid);
+        await _clear(live, uid: uid, keepWanted: true);
       }
       return;
     }
@@ -441,22 +446,32 @@ class PushService {
     _late.clear();
   }
 
-  Future<void> _forgetCells(SharedPreferences p) => Future.wait([
-        for (final key in [_topicsKey, _wantedKey, _unsureKey, _tokenKey])
+  Future<void> _forgetCells(SharedPreferences p, {bool keepWanted = false}) =>
+      Future.wait([
+        for (final key in [
+          _topicsKey,
+          if (!keepWanted) _wantedKey,
+          _unsureKey,
+          _tokenKey,
+        ])
           p.remove(key),
       ]);
 
   /// Unsubscribes every topic, takes the token off [uid]'s doc when given,
   /// and deletes it. The choices stay, for the next sign-in on this phone.
-  /// [live] throws once someone else has taken over.
-  Future<void> _clear(void Function() live, {String? uid}) async {
+  /// [live] throws once someone else has taken over. [keepWanted] leaves the
+  /// cells noted on the phone, for a [sync] that can't locate it later.
+  Future<void> _clear(void Function() live,
+      {String? uid, bool keepWanted = false}) async {
     final repo = _repo;
     if (repo == null) return;
     final p = await SharedPreferences.getInstance();
     live();
     final topics = p.getStringList(_topicsKey) ?? const <String>[];
     final token = p.getString(_tokenKey);
-    if (topics.isEmpty && token == null) return _forgetCells(p);
+    if (topics.isEmpty && token == null) {
+      return _forgetCells(p, keepWanted: keepWanted);
+    }
     await p.setStringList(_unsureKey, topics);
     // A server that says nobody is signed in is no reason to leave the phone
     // registered: only a sign-out or a newer sync stops this.
@@ -489,7 +504,7 @@ class PushService {
     await _step(live, repo.deleteToken);
     live();
     // With the row still there, the next sync tries again.
-    if (gone) await _forgetCells(p);
+    if (gone) await _forgetCells(p, keepWanted: keepWanted);
   }
 }
 
@@ -529,17 +544,13 @@ final pushAskedProvider =
 
 /// Brings push in step for whoever is signed in. Watched by the shell, so it
 /// runs when the app opens; invalidated when the phone's position is read
-/// again, which is how a new cell gets its topics. Runs again when the person
-/// comes back from the phone's settings with notifications turned on or off.
+/// again, which is how a new cell gets its topics. Paused while a page covers
+/// the shell; coming back to the app is [PushService.returned].
 final pushSyncProvider = FutureProvider<void>((ref) async {
   final push = ref.watch(pushServiceProvider);
   if (!push.available) return;
   final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
   if (uid == null) return;
-  final back = AppLifecycleListener(onResume: () async {
-    if (await push.outOfStep() && ref.mounted) ref.invalidateSelf();
-  });
-  ref.onDispose(back.dispose);
   await push.sync(uid);
 });
 
