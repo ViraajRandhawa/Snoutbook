@@ -17,6 +17,7 @@ import '../../../core/motion/haptics.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/heading.dart';
+import '../../../core/widgets/large_text.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/tape.dart';
@@ -184,6 +185,22 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
+    final takePhoto = _ChoiceTile(
+      key: const Key('add-dog-take-photo'),
+      seed: 'choice-camera',
+      icon: PhosphorIcons.camera(),
+      label: AddDogPhotosWords.takePhoto,
+      disabled: _full,
+      onTap: () => unawaited(_openCamera()),
+    );
+    final library = _ChoiceTile(
+      key: const Key('add-dog-library'),
+      seed: 'choice-library',
+      icon: PhosphorIcons.images(),
+      label: AddDogPhotosWords.library,
+      disabled: _full || _picking,
+      onTap: () => unawaited(_pickFromLibrary()),
+    );
     return PopScope(
       canPop: !_holdsNewPhotos,
       onPopInvokedWithResult: (didPop, _) {
@@ -223,34 +240,21 @@ class _AddDogPhotosPageState extends ConsumerState<AddDogPhotosPage> {
                         ),
                         const SizedBox(height: 20),
                         // As high as each other, also when one label wraps.
-                        IntrinsicHeight(
-                          child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _ChoiceTile(
-                                key: const Key('add-dog-take-photo'),
-                                seed: 'choice-camera',
-                                icon: PhosphorIcons.camera(),
-                                label: AddDogPhotosWords.takePhoto,
-                                disabled: _full,
-                                onTap: () => unawaited(_openCamera()),
-                              ),
+                        if (largeText(context)) ...[
+                          takePhoto,
+                          const SizedBox(height: 12),
+                          library,
+                        ] else
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: takePhoto),
+                                const SizedBox(width: 12),
+                                Expanded(child: library),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _ChoiceTile(
-                                key: const Key('add-dog-library'),
-                                seed: 'choice-library',
-                                icon: PhosphorIcons.images(),
-                                label: AddDogPhotosWords.library,
-                                disabled: _full || _picking,
-                                onTap: () => unawaited(_pickFromLibrary()),
-                              ),
-                            ),
-                          ],
                           ),
-                        ),
                         const SizedBox(height: 24),
                         Row(
                           children: [

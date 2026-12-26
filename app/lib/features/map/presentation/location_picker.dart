@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/large_text.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
@@ -240,8 +241,10 @@ class LocationRow extends StatelessWidget {
                       children: [
                         Text(
                           words,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: largeText(context) ? null : 2,
+                          overflow: largeText(context)
+                              ? null
+                              : TextOverflow.ellipsis,
                           style: text.bodyLarge?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: hasPlace ? t.ink : t.inkMuted,

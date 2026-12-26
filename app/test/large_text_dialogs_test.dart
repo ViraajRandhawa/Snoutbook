@@ -20,6 +20,20 @@ const _dog = Dog(
 );
 
 void main() {
+  testWidgets('delete: what to type is whole at the largest text (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    await tester.pumpWidget(MaterialApp(
+        theme: buildLightTheme(), home: const DeleteDogDialog(dog: _dog)));
+    await tester.pumpAndSettle();
+    expectWhole(tester, 'Type Moti to confirm');
+    final semantics = tester.ensureSemantics();
+    expect(
+        tester.getSemantics(find.byType(EditableText)).label,
+        contains('Type Moti to confirm'));
+    semantics.dispose();
+  });
+
   final dialogs = <String, Widget>{
     'archive': const ArchiveDogDialog(dog: _dog),
     'delete': const DeleteDogDialog(dog: _dog),
