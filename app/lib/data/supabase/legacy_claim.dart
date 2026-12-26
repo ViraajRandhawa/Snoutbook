@@ -235,6 +235,13 @@ class LegacyClaim {
     switch (res.statusCode) {
       case 200:
         final moved = (jsonDecode(res.body) as Map)['claimed'];
+        final uid = session.uid;
+        try {
+          if (uid != null) await _carryChoices(old.uid, uid);
+        } on Object catch (e) {
+          // The account has moved, whatever becomes of these.
+          reportFailure('old choices', e);
+        }
         await _markDone();
         try {
           await session.refresh();
@@ -251,6 +258,34 @@ class LegacyClaim {
       // sb15's #181 review: Try again forever was a lockout).
       case final s:
         return _giveUp('HTTP $s');
+    }
+  }
+
+  /// What the person chose in the old app is kept on this phone under the old
+  /// id, and would count as never chosen under the new one: everything on.
+  /// What they chose under the new id already is left alone.
+  static Future<void> _carryChoices(String from, String to) async {
+    final p = await SharedPreferences.getInstance();
+    Future<void> put(String key, bool? value) async {
+      if (value != null && p.getBool(key) == null) await p.setBool(key, value);
+    }
+
+    await put('trainingOk.$to', p.getBool('trainingOk.$from'));
+
+    if (p.getBool('push.$from.asked') != true ||
+        p.getBool('push.$to.asked') == true) {
+      return;
+    }
+    const kinds = ['nearNew', 'nearSeen', 'dogScanned'];
+    // The kinds the old app didn't have start as off for somebody who wanted
+    // none of the ones it had.
+    if (kinds.every((kind) => p.getBool('push.$from.$kind') != true)) {
+      await put('push.$to.comments', false);
+      await put('push.$to.weekly', false);
+    }
+    // `asked` last: with it, the choices count as made.
+    for (final kind in [...kinds, 'asked']) {
+      await put('push.$to.$kind', p.getBool('push.$from.$kind'));
     }
   }
 
