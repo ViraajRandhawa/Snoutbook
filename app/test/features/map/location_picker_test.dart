@@ -12,6 +12,7 @@ import 'package:pawid/data/dogs/dog.dart' show HomeSource;
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
+import 'package:pawid/features/map/data/place_search.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/map_attribution.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart';
