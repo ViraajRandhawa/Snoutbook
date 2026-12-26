@@ -53,6 +53,8 @@ Future<void> _submit(WidgetTester tester) async {
   expect(title, findsNothing, reason: 'the password is at the top of what shows');
   await tester.tap(find.byKey(const Key('account-sheet-submit')));
   await tester.pumpAndSettle();
+  final list = tester.state<ScrollableState>(find.byType(Scrollable).first);
+  expect(list.position.pixels, 0, reason: 'or the title is cut off at the top');
 }
 
 // Seen on a simulator (sb51): the mail was on its way, and the sheet showed
