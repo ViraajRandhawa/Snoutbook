@@ -348,6 +348,54 @@ void main() {
     expect(fake.topics, had);
   });
 
+  test('on again in the phone\'s settings while the areas are still being taken '
+      'away: all of them are back (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    final gate = Completer<void>();
+    fake.unsubscribeGates[fake.topics.first] = gate;
+    fake.permission = false;
+    final off = push.returned('u1');
+    await pumpEventQueue();
+    fake.permission = true;
+    final on = push.returned('u1');
+    await pumpEventQueue();
+    gate.complete();
+    await Future.wait([off, on]);
+    expect(fake.topics, hasLength(18));
+  });
+
+  test('off again in the phone\'s settings while it is still registering: no '
+      'area is left (sb50)', () async {
+    final gate = Completer<void>();
+    fake
+      ..asked = true
+      ..tokenGate = gate;
+    final on = push.returned('u1');
+    await pumpEventQueue();
+    fake.permission = false;
+    final off = push.returned('u1');
+    await pumpEventQueue();
+    gate.complete();
+    await Future.wait([on, off]);
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
+  });
+
+  test('on again, but the areas don\'t get through: the next return to the app '
+      'sends them (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.permission = false;
+    await push.returned('u1');
+    fake
+      ..permission = true
+      ..refuse = StateError('flaky');
+    await push.returned('u1');
+    expect(fake.topics, isEmpty);
+    fake.refuse = null;
+    await push.returned('u1');
+    expect(fake.topics, hasLength(18));
+  });
+
   test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
       () async {
     fake.refuse = const PushSignedOut();
