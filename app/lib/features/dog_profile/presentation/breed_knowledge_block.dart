@@ -4,6 +4,7 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../data/breeds/breed_knowledge.dart';
 import '../../../data/breeds/breed_labels.dart';
 import '../../../data/dogs/dog.dart';
@@ -103,7 +104,7 @@ class _BlockState extends State<_Block> {
       ),
       child: Padding(
         padding: const EdgeInsets.only(top: 14),
-        child: Column(
+        child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -113,7 +114,7 @@ class _BlockState extends State<_Block> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(heading, style: theme.textTheme.headlineMedium),
+                    Heading(Text(heading, style: theme.textTheme.headlineMedium)),
                     // Two independent caveats, and a dog can need both: an
                     // unconfirmed *guess*, and content that is generic rather
                     // than about this breed.
@@ -189,7 +190,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.traits.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('TRAITS', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+              Heading(Text('TRAITS', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
@@ -205,7 +206,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.indiaContext.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('IN INDIA', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+              Heading(Text('IN INDIA', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
               const SizedBox(height: 6),
               Text(
                 entry.indiaContext,
@@ -223,7 +224,7 @@ class _BlockState extends State<_Block> {
             ],
             if (entry.sources.isNotEmpty) ...[
               const SizedBox(height: AppSpace.m),
-              Text('SOURCES', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+              Heading(Text('SOURCES', style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
               const SizedBox(height: 6),
               // Shown, not just recorded: advice about behaving around an
               // animal that can hurt you should be checkable by whoever is
@@ -258,7 +259,7 @@ class _BlockState extends State<_Block> {
             ),
           ),
         ],
-      ),
+      )),
       ),
     );
   }
@@ -287,8 +288,8 @@ class _List extends StatelessWidget {
           children: [
             Icon(icon, size: 18, color: color),
             const SizedBox(width: 8),
-            Text(title.toUpperCase(),
-                style: theme.textTheme.labelSmall?.copyWith(color: color)),
+            Heading(Text(title.toUpperCase(),
+                style: theme.textTheme.labelSmall?.copyWith(color: color))),
           ],
         ),
         const SizedBox(height: 6),
@@ -298,7 +299,7 @@ class _List extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('•', style: theme.textTheme.bodyMedium),
+                ExcludeSemantics(child: Text('•', style: theme.textTheme.bodyMedium)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

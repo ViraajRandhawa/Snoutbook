@@ -3,6 +3,8 @@ import '../../icons/phosphor_icons.dart';
 
 import '../../theme/notebook_type.dart';
 import '../../theme/snout_tokens.dart';
+import '../announced.dart';
+import '../heading.dart';
 import 'pencil_paw.dart';
 
 /// An empty or error state: a serif italic note (empty states only), a body
@@ -35,16 +37,16 @@ class NotebookMessage extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(
+        child: ReadApart(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (error) ...[
               Icon(PhosphorIcons.warning(), color: t.redPencil, size: 32),
               const SizedBox(height: 12),
-              Text(title,
+              Announced(Text(title,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleLarge
-                      ?.copyWith(color: t.redPencil)),
+                      ?.copyWith(color: t.redPencil))),
             ] else ...[
               if (paw) ...[
                 PencilPaw(seed: 'paw-$title'),
@@ -65,7 +67,7 @@ class NotebookMessage extends StatelessWidget {
               action!,
             ],
           ],
-        ),
+        )),
       ),
     );
   }

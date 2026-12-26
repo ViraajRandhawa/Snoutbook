@@ -6,6 +6,8 @@ import '../../../core/icons/phosphor_icons.dart';
 
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../data/auth/auth_repository.dart';
@@ -131,8 +133,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     child: HighlighterSwipe(
                       active: true,
                       seed: 'wordmark',
-                      child: Text('Snoutbook',
-                          style: theme.textTheme.displaySmall),
+                      child: Heading(Text('Snoutbook',
+                          style: theme.textTheme.displaySmall)),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -376,7 +378,7 @@ class AuthErrorCard extends StatelessWidget {
     };
 
     final t = context.snout;
-    return Container(
+    return Announced(Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -399,7 +401,7 @@ class AuthErrorCard extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

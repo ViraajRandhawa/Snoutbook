@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/state/told.dart';
@@ -16,8 +17,10 @@ import '../../../core/motion/springs.dart';
 import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/breed_field.dart';
 import '../../../core/widgets/decode_width.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../core/widgets/choice_field.dart';
@@ -223,7 +226,7 @@ class DogProfileBody extends ConsumerWidget {
     return dog.when(
       // Told at once, not after the ten retries (sb47).
       skipLoadingOnReload: true,
-      loading: () => scroll(const Padding(
+      loading: () => scroll(const Loading(child: Padding(
         padding: EdgeInsets.all(AppSpace.l),
         child: Column(
           children: [
@@ -234,7 +237,7 @@ class DogProfileBody extends ConsumerWidget {
             SkeletonBlock(width: 240, height: 16),
           ],
         ),
-      )),
+      ))),
       error: (_, _) => scroll(NotebookMessage(
         error: true,
         title: 'Sorry, we couldn’t load this dog right now.',
@@ -289,15 +292,15 @@ class _Profile extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Column(
+              child: ReadApart(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Flexible(
-                        child: Text(dog.name,
+                        child: Heading(Text(dog.name,
                             key: nameKey,
-                            style: theme.textTheme.displaySmall),
+                            style: theme.textTheme.displaySmall)),
                       ),
                       if (dog.isArchived) ...[
                         const SizedBox(width: 8),
@@ -316,7 +319,7 @@ class _Profile extends ConsumerWidget {
                     ),
                   ],
                 ],
-              ),
+              )),
             ),
             if (isRegistrant)
               IconButton(
@@ -384,8 +387,8 @@ class _Profile extends ConsumerWidget {
         BreedKnowledgeBlock(dog: dog),
         if (dog.notes != null && dog.notes!.isNotEmpty) ...[
           const SizedBox(height: AppSpace.l),
-          Text('NOTES',
-              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+          Heading(Text('NOTES',
+              style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
           const SizedBox(height: 6),
           Text(dog.notes!,
               style: theme.textTheme.bodyLarge?.copyWith(height: 1.45)),
@@ -393,7 +396,12 @@ class _Profile extends ConsumerWidget {
         if (isRegistrant) LearnedPhotosSection(dog: dog),
         const SizedBox(height: AppSpace.l),
         _Attribution(dog: dog),
-        DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
+        // The key: a line more or less above it (notes) must not make it anew,
+        // with the comment being written gone.
+        DogCommentsSection(
+            key: const Key('dog-comments'),
+            dogId: dog.id,
+            readOnly: dog.isArchived),
       ],
     );
   }
@@ -869,16 +877,29 @@ class _Facts extends StatelessWidget {
 /// puts the dog where its area is.
 class _HomePicker extends ConsumerWidget {
   const _HomePicker(
-      {required this.dog, required this.kind, required this.onChanged});
+      {required this.dog,
+      required this.kind,
+      required this.picked,
+      required this.onChanged});
 
   final Dog dog;
   final DogKind kind;
+
+  /// The place picked in this sheet. The sheet keeps it, not this row: the
+  /// list builds the row anew when it was scrolled away, and when a line above
+  /// it comes or goes.
+  final PickedLocation? picked;
   final ValueChanged<PickedLocation> onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pin = ref.watch(dogPinProvider(dog.id));
-    if (pin.isLoading) return const SizedBox(height: 56);
+    // The first read only: a later one that fails counts as loading too, and
+    // would take the picker away with the place just picked in it.
+    final picked = this.picked;
+    if (picked == null && pin.isLoading && !pin.hasValue) {
+      return const SizedBox(height: 56);
+    }
     final cell = pin.value?.cell;
     String? start;
     if (cell != null && kind.isPinCell(cell)) {
@@ -888,12 +909,12 @@ class _HomePicker extends ConsumerWidget {
       start = pinCellAt(dog.approxGeohash!);
     }
     return LocationPicker(
-      key: ValueKey(kind),
       kind: kind,
       dogName: dog.name,
-      initialAreaLabel: dog.areaLabel ?? '',
-      initialCity: dog.city ?? '',
-      initialCell: start,
+      initialAreaLabel: (picked == null ? dog.areaLabel : picked.areaLabel) ?? '',
+      initialCity: (picked == null ? dog.city : picked.city) ?? '',
+      initialCell: picked == null ? start : picked.cell,
+      initialSource: picked?.placeSource,
       onChanged: onChanged,
     );
   }
@@ -944,6 +965,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   String? _cell;
   String? _source;
   bool _placeReady = true;
+  PickedLocation? _picked;
   // Seeded from the registrant's own answer only. A dog whose breed line comes
   // from the AI estimate opens this sheet with the field *empty*, so saving
   // doesn't silently convert a machine guess into the registrant's statement.
@@ -960,6 +982,45 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       _name.trim().isNotEmpty &&
       runeLength(_name.trim()) <= kMaxNameLength &&
       runeLength(_notes.trim()) <= kMaxNotesLength;
+
+  /// Something here isn't saved yet. Photos save by themselves.
+  bool get _changed {
+    final dog = widget.dog;
+    return _name.trim() != dog.name.trim() ||
+        _sex != dog.sex ||
+        _ageBand != dog.ageBand ||
+        _earNotch != dog.earNotch ||
+        _collar != dog.collar ||
+        !setEquals(_tags.toSet(), dog.temperamentTags.toSet()) ||
+        _notes.trim() != (dog.notes ?? '').trim() ||
+        _area.trim() != (dog.areaLabel ?? '').trim() ||
+        _city.trim() != (dog.city ?? '').trim() ||
+        _source != null ||
+        _breedLabel != dog.breedLabel ||
+        _kind != dog.kind;
+  }
+
+  Future<void> _askThenClose() async {
+    final drop = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard your changes?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            style:
+                TextButton.styleFrom(foregroundColor: context.snout.redPencil),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if ((drop ?? false) && mounted) Navigator.of(context).pop();
+  }
 
   Future<void> _save() async {
     // Only what changed: a dog that already has such a word can still get
@@ -1029,15 +1090,21 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
+    return PopScope(
+      // While it saves, closing is fine: the page behind it says how it went.
+      canPop: _saving || !_changed,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) unawaited(_askThenClose());
+      },
+      child: ListView(
         controller: widget.scroll,
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
           Row(
             children: [
               Expanded(
-                child: Text('Edit ${widget.dog.name}',
-                    style: theme.textTheme.titleLarge),
+                child: Heading(Text('Edit ${widget.dog.name}',
+                    style: theme.textTheme.titleLarge)),
               ),
               AsyncButton.filled(
                 busy: _saving,
@@ -1049,12 +1116,12 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
           if (_error case final error?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(
+              child: Announced(Text(
                 error,
                 key: const Key('edit-error'),
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: theme.colorScheme.error),
-              ),
+              )),
             ),
           const SizedBox(height: AppSpace.m),
           DogPhotoEditor(dog: widget.dog),
@@ -1130,9 +1197,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _breedLabel = v),
           ),
           const SizedBox(height: AppSpace.m),
-          Text('TEMPERAMENT',
+          Heading(Text('TEMPERAMENT',
               style: theme.textTheme.labelSmall
-                  ?.copyWith(color: context.snout.inkMuted)),
+                  ?.copyWith(color: context.snout.inkMuted))),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -1152,9 +1219,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             ],
           ),
           const SizedBox(height: AppSpace.m),
-          Text('WHERE ${widget.dog.name.toUpperCase()} LIVES',
+          Heading(Text('WHERE ${widget.dog.name.toUpperCase()} LIVES',
               style: theme.textTheme.labelSmall
-                  ?.copyWith(color: context.snout.inkMuted)),
+                  ?.copyWith(color: context.snout.inkMuted))),
           const SizedBox(height: 8),
           if (_kind == null)
             Text(
@@ -1166,7 +1233,9 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             _HomePicker(
               dog: widget.dog,
               kind: _kind!,
+              picked: _picked,
               onChanged: (p) => setState(() {
+                _picked = p;
                 _area = p.areaLabel;
                 _city = p.city;
                 _cell = p.cell;
@@ -1186,6 +1255,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _notes = v),
           ),
         ],
+    ),
     );
   }
 }

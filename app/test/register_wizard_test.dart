@@ -1205,6 +1205,27 @@ void main() {
       expect(container.read(addDogPrefillProvider), isNull);
     });
 
+    // Android's Back. Under the page is the Details form of the dog just
+    // added, which has nothing left to do.
+    testWidgets('Back on the page after an Add does what Done does (sb49)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      await name(tester, 'Bruno');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      // Not pumpAndSettle: the form's spinner never settles.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const Key('celebration-title')), findsNothing);
+      expect(find.byKey(const Key('details-title')), findsNothing);
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+    });
+
     testWidgets('a screen reader can press the place row and Add', (tester) async {
       final semantics = tester.ensureSemantics();
       albumOfTwo();

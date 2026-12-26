@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:pawid/data/comments/comments_repository.dart';
 import 'package:pawid/data/comments/dog_comment.dart';
 import 'package:pawid/data/comments/report.dart';
@@ -23,6 +25,9 @@ class FakeCommentsRepository implements CommentsRepository {
 
   final List<({String dogId, String body, String authorId, String authorName})>
       posted = [];
+  /// While set, a post waits for it, as on a slow network.
+  Completer<void>? hold;
+
   /// The id each try came with, failed ones too.
   final List<String?> ids = [];
   final List<String> deleted = [];
@@ -47,6 +52,7 @@ class FakeCommentsRepository implements CommentsRepository {
     String? id,
   }) async {
     ids.add(id);
+    await hold?.future;
     _maybeFail();
     posted.add(
         (dogId: dogId, body: body, authorId: authorId, authorName: authorName));

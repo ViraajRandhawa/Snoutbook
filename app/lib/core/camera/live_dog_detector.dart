@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../images/dog_vision.dart';
+import 'dog_aim.dart';
 import 'dog_presence.dart';
 
 /// At most one preview frame per this gap goes to Vision (~5.5 a second, spec
@@ -19,7 +20,7 @@ const Duration kLiveFrameGap = Duration(milliseconds: 180);
 /// one in flight, one per [kLiveFrameGap]. iOS only (Apple Vision); elsewhere
 /// [supported] is false and the camera hides the chip.
 class LiveDogDetector {
-  LiveDogDetector({required this.onChanged, MethodChannel? channel})
+  LiveDogDetector({required this.onChanged, this.onAim, MethodChannel? channel})
       : _channel = channel ?? ChannelDogVision.channel;
 
   static bool get supported =>
@@ -28,9 +29,13 @@ class LiveDogDetector {
   /// The chip's word changed.
   final ValueChanged<bool> onChanged;
 
+  /// There is something new to say about where the dog is.
+  final ValueChanged<DogAim>? onAim;
+
   final MethodChannel _channel;
   final Stopwatch _clock = Stopwatch()..start();
   final DogPresence _presence = DogPresence();
+  final AimVoice _aim = AimVoice();
 
   bool _busy = false;
   bool _broken = false;
@@ -68,11 +73,12 @@ class LiveDogDetector {
         ],
       }).timeout(const Duration(seconds: 1));
       if (!_active) return;
-      final area = liveDogArea(raw);
+      final dog = liveDog(raw);
       final at = _clock.elapsed;
       if (kDebugMode) _log(raw, at - sentAt);
-      if (area == null) return;
-      if (_presence.frame(dogArea: area, at: at)) onChanged(_presence.dogInFrame);
+      if (dog == null) return;
+      if (_presence.frame(dogArea: dog.area, at: at)) onChanged(_presence.dogInFrame);
+      if (_aim.frame(dog, at: at)) onAim?.call(_aim.said);
       _armLetGo();
     } on MissingPluginException {
       _broken = true;
@@ -86,15 +92,16 @@ class LiveDogDetector {
   }
 
   /// If frames stop coming (Vision stalls, the stream stops), a shown dog still
-  /// goes once it is stale.
+  /// goes once it is stale, and so does what was said about it.
   void _armLetGo() {
     _letGo?.cancel();
-    if (!_presence.dogInFrame) return;
+    if (!_presence.dogInFrame && !_aim.waiting) return;
     _letGo = Timer(kDogChipDebounce + const Duration(milliseconds: 20), () {
       if (_active && _presence.tick(_clock.elapsed)) {
         onChanged(_presence.dogInFrame);
       }
-      _armLetGo();
+      if (_active && _aim.tick(_clock.elapsed)) onAim?.call(_aim.said);
+      if (_active) _armLetGo();
     });
   }
 
@@ -117,6 +124,7 @@ class LiveDogDetector {
     _active = false;
     _letGo?.cancel();
     _presence.reset();
+    _aim.reset();
   }
 
   void resume() {

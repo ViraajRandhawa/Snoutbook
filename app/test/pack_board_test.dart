@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,11 +25,14 @@ import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
 import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/application/policy_notice.dart';
+import 'package:pawid/features/shell/presentation/main_shell.dart'
+    show ShellTab, ShellTabScope;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_username_repository.dart';
+import 'fakes/spoken.dart';
 
 // Saturday 21 Nov 2026, 12:00 in India: week 2026-W47 (as the service's tests).
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -123,6 +129,10 @@ Widget _app(
   // The weekly board has the most to check; null is the app's own default.
   BoardPeriod? period = BoardPeriod.week,
   DateTime Function()? clock,
+  // The tab that shows, as the router tells it; null is You by itself.
+  ValueNotifier<int>? tab,
+  // The dogs around the phone, asked at each read; else [areaIds].
+  List<String>? Function()? areaNow,
 }) =>
     ProviderScope(
       overrides: [
@@ -132,7 +142,8 @@ Widget _app(
         policyDateProvider.overrideWithValue(kPolicyDatePlaceholder),
         boardRepositoryProvider.overrideWithValue(board),
         if (pins == null)
-          areaDogIdsProvider.overrideWith((_) async => areaIds)
+          areaDogIdsProvider.overrideWith(
+              (_) async => areaNow == null ? areaIds : areaNow())
         else ...[
           myPositionProvider
               .overrideWith((_) => Future.delayed(fix, () => _here)),
@@ -152,11 +163,27 @@ Widget _app(
           ),
           child: child!,
         ),
-        home: period == null
-            ? YouScreen(now: () => _now)
-            : YouScreen(now: clock ?? () => _now, initialPeriod: period),
+        home: _inTab(
+          tab,
+          period == null
+              ? YouScreen(now: () => _now)
+              : YouScreen(now: clock ?? () => _now, initialPeriod: period),
+        ),
       ),
     );
+
+Widget _inTab(ValueNotifier<int>? tab, Widget you) => tab == null
+    ? you
+    : ValueListenableBuilder(
+        valueListenable: tab,
+        child: you,
+        // go_router keeps a hidden tab and stops its tickers.
+        builder: (_, index, child) => ShellTabScope(
+          index: index,
+          cover: null,
+          child: TickerMode(enabled: index == ShellTab.you, child: child!),
+        ),
+      );
 
 Future<void> _show(WidgetTester tester, Widget app) async {
   SharedPreferences.setMockInitialValues({});
@@ -262,6 +289,29 @@ void main() {
       expect(find.text('88 PTS TO RANGER'), findsOneWidget);
     });
 
+    testWidgets('your numbers are read with what they count (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      tester.view
+        ..physicalSize = const Size(400, 1600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _show(tester, _app(_board));
+      expect(
+        spoken(tester),
+        containsAllInOrder([
+          'Your name, Viraaj. Change',
+          'TRACKER · 312 PTS',
+          '23\nMET',
+          '6\nADDED',
+          '#2\nTHIS WEEK',
+          'THE BOARD',
+        ]),
+      );
+      expect(headings(tester), containsAllInOrder(['You', 'THE BOARD']));
+      semantics.dispose();
+    });
+
     testWidgets('this week: the top three as dials, Top Dog on the first',
         (tester) async {
       await _show(tester, _app(_board));
@@ -344,6 +394,190 @@ void main() {
           .onRefresh!();
       await tester.pumpAndSettle();
       expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+    });
+
+    testWidgets('back on You: the board is read again (sb49)', (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, tab: tab));
+      expect(board.queries, hasLength(1));
+      expect(find.text('Zoya'), findsNothing);
+
+      // A dog is met on the Scan tab, and somebody passes you meanwhile.
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      expect(board.queries, hasLength(1));
+      board.rows.add(BoardRow(uid: 'zoya', score: _s(points: 500, name: 'Zoya')));
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+      expect(board.queries, hasLength(2));
+    });
+
+    testWidgets('back on You with no signal: the board stays, no message (sb49)',
+        (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board, tab: tab));
+      board.offline = true;
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(board.queries, hasLength(2));
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the app opened again in a new week reads that week (sb49)',
+        (tester) async {
+      var now = _now;
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      now = now.add(const Duration(days: 7));
+      board.rows.add(BoardRow(
+          uid: 'zoya', score: _s(points: 12, week: weekKeyOf(now), name: 'Zoya')));
+      for (final s in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+    });
+
+    BoardRow zoya() =>
+        BoardRow(uid: 'zoya', score: _s(points: 500, name: 'Zoya'));
+
+    testWidgets('back from Add dog, opened over You: the board is read again '
+        '(sb49)', (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.push(CupertinoPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => const Scaffold(body: Text('New dog')),
+      )));
+      await tester.pumpAndSettle();
+      expect(board.queries, hasLength(1));
+      board.rows.add(zoya());
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+    });
+
+    testWidgets('back on You with the dogs’ board open: your own place is read '
+        'again too (sb49)', (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      Finder place(String text) => find.descendant(
+          of: find.byKey(const Key('you-rank')), matching: find.text(text));
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, tab: tab, areaIds: ['bruno']));
+      await tester.tap(find.byKey(const Key('board-dogs')));
+      await tester.pumpAndSettle();
+      expect(place('#2'), findsOneWidget);
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      board.rows.add(zoya());
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(place('#3'), findsOneWidget);
+    });
+
+    testWidgets('a pull that fails is said, also when the app was left '
+        'meanwhile (sb49)', (tester) async {
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board));
+      final hold = board.hold = Completer<void>();
+      final pull = tester
+          .widget<LargeTitleScaffold>(find.byType(LargeTitleScaffold))
+          .onRefresh!();
+      await tester.pump();
+      // Control Centre, down and up again.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      board.offline = true;
+      hold.complete();
+      await pull;
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('couldn’t refresh the board'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('back on You in a new week: the wait shows, not an empty board '
+        '(sb49)', (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      var now = _now;
+      final board = FakeBoardRepository(mine: _board.mine, rows: _board.rows);
+      await _show(tester, _app(board, clock: () => now, tab: tab));
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(days: 7));
+      final hold = board.hold = Completer<void>();
+      tab.value = ShellTab.you;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      const nobody = 'Scan a dog someone else added and you’re on the board.';
+      expect(find.text(nobody), findsNothing);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(nobody), findsOneWidget);
+    });
+
+    testWidgets('the week ends while You is open: the new week is read (sb49)',
+        (tester) async {
+      var now = _now;
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      await _show(tester, _app(board, clock: () => now));
+      expect(find.text('Asha'), findsOneWidget);
+      final left = weekLeft(now) + const Duration(seconds: 2);
+      now = now.add(left);
+      board.rows.add(BoardRow(
+          uid: 'zoya', score: _s(points: 12, week: weekKeyOf(now), name: 'Zoya')));
+      await tester.pump(left);
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+      expect(board.queries, hasLength(2));
+    });
+
+    testWidgets('an old answer that comes late does not replace a newer board '
+        '(sb49)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      final board = FakeBoardRepository(mine: _board.mine, rows: [..._board.rows]);
+      final hold = board.hold = Completer<void>();
+      await tester.pumpWidget(_app(board, tab: tab));
+      await tester.pump();
+      expect(board.queries, hasLength(1));
+      tab.value = ShellTab.scan;
+      await tester.pump();
+      board
+        ..hold = null
+        ..rows.add(zoya());
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Zoya'), findsOneWidget);
     });
 
     testWidgets('all time', (tester) async {
@@ -705,6 +939,25 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.textContaining('couldn’t load the board'), findsOneWidget);
+      expect(find.textContaining('Turn on location'), findsNothing);
+    });
+
+    testWidgets('back on You while the phone can’t find itself: the dogs near '
+        'you stay (sb49)', (tester) async {
+      final tab = ValueNotifier(ShellTab.you);
+      addTearDown(tab.dispose);
+      List<String>? area = ['bruno', 'kalu'];
+      final board = FakeBoardRepository(mine: const Score(), dogs: dogs);
+      await _show(tester, _app(board, areaNow: () => area, tab: tab));
+      await tester.tap(find.byKey(const Key('board-dogs')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno'), findsOneWidget);
+      tab.value = ShellTab.scan;
+      await tester.pumpAndSettle();
+      area = null;
+      tab.value = ShellTab.you;
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno'), findsOneWidget);
       expect(find.textContaining('Turn on location'), findsNothing);
     });
 

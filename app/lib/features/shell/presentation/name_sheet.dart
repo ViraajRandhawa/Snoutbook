@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/field_name.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
@@ -214,12 +216,12 @@ class _NameSheetState extends ConsumerState<NameSheet> {
           20,
           20 + MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Column(
+        child: ReadApart(child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(kNameSheetTitle,
-                style: text.headlineSmall, key: const Key('name-sheet-title')),
+            Heading(Text(kNameSheetTitle,
+                style: text.headlineSmall, key: const Key('name-sheet-title'))),
             if (widget.note case final note?) ...[
               const SizedBox(height: 8),
               Text(note, style: text.bodySmall?.copyWith(color: t.inkMuted)),
@@ -243,7 +245,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               decoration: InputDecoration(
                 hintText: 'e.g. Priya',
                 counterText: runeCounterText(_field.text, kMaxNameLength),
-                errorText: _error ?? hint,
+                error: fieldError(_error ?? hint),
               ),
             )),
             if (_withUsername) ...[
@@ -266,14 +268,14 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 child: _saving
                     ? SizedBox.square(
                         dimension: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: t.onHighlighter),
+                        child: InProgress(child: CircularProgressIndicator(
+                            strokeWidth: 2, color: t.onHighlighter)),
                       )
                     : const Text('Save'),
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }
