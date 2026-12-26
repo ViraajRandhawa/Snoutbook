@@ -1631,6 +1631,37 @@ void main() {
       expect(repo.restored, ['d1']);
     });
 
+    // Seen on a simulator (sb51): "Moti was archived. Undo" stayed for good,
+    // also after Moti was deleted, and no later message was ever shown.
+    testWidgets('"was archived" goes away by itself', (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await openMenuItem(tester, 'Archive');
+      await tester.tap(find.text('Archive Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno was archived.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno was archived.'), findsNothing);
+    });
+
+    testWidgets('with VoiceOver on, "was archived" waits for its Undo to be found',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await openMenuItem(tester, 'Archive');
+      await tester.tap(find.text('Archive Bruno'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(repo.restored, ['d1']);
+    });
+
     testWidgets('an archived dog: the owner can restore it, nobody can comment',
         (tester) async {
       final dog = _dog(status: 'archived', archivedAt: twoDaysAgo);
