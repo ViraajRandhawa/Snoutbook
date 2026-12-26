@@ -274,6 +274,7 @@ Future<void> _scanNewDog(Phone p) async {
   await p.tap(labelled('Next, 2 photos'));
   await _fillAndAdd(p, 'Pepper');
   await _added(p, me, 'Pepper');
+  await p.down(key('celebration-open')); // below an iPad's short window
   await p.tap(key('celebration-open'));
   await p.down(find.text('No comments yet.'));
   await p.shot('dog-page');
