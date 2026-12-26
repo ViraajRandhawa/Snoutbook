@@ -32,6 +32,10 @@ ThemeData buildLightTheme() => _buildTheme(SnoutTokens.light);
 /// The night-page theme. Used when the phone is in dark mode (ThemeMode.system).
 ThemeData buildDarkTheme() => _buildTheme(SnoutTokens.dark);
 
+/// Both again for a phone with Increase Contrast on.
+ThemeData buildLightContrastTheme() => _buildTheme(SnoutTokens.lightStrong);
+ThemeData buildDarkContrastTheme() => _buildTheme(SnoutTokens.darkStrong);
+
 /// Colours come only from [SnoutTokens]; nothing here hardcodes one.
 ThemeData _buildTheme(SnoutTokens t) {
   final scheme = ColorScheme(

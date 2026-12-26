@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
@@ -111,7 +112,7 @@ class NearYouScreen extends ConsumerWidget {
           loading: () => const [
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
+              child: Loading(child: Center(child: CircularProgressIndicator())),
             ),
           ],
           error: (_, _) => [_noLocation(context, ref)],
@@ -133,7 +134,7 @@ class NearYouScreen extends ConsumerWidget {
           loading: () => const [
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
+              child: Loading(child: Center(child: CircularProgressIndicator())),
             ),
           ],
           error: (_, _) => const [_Message(text: couldNot)],
@@ -268,7 +269,7 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) => SliverPadding(
         padding: const EdgeInsets.all(AppSpace.l),
         sliver: SliverToBoxAdapter(
-          child: Text(text, style: Theme.of(context).textTheme.bodyLarge),
+          child: Announced(Text(text, style: Theme.of(context).textTheme.bodyLarge)),
         ),
       );
 }

@@ -8,6 +8,7 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/heading.dart';
@@ -100,15 +101,18 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
       controller: _scroll,
       slivers: dogs.when(
         loading: () => [
-          SliverPadding(
-            padding: const EdgeInsets.all(AppSpace.l),
-            sliver: SliverList.list(children: const [
-              SkeletonBlock(height: 64, radius: 2),
-              SizedBox(height: 8),
-              SkeletonBlock(height: 64, radius: 2),
-              SizedBox(height: 8),
-              SkeletonBlock(height: 64, radius: 2),
-            ]),
+          const SliverPadding(
+            padding: EdgeInsets.all(AppSpace.l),
+            sliver: SliverToBoxAdapter(
+              child: Loading(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SkeletonBlock(height: 64, radius: 2),
+                SizedBox(height: 8),
+                SkeletonBlock(height: 64, radius: 2),
+                SizedBox(height: 8),
+                SkeletonBlock(height: 64, radius: 2),
+              ])),
+            ),
           ),
         ],
         error: (e, _) => [
