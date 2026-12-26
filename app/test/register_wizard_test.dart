@@ -200,6 +200,9 @@ class _FakeDogRepository implements DogRepository {
   /// What the next updateDetails throws, once.
   Object? updateFailsWith;
 
+  /// The next updateDetails saves, but its answer is lost.
+  bool updateLosesAnswer = false;
+
   /// What updateDetails was given.
   final updates = <(DogDetails, HomePlace?)>[];
   final List<DogDraft> registered = [];
@@ -291,8 +294,13 @@ class _FakeDogRepository implements DogRepository {
       );
 
   @override
-  Future<Dog?> getDog(String id) async =>
-      unreadable ? throw Exception('offline') : dogs[id];
+  Future<Dog?> getDog(String id) async {
+    await held?.future;
+    return unreadable ? throw Exception('offline') : dogs[id];
+  }
+
+  /// While set, reading a dog waits for it.
+  Completer<void>? held;
 
   /// The connection drops once a dog is saved and its answer is here.
   bool dropsAfterRegister = false;
@@ -317,6 +325,10 @@ class _FakeDogRepository implements DogRepository {
     }
     dogs[dogId] = _dogOf(dogId, details, place?.geohash ?? old.approxGeohash,
         place?.trust ?? old.placeSource);
+    if (updateLosesAnswer) {
+      updateLosesAnswer = false;
+      throw TimeoutException('no answer');
+    }
   }
 
   @override
@@ -1000,6 +1012,17 @@ void main() {
         expect(repo.dogs[id]?.name, 'Fofi');
       });
 
+      // PostgREST's own codes and Postgres's for a connection that broke.
+      for (final code in ['PGRST001', '08006', '57P01']) {
+        test('also when the database connection broke ($code)', () async {
+          final id =
+              await lose(PostgrestException(message: 'connection', code: code));
+          form().setName('Fofi');
+          await addAgain();
+          expect(repo.dogs[id]?.name, 'Fofi');
+        });
+      }
+
       test('a dog switched off the map is off the map', () async {
         final id = await lose();
         form().setShowOnMap(false);
@@ -1076,6 +1099,18 @@ void main() {
         expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofo');
         form().setName('Fofi');
         await addAgain();
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofi');
+      });
+
+      test('the dog’s page shows the new name, also when the change was saved '
+          'without an answer', () async {
+        final id = await lose();
+        container.listen(dogByIdProvider(id), (prev, next) {});
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofo');
+        form().setName('Fofi');
+        repo.updateLosesAnswer = true;
+        await expectLater(addAgain(), throwsA(isA<ChangesNotSaved>()));
+        expect(repo.dogs[id]?.name, 'Fofi');
         expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofi');
       });
 
@@ -1752,6 +1787,34 @@ void main() {
       await tap(tester, find.byKey(const Key('register-add')));
       expect(find.byKey(const Key('celebration-title')), findsOneWidget);
       expect(repo.registered, hasLength(1));
+    });
+
+    testWidgets('who left while Add ran is told that the last changes are '
+        'missing (sb49)', (tester) async {
+      repo.loseAnswerAs = TimeoutException('no answer');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+      await tap(tester, find.byKey(const Key('register-add')));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      final held = repo.held = Completer<void>();
+      await tester.tap(find.byKey(const Key('register-add')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      await tap(tester, find.text('Discard'));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+
+      repo.unreadable = true;
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Laddu is added'), findsOneWidget);
     });
 
     testWidgets('a refused Add says why, not "check your connection" (H3)',
