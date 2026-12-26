@@ -49,7 +49,6 @@ final pickRoundProvider = Provider<PickRoundBuilder>((ref) {
 
     var pins = const <MapPin>[];
     var pinsRead = here != null && offer.areaKnown;
-    var someUnread = false;
     var metAt = const <String, DateTime>{};
     if (here != null && offer.area.isNotEmpty) {
       final repoPins = ref.read(mapPinRepositoryProvider);
@@ -61,8 +60,7 @@ final pickRoundProvider = Provider<PickRoundBuilder>((ref) {
         _or(() => ref.read(metDogsProvider)(uid), const <String, DateTime>{}),
       ).wait;
       pins = [for (final list in p) ...?list];
-      someUnread = p.contains(null);
-      pinsRead = pinsRead && !someUnread;
+      pinsRead = pinsRead && !p.contains(null);
       metAt = m;
     }
 
@@ -86,10 +84,7 @@ final pickRoundProvider = Provider<PickRoundBuilder>((ref) {
         _or<(Dog?,)?>(() async => (await repo.getDog(id),), null),
     ]);
     for (final read in fetched) {
-      if (read == null) {
-        dogsRead = false;
-        someUnread = true;
-      }
+      if (read == null) dogsRead = false;
       if (read?.$1 case final dog?) dogs[dog.id] = dog;
     }
 
@@ -143,7 +138,6 @@ final pickRoundProvider = Provider<PickRoundBuilder>((ref) {
       place: place,
       topName: top?.name,
       complete: complete,
-      someUnread: someUnread,
       options: options,
     );
   };

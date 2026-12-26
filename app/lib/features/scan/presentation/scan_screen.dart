@@ -335,7 +335,7 @@ class _ScanBody extends StatelessWidget {
   final DateTime? takenAt;
   final AsyncValue<ScanResult?> state;
   final VoidCallback onReset;
-  final Future<void> Function() onRetry;
+  final VoidCallback onRetry;
   final VoidCallback onCheckAnyway;
   final Future<MeetSlip?> Function(String dogId, String? scanId)? onConfirmMeet;
   final Future<PickAnswer> Function(String dogId, String? scanId)? onConfirmPick;
@@ -369,7 +369,6 @@ class _ScanBody extends StatelessWidget {
               takenAt: takenAt,
               result: result,
               onReset: onReset,
-              onRetry: onRetry,
               onConfirmMeet: onConfirmMeet,
               onConfirmPick: onConfirmPick,
               onChoosePlace: onChoosePlace,
