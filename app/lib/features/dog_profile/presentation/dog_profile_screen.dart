@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/state/told.dart';
@@ -981,6 +982,45 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
       runeLength(_name.trim()) <= kMaxNameLength &&
       runeLength(_notes.trim()) <= kMaxNotesLength;
 
+  /// Something here isn't saved yet. Photos save by themselves.
+  bool get _changed {
+    final dog = widget.dog;
+    return _name.trim() != dog.name.trim() ||
+        _sex != dog.sex ||
+        _ageBand != dog.ageBand ||
+        _earNotch != dog.earNotch ||
+        _collar != dog.collar ||
+        !setEquals(_tags.toSet(), dog.temperamentTags.toSet()) ||
+        _notes.trim() != (dog.notes ?? '').trim() ||
+        _area.trim() != (dog.areaLabel ?? '').trim() ||
+        _city.trim() != (dog.city ?? '').trim() ||
+        _source != null ||
+        _breedLabel != dog.breedLabel ||
+        _kind != dog.kind;
+  }
+
+  Future<void> _askThenClose() async {
+    final drop = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard your changes?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            style:
+                TextButton.styleFrom(foregroundColor: context.snout.redPencil),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if ((drop ?? false) && mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _save() async {
     // Only what changed: a dog that already has such a word can still get
     // its other details fixed, as on the server.
@@ -1049,7 +1089,13 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListView(
+    return PopScope(
+      // While it saves, closing is fine: the page behind it says how it went.
+      canPop: _saving || !_changed,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) unawaited(_askThenClose());
+      },
+      child: ListView(
         controller: widget.scroll,
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
@@ -1208,6 +1254,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             onChanged: (v) => setState(() => _notes = v),
           ),
         ],
+    ),
     );
   }
 }
