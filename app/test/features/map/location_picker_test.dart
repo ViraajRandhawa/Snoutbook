@@ -788,7 +788,7 @@ void main() {
       h.map!.onIdle(far, 16);
       await tester.pump();
       await tester.tap(find.byKey(const Key('place-done')));
-      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
       expect(h.last.areaLabel, '');
       namer.hold!.complete();
