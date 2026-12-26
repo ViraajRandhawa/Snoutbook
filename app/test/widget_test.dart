@@ -13,6 +13,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/motion/springs.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
@@ -157,6 +158,7 @@ ProviderScope _app(
   LinkOpener? opener,
   String? policyDate,
   MapLocation? location,
+  PushRepository? push,
   bool browsing = false,
   bool introSeen = true,
 }) {
@@ -180,6 +182,7 @@ ProviderScope _app(
       ],
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
       if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
+      if (push != null) pushRepositoryProvider.overrideWithValue(push),
       if (location != null) ...[
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
@@ -192,6 +195,92 @@ ProviderScope _app(
     ],
     child: const PawIdApp(),
   );
+}
+
+/// A phone with notifications allowed, and the server's rows for it.
+class _PushPhone implements PushRepository, PushRefusal {
+  bool on = true;
+
+  /// Whether iOS hands this phone notifications (registered for them).
+  bool listening = false;
+
+  /// The server can't be reached.
+  bool offline = false;
+  bool row = false;
+  final areas = <String>{};
+
+  /// Every full sync asks for the token.
+  int syncs = 0;
+
+  @override
+  Future<bool> allowed() async => on;
+
+  @override
+  Future<bool> refused() async => !on;
+
+  @override
+  Future<bool> canAsk() async => false;
+
+  @override
+  Future<bool> requestPermission() async => on;
+
+  @override
+  Future<String?> token() async {
+    syncs++;
+    listening = true;
+    return 'tok-1';
+  }
+
+  @override
+  Future<void> deleteToken() async => listening = false;
+
+  void _reach() {
+    if (offline) throw StateError('offline');
+  }
+
+  @override
+  Future<void> subscribe(String topic) async {
+    _reach();
+    areas.add(topic);
+  }
+
+  @override
+  Future<void> unsubscribe(String topic) async {
+    _reach();
+    areas.remove(topic);
+  }
+
+  @override
+  Future<void> saveToken(String uid, String token,
+      {required bool dogScanned}) async {
+    _reach();
+    row = true;
+  }
+
+  @override
+  Future<void> removeToken(String uid, String token) async {
+    _reach();
+    row = false;
+    areas.clear();
+  }
+
+  @override
+  Future<Future<void> Function()> detach(
+          String uid, String? token, List<String> topics) async =>
+      () async {};
+
+  @override
+  Stream<Map<String, Object?>> taps() => const Stream.empty();
+}
+
+/// In Bengaluru, for the areas notifications are about.
+class _InBengaluru extends _NoMapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async =>
+      (lat: 12.97, lon: 77.59);
 }
 
 class _FakeOtpAuth implements EmailOtpAuth {
@@ -316,6 +405,80 @@ void main() {
       expect(find.byType(WelcomeScreen), findsNothing);
       expect(find.byType(ScanScreen), findsOneWidget);
       expect(await stored(), isNull);
+    });
+  });
+
+  group('back from the phone\'s own settings (sb50)', () {
+    Future<void> away(WidgetTester tester) async {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await settle(tester);
+    }
+
+    Future<_PushPhone> launch(WidgetTester tester) async {
+      final phone = _PushPhone();
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(
+              initialUser: const AppUser(uid: 'u1', displayName: 'Meera')),
+          location: _InBengaluru(),
+          push: phone,
+        ),
+      );
+      expect(phone.areas, hasLength(18));
+      return phone;
+    }
+
+    for (final page in [null, '/settings']) {
+      testWidgets('notifications off there takes the areas off the server, on '
+          'brings them back, with ${page ?? 'no page'} over the tabs',
+          (tester) async {
+        final phone = await launch(tester);
+        if (page != null) {
+          final container =
+              ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+          unawaited(container.read(routerProvider).push(page));
+          await settle(tester);
+          expect(find.byType(SettingsScreen), findsOneWidget);
+        }
+        // Twice: the second time must not depend on what the first set up.
+        for (var i = 0; i < 2; i++) {
+          phone.on = false;
+          await away(tester);
+          expect(phone.areas, isEmpty);
+          expect(phone.row, isFalse);
+          phone.on = true;
+          await away(tester);
+          expect(phone.areas, hasLength(18));
+          expect(phone.row, isTrue);
+          expect(phone.listening, isTrue);
+        }
+        if (page == null) {
+          // Nothing changed there: nothing to do.
+          final before = phone.syncs;
+          await away(tester);
+          expect(phone.syncs, before);
+        }
+      });
+    }
+
+    testWidgets('off and on while the server can\'t be reached: this phone gets '
+        'notifications again', (tester) async {
+      final phone = await launch(tester);
+      phone
+        ..on = false
+        ..offline = true;
+      await away(tester);
+      expect(phone.listening, isFalse);
+      phone
+        ..on = true
+        ..offline = false;
+      await away(tester);
+      expect(phone.listening, isTrue);
+      expect(phone.row, isTrue);
+      expect(phone.areas, hasLength(18));
     });
   });
 

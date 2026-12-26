@@ -67,6 +67,15 @@ abstract class PushRepository {
   Stream<Map<String, Object?>> taps();
 }
 
+/// Optional extension implemented by backends whose phone can say a clear no.
+/// Kept separate from [PushRepository] so existing test fakes stay minimal.
+abstract interface class PushRefusal {
+  /// Whether notifications are turned off for Snoutbook in the phone's own
+  /// settings (or were refused at the prompt). False when the phone was never
+  /// asked, and when it gave no answer: then nobody said no.
+  Future<bool> refused();
+}
+
 /// Optional extension implemented by backends that store per-device
 /// `comments` and `weekly` notification prefs alongside `dog_scanned` (M3).
 /// Kept separate from [PushRepository] so existing test fakes stay minimal.

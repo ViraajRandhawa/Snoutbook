@@ -96,10 +96,15 @@ class _MainShellState extends ConsumerState<MainShell> {
     super.initState();
     // Retry a profile ensure that failed during an offline sign-in once the
     // person returns to the app.
-    _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(
-          ref.read(authControllerProvider.notifier).retryEnsureProfile()),
-    );
+    _lifecycle = AppLifecycleListener(onResume: () {
+      unawaited(ref.read(authControllerProvider.notifier).retryEnsureProfile());
+      // Notifications may have been turned on or off in the phone's settings.
+      // Here, not in pushSyncProvider: a page over the shell pauses that one.
+      final uid = ref.read(currentUserProvider)?.uid;
+      if (uid != null) {
+        ref.read(pushServiceProvider).returned(uid).ignore();
+      }
+    });
   }
 
   @override
