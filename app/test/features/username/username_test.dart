@@ -13,8 +13,11 @@ import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
+import 'package:pawid/data/users/avatar_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/avatar/application/avatar_controller.dart';
+import 'package:pawid/features/avatar/presentation/avatar_sheet.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
 import 'package:pawid/features/shell/presentation/name_sheet.dart';
@@ -63,6 +66,16 @@ Future<void> _settleCheck(WidgetTester tester) async {
 }
 
 Finder get _field => find.byKey(const Key('username-field'));
+
+/// Nobody has a photo; the answer takes [wait].
+class _NoPhotoYet extends Fake implements AvatarRepository {
+  _NoPhotoYet(this.wait);
+  final Duration wait;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pathOf(String uid) => Future.delayed(wait, () => null);
+}
 
 class _Names extends Fake implements DisplayNames {
   final saved = <String>[];
@@ -391,6 +404,50 @@ void main() {
       expect(repo.names['me'], 'asha_k');
     });
   });
+
+  // Seen on a simulator (sb51): right after signing up, "Pick a username"
+  // opened over "Add a profile photo?".
+  for (final wait in [Duration.zero, const Duration(seconds: 1)]) {
+    testWidgets('a new person is asked one thing at a time, '
+        'the photo ready after ${wait.inSeconds} s', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      Future<void> settle() async {
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        await _settleCheck(tester);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+          usernameRepositoryProvider.overrideWithValue(FakeUsernameRepository()),
+          avatarRepositoryProvider.overrideWithValue(_NoPhotoYet(wait)),
+          googlePhotoUrlProvider.overrideWithValue(null),
+          ageConfirmationRepositoryProvider.overrideWithValue(_Age(true)),
+          currentUserProvider.overrideWithValue(_asha),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const AvatarGate(child: UsernameGate(child: Scaffold(body: Text('home')))),
+        ),
+      ));
+      await settle();
+      final photo = find.byKey(const Key('avatar-prompt-later'));
+      final username = find.byKey(const Key('username-sheet-later'));
+      final photoFirst = photo.evaluate().isNotEmpty;
+      final (one, other) = photoFirst ? (photo, username) : (username, photo);
+      expect(one, findsOneWidget);
+      expect(other, findsNothing, reason: 'one question over the other');
+      await tester.tap(one);
+      await settle();
+      expect(one, findsNothing);
+      expect(other, findsOneWidget, reason: 'the second one comes after');
+      await tester.tap(other);
+      await settle();
+      expect(other, findsNothing);
+    });
+  }
 
   group('UsernameGate', () {
     /// A fresh launch: a new tree, and (unless [keepPrefs]) a fresh install.
