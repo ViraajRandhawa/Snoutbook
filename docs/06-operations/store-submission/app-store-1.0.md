@@ -92,7 +92,7 @@ Apple wants 3 to 10 at 6.9" (1320 × 2868). The eight pictures are made in CI fr
 Everything not listed here is done or will be done by a session.
 
 1. **Choose the backend.** Done: Supabase, `env=dev`.
-2. **App Store Connect → Snoutbook**: paste the Apple section of [listing-copy.md](listing-copy.md) (version page and App Information), answer **App Privacy** from [data-declarations.md](data-declarations.md) (eleven data types, no tracking), answer **Age Ratings** and set the 18+ override, set **Pricing** to free and **Availability** to India. Fill **App Review Information**: your name, phone and email, "Sign-in required" with the demo account, and the notes from listing-copy.md.
+2. **App Store Connect → Snoutbook**: the text fields are filled; only the description has to be replaced by the one approved on 26 December in [listing-copy.md](listing-copy.md). Leave the App Review notes for step 7. Answer **App Privacy** from [data-declarations.md](data-declarations.md) (eleven data types, no tracking). The age rating, the price and India only are filled since 16 December. Fill **App Review Information**: your name, phone and email, "Sign-in required" with the demo account.
 3. **Sign in with Apple key on berry** (account deletion revokes the Apple tokens, guideline 5.1.1(v)).
    - First check the push key, which berry already has. Go to developer.apple.com → Certificates, Identifiers &
      Profiles → **Keys**, and open the key used for push notifications. If its services list shows **Sign in with
@@ -111,10 +111,11 @@ Everything not listed here is done or will be done by a session.
 
 4. **Screenshots**: look at the eight pictures and say yes. Nothing to photograph.
 5. **Say yes to the App Store build.** A session then runs **iOS TestFlight** with `env=dev`, `backend=supabase` and `upload: on`.
-6. **Check that build on your phone** (about 10 minutes): Sign in with Apple, a scan, adding a dog, and deleting a throwaway account.
-7. **Say yes to submit.** Then in App Store Connect: pick the build on the 1.0 page and press **Add for Review → Submit**. Review usually takes one to three days.
+6. **Check that build on your phone** (about 10 minutes): Sign in with Apple, a scan, adding a dog, and deleting a throwaway account. Look through the dogs on the map and in the lists too: the store build shows the same dogs as TestFlight, and everybody will see them. The guest and test accounts were deleted on 10 December, but nobody has written down a check for test dogs. Name any that should go, and a session removes them.
+7. **App Review notes**: paste them from [listing-copy.md](listing-copy.md) once the demo dogs are live and the build has the word filter for dog names (#288). Before that they describe things the reviewer can't find.
+8. **Say yes to submit.** Then in App Store Connect: pick the build on the 1.0 page and press **Add for Review → Submit**. Review usually takes one to three days.
 
 ## Waits on the owner's yes
 
 - Build for TestFlight with the release `env` (step 5).
-- Submit for review in App Store Connect (step 7).
+- Submit for review in App Store Connect (step 8).
