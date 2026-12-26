@@ -43,6 +43,7 @@ SCENARIOS: list[tuple[str, ...]] = [
     ("delete_account",),
 ]
 START = 90  # seconds until the test inside the app asks what to do
+CRASH = 240  # seconds for macOS to write a crash report
 TIMEOUT = 150  # seconds for one launch; the slowest is well under half of it
 
 
@@ -202,6 +203,8 @@ class Run:
                 self.picture("stuck" if late else "app-gone")
                 why = ("the app stopped by itself (a crash)" if not late else f"no end in {TIMEOUT} s"
                        if self.asked else f"the test in the app did not start in {START} s")
+                if not late:
+                    self.crash_report(started)
                 return {"ok": False, "error": why, "seconds": time.time() - started}
         return {**(self.answer or {}), "seconds": time.time() - started}
 
@@ -232,6 +235,15 @@ class Run:
             if time.time() > end:
                 return "unknown: the phone's log has no end of this launch"
             time.sleep(0.2)
+
+    def crash_report(self, since: float) -> None:
+        """Waits until macOS has written it, up to 4 minutes: that keeps the
+        whole Mac busy, and the next launch would fail for it (run 51849521339)."""
+        folder, end = Path.home() / "Library/Logs/DiagnosticReports", time.time() + CRASH
+        while not any(f.stat().st_mtime >= since for f in folder.glob("Runner-*.ips")):
+            if time.time() > end:
+                return print("run: no crash report", flush=True)
+            time.sleep(1)
 
     def _alive(self) -> bool:
         try:

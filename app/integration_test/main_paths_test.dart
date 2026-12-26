@@ -122,6 +122,12 @@ Future<void> _added(Phone p, Person me, String name) async {
       2);
 }
 
+/// Signing out ends on the sign-in page; from there to My dogs without one.
+Future<void> _lookAround(Phone p) async {
+  await p.tap(key('look-around'));
+  await p.tab('My dogs');
+}
+
 Finder _menuOf(String dog) => find.byTooltip('Options for $dog');
 
 // ---- the scenarios
@@ -151,8 +157,9 @@ Future<void> _firstRun(Phone p) async {
   await p.type(field('Password'), password);
   await p.shot('sign-up');
   await p.tap(key('account-sheet-submit'));
-  // Sent: the sheet turns to signing in.
-  await p.see(find.text('Create a new account'));
+  // Sent: the sheet turns to signing in, and says so where it can be read.
+  await p.see(find.text('Sign in'));
+  await p.see(key('confirm-email-note').hitTestable());
   await p.shot('check-your-mail');
 
   final link = (await askMac('/mail', {'to': email}))['link'] as String;
@@ -201,7 +208,7 @@ Future<void> _staysSignedInAfter(Phone p) async {
   await p.shot('settings-end');
   await p.tap(key('settings-sign-out'));
   await p.gone(key('settings-sign-out'));
-  await p.tab('My dogs');
+  await _lookAround(p);
   await p.see(key('my-dogs-sign-up'));
   await p.shot('signed-out');
 }
@@ -221,7 +228,7 @@ Future<void> _scanNewDog(Phone p) async {
   await _fillAndAdd(p, 'Pepper');
   await _added(p, me, 'Pepper');
   await p.tap(key('celebration-open'));
-  await p.see(find.text('No comments yet.'));
+  await p.down(find.text('No comments yet.'));
   await p.shot('dog-page');
 }
 
@@ -241,6 +248,7 @@ Future<void> _scanPick(Phone p) async {
       'the meet with $dog in the database');
 
   await p.tap(find.text('Open page'));
+  await p.down(find.widgetWithText(TextField, 'Add a comment'));
   await p.type(find.widgetWithText(TextField, 'Add a comment'), 'Sleeps by the tea stall.');
   await p.tap(key('comment-post'));
   await p.see(find.text('Comment rules'));
@@ -334,7 +342,7 @@ Future<void> _noSignal(Phone p) async {
   final dog = p.dogOf('offline');
   // The first is in "Check where they live", which goes nowhere.
   await p.tap(find.text(dog).last);
-  await p.see(find.text('No comments yet.'));
+  await p.down(find.text('No comments yet.'));
 
   await p.net('off');
   await p.type(find.widgetWithText(TextField, 'Add a comment'), 'Written with no signal.');
@@ -416,7 +424,7 @@ Future<void> _deleteAccount(Phone p) async {
   await p.tap(find.text('Delete my account'));
   await p.gone(find.text('Delete my account'), seconds: 40);
   await p.shot('account-deleted');
-  await p.tab('My dogs');
+  await _lookAround(p);
   await p.see(key('my-dogs-sign-up'));
 
   expect(await p.count('auth.users where id = %s::uuid', [me.id]), 0);
