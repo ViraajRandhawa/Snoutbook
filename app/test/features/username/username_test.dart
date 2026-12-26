@@ -149,12 +149,12 @@ void main() {
         'text (sb52)', (tester) async {
       smallPhoneLargestText(tester);
       await tester.pumpWidget(field(FakeUsernameRepository()));
-      double line() => tester.getSize(find.byType(EditableText)).height;
-      final empty = tester.getSize(_field).height;
       await tester.enterText(_field, 'asha');
+      await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
-      expect(tester.getSize(_field).height, lessThan(empty - line() / 2),
-          reason: 'the example took two lines, the name takes one');
+      final name = tester.getRect(find.byType(EditableText));
+      final under = tester.getRect(find.text('Free to use.'));
+      expect(under.top - name.bottom, lessThan(name.height / 2));
     });
 
     testWidgets('the example looks like an example, not like a name (sb52)',
