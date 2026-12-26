@@ -14,7 +14,8 @@ import '../../core/errors/crash_reporter.dart';
 /// `save_push_device`; a topic `nearNew_<gh5>` / `nearSeen_<gh5>` is a
 /// `push_cells` row. Berry sends straight to APNs (app/admin/supa/push.py).
 /// Android has no push in this build yet (ADR-0049).
-class SupabasePushRepository implements PushRepository, PushPrefsWriter {
+class SupabasePushRepository
+    implements PushRepository, PushPrefsWriter, PushRefusal {
   SupabasePushRepository(
     this._db, {
     MethodChannel? channel,
@@ -74,6 +75,9 @@ class SupabasePushRepository implements PushRepository, PushPrefsWriter {
   @override
   Future<bool> canAsk() async =>
       await _invoke<String>('status') == 'notDetermined';
+
+  @override
+  Future<bool> refused() async => await _invoke<String>('status') == 'denied';
 
   @override
   Future<String?> token() async {

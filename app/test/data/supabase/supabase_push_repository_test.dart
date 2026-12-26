@@ -87,6 +87,26 @@ void main() {
     expect(await repo.token(), isNull);
   });
 
+  test('only "denied" is a no: not asked yet or no answer is none', () async {
+    final repo = SupabasePushRepository(db);
+    for (final (status, no) in [
+      ('denied', true),
+      ('notDetermined', false),
+      ('authorized', false),
+      ('provisional', false),
+      ('other', false),
+      (null, false),
+    ]) {
+      native({'status': status});
+      expect(await repo.refused(), no, reason: '$status');
+    }
+    messenger.setMockMethodCallHandler(
+        channel, (_) async => throw PlatformException(code: 'x'));
+    expect(await repo.refused(), isFalse, reason: 'an error');
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(await repo.refused(), isFalse, reason: 'no plugin');
+  });
+
   test('taps: the launch tap first, then each one native reports', () async {
     native({'launchTap': {'type': 'nearNew', 'dogId': 'd1'}});
     final repo = SupabasePushRepository(db);

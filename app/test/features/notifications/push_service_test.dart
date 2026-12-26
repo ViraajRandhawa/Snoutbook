@@ -14,8 +14,11 @@ import 'package:pawid/features/notifications/presentation/push_settings.dart';
 import 'package:pawid/features/scan/application/pick_round.dart'
     show cellsAround;
 
-class _Push implements PushRepository {
+class _Push implements PushRepository, PushRefusal {
   bool permission = true;
+
+  /// The phone gives no answer about its permission.
+  bool silent = false;
   bool asked = false;
   String? tok = 'tok-1';
   final topics = <String>{};
@@ -25,7 +28,10 @@ class _Push implements PushRepository {
   int requests = 0;
 
   @override
-  Future<bool> allowed() async => asked && permission;
+  Future<bool> allowed() async => !silent && asked && permission;
+
+  @override
+  Future<bool> refused() async => !silent && asked && !permission;
 
   @override
   Future<bool> canAsk() async => !asked;
@@ -276,6 +282,98 @@ void main() {
     fake.tokenGate!.complete();
     await running;
     expect(fake.subscribeCalls, before);
+  });
+
+  test('turned off in the phone\'s own settings: the areas go from the server, '
+      'once, and are back when it is on again (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    expect(fake.topics, hasLength(18));
+
+    fake.permission = false;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+    await push.sync('u1');
+    expect(fake.removed, hasLength(1));
+    expect(fake.deletes, 1);
+    // The switches in Snoutbook stay as they were.
+    expect(await push.kinds('u1'), kPushAll);
+
+    fake.permission = true;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    expect(fake.saved, hasLength(2));
+  });
+
+  test('no answer from the phone, or not asked yet, takes no area away (sb50)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.silent = true;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    fake
+      ..silent = false
+      ..asked = false;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    expect(fake.removed, isEmpty);
+    expect(fake.deletes, 0);
+  });
+
+  test('turned off in the phone\'s settings while the server refuses: the next '
+      'sync takes the areas away (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake
+      ..permission = false
+      ..refuseOff = StateError('offline');
+    await push.sync('u1');
+    expect(fake.removed, isEmpty);
+    fake.refuseOff = null;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+  });
+
+  testWidgets('back from the phone\'s settings, on any screen: the areas follow '
+      'what was changed there (sb50)', (tester) async {
+    fake.asked = true;
+    var looks = 0;
+    push = PushService(fake, () async {
+      looks++;
+      return cell;
+    });
+    final container = ProviderContainer(overrides: [
+      pushServiceProvider.overrideWithValue(push),
+      currentUserProvider
+          .overrideWithValue(const AppUser(uid: 'u1', displayName: 'Asha')),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(pushSyncProvider, (_, _) {});
+    Future<void> away() async {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+    }
+
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(fake.topics, hasLength(18));
+
+    fake.permission = false;
+    await away();
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+
+    fake.permission = true;
+    await away();
+    expect(fake.topics, hasLength(18));
+
+    // Nothing changed there: the phone isn't located again.
+    final before = looks;
+    await away();
+    expect(looks, before);
   });
 
   test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
