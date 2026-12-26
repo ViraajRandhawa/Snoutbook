@@ -46,8 +46,23 @@ class PinCache extends ChangeNotifier {
   /// Dogs taken off the map on this phone, and when.
   final _forgotten = <String, DateTime>{};
 
+  /// Per dog, the [mark] of its last change on this phone.
+  final _changedAt = <String, int>{};
+
+  /// Counts the changes made on this phone. A page that reads pins itself
+  /// takes it before it asks, and hands it over with what it read: no clock,
+  /// since a pin's time is the server's and the phone's may be off.
+  int get mark => _mark;
+  int _mark = 0;
+
   /// Every pin loaded so far.
   Iterable<MapPin> get pins => _pins.values;
+
+  /// Whether [dogId] can be on a walk: it has a pin here and is no pet.
+  bool isStop(String dogId) => switch (_pins[dogId]) {
+        null => false,
+        final pin => pin.kind != DogKind.pet,
+      };
 
   /// The prefixes that cover [box]: the finest precision at which at most
   /// [maxCells] do, or null if even single-character cells can't (most of the
@@ -111,12 +126,43 @@ class PinCache extends ChangeNotifier {
     return at != null && !p.seenAt.isAfter(at);
   }
 
+  bool _changedSince(String dogId, int asOf) =>
+      (_changedAt[dogId] ?? 0) > asOf;
+
+  /// Takes a pin another page read at [asOf], so the map knows where that dog
+  /// is. False when the dog changed on this phone since. Read after it was
+  /// forgotten, it is back: restored on another phone.
+  bool keep(MapPin pin, {required int asOf}) {
+    if (_changedSince(pin.dogId, asOf)) return false;
+    _forgotten.remove(pin.dogId);
+    _pins[pin.dogId] = pin;
+    return true;
+  }
+
+  /// Another page read every pin under [cells] at [asOf]: of the dogs already
+  /// here, those that moved move, and those that are gone go.
+  void refresh(Iterable<String> cells, Iterable<MapPin> pins,
+      {required int asOf}) {
+    final read = {for (final p in pins) p.dogId: p};
+    for (final old in _pins.values.toList()) {
+      if (_changedSince(old.dogId, asOf)) continue;
+      final now = read[old.dogId];
+      if (now != null) {
+        _pins[old.dogId] = now;
+      } else if (cells.any(old.cell.startsWith)) {
+        _pins.remove(old.dogId);
+      }
+    }
+    notifyListeners();
+  }
+
   /// Whether [dogId] was taken off the map on this phone.
   bool forgot(String dogId) => _forgotten.containsKey(dogId);
 
   /// Takes [dogId]'s pin off the map now: the dog was archived or deleted.
   void forget(String dogId, {DateTime? at}) {
     _forgotten[dogId] = at ?? DateTime.now();
+    _changedAt[dogId] = ++_mark;
     _pins.remove(dogId);
     notifyListeners();
   }
@@ -134,6 +180,7 @@ class PinCache extends ChangeNotifier {
   /// at once. An archived dog that is edited stays off the map.
   void changed(String dogId, {bool off = false}) {
     if (off) _pins.remove(dogId);
+    _changedAt[dogId] = ++_mark;
     _changes++;
     expire();
     notifyListeners();

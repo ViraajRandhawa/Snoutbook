@@ -4,19 +4,26 @@
 // state on You. Display names in Gurmukhi and Devanagari sit next to ASCII
 // usernames throughout.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/images/image_pipeline.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/board/board_repository.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
+import 'package:pawid/data/users/avatar_repository.dart';
 import 'package:pawid/data/users/username_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/avatar/application/avatar_controller.dart';
+import 'package:pawid/features/avatar/presentation/avatar_sheet.dart';
 import 'package:pawid/features/settings/presentation/settings_screen.dart';
 import 'package:pawid/features/shell/application/display_name.dart';
+import 'package:pawid/features/shell/application/one_question.dart';
 import 'package:pawid/features/shell/presentation/name_sheet.dart';
 import 'package:pawid/features/username/application/usernames.dart';
 import 'package:pawid/features/username/presentation/my_username_line.dart';
@@ -63,6 +70,19 @@ Future<void> _settleCheck(WidgetTester tester) async {
 }
 
 Finder get _field => find.byKey(const Key('username-field'));
+
+/// Nobody has a photo; the answer takes [wait], an upload until [uploaded].
+class _NoPhotoYet extends Fake implements AvatarRepository {
+  _NoPhotoYet([this.wait = Duration.zero]);
+  final Duration wait;
+  final uploaded = Completer<String>();
+  @override
+  Future<String> upload(Uint8List squareJpeg) => uploaded.future;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pathOf(String uid) => Future.delayed(wait, () => null);
+}
 
 class _Names extends Fake implements DisplayNames {
   final saved = <String>[];
@@ -389,6 +409,163 @@ void main() {
       await tester.tap(save());
       await tester.pumpAndSettle();
       expect(repo.names['me'], 'asha_k');
+    });
+  });
+
+  // Seen on a simulator (sb51): right after signing up, "Pick a username"
+  // opened over "Add a profile photo?".
+  group('the first questions take turns', () {
+    final photo = find.byKey(const Key('avatar-prompt-later'));
+    final username = find.byKey(const Key('username-sheet-later'));
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await _settleCheck(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pumpBoth(WidgetTester tester, _NoPhotoYet avatars,
+        {FakeUsernameRepository? usernames, Future<Uint8List?> Function()? pick}) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
+          usernameRepositoryProvider.overrideWithValue(usernames ?? FakeUsernameRepository()),
+          avatarRepositoryProvider.overrideWithValue(avatars),
+          googlePhotoUrlProvider.overrideWithValue(null),
+          imageCaptureProvider.overrideWithValue((_) async => pick?.call()),
+          avatarMakerProvider.overrideWithValue((b) async => b),
+          ageConfirmationRepositoryProvider.overrideWithValue(_Age(true)),
+          currentUserProvider.overrideWithValue(_asha),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const AvatarGate(child: UsernameGate(child: Scaffold(body: Text('home')))),
+        ),
+      ));
+      await settle(tester);
+    }
+
+    for (final wait in [Duration.zero, const Duration(seconds: 1)]) {
+      testWidgets('one at a time, the photo ready after ${wait.inSeconds} s', (tester) async {
+        await pumpBoth(tester, _NoPhotoYet(wait));
+        final photoFirst = photo.evaluate().isNotEmpty;
+        final (one, other) = photoFirst ? (photo, username) : (username, photo);
+        expect(one, findsOneWidget);
+        expect(other, findsNothing, reason: 'one question over the other');
+        // Closed now, the app asks the other one on its next launch.
+        final prefs = await SharedPreferences.getInstance();
+        final asked = [avatarPromptKey('me'), usernameAskedKey('me')];
+        expect(asked.map(prefs.getBool), photoFirst ? [true, null] : [null, true],
+            reason: 'marked as asked before anyone saw it');
+        await tester.tap(one);
+        await settle(tester);
+        expect(one, findsNothing);
+        expect(other, findsOneWidget, reason: 'the second one comes after');
+        expect(asked.map(prefs.getBool), [true, true]);
+        await tester.tap(other);
+        await settle(tester);
+        expect(other, findsNothing);
+      });
+    }
+
+    testWidgets('the next one waits for the photo to be picked, not for its '
+        'upload', (tester) async {
+      final avatars = _NoPhotoYet();
+      final picked = Completer<Uint8List?>();
+      await pumpBoth(tester, avatars,
+          usernames: FakeUsernameRepository()..delay = const Duration(milliseconds: 500),
+          pick: () => picked.future);
+      await tester.tap(find.byKey(const Key('avatar-prompt-choose')));
+      await settle(tester);
+      expect(photo, findsNothing);
+      expect(username, findsNothing, reason: 'the photo picker is open');
+      picked.complete(Uint8List(1));
+      await settle(tester);
+      expect(username, findsOneWidget, reason: 'held back by the upload');
+      avatars.uploaded.complete('me/a.jpg');
+      await settle(tester);
+    });
+
+    testWidgets('a photo that could not be picked says so before the next one', (tester) async {
+      await pumpBoth(tester, _NoPhotoYet(),
+          usernames: FakeUsernameRepository()..delay = const Duration(milliseconds: 500),
+          pick: () => throw PlatformException(code: 'photo_access_denied'));
+      await tester.tap(find.byKey(const Key('avatar-prompt-choose')));
+      await settle(tester);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(username, findsNothing, reason: 'over the message');
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(username, findsOneWidget);
+    });
+
+    /// [host] with another question open, until the returned one completes.
+    Future<Completer<void>> hold(WidgetTester tester, Widget host) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(host);
+      final open = Completer<void>();
+      final turns = ProviderScope.containerOf(tester.element(find.text('home')))
+          .read(oneQuestionProvider);
+      unawaited(turns.ask(() => open.future));
+      return open;
+    }
+
+    for (final (what, gate, title, name) in [
+      ('name', const NameGate(child: Text('home')), kNameSheetTitle, ''),
+      ('username', const UsernameGate(child: Text('home')), kUsernameSheetTitle, 'Asha Kaur'),
+    ]) {
+      testWidgets('the $what question goes to who is signed in when its turn '
+          'comes, once', (tester) async {
+        final names = _Names()..status = NameStatus.missing;
+        Widget host(String? uid) => _host(FakeUsernameRepository(), gate,
+            user: uid == null ? null : AppUser(uid: uid, displayName: name), names: names);
+        final open = await hold(tester, host(null));
+        for (final uid in ['me', 'other', 'me']) {
+          await tester.pumpWidget(host(uid));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(title), findsNothing);
+        open.complete();
+        await settle(tester);
+        expect(find.text(title), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(tester);
+        expect(find.text(title), findsNothing, reason: 'asked twice');
+      });
+    }
+
+    testWidgets('someone who signs in while the last person\'s name question '
+        'waits is asked too', (tester) async {
+      final names = _Names()..status = NameStatus.missing;
+      Widget host(AppUser? user) => _host(FakeUsernameRepository(),
+          const NameGate(child: Text('home')),
+          user: user, names: names);
+      final open = await hold(tester, host(null));
+      for (final uid in ['last', 'me']) {
+        await tester.pumpWidget(host(AppUser(uid: uid, displayName: '')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(kNameSheetTitle), findsNothing);
+      open.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(kNameSheetTitle), findsOneWidget);
+    });
+
+    testWidgets('a name changed while the username question waits is the one '
+        'it suggests', (tester) async {
+      Widget host(AppUser? user) => _host(FakeUsernameRepository(),
+          const UsernameGate(child: Text('home')), user: user);
+      final open = await hold(tester, host(null));
+      for (final name in ['Asha Kaur', 'Ash']) {
+        await tester.pumpWidget(host(AppUser(uid: 'me', displayName: name)));
+        await tester.pumpAndSettle();
+      }
+      open.complete();
+      await settle(tester);
+      expect(tester.widget<TextField>(_field).controller!.text, 'ash');
     });
   });
 

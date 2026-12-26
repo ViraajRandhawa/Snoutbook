@@ -1,0 +1,41 @@
+# Taps a notification on an iPhone simulator, with the app in the background and
+# with it closed (.github/scripts/ios-tap.sh). What iOS hands over there is
+# native, so the widget tests can't see it. No secrets, no signing.
+
+name: iOS notification tap
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/ios/**"
+      - "app/pubspec.lock"
+      - "app/integration_test/tapped_push_app.dart"
+      - "app/lib/data/supabase/supabase_push_repository.dart"
+      - ".github/ios-tap/**"
+      - ".github/scripts/ios-tap.sh"
+      - ".github/workflows/ios-tap.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-tap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tap:
+    name: a tapped notification opens its dog
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.44.6
+          channel: stable
+          cache: true
+      - run: flutter config --enable-swift-package-manager
+      - run: flutter pub get
+        working-directory: app
+      - run: ./.github/scripts/ios-tap.sh

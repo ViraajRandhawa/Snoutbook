@@ -20,6 +20,9 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/presentation/create_account_screen.dart';
 import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
+import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
@@ -161,6 +164,7 @@ ProviderScope _app(
   PushRepository? push,
   bool browsing = false,
   bool introSeen = true,
+  void Function(DogMapProps)? onMap,
 }) {
   return ProviderScope(
     overrides: [
@@ -187,7 +191,10 @@ ProviderScope _app(
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
         // MapLibre's platform view isn't there in a widget test.
-        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
+        dogMapBuilderProvider.overrideWithValue((props) {
+          onMap?.call(props);
+          return const SizedBox.expand();
+        }),
       ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider
@@ -571,6 +578,60 @@ void main() {
       expect(find.byType(ShellMenu), findsOneWidget);
       expect(find.text('Continue with Google'), findsNothing);
       expect(title, findsNothing);
+    });
+
+    testWidgets('a dog picked for a walk stays picked after a look at the '
+        'list (sb52)', (tester) async {
+      late DogMapProps map;
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(),
+            browsing: true,
+            location: _NoMapLocation(),
+            dogs: _FakeDogRepository(const [
+              Dog(
+                id: 'kali',
+                name: 'Kali',
+                status: 'active',
+                sex: 'unknown',
+                ageBand: 'adult',
+                earNotch: 'unsure',
+                collar: 'unsure',
+                temperamentTags: [],
+                registeredBy: 'someone',
+              ),
+            ]),
+            onMap: (props) => map = props),
+      );
+      ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+          .read(pinCacheProvider)
+        ..put('tdr1v', [
+          MapPin(
+            dogId: 'kali',
+            cell: 'tdr1v9q',
+            kind: DogKind.street,
+            name: 'Kali',
+            seenAt: DateTime.now(),
+          ),
+        ], DateTime.now())
+        ..changed('kali');
+      await settle(tester);
+
+      map.onPinTap('kali');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('walk-toggle')));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Close'));
+      await settle(tester);
+      expect(find.text('DOG WALK · 1 DOG'), findsOneWidget);
+
+      await tester.tap(find.text('List'));
+      await settle(tester);
+      expect(find.byType(NearYouScreen), findsOneWidget);
+      expect(find.byType(MapScreen, skipOffstage: false), findsNothing);
+      await tester.tap(find.byKey(const Key('near-open-map')));
+      await settle(tester);
+      expect(find.text('DOG WALK · 1 DOG'), findsOneWidget);
     });
 
     testWidgets('signing up from the sheet asks the age and stays put',
