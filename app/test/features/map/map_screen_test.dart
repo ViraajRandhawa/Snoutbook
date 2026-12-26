@@ -204,7 +204,7 @@ void main() {
       (tester) async {
     await open(tester, _FakeLocation(MapAccess.denied));
     expect(find.text('We can’t see where you are'), findsOneWidget);
-    expect(find.textContaining('Your location stays on your phone'),
+    expect(find.textContaining('We never keep your exact location'),
         findsOneWidget);
     expect(find.text('Open Settings'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);

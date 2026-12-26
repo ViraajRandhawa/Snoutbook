@@ -915,9 +915,9 @@ class _NoLocationState extends State<_NoLocation> {
                 Text(
                   serviceOff
                       ? 'Location is off on this phone. Turn it on to see dogs near '
-                          'you. Your location stays on your phone.'
+                          'you. We never keep your exact location.'
                       : 'Turn on location for Snoutbook in Settings to see dogs '
-                          'near you. Your location stays on your phone.',
+                          'near you. We never keep your exact location.',
                   style: theme.textTheme.bodySmall,
                 ),
                 Wrap(
