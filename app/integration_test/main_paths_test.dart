@@ -413,10 +413,16 @@ Future<void> _noSignal(Phone p) async {
   await _shutter(p);
   // The answer itself. Not "the ring is gone": right after the shutter it
   // isn't there yet.
-  await p.see(find.textContaining('we couldn’t connect'), seconds: 40);
-  await p.see(find.text('Try again'));
+  await p.see(find.textContaining('We couldn’t load the dogs around here.'), seconds: 40);
+  // It once offered this, with every dog of the street behind the dead line.
+  expect(find.text('Register this dog'), findsNothing);
   await p.tester.pump(const Duration(seconds: 2)); // the stamp has come down
   await p.shot('scan-with-no-signal');
+  await p.net('up');
+  await p.tap(find.text('Try again')); // the same photo, in the same place
+  await p.see(find.text('Which dog?'), seconds: 40);
+
+  await p.net('off');
   await p.kill();
 }
 
