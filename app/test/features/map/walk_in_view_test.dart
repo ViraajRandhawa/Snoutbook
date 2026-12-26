@@ -117,7 +117,13 @@ void main() {
           if (call.method == 'camera#animate') {
             final to = (call.arguments as Map)['cameraUpdate'] as List;
             if (to.first == 'newLatLngBounds') {
-              margins = [for (final m in to.skip(2)) (m as num).toDouble()];
+              // Without a duration the iPhone's map takes only the zoom from
+              // the margins and centres the walk on the whole map, card and
+              // all (maplibre_gl 0.27.1, camera#animate).
+              final timed = (call.arguments as Map)['duration'] != null;
+              margins = [
+                for (final m in to.skip(2)) timed ? (m as num).toDouble() : 0,
+              ];
             }
           }
           return call.method == 'map#getVisibleRegion'
