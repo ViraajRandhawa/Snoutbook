@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/large_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/busy.dart';
@@ -113,7 +114,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                     obscureText: true,
                     autofillHints: const [AutofillHints.newPassword],
                     decoration: const InputDecoration(
-                      labelText: 'Confirm password',
+                      label: FieldWords('Confirm password'),
                       errorMaxLines: 4,
                       border: OutlineInputBorder(),
                     ),
