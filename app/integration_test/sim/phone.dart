@@ -62,12 +62,21 @@ class Phone {
   /// The dogs near where the phone is.
   List<String> get near => (_world['near'] as List).cast();
 
-  Future<void> shot(String name) => askMac('/shot', {'name': name});
+  Future<void> shot(String name) async {
+    _say('picture $name');
+    await tester.pump(); // what is true now, not at the last look
+    await askMac('/shot', {'name': name});
+  }
+
+  /// In the phone's log, with the time: where a slow or stuck one was.
+  void _say(String step) => debugPrint('step: $step');
 
   /// 'up', 'off' (refused at once, like no signal) or 'silent' (taken and
   /// never answered, like a dead one). [which]: 'supabase', 'ai' or both.
-  Future<void> net(String mode, [List<String>? which]) =>
-      askMac('/net', {'mode': mode, 'which': ?which});
+  Future<void> net(String mode, [List<String>? which]) {
+    _say('net $mode');
+    return askMac('/net', {'mode': mode, 'which': ?which});
+  }
 
   Future<List<Map<String, dynamic>>> sql(String q, [List<Object> args = const []]) async =>
       ((await askMac('/sql', {'q': q, 'args': args}))['rows'] as List).cast();
@@ -90,7 +99,6 @@ class Phone {
     final end = DateTime.now().add(Duration(seconds: seconds));
     while (!await ok()) {
       if (DateTime.now().isAfter(end)) {
-        await shot('stuck');
         fail('waited $seconds s for $what; the screen says: ${words()}');
       }
       await tester.pump(const Duration(milliseconds: 100));
@@ -124,6 +132,7 @@ class Phone {
     }
     await until(() => f.hitTestable().evaluate().isNotEmpty, '$f to be reachable', seconds: seconds);
     await _still(f.hitTestable().first);
+    _say('tap $f');
     await tester.tap(f.hitTestable().first);
     await tester.pump(const Duration(milliseconds: 300));
   }
@@ -152,6 +161,7 @@ class Phone {
 
   Future<void> type(Finder field, String text) async {
     await tap(field);
+    if (field.evaluate().isEmpty) fail('$field went away when it was tapped; the screen says: ${words()}');
     await tester.enterText(field, text);
     await tester.pump(const Duration(milliseconds: 200));
   }

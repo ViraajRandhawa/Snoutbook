@@ -13,6 +13,7 @@
 // No retries and no fixed sleeps: a test that fails now and then has found
 // something.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -49,7 +50,9 @@ void main() {
   // Nothing may wait in here: the binding starts the tests on the next turn of
   // the event loop, and one declared after that is refused, on a white screen.
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  // Ten frames a second, when the test looks, not all it can draw: that took
+  // more than the runner's three cores have, and everything else waited.
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
   // A simulator turns semantics on at a moment of its own; in the middle of a
   // test that counts as something the test left behind.
   binding.platformDispatcher.semanticsEnabledTestValue = true;
@@ -57,7 +60,18 @@ void main() {
 
   testWidgets('the scenario run.py names', (tester) async {
     final world = await askMac('/scenario');
-    await _scenarios[world['name']]!(Phone(tester, world));
+    final phone = Phone(tester, world);
+    try {
+      await _scenarios[world['name']]!(phone);
+    } catch (_) {
+      debugPrint('step: failed; the screen says: ${phone.words()}');
+      try {
+        await phone.shot('failed');
+      } on Object catch (e) {
+        debugPrint('step: no picture of it: $e'); // what failed matters more
+      }
+      rethrow;
+    }
   }, timeout: Timeout.none);
 
   tearDownAll(() async {
@@ -74,12 +88,28 @@ void main() {
   });
 }
 
+/// The app's own main(), in the test's error zone. main() makes a zone of its
+/// own to catch what nobody caught; in the real app every widget runs in it
+/// too, here they run in the test's. An error on its way from one to the other
+/// is lost to whoever waits for it, so main() gets a zone that doesn't catch,
+/// and the test fails with such an error by itself.
+void _startApp() {
+  var first = true;
+  runZoned(app.main, zoneSpecification: ZoneSpecification(
+    fork: (self, parent, zone, specification, values) {
+      final mains = first;
+      first = false;
+      return parent.fork(zone, mains ? null : specification, values);
+    },
+  ));
+}
+
 // ---- steps more than one scenario takes
 
 /// Past the intro and in, from a fresh install.
 Future<Person> _signIn(Phone p, String who) async {
   final me = p.person(who);
-  app.main();
+  _startApp();
   await p.tap(key('intro-skip'), seconds: 40);
   await p.tab('My dogs');
   await p.tap(key('my-dogs-sign-up'));
@@ -134,7 +164,7 @@ Finder _menuOf(String dog) => find.byTooltip('Options for $dog');
 
 Future<void> _firstRun(Phone p) async {
   const email = 'asha@example.test', password = 'a-test-password-1';
-  app.main();
+  _startApp();
   for (final title in [
     'A notebook for street dogs',
     'Which dog is it?',
@@ -197,7 +227,7 @@ Future<void> _staysSignedIn(Phone p) async {
 }
 
 Future<void> _staysSignedInAfter(Phone p) async {
-  app.main();
+  _startApp();
   await p.see(labelled('Take photo'), seconds: 40);
   await p.shot('straight-to-scan');
   await p.tab('You');
@@ -320,7 +350,7 @@ Future<void> _killedAdding(Phone p) async {
 Future<void> _killedAddingAfter(Phone p) async {
   final me = p.person('killed');
   await p.net('up');
-  app.main();
+  _startApp();
   await p.see(labelled('Take photo'), seconds: 40);
   await p.tab('My dogs');
   await p.see(find.text('No dogs yet'));
@@ -369,7 +399,7 @@ Future<void> _noSignal(Phone p) async {
 
 Future<void> _noSignalAfter(Phone p) async {
   // Started with no signal: still signed in, and it says what is wrong.
-  app.main();
+  _startApp();
   await p.see(labelled('Take photo'), seconds: 40);
   await p.shot('started-with-no-signal');
   await p.tab('My dogs');
@@ -397,7 +427,7 @@ Future<void> _oldState(Phone p) async {
   final where = sessionKeyFor(kSupabaseUrl);
   await prefs.setString(where, session);
 
-  app.main();
+  _startApp();
   await p.see(labelled('Take photo'), seconds: 40);
   await p.tap(key('avatar-prompt-later'));
   await p.tab('My dogs');
@@ -423,6 +453,7 @@ Future<void> _deleteAccount(Phone p) async {
   await p.shot('delete-account');
   await p.tap(find.text('Delete my account'));
   await p.gone(find.text('Delete my account'), seconds: 40);
+  await p.see(key('look-around'), seconds: 40);
   await p.shot('account-deleted');
   await _lookAround(p);
   await p.see(key('my-dogs-sign-up'));
