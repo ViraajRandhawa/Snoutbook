@@ -35,7 +35,7 @@ Measured on 2026-12-18 from the code and the CI run of 2026-12-17 on `main` ("bu
 | SDK levels | `minSdk` 23 or Flutter's, whichever is higher; `targetSdk 36` |
 | Permissions (merged) | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` (the dog's map pin), `CAMERA`, `POST_NOTIFICATIONS`, `INTERNET`, network and Wi-Fi state, legacy storage, biometric (`flutter_secure_storage`), `WAKE_LOCK` and `c2dm.RECEIVE` (the linked Firebase messaging library; Android has no push yet, ADR-0049). No `RECORD_AUDIO`, no background location, no `READ_MEDIA_*`, no `AD_ID` |
 | Google sign-in | Native Google sheet, then Supabase. On Android it needs an Android OAuth client for `com.snoutbook.app` in Google Cloud project `pawid-app-dev2`. **There is none yet.** Phase 5.3 makes it |
-| Store graphics | Icon OK. Feature graphic and all 8 screenshots are stale ([listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics)) |
+| Store graphics | Icon and the 8 screenshots OK. Feature graphic: a new one is being drawn ([listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics)) |
 | Public site | <https://www.snoutbook.in>: `/privacy`, `/support`, `/delete-account`, `/android` (the waitlist) |
 
 **The build is not what blocks you.** The console work, the screenshots and the two-week testing clock are.
@@ -120,7 +120,7 @@ The one value not in the repo is the demo account for App access (§ 2). General
 
 ### 4.1 Store listing
 
-Play Console → **Grow users → Store presence → Main store listing**. Text: [listing-copy.md § Google Play](listing-copy.md#google-play) (name, short description, full description, category, contact email, website). Graphics and which of them are stale: [listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics). Play needs the icon, the feature graphic and at least 2 phone screenshots before it publishes even a closed test.
+Play Console → **Grow users → Store presence → Main store listing**. Text: [listing-copy.md § Google Play](listing-copy.md#google-play) (name, short description, full description, category, contact email, website). Graphics: [listing-copy.md § Google Play graphics](listing-copy.md#google-play-graphics). Play needs the icon, the feature graphic and at least 2 phone screenshots before it publishes even a closed test.
 
 ---
 

@@ -205,22 +205,20 @@ Our own moderator account has one more screen, where we check the photos people 
 
 Eight for the App Store at 6.9" (1320 × 2868, PNG without alpha); Apple scales them down for smaller iPhones. No photo comes from a user: the dogs are CC0 photos of street dogs in India ([sources](../../../tools/fixtures/store-dogs/README.md)), and names, places and comments are made up.
 
-1. Run the workflow **App Store pictures** (`store-shots.yml`). It takes the screens on a simulator and keeps them as `snoutbook-store-shots`.
-2. `python3 tools/store_shots/render.py <folder> <out>` puts the captions on. The captions and their order are in that file.
+1. Run the workflow **Store pictures** (`store-shots.yml`). It takes the screens on an iPhone simulator (`snoutbook-store-shots`) and on an Android emulator (`snoutbook-play-shots`).
+2. `python3 tools/store_shots/render.py <folder> <out>` puts the captions on; add `play` at the end for the Android ones. The captions and their order are in that file.
 
 ---
 
 ## Google Play graphics
 
-Play Console → **Grow users → Store presence → Main store listing**. Files are in `assets/play/`. Checked against the app on 2026-12-18:
+Play Console → **Grow users → Store presence → Main store listing**.
 
-| Asset | Play needs | File | Matches the app? |
-|---|---|---|---|
-| App icon | 512 × 512 PNG | `play-icon-512.png` | **Yes.** The same paw mark as the iOS icon (`assets/app-icon-1024.png`) |
-| Feature graphic | 1024 × 500, **mandatory** | `feature-graphic-1024x500.png` | **No, stale.** It says "PawID" and "Register once". `tools/make_play_assets.py` already draws "Snoutbook", but it was last run on 2026-08-01, and it needs the Windows Segoe UI fonts. Re-run it on Windows, or redraw it, before the listing goes public. A closed test can use it as it is, because only testers see the listing |
-| Phone screenshots | 2 to 8, short edge ≥ 1080 px, at most 2:1 | `assets/play/screenshots/*.png`, 8 at 1434 × 2868 | **No, all stale.** All eight are from August: `06-chats` shows the chat rooms removed on 2026-11-13, and `01-home`, `04-register`, `05-scan`, `07-settings` and `08-delete-account` show screens that have been redesigned since. `02-dog-profile` and `03-dog-knowledge` show the old dog page. Don't upload any of them |
-
-**Screenshots for the closed test.** Play needs at least 2 before it publishes even a closed-test listing. Take them on an Android phone running the internal-test build, with real dogs, in the order of the [Apple shot list](#screenshots). A phone screenshot is usually at most 2:1 (for example 1080 × 2400 is 1:2.22 and is refused). Pad a taller shot onto a 2:1 canvas in the app's cream instead of cropping it, as `tools/make_play_assets.py` did for the August set.
+| Asset | Play needs | File |
+|---|---|---|
+| App icon | 512 × 512, 32-bit PNG, full square (Play rounds the corners) | `assets/play/play-icon-512.png`, the same picture as the iOS icon |
+| Feature graphic | 1024 × 500, no alpha, **mandatory** | Not in the repo: a new one is being drawn. The old one said "PawID" and was removed on 2026-12-26 |
+| Phone screenshots | 2 to 8, 9:16, each side 320 to 3840 px, max 8 MB | Eight at 1080 × 1920, real Android screens, made as in [Screenshots](#screenshots) |
 
 | Store | Required | Size |
 |---|---|---|
