@@ -55,4 +55,7 @@ registry._EMBEDDERS["sim-embedder"] = SimEmbedder
 registry._BREEDS["sim-breed"] = SimBreed
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="127.0.0.1", port=int(os.environ["AI_PORT"]))
+    # uvicorn hangs up after 5 idle seconds, and a request sent at that moment
+    # is lost (run 51920104129). A phone's connection ends at Cloudflare, which
+    # waits longer than the app does, and so does this.
+    uvicorn.run("app.main:app", host="127.0.0.1", port=int(os.environ["AI_PORT"]), timeout_keep_alive=75)

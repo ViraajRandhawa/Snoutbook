@@ -134,16 +134,22 @@ class Wire:
                 continue
             with self.lock:
                 self.socks.add(up)
-            for a, b in ((client, up), (up, client)):
-                threading.Thread(target=self._pump, args=(a, b), daemon=True).start()
+            asked = threading.Event()  # a request is on its way, unanswered
+            threading.Thread(target=self._pump, args=(client, up, asked, True), daemon=True).start()
+            threading.Thread(target=self._pump, args=(up, client, asked, False), daemon=True).start()
         server.close()
 
-    def _pump(self, a: socket.socket, b: socket.socket) -> None:
+    def _pump(self, a: socket.socket, b: socket.socket, asked: threading.Event, asks: bool) -> None:
         try:
             while data := a.recv(65536):
+                asked.set() if asks else asked.clear()
                 b.sendall(data)
         except OSError:
             pass
+        if asks:
+            asked.clear()  # the app left first
+        elif asked.is_set() and self.mode == "up":
+            print(f"run: port {self.target} hung up on a request without an answer", flush=True)
         for s in (a, b):
             try:
                 s.shutdown(socket.SHUT_RDWR)

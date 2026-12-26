@@ -98,12 +98,18 @@ class Phone {
 
   // ---- looking
 
-  /// Pumps until [ok], or fails saying what the screen showed instead.
+  /// Pumps until [ok], or fails saying what the screen showed instead, and
+  /// what the app said meanwhile: its messages are gone after 4 s.
   Future<void> until(FutureOr<bool> Function() ok, String what, {int seconds = 20}) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
+    final said = <String>{};
     while (!await ok()) {
+      for (final e in find.descendant(of: find.byType(SnackBar), matching: find.byType(Text)).evaluate()) {
+        if (said.add(_text(e))) _say('the app says: ${_text(e)}');
+      }
       if (DateTime.now().isAfter(end)) {
-        fail('waited $seconds s for $what; the screen says: ${words()}');
+        final messages = said.isEmpty ? '' : 'the app said: ${said.join(' | ')}; ';
+        fail('waited $seconds s for $what; ${messages}the screen says: ${words()}');
       }
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -117,12 +123,14 @@ class Phone {
   Future<void> gone(Finder f, {int seconds = 20}) =>
       until(() => f.evaluate().isEmpty, '${_name(f)} to go', seconds: seconds);
 
+  String _text(Element e) => (e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText() ?? '';
+
   /// Every text a person could read now.
   String words() => find
       .byType(Text)
       .hitTestable()
       .evaluate()
-      .map((e) => (e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText() ?? '')
+      .map(_text)
       .where((s) => s.trim().isNotEmpty)
       .join(' | ');
 
