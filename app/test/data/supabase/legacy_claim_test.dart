@@ -1,12 +1,16 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/auth/app_user.dart';
 import 'package:pawid/data/auth/auth_repository.dart';
+import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/data/supabase/legacy_claim.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/auth/presentation/sign_in_screen.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:pawid/features/scan/application/training_choice.dart';
@@ -44,6 +48,16 @@ class MemoryStore implements ClaimStore {
 
   @override
   Future<void> markDone() async => done = true;
+}
+
+/// A phone that lets Snoutbook notify.
+class _AllowedPhone implements PushRepository, PushPrefsWriter {
+  @override
+  Future<bool> allowed() async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
 }
 
 const guest = LegacyAccount(uid: 'old-guest', anonymous: true, providers: [], idToken: _token);
@@ -93,31 +107,91 @@ void main() {
 
   // Kept on the phone per account, and the account gets a new id (sb49).
   group('what was chosen in the old app', () {
-    PushService push() => PushService(null, () async => null);
+    PushService push() => PushService(_AllowedPhone(), () async => null);
+
+    Map<String, Object> switches(String uid,
+            {required bool near, required bool dog}) =>
+        {
+          'push.$uid.asked': true,
+          'push.$uid.nearNew': near,
+          'push.$uid.nearSeen': near,
+          'push.$uid.dogScanned': dog,
+        };
 
     setUp(() => session.signedIn = true);
 
     test('a notification switched off stays off', () async {
-      SharedPreferences.setMockInitialValues({
-        'push.old-uid.asked': true,
-        'push.old-uid.nearNew': false,
-        'push.old-uid.nearSeen': false,
-        'push.old-uid.dogScanned': true,
-      });
+      SharedPreferences.setMockInitialValues(
+          switches('old-uid', near: false, dog: true));
       expect((await claim(apple).run()).outcome, ClaimOutcome.claimed);
       expect(await push().kinds('new-uid'),
           (nearNew: false, nearSeen: false, dogScanned: true));
       expect(await push().asked('new-uid'), isTrue);
     });
 
+    // General, 26 December: comments and the weekly recap are new kinds.
+    test('comments and the weekly recap start as off for somebody who had '
+        'turned everything off', () async {
+      SharedPreferences.setMockInitialValues(
+          switches('old-uid', near: false, dog: false));
+      await claim(apple).run();
+      expect(await push().extraKinds('new-uid'),
+          (comments: false, weekly: false));
+    });
+
+    test('they start as on for everybody else', () async {
+      for (final before in [
+        switches('old-uid', near: false, dog: true),
+        switches('old-uid', near: true, dog: false),
+        <String, Object>{},
+      ]) {
+        SharedPreferences.setMockInitialValues(before);
+        store.done = false;
+        await claim(apple).run();
+        expect(await push().extraKinds('new-uid'),
+            (comments: true, weekly: true), reason: '$before');
+      }
+    });
+
+    test('switches set with the new account stay as they are', () async {
+      SharedPreferences.setMockInitialValues({
+        ...switches('old-uid', near: false, dog: false),
+        ...switches('new-uid', near: true, dog: false),
+      });
+      await claim(apple).run();
+      expect(await push().kinds('new-uid'),
+          (nearNew: true, nearSeen: true, dogScanned: false));
+      expect(
+          await push().extraKinds('new-uid'), (comments: true, weekly: true));
+    });
+
+    test('comments switched on with the new account stay on', () async {
+      SharedPreferences.setMockInitialValues({
+        ...switches('old-uid', near: false, dog: false),
+        'push.new-uid.comments': true,
+      });
+      await claim(apple).run();
+      expect((await push().extraKinds('new-uid')).comments, isTrue);
+    });
+
+    // Its switch is gone from Settings (#216), the answer isn't.
     test('photos that may not teach Snoutbook still may not', () async {
       SharedPreferences.setMockInitialValues({'trainingOk.old-uid': false});
       await claim(apple).run();
-      final p = await SharedPreferences.getInstance();
-      expect(p.getBool(trainingChoiceKey('new-uid')), isFalse);
+      final container = ProviderContainer(overrides: [
+        currentUserProvider.overrideWithValue(
+            const AppUser(uid: 'new-uid', displayName: 'Asha')),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(trainingChoiceProvider, (_, _) {});
+      await pumpEventQueue();
+      // Not null, which is "not known yet".
+      expect(container.read(trainingChoiceProvider), isFalse);
+      expect(container.read(trainingChoiceProvider.notifier).allows('new-uid'),
+          isFalse);
     });
 
-    test('a choice made with the new account counts', () async {
+    test('a yes to teaching given with the new account stays', () async {
       SharedPreferences.setMockInitialValues({
         'trainingOk.old-uid': false,
         'trainingOk.new-uid': true,
