@@ -29,7 +29,7 @@ extension PlaceNameWords on PlaceName {
 }
 
 /// Names a point ("Mandi House", "New Delhi") with the phone's own geocoder
-/// (Apple's CLGeocoder, Android's Geocoder), like [AreaGeocoder] in reverse:
+/// (Apple's CLGeocoder, Android's Geocoder), like the place search in reverse:
 /// free, no key, and nothing of ours is stored. The point goes to Apple or
 /// Google as any Maps lookup would, and stays on the phone otherwise
 /// (ADR-0047). Used for the location row's words and the conflict question.
@@ -43,7 +43,7 @@ class PhonePlaceNamer implements PlaceNamer {
   PhonePlaceNamer();
 
   /// ios/Runner/Places.swift: the geocoding package leaves out the landmarks.
-  @visibleForTesting
+  /// Android has only the search there (MainActivity.kt).
   static const channel = MethodChannel('snoutbook/places');
 
   Geocoding? _geocoding;
@@ -170,6 +170,9 @@ String? _clean(String? s) {
 /// [s] without spaces and signs, to see whether two names are the same.
 String _bare(String s) =>
     s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true), '');
+
+/// "Khan Market" and "khan-market".
+bool sameName(String a, String b) => _bare(a) == _bare(b);
 
 /// Whether one of the two names holds the other.
 bool _alike(String a, String b) {

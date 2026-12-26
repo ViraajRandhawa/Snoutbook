@@ -36,7 +36,7 @@ import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/supabase/refusal.dart';
-import 'package:pawid/features/map/data/area_geocoder.dart';
+import 'package:pawid/features/map/data/place_search.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
@@ -54,6 +54,7 @@ import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/bad_names.dart';
 import 'fakes/small_phone.dart';
+import 'fakes/place_search.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -79,17 +80,6 @@ class _PinHere implements MapLocation {
     asked.add(kind);
     return PinFix.cell(kind == DogKind.street ? 'tdr1v9qp' : 'tdr1v9pb');
   }
-}
-
-const _indiranagar = (lat: 12.9719, lon: 77.6412);
-
-/// The phone's geocoder: knows Indiranagar, nothing else.
-class _Geocoder implements AreaGeocoder {
-  const _Geocoder();
-
-  @override
-  Future<({double lat, double lon})?> find(String area) async =>
-      area.toLowerCase().startsWith('indiranagar') ? _indiranagar : null;
 }
 
 const _lajpat = (lat: 28.5677, lon: 77.2433);
@@ -1468,7 +1458,7 @@ void main() {
         locationServiceProvider.overrideWithValue(const _NoLocation()),
         placeNamerProvider.overrideWithValue(const _Namer()),
         mapLocationProvider.overrideWithValue(_PinHere()),
-        areaGeocoderProvider.overrideWithValue(const _Geocoder()),
+        placeSearchProvider.overrideWithValue(FakePlaceSearch()),
         pickerMapBuilderProvider
             .overrideWithValue((props) => const SizedBox(height: 200)),
         dogLibraryProvider.overrideWithValue(library),

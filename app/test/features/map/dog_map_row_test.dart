@@ -8,21 +8,15 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart' show HomePlace;
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
-import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
+import 'package:pawid/features/map/data/place_search.dart';
 import 'package:pawid/features/map/presentation/dog_map_row.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart' show LatLon;
 
-class _FakeGeocoder implements AreaGeocoder {
-  @override
-  Future<LatLon?> find(String area) async =>
-      area.toLowerCase().startsWith('indiranagar')
-          ? (lat: 12.9719, lon: 77.6412)
-          : null;
-}
+import '../../fakes/place_search.dart';
 
 /// The profile's map row must never place a pin from the phone (complaint 1).
 class _NoGps implements MapLocation {
@@ -108,7 +102,7 @@ void main() {
       overrides: [
         mapPinRepositoryProvider.overrideWithValue(pins),
         dogPinProvider.overrideWith((ref, id) => Stream.value(pin)),
-        areaGeocoderProvider.overrideWithValue(_FakeGeocoder()),
+        placeSearchProvider.overrideWithValue(FakePlaceSearch()),
         mapLocationProvider.overrideWithValue(_NoGps()),
         placeNamerProvider.overrideWithValue(_Namer()),
         pickerMapBuilderProvider
@@ -129,8 +123,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Area or street'), findsOneWidget,
         reason: 'the full-screen map sheet');
-    expect(find.text('Indiranagar, Bengaluru'), findsNWidgets(2),
-        reason: 'the saved area is looked up, and it is the place’s name');
+    expect(find.byKey(const Key('place-choice-0')), findsOneWidget,
+        reason: 'the saved area is looked up, and the person says which it is');
+    await tester.tap(find.byKey(const Key('place-choice-0')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('place-done')));
     await tester.pumpAndSettle();
