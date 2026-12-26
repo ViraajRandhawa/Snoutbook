@@ -83,6 +83,11 @@ const _walkHeight = 80.0;
 /// The map a planned walk needs below whatever covers the map's top.
 const kWalkRoom = _overStop + _underStop + _walkHeight;
 
+/// How long the map takes to a planned walk. Never leave it out: the iPhone's
+/// map then centres the walk on the whole map, behind the card, and takes only
+/// the zoom from the margins (maplibre_gl 0.27.1, `camera#animate`).
+const _walkFlight = Duration(milliseconds: 500);
+
 /// The margins above and below a planned walk on a map [height] tall whose top
 /// [covered] is under the strip and the card.
 ({double top, double bottom}) walkMargins(double height, double covered) {
@@ -209,7 +214,7 @@ class _DogMapViewState extends State<DogMapView> {
       right: 48,
       top: margins.top,
       bottom: margins.bottom,
-    ));
+    ), duration: _walkFlight);
   }
 
   Map<String, Object?> _walkFeatures() {
