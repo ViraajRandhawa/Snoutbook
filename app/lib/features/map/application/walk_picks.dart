@@ -8,14 +8,15 @@ import 'dog_walk.dart';
 /// list of dogs near you both add to it, and each takes the other's place on
 /// the screen, so it is kept here. Only while the app runs, and only for the
 /// person who picked them: signing out ends the walk, signing in keeps it. A
-/// dog that leaves the map leaves the walk, whichever page is open.
+/// dog that leaves the map, or becomes a pet, leaves the walk, whichever page
+/// is open.
 class WalkPicks extends Notifier<List<String>> {
   String? _uid;
 
   @override
   List<String> build() {
     final cache = ref.watch(pinCacheProvider);
-    void check() => keepWhere(cache.has);
+    void check() => keepWhere(cache.isStop);
     cache.addListener(check);
     ref.onDispose(() => cache.removeListener(check));
 

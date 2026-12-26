@@ -264,6 +264,32 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('made a pet elsewhere: a new look takes it off the walk',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final pins = [kali()];
+      await _pump(tester, here: _here, pins: pins);
+      await add(tester, 'Kali');
+      expect(app(tester).read(walkPicksProvider), ['kali']);
+      pins[0] = kali(kind: DogKind.pet);
+      app(tester).invalidate(nearDogsProvider(_here));
+      await tester.pumpAndSettle();
+      expect(app(tester).read(walkPicksProvider), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('found archived here, restored elsewhere: goes on it',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(tester, here: _here, pins: [kali()]);
+      final cache = app(tester).read(pinCacheProvider)..forget('kali');
+      await add(tester, 'Kali');
+      expect(app(tester).read(walkPicksProvider), ['kali']);
+      expect(cache.forgot('kali'), isFalse,
+          reason: 'or the map would drop it again');
+      semantics.dispose();
+    });
+
     testWidgets('its page finds it gone: off the walk', (tester) async {
       final semantics = tester.ensureSemantics();
       final pins = [kali()];

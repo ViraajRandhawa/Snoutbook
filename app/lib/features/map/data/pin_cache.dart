@@ -58,8 +58,11 @@ class PinCache extends ChangeNotifier {
   /// Every pin loaded so far.
   Iterable<MapPin> get pins => _pins.values;
 
-  /// Whether [dogId] has a pin here.
-  bool has(String dogId) => _pins.containsKey(dogId);
+  /// Whether [dogId] can be on a walk: it has a pin here and is no pet.
+  bool isStop(String dogId) => switch (_pins[dogId]) {
+        null => false,
+        final pin => pin.kind != DogKind.pet,
+      };
 
   /// The prefixes that cover [box]: the finest precision at which at most
   /// [maxCells] do, or null if even single-character cells can't (most of the
@@ -127,9 +130,11 @@ class PinCache extends ChangeNotifier {
       (_changedAt[dogId] ?? 0) > asOf;
 
   /// Takes a pin another page read at [asOf], so the map knows where that dog
-  /// is. False when the dog changed on this phone since, or is off the map.
+  /// is. False when the dog changed on this phone since. Read after it was
+  /// forgotten, it is back: restored on another phone.
   bool keep(MapPin pin, {required int asOf}) {
-    if (_changedSince(pin.dogId, asOf) || _isForgotten(pin)) return false;
+    if (_changedSince(pin.dogId, asOf)) return false;
+    _forgotten.remove(pin.dogId);
     _pins[pin.dogId] = pin;
     return true;
   }
