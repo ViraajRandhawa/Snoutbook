@@ -223,14 +223,15 @@ class LegacyClaim {
     }
     final firebaseToken = await old.idToken().timeout(timeout);
     if (firebaseToken == null) return _giveUp('no old token');
-    // Before the request: someone else may be signed in when it ends.
-    final uid = session.uid;
+    // Before each request: someone else may be signed in when it ends.
+    var uid = session.uid;
     var res = await _post(firebaseToken);
     if (res == null) return const ClaimResult(ClaimOutcome.later);
     if (res.statusCode == 401) {
       // This app's session or the old token: the same 401. With a fresh
       // session, a second one is the old token, and that won't change.
       await session.refresh();
+      uid = session.uid;
       res = await _post(firebaseToken);
       if (res == null) return const ClaimResult(ClaimOutcome.later);
     }
