@@ -27,26 +27,28 @@ class SplashScreen extends ConsumerWidget {
       final t = context.snout;
       return Scaffold(
         body: Center(
-          child: NotebookMessage(
-            key: const Key('splash-offline'),
-            title: 'You appear to be offline',
-            subtitle: 'Check your connection and try again.',
-            action: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIcons.wifiSlash(), size: 28, color: t.inkMuted),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('splash-retry'),
-                  onPressed: () {
-                    if (authFailed) ref.invalidate(authControllerProvider);
-                    if (ageFailed && uid != null) {
-                      ref.invalidate(ageConfirmedProvider(uid));
-                    }
-                  },
-                  child: const Text('Try again'),
-                ),
-              ],
+          child: SingleChildScrollView(
+            child: NotebookMessage(
+              key: const Key('splash-offline'),
+              title: 'You appear to be offline',
+              subtitle: 'Check your connection and try again.',
+              action: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.wifiSlash(), size: 28, color: t.inkMuted),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const Key('splash-retry'),
+                    onPressed: () {
+                      if (authFailed) ref.invalidate(authControllerProvider);
+                      if (ageFailed && uid != null) {
+                        ref.invalidate(ageConfirmedProvider(uid));
+                      }
+                    },
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -257,18 +257,17 @@ class ArchiveDogDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = dog.name;
     return AlertDialog(
+      scrollable: true,
       title: Heading(Text('Archive $name?')),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _LedgerLine('RIGHT AWAY',
-                'Hidden from everyone else. Off the map and out of scans.'),
-            _LedgerLine('KEPT',
-                'In your Archive at the bottom of My Dogs. Restore $name any time.'),
-          ],
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _LedgerLine('RIGHT AWAY',
+              'Hidden from everyone else. Off the map and out of scans.'),
+          _LedgerLine('KEPT',
+              'In your Archive at the bottom of My Dogs. Restore $name any time.'),
+        ],
       ),
       actions: [
         TextButton(
@@ -317,28 +316,27 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
     final name = widget.dog.name;
     final phrase = DeleteDogDialog.phraseFor(widget.dog);
     return AlertDialog(
+      scrollable: true,
       title: Heading(Text('Delete $name for good?')),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _LedgerLine('GONE AT ONCE',
-                'The profile, photos, comments and map pin. Scans never offer it again.'),
-            const _LedgerLine('NO UNDO',
-                'To hide a dog for now, archive it instead.'),
-            const SizedBox(height: AppSpace.m),
-            TextField(
-              controller: _typed,
-              autocorrect: false,
-              smartQuotesType: SmartQuotesType.disabled,
-              smartDashesType: SmartDashesType.disabled,
-              textCapitalization: TextCapitalization.none,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
-            ),
-          ],
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _LedgerLine('GONE AT ONCE',
+              'The profile, photos, comments and map pin. Scans never offer it again.'),
+          const _LedgerLine('NO UNDO',
+              'To hide a dog for now, archive it instead.'),
+          const SizedBox(height: AppSpace.m),
+          TextField(
+            controller: _typed,
+            autocorrect: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            textCapitalization: TextCapitalization.none,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
+          ),
+        ],
       ),
       actions: [
         TextButton(
