@@ -73,7 +73,7 @@ The advice in Snoutbook is general guidance, not veterinary or medical advice. D
 
 ## Apple App Store
 
-Approved by the owner on 2026-12-25, except the review notes and, in the description, the wording under "Location" of 2026-12-26. Checked against the app on the same day (sb50).
+Approved by the owner on 2026-12-25, and the wording under "Location" on 2026-12-26. The review notes were not part of either. Checked against the app on the same day (sb50).
 
 **App name** (≤ 30) — 9 used
 ```
