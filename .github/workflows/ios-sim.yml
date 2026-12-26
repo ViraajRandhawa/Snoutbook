@@ -72,6 +72,7 @@ jobs:
           path: ${{ runner.temp }}/app.tgz
           compression-level: 0
           retention-days: 3
+          overwrite: true  # a re-run of everything
 
   # On a runner of its own, beside the build: a simulator's first boot, the
   # database and Xcode together starve a three-core runner (run 51810305137:
@@ -99,8 +100,8 @@ jobs:
                    viraajrandhawa--snoutbook-ai.us-east.modal.run pawid-ai-91690328901.asia-south1.run.app \
                    firestore.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com; do
             echo "127.0.0.1 $h" | sudo tee -a /etc/hosts >/dev/null
+            if curl -sS -m 5 -o /dev/null "https://$h"; then echo "::error::$h can be reached"; exit 1; fi
           done
-          ! curl -sS -m 5 -o /dev/null https://lyjpasohztmhrnvsmomr.supabase.co/auth/v1/health
           mkdir -p "$STACK" "$OUT"
           sysctl hw.ncpu hw.memsize
           nohup sh -c 'while :; do echo "$(date +%T) $(sysctl -n vm.loadavg) $(sysctl -n vm.swapusage) $(ps -Aro %cpu=,comm= 2>/dev/null | head -3 | tr -s " \n" " ")"; sleep 10; done' >"$OUT/load.log" 2>&1 &
@@ -126,9 +127,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          until [ "$(gh api "$api/artifacts?name=ios-sim-app" --jq '.total_count')" = 1 ]; do
-            built=$(gh api "$api/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | select(.name == "build") | .conclusion') || true
-            case "$built" in failure|cancelled|timed_out) echo "::error::the build ended: $built"; exit 1;; esac
+          # The build of this attempt, not the app an earlier one left. A re-run
+          # of this job alone may not list a build: then that app is the one.
+          while :; do
+            built=$(gh api "$api/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[] | select(.name == "build") | .conclusion // "running"][0] // "none"') || built=unknown
+            case "$built" in
+              success) break;;
+              none) if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then break; fi;;
+              running|unknown) ;;
+              *) echo "::error::the build ended: $built"; exit 1;;
+            esac
             sleep 10
           done
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n ios-sim-app -D "$STACK/app"

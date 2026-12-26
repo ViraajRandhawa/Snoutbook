@@ -188,7 +188,7 @@ class Run:
 
     def launch(self, scenario: str) -> dict:
         self.scenario, self.shots, self.answer, self.asked = scenario, 0, None, False
-        self.in_pictures = 0.0  # not the app's time
+        self.in_pictures, self.picture_since = 0.0, None  # not the app's time
         self.killed.clear()
         self.done.clear()
         log = self.out / f"{self.number:02}-{scenario}.log"
@@ -198,9 +198,13 @@ class Run:
         while not self.done.wait(0.25):
             if self.killed.is_set():
                 return {"ok": True, "seconds": time.time() - started}
-            took = time.time() - started - self.in_pictures
-            late = took > (TIMEOUT if self.asked else START)
-            if late or not self._alive():
+            alive = self._alive()
+            if not alive and self.killed.wait(2):
+                continue  # /kill says so a moment after it did it
+            now, since = time.time(), self.picture_since
+            took = now - started - self.in_pictures - (now - since if since else 0)
+            late = alive and took > (TIMEOUT if self.asked else START)
+            if late or not alive:
                 self.picture("stuck" if late else "app-gone")
                 why = ("the app stopped by itself (a crash)" if not late else f"no end in {TIMEOUT} s"
                        if self.asked else f"the test in the app did not start in {START} s")
@@ -256,9 +260,13 @@ class Run:
     def picture(self, name: str) -> None:
         self.shots += 1
         safe, started = re.sub(r"[^A-Za-z0-9_-]", "-", name), time.time()
-        sim("io", self.udid, "screenshot", "--type=png",
-            str(self.out / f"{self.number:02}-{self.scenario}-{self.shots:02}-{safe}.png"), timeout=120)
-        self.in_pictures += (took := time.time() - started)
+        self.picture_since = started
+        try:
+            sim("io", self.udid, "screenshot", "--type=png",
+                str(self.out / f"{self.number:02}-{self.scenario}-{self.shots:02}-{safe}.png"), timeout=120)
+        finally:  # in this order: counted twice for a moment, never not at all
+            self.in_pictures += (took := time.time() - started)
+            self.picture_since = None
         if took > 10:
             print(f"run: the picture {safe} took {took:.0f} s", flush=True)
 
