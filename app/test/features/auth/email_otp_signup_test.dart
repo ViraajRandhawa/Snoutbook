@@ -195,6 +195,9 @@ void main() {
       child: MaterialApp(theme: buildLightTheme(), home: const SetPasswordScreen()),
     ));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Confirm password'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expectWhole(tester, 'Confirm password');
   });
 
