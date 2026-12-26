@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../auth/application/auth_controller.dart';
+import '../../auth/application/claim_gate.dart';
 
 /// Where [uid]'s "Let my picks teach Snoutbook" choice is kept on this phone.
 /// Per account, so nobody gets someone else's choice.
@@ -29,7 +30,10 @@ class TrainingChoice extends Notifier<bool?> {
     final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
     _uid = uid;
     _turn++;
-    if (uid != null) unawaited(_load(uid, _turn));
+    // A "no" given in the old app comes with the account: until that has
+    // moved over, the choice isn't known.
+    final moved = ref.watch(claimGateProvider) == ClaimGate.settled;
+    if (uid != null && moved) unawaited(_load(uid, _turn));
     return null;
   }
 

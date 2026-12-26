@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/location/geohash.dart';
 import '../../../data/push/push_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/application/claim_gate.dart';
 import '../../map/data/map_location.dart';
 import '../../scan/application/pick_round.dart' show cellsAround;
 
@@ -572,6 +573,8 @@ final pushSyncProvider = FutureProvider<void>((ref) async {
   if (!push.available) return;
   final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
   if (uid == null) return;
+  // The switches set in the old app come with the account.
+  if (ref.watch(claimGateProvider) != ClaimGate.settled) return;
   await push.sync(uid);
 });
 

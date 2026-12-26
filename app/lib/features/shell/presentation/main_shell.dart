@@ -17,6 +17,7 @@ import '../../avatar/presentation/avatar_sheet.dart';
 import 'shell_menu.dart';
 import '../../username/presentation/username_sheet.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/application/claim_gate.dart';
 import '../../auth/presentation/account_sheet.dart';
 
 /// Branch indexes of the main shell. The router declares the branches in this
@@ -100,8 +101,9 @@ class _MainShellState extends ConsumerState<MainShell> {
       unawaited(ref.read(authControllerProvider.notifier).retryEnsureProfile());
       // Notifications may have been turned on or off in the phone's settings.
       // Here, not in pushSyncProvider: a page over the shell pauses that one.
+      // Like that one, not before the old app's account has moved over.
       final uid = ref.read(currentUserProvider)?.uid;
-      if (uid != null) {
+      if (uid != null && ref.read(claimGateProvider) == ClaimGate.settled) {
         ref.read(pushServiceProvider).returned(uid).ignore();
       }
     });

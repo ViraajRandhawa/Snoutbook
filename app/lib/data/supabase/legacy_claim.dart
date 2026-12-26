@@ -227,6 +227,8 @@ class LegacyClaim {
     }
     final firebaseToken = await old.idToken().timeout(timeout);
     if (firebaseToken == null) return _giveUp('no old token');
+    // Before the request: someone else may be signed in when it ends.
+    final uid = session.uid;
     var res = await _post(firebaseToken);
     if (res == null) return const ClaimResult(ClaimOutcome.later);
     if (res.statusCode == 401) {
@@ -239,14 +241,14 @@ class LegacyClaim {
     switch (res.statusCode) {
       case 200:
         final moved = (jsonDecode(res.body) as Map)['claimed'];
-        final uid = session.uid;
         try {
           if (uid != null) await _carryChoices(old.uid, uid);
+          await _markDone();
         } on Object catch (e) {
-          // The account has moved, whatever becomes of these.
+          // The account has moved all the same. Not done: the next start asks
+          // again, hears so, and copies them then.
           reportFailure('old choices', e);
         }
-        await _markDone();
         try {
           await session.refresh();
         } on Object {
@@ -271,7 +273,8 @@ class LegacyClaim {
   Future<void> _carryChoices(String from, String to) async {
     final p = await prefs();
     Future<void> put(String key, bool? value) async {
-      if (value != null && p.getBool(key) == null) await p.setBool(key, value);
+      if (value == null || p.getBool(key) != null) return;
+      if (!await p.setBool(key, value)) throw StateError('not stored');
     }
 
     await put('trainingOk.$to', p.getBool('trainingOk.$from'));

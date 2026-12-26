@@ -109,6 +109,7 @@ void main() {
   }
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     store = _Store();
     service = _Service();
   });
