@@ -232,15 +232,12 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
         if (!didPop) unawaited(_cancel());
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: narrowBar(AppBar(
           automaticallyImplyLeading: false,
           leadingWidth: 96,
           leading: TextButton(
             onPressed: _cancel,
-            child: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(AlbumWords.cancel),
-            ),
+            child: const Text(AlbumWords.cancel),
           ),
           centerTitle: true,
           title: Text(AlbumWords.title, style: notebookNavTitle(t)),
@@ -259,7 +256,7 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
             ),
             const SizedBox(width: 4),
           ],
-        ),
+        )),
         body: _body(),
       ),
     );
