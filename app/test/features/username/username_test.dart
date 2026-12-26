@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../fakes/fake_board_repository.dart';
 import '../../fakes/fake_username_repository.dart';
 import '../../fakes/bad_names.dart';
+import '../../fakes/small_phone.dart';
 import '../../fakes/spoken.dart';
 
 const _asha = AppUser(uid: 'me', displayName: 'Asha Kaur');
@@ -133,6 +134,15 @@ void main() {
           repo,
           UsernameField(controller: c, onReady: (v) => ready = v),
         );
+
+    testWidgets('the example is whole at the largest text (sb52)',
+        (tester) async {
+      smallPhoneLargestText(tester);
+      await tester.pumpWidget(field(FakeUsernameRepository()));
+      await tester.tap(_field);
+      await tester.pumpAndSettle();
+      expectWhole(tester, 'e.g. priya_k');
+    });
 
     testWidgets('a free name is checked once typing stops, then ticked',
         (tester) async {

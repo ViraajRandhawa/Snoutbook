@@ -15,6 +15,8 @@ import 'package:pawid/features/auth/presentation/create_account_screen.dart';
 import 'package:pawid/features/auth/presentation/set_password_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../fakes/small_phone.dart';
+
 class _FakeOtpAuth implements EmailOtpAuth {
   final sent = <String>[];
   String? savedPassword;
@@ -180,6 +182,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Wait a minute'), findsOneWidget);
     expect(find.textContaining('Check your connection'), findsNothing);
+  });
+
+  testWidgets('"Confirm password" is whole at the largest text (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        emailOtpAuthProvider.overrideWithValue(_FakeOtpAuth()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SetPasswordScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expectWhole(tester, 'Confirm password');
   });
 
   testWidgets('a password the server calls weak is said to be weak (sb43)', (tester) async {
