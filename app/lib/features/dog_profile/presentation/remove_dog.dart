@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/heading.dart';
+import '../../../core/widgets/message_stays.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin_repository.dart';
@@ -133,6 +134,7 @@ Future<bool> confirmAndArchiveDog(
   final pins = app.read(pinCacheProvider)..forget(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} was archived.'),
+    persist: messageStays(messenger),
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () =>
