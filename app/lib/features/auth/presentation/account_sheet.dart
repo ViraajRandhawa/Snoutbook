@@ -69,9 +69,11 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _scroll = ScrollController();
   bool _create = true;
   bool _closing = false;
+
+  /// How many answers there were: each starts a new list, at its top.
+  int _answers = 0;
 
   /// What "Forgot password?" answered.
   String? _note;
@@ -81,7 +83,6 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     _name.dispose();
     _email.dispose();
     _password.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -151,16 +152,15 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
     ref.listen(authControllerProvider, (_, next) {
       final e = next.error;
       if (e == null) return;
-      // The answer is at the top of the list, which typing has scrolled away.
-      // Scrolled once it is laid out: a row that appears above moves the list.
-      FocusScope.of(context).unfocus();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.jumpTo(0);
+      setState(() {
+        // The answer is told at the top, which typing has scrolled away.
+        // Scrolling there isn't enough: the note's own height moves the list.
+        _answers++;
+        // An address waiting for its link: the next step is signing in.
+        if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
+          _create = false;
+        }
       });
-      // An address waiting for its link: the next step is signing in.
-      if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
-        setState(() => _create = false);
-      }
     });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
@@ -179,7 +179,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       body: Form(
         key: _formKey,
         child: ListView(
-          controller: _scroll,
+          key: ValueKey(_answers),
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
           children: [
