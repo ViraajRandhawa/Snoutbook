@@ -17,6 +17,7 @@ import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
+import 'fakes/spoken.dart';
 
 // sb28: nothing waits for the network that needn't, and what does wait shows
 // it. The risk in that is a screen that disagrees with the session, so those
@@ -206,6 +207,20 @@ void main() {
   });
 
   group('AsyncButton', () {
+    testWidgets('a working button keeps its name and says so (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AsyncButton.filled(
+              busy: true, onPressed: () async {}, child: const Text('Save')),
+        ),
+      ));
+      await tester.pump();
+      expect(announced(tester), ['Save\nIn progress']);
+      semantics.dispose();
+    });
+
     testWidgets('spins, takes one tap, and keeps its size', (tester) async {
       final work = Completer<void>();
       var taps = 0;
@@ -310,7 +325,11 @@ void main() {
           .then((v) => answer = v));
       await tester.pump();
       expect(find.byKey(const Key('busy-veil-slow')), findsNothing);
-      await tester.pump(kBusyPatience);
+      final semantics = tester.ensureSemantics();
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(announced(tester), contains('Loading'));
+      semantics.dispose();
+      await tester.pump(kBusyPatience - const Duration(milliseconds: 1100));
       expect(find.byKey(const Key('busy-veil-slow')), findsNWidgets(2));
       expect(find.byKey(const Key('busy-veil')), findsNWidgets(2));
       await tester.pump(kBusyLimit - kBusyPatience);
