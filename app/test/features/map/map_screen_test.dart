@@ -235,6 +235,12 @@ void main() {
     smallPhoneLargestText(tester);
     await open(tester, _FakeLocation(MapAccess.denied));
     expect(tester.takeException(), isNull);
+    // A bar at the side says there is more below the title.
+    expect(
+        tester.widget<Scrollbar>(find.descendant(
+            of: find.byKey(const Key('map-no-location')),
+            matching: find.byType(Scrollbar))).thumbVisibility,
+        isTrue);
     // What is left between the strip on the map and the map's credit.
     final credit = tester.getRect(find.byType(MapAttribution));
     final strip = tester
