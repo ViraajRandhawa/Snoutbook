@@ -18,6 +18,7 @@ import '../../../data/users/avatar_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/board_widgets.dart' show InitialDisc;
 import '../../comments/presentation/report_sheet.dart';
+import '../../shell/application/one_question.dart';
 import '../application/avatar_controller.dart';
 import 'user_avatar.dart';
 
@@ -183,10 +184,13 @@ class _AvatarGateState extends ConsumerState<AvatarGate> {
       return; // never asked beats asked every launch
     }
     if (!mounted) return;
-    final choice = await showAvatarPrompt(context,
-        google: ref.read(googlePhotoUrlProvider) != null);
-    if (choice == null || !mounted) return;
-    await runAvatarAction(context, choice);
+    await ref.read(oneQuestionProvider).ask(() async {
+      if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+      final choice = await showAvatarPrompt(context,
+          google: ref.read(googlePhotoUrlProvider) != null);
+      if (choice == null || !mounted) return;
+      await runAvatarAction(context, choice);
+    });
   }
 }
 

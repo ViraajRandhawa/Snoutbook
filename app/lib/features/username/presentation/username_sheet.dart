@@ -12,6 +12,7 @@ import '../../../data/auth/app_user.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../shell/application/one_question.dart';
 import '../application/usernames.dart';
 import 'username_field.dart';
 
@@ -244,6 +245,9 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
       return;
     }
     if (!mounted) return;
-    await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
+    await ref.read(oneQuestionProvider).ask(() async {
+      if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+      await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
+    });
   }
 }

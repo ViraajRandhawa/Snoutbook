@@ -21,6 +21,7 @@ import '../../username/application/usernames.dart';
 import '../../username/presentation/username_field.dart';
 import '../../username/presentation/username_sheet.dart';
 import '../application/display_name.dart';
+import '../application/one_question.dart';
 
 const kNameSheetTitle = 'What should people call you?';
 
@@ -362,7 +363,10 @@ class _NameGateState extends ConsumerState<NameGate> {
     if (_asking || !mounted) return;
     _asking = true;
     try {
-      await showNameSheet(context, uid: uid, prefill: prefill, note: note, askUsername: askUsername);
+      await ref.read(oneQuestionProvider).ask(() async {
+        if (!mounted || ref.read(currentUserProvider)?.uid != uid) return;
+        await showNameSheet(context, uid: uid, prefill: prefill, note: note, askUsername: askUsername);
+      });
     } finally {
       _asking = false;
     }
