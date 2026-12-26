@@ -95,7 +95,7 @@ Give the dogs on your street a page with photos, a name and a place on the map. 
 street dog,stray,indie,pariah,desi dog,indian dog,dog map,dog walk,pet,animal,feeder,notebook
 ```
 
-**Description** (≤ 4,000) — 3,094 used
+**Description** (≤ 4,000) — 3,097 used
 ```
 Every neighbourhood has its dogs. There is the brown one by the tea stall, and the one with the notched ear who follows the kids to school. Everyone knows them, and nobody has written it down.
 
@@ -120,7 +120,7 @@ Location
 
 Snoutbook uses your precise location to show the map around you, to put a dog's pin on the right street, and to show the nearest dogs first when you scan. Location is optional. You can also choose a spot on the map by hand.
 
-• Your exact position stays on your phone. A scan sends an area about 5 km across, and that area isn't stored.
+• Snoutbook never stores your exact position. A scan sends an area about 5 km across, and that area isn't stored.
 • While notifications about dogs near you are on, Snoutbook stores the area you are in, about 5 km across, and the eight areas around it. It deletes them when you turn those notifications off in Snoutbook or delete your account.
 • For each scan, Snoutbook keeps a list of the dogs it offered for 24 hours, then deletes it within about a day. That list shows roughly where you scanned. Other users can't see it.
 • A dog's pin is saved to within about 40 m of the spot you choose. A pet stays off the map unless its owner puts it there.
