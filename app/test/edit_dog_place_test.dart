@@ -278,7 +278,9 @@ void main() {
       await openEdit(tester, dog: spot);
       tester.view.physicalSize = const Size(800, 600);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Pet'));
+      // At the bottom edge: the place's row further down is not even built.
+      await Scrollable.ensureVisible(tester.element(find.text('Pet')),
+          alignment: 1);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('location-row'), skipOffstage: false),
           findsNothing);
