@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart';
+import 'package:pawid/features/map/application/dog_walk.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
@@ -110,14 +113,21 @@ void main() {
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-        // [left, top, right, bottom] of the last flight to a whole walk.
-        List<double>? margins;
+        // Where the last flight to a walk puts the middle of the map.
+        ({double lat, double lon, double zoom})? camera;
+        var bounds = false;
         final messenger = tester.binding.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(_channel, (call) async {
           if (call.method == 'camera#animate') {
             final to = (call.arguments as Map)['cameraUpdate'] as List;
-            if (to.first == 'newLatLngBounds') {
-              margins = [for (final m in to.skip(2)) (m as num).toDouble()];
+            if (to.first == 'newLatLngBounds') bounds = true;
+            if (to case ['newCameraPosition', final Map<Object?, Object?> at]) {
+              final target = at['target']! as List;
+              camera = (
+                lat: target[0] as double,
+                lon: target[1] as double,
+                zoom: at['zoom']! as double,
+              );
             }
           }
           return call.method == 'map#getVisibleRegion'
@@ -202,23 +212,60 @@ void main() {
           await tester.tap(find.byTooltip('Close'));
           await tester.pumpAndSettle();
         }
-        expect(margins, isNull);
+        expect(camera, isNull);
         await tester.tap(find.text('Plan the walk'));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('walk-summary')), findsOneWidget);
 
-        final [_, top, _, bottom] = margins!;
+        // The iPhone's map drops the margins of newLatLngBounds, or, given a
+        // duration, keeps them until the next move and then jumps
+        // (maplibre_gl 0.27.1).
+        expect(bounds, isFalse);
         final map = tester.getRect(find.byType(MapLibreMap));
         final card = tester.getRect(find.byKey(const Key('walk-card')));
-        // A pin stands on its place, so the topmost one needs its height too.
-        expect(top, greaterThanOrEqualTo(card.bottom - map.top + kPinHeight),
-            reason: 'card to ${card.bottom}, map from ${map.top}');
-        // The names under the lowest pins, and enough map to tell the stops
-        // apart.
-        expect(bottom, greaterThanOrEqualTo(20));
-        expect(map.height - top - bottom, greaterThanOrEqualTo(60),
-            reason: 'map ${map.height}, margins $top and $bottom');
+        Offset onMap(WalkPoint p) {
+          final world = 512 * math.pow(2, camera!.zoom);
+          double y(double lat) =>
+              math.log(math.tan(math.pi / 4 + lat * math.pi / 360)) /
+              (2 * math.pi);
+          return map.size.center(Offset.zero) +
+              Offset((p.lon - camera!.lon) / 360 * world,
+                  (y(camera!.lat) - y(p.lat)) * world);
+        }
+
+        final walk = props.walk!;
+        expect(walk.stops, hasLength(4));
+        for (final stop in walk.stops) {
+          final at = onMap(stop.at);
+          // A pin stands on its place, so it needs its height as well; its
+          // name goes under it.
+          expect(at.dy - kPinHeight,
+              greaterThanOrEqualTo(card.bottom - map.top - 0.5),
+              reason: 'card to ${card.bottom}, map from ${map.top}');
+          expect(at.dy, lessThanOrEqualTo(map.height - 20));
+          expect(at.dx, inInclusiveRange(40, map.width - 40));
+        }
+        // Enough map to tell the stops apart.
+        final ys = [for (final p in walk.path) onMap(p).dy]..sort();
+        expect(ys.last - ys.first, greaterThanOrEqualTo(60));
       });
     }
   }
+
+  test('a walk wider than high reaches from side to side; one dog alone is as '
+      'near as the map goes', () {
+    const size = Size(440, 744), margins = (top: 332.0, bottom: 64.0);
+    final wide = walkCamera(size, margins, const [
+      (lat: 12.9716, lon: 77.59),
+      (lat: 12.9720, lon: 77.60),
+    ]);
+    // 440 less 48 on either side.
+    expect(0.01 / 360 * 512 * math.pow(2, wide.zoom), closeTo(344, 0.01));
+    expect(wide.target.longitude, closeTo(77.595, 1e-9));
+
+    final one = walkCamera(size, margins, const [(lat: 12.9716, lon: 77.59)]);
+    expect(one.zoom, 18);
+    // The middle of the map is north of it: the dog is below the middle.
+    expect(one.target.latitude, greaterThan(12.9716));
+  });
 }
