@@ -193,6 +193,7 @@ Future<String?> showAvatarPrompt(BuildContext context, {required bool google}) =
     showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         key: const Key('avatar-prompt'),
         title: const Text('Add a profile photo?'),
         content: const Text(

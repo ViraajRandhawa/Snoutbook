@@ -841,40 +841,46 @@ class _NoLocation extends StatelessWidget {
     return Material(
       key: const Key('map-no-location'),
       color: theme.colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('We can’t see where you are',
-                style: theme.textTheme.titleSmall),
-            const SizedBox(height: 2),
-            Text(
-              serviceOff
-                  ? 'Location is off on this phone. Turn it on to see dogs near '
-                      'you. Your location stays on your phone.'
-                  : 'Turn on location for Snoutbook in Settings to see dogs '
-                      'near you. Your location stays on your phone.',
-              style: theme.textTheme.bodySmall,
-            ),
-            Wrap(
-              alignment: WrapAlignment.end,
-              children: [
-                if (access == MapAccess.denied)
-                  TextButton(onPressed: onRetry, child: const Text('Try again')),
-                TextButton.icon(
-                  onPressed: () => AppSettings.openAppSettings(
-                    type: serviceOff
-                        ? AppSettingsType.location
-                        : AppSettingsType.settings,
+      // At large text sizes it scrolls: the map stays in view under it, and
+      // its buttons can be reached.
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 2),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('We can’t see where you are',
+                  style: theme.textTheme.titleSmall),
+              const SizedBox(height: 2),
+              Text(
+                serviceOff
+                    ? 'Location is off on this phone. Turn it on to see dogs near '
+                        'you. Your location stays on your phone.'
+                    : 'Turn on location for Snoutbook in Settings to see dogs '
+                        'near you. Your location stays on your phone.',
+                style: theme.textTheme.bodySmall,
+              ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  if (access == MapAccess.denied)
+                    TextButton(onPressed: onRetry, child: const Text('Try again')),
+                  TextButton.icon(
+                    onPressed: () => AppSettings.openAppSettings(
+                      type: serviceOff
+                          ? AppSettingsType.location
+                          : AppSettingsType.settings,
+                    ),
+                    icon: Icon(PhosphorIcons.gear()),
+                    label: const Text('Open Settings'),
                   ),
-                  icon: Icon(PhosphorIcons.gear()),
-                  label: const Text('Open Settings'),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

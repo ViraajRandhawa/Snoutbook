@@ -385,6 +385,7 @@ class _PickViewState extends ConsumerState<_PickView> {
         final replace = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
+            scrollable: true,
             title: const Text('Start a new dog?'),
             content: const Text(
                 'You were already adding a dog. Starting this one clears it.'),
