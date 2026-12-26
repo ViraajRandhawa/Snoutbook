@@ -427,24 +427,31 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
     final name = w.name.trim();
     final kind = w.kind ?? DogKind.street;
 
-    Widget about(String label, Widget control, {Widget? info}) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 92,
-                child: Row(
-                  children: [
-                    Flexible(
-                        child: Text(label, style: theme.textTheme.bodyMedium)),
-                    ?info,
-                  ],
-                ),
+    // With large text the choices stand under their name, as on Edit dog.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    Widget about(String label, Widget control, {Widget? info}) {
+      final title = Row(
+        mainAxisSize: stacked ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Flexible(child: Text(label, style: theme.textTheme.bodyMedium)),
+          ?info,
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [title, const SizedBox(height: 6), control],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: 92, child: title),
+                  Expanded(child: control),
+                ],
               ),
-              Expanded(child: control),
-            ],
-          ),
-        );
+      );
+    }
 
     return LargeTitleScaffold(
       title: name.isEmpty ? DetailsWords.title : name,
