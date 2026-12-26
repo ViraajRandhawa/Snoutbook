@@ -205,8 +205,10 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
         (v ?? '').contains('@') ? null : 'Enter your email';
 
     // On top of the keyboard while that is up: a short phone can't show the
-    // first field and a button below the last one together.
+    // first field and a button below the last one together. Not where that
+    // leaves no room for the field (an Android phone on its side).
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    const roomForBoth = 180.0;
     final submit = AsyncButton.filled(
       buttonKey: const Key('account-sheet-submit'),
       busy: pending == SignInMethod.create || pending == SignInMethod.email,
@@ -215,149 +217,156 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       child: Text(_create ? 'Create account' : 'Sign in'),
     );
     return Scaffold(
-      body: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              // Not a ListView: that drops the fields out of sight, and the
-              // form checks only those that are there.
-              child: SingleChildScrollView(
-                key: ValueKey(_answers),
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Heading(Text(
-                        _create
-                            ? 'Create an account to ${widget.toDo}'
-                            : 'Sign in to ${widget.signInTo ?? widget.toDo}',
-                        key: const Key('account-sheet-title'),
-                        style: theme.textTheme.titleLarge)),
-                    const SizedBox(height: AppSpace.m),
-                    if (unconfirmed != null) ...[
-                      ConfirmEmailNote(
-                        email: unconfirmed,
-                        onResend: () =>
-                            controller.resendConfirmation(unconfirmed),
-                      ),
-                      const SizedBox(height: AppSpace.m),
-                    ] else if (error != null) ...[
-                      AuthErrorCard(error: error),
-                      const SizedBox(height: AppSpace.m),
-                    ],
-                    if (!kIsWeb &&
-                        defaultTargetPlatform == TargetPlatform.iOS) ...[
-                      AsyncButton.filled(
-                        busy: pending == SignInMethod.apple,
-                        onPressed: busy ? null : controller.signInWithApple,
-                        icon: Icon(PhosphorIcons.appleLogo(), size: 22),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.black,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: Colors.black,
-                          disabledForegroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(52),
-                          side: BorderSide.none,
-                        ),
-                        child: const Text('Sign in with Apple'),
-                      ),
-                      const SizedBox(height: AppSpace.s),
-                    ],
-                    AsyncButton.outlined(
-                      busy: pending == SignInMethod.google,
-                      onPressed: busy ? null : controller.signInWithGoogle,
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52)),
-                      child: const Text('Continue with Google'),
-                    ),
-                    if (pending == SignInMethod.google)
-                      TextButton(
-                          onPressed: controller.cancelSignIn,
-                          child: const Text('Cancel')),
-                    const SizedBox(height: AppSpace.m),
-                    if (_create) ...[
-                      TextFormField(
-                        key: const ValueKey('name'),
-                        controller: _name,
-                        inputFormatters: const [
-                          RuneLimitFormatter(kMaxNameLength)
+      body: LayoutBuilder(
+        builder: (context, room) {
+          final onKeyboard = typing && room.maxHeight >= roomForBoth;
+          return Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  // Not a ListView: that drops the fields out of sight, and the
+                  // form checks only those that are there.
+                  child: SingleChildScrollView(
+                    key: ValueKey(_answers),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Heading(Text(
+                            _create
+                                ? 'Create an account to ${widget.toDo}'
+                                : 'Sign in to ${widget.signInTo ?? widget.toDo}',
+                            key: const Key('account-sheet-title'),
+                            style: theme.textTheme.titleLarge)),
+                        const SizedBox(height: AppSpace.m),
+                        if (unconfirmed != null) ...[
+                          ConfirmEmailNote(
+                            email: unconfirmed,
+                            onResend: () =>
+                                controller.resendConfirmation(unconfirmed),
+                          ),
+                          const SizedBox(height: AppSpace.m),
+                        ] else if (error != null) ...[
+                          AuthErrorCard(error: error),
+                          const SizedBox(height: AppSpace.m),
                         ],
-                        textCapitalization: TextCapitalization.words,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                            labelText: 'Your name',
-                            counterText:
-                                runeCounterText(_name.text, kMaxNameLength)),
-                        validator: (v) => (v ?? '').trim().isEmpty
-                            ? 'A name is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    TextFormField(
-                      key: const ValueKey('email'),
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      decoration: const InputDecoration(labelText: 'Email'),
-                      validator: emailRule,
+                        if (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.iOS) ...[
+                          AsyncButton.filled(
+                            busy: pending == SignInMethod.apple,
+                            onPressed: busy ? null : controller.signInWithApple,
+                            icon: Icon(PhosphorIcons.appleLogo(), size: 22),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.black,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: Colors.black,
+                              disabledForegroundColor: Colors.white,
+                              minimumSize: const Size.fromHeight(52),
+                              side: BorderSide.none,
+                            ),
+                            child: const Text('Sign in with Apple'),
+                          ),
+                          const SizedBox(height: AppSpace.s),
+                        ],
+                        AsyncButton.outlined(
+                          busy: pending == SignInMethod.google,
+                          onPressed: busy ? null : controller.signInWithGoogle,
+                          style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(52)),
+                          child: const Text('Continue with Google'),
+                        ),
+                        if (pending == SignInMethod.google)
+                          TextButton(
+                              onPressed: controller.cancelSignIn,
+                              child: const Text('Cancel')),
+                        const SizedBox(height: AppSpace.m),
+                        if (_create) ...[
+                          TextFormField(
+                            key: const ValueKey('name'),
+                            controller: _name,
+                            inputFormatters: const [
+                              RuneLimitFormatter(kMaxNameLength)
+                            ],
+                            textCapitalization: TextCapitalization.words,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                                labelText: 'Your name',
+                                counterText:
+                                    runeCounterText(_name.text, kMaxNameLength)),
+                            validator: (v) => (v ?? '').trim().isEmpty
+                                ? 'A name is required'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextFormField(
+                          key: const ValueKey('email'),
+                          controller: _email,
+                          keyboardType: TextInputType.emailAddress,
+                          autofillHints: const [AutofillHints.email],
+                          decoration: const InputDecoration(labelText: 'Email'),
+                          validator: emailRule,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          // Its own in each mode: "at least 8 characters" isn't
+                          // for who is signing in.
+                          key: ValueKey(_create ? 'new-password' : 'password'),
+                          controller: _password,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            helperText: _create ? 'At least 8 characters' : null,
+                            helperMaxLines: 3,
+                            errorMaxLines: 4,
+                          ),
+                          validator: (v) => (v ?? '').length < (_create ? 8 : 1)
+                              ? (_create
+                                  ? 'Passwords need at least 8 characters'
+                                  : 'Enter your password')
+                              : null,
+                          onFieldSubmitted: (_) => busy ? null : _submit(),
+                        ),
+                        const SizedBox(height: AppSpace.m),
+                        if (!onKeyboard) submit,
+                        if (_note != null) ...[
+                          const SizedBox(height: AppSpace.s),
+                          Text(_note!,
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(color: context.snout.inkMuted)),
+                        ],
+                        if (!_create)
+                          AsyncButton.text(
+                              onPressed: busy ? null : _reset,
+                              child: const Text('Forgot password?')),
+                        TextButton(
+                          key: const Key('account-sheet-mode'),
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => _create = !_create),
+                          child: Text(_create
+                              ? 'I already have an account'
+                              : 'Create a new account'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      key: const ValueKey('password'),
-                      controller: _password,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        helperText: _create ? 'At least 8 characters' : null,
-                        helperMaxLines: 3,
-                        errorMaxLines: 4,
-                      ),
-                      validator: (v) => (v ?? '').length < (_create ? 8 : 1)
-                          ? (_create
-                              ? 'Passwords need at least 8 characters'
-                              : 'Enter your password')
-                          : null,
-                      onFieldSubmitted: (_) => busy ? null : _submit(),
-                    ),
-                    const SizedBox(height: AppSpace.m),
-                    if (!typing) submit,
-                    if (_note != null) ...[
-                      const SizedBox(height: AppSpace.s),
-                      Text(_note!,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: context.snout.inkMuted)),
-                    ],
-                    if (!_create)
-                      AsyncButton.text(
-                          onPressed: busy ? null : _reset,
-                          child: const Text('Forgot password?')),
-                    TextButton(
-                      key: const Key('account-sheet-mode'),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => _create = !_create),
-                      child: Text(_create
-                          ? 'I already have an account'
-                          : 'Create a new account'),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                if (onKeyboard)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: AppSpace.s),
+                    // One line high, or it takes the room of the field.
+                    child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.6, child: submit),
+                  ),
+              ],
             ),
-            if (typing)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24, vertical: AppSpace.s),
-                // One line high, or it takes the room of the field.
-                child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.6, child: submit),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

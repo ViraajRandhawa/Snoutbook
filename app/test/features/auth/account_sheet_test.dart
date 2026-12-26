@@ -171,6 +171,30 @@ void main() {
     }
   }
 
+  testWidgets('a phone on its side: the field keeps the room, the button is a scroll away', (tester) async {
+    await _openOver(tester, FakeAuthRepository(), size: const Size(800, 360));
+    final password = find.widgetWithText(TextFormField, 'Password');
+    await _reach(tester, password);
+    await tester.showKeyboard(password);
+    await _keyboard(tester, 200);
+    expect(tester.takeException(), isNull);
+    expect(find.descendant(of: password, matching: find.byType(EditableText)).hitTestable(), findsOneWidget);
+    await _reach(tester, _button);
+    expect(_button.hitTestable(), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('"at least 8 characters" isn’t said to who signs in', (tester) async {
+    await _open(tester, FakeAuthRepository());
+    await _type(tester, 'Password', 'short');
+    await tester.tap(_button);
+    await tester.pumpAndSettle();
+    expect(find.text('Passwords need at least 8 characters'), findsOneWidget);
+    await _switchMode(tester);
+    expect(find.text('Passwords need at least 8 characters'), findsNothing);
+    expect(tester.widget<EditableText>(find.descendant(
+        of: find.widgetWithText(TextFormField, 'Password'), matching: find.byType(EditableText))).controller.text, 'short');
+  }, variant: phone);
+
   testWidgets('without the keyboard the button is under the fields', (tester) async {
     await _openOver(tester, FakeAuthRepository(), size: const Size(402, 874));
     double top(Finder f) => tester.getRect(f).top;
