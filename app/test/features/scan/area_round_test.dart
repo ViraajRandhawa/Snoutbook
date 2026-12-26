@@ -120,13 +120,24 @@ void main() {
     await expectLater(round(broken: 9, known: [mine]), saysNotLoaded);
   });
 
-  test('a part that could not be read, and nobody in the rest, is said', () async {
-    await expectLater(round(broken: 1), saysNotLoaded);
-  });
-
-  test('a dog with a pin here who could not be read is said', () async {
-    await expectLater(round(pins: [_pin('a')], dogsFail: true), saysNotLoaded);
-  });
+  // "Some dogs may be registered around here that we can't show" is true then,
+  // and that page has a way on: one read that fails every time must not keep
+  // anybody from registering a dog.
+  for (final (what, broken, dogsFail) in [
+    ('one of the nine cells', 1, false),
+    ('eight of the nine cells', 8, false),
+    ('the one dog with a pin here', 0, true),
+  ]) {
+    test('$what could not be read: a round, but not "no dogs on file"', () async {
+      final r = await round(
+          broken: broken,
+          pins: [if (dogsFail) _pin('a')],
+          dogsFail: dogsFail);
+      expect(r.options, isEmpty);
+      expect(r.complete, isFalse);
+      expect(r.nobodyHere, isFalse);
+    });
+  }
 
   test('a part that could not be read does not hide the dogs that could',
       () async {
