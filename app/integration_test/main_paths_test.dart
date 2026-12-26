@@ -154,6 +154,8 @@ Future<void> _added(Phone p, Person me, String name) async {
 
 /// Signing out ends on the sign-in page; from there to My dogs without one.
 Future<void> _lookAround(Phone p) async {
+  await p.see(find.textContaining('Add community dogs'), seconds: 40);
+  await p.down(key('look-around')); // below the edge of an iPad's short window
   await p.tap(key('look-around'));
   await p.tab('My dogs');
 }
@@ -184,13 +186,15 @@ Future<void> _firstRun(Phone p) async {
   await p.tap(key('my-dogs-sign-up'));
   await p.type(field('Your name'), 'Asha');
   await p.type(field('Email'), email);
+  await p.down(field('Password'));
   await p.type(field('Password'), password);
   await p.shot('sign-up');
+  await p.down(key('account-sheet-submit'));
   await p.tap(key('account-sheet-submit'));
-  // Sent: the sheet turns to signing in, and says so where it can be read.
-  await p.see(find.text('Sign in'));
+  // Sent: the sheet says so where it can be read, and turns to signing in.
   await p.see(key('confirm-email-note').hitTestable());
   await p.shot('check-your-mail');
+  await p.down(find.text('Sign in'));
 
   final link = (await askMac('/mail', {'to': email}))['link'] as String;
   // From inside the app: from outside, iOS asks "Open in Snoutbook?" first,
@@ -462,7 +466,7 @@ Future<void> _deleteAccount(Phone p) async {
   await p.shot('delete-account');
   await p.tap(find.text('Delete my account'));
   await p.gone(find.text('Delete my account'), seconds: 40);
-  await p.see(key('look-around'), seconds: 40);
+  await p.see(find.textContaining('Add community dogs'), seconds: 40);
   await p.shot('account-deleted');
   await _lookAround(p);
   await p.see(key('my-dogs-sign-up'));
