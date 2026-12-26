@@ -1090,7 +1090,8 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
                 border: Border.all(color: t.ink, width: 1.5),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+              // The bar stays one line high.
+              child: MediaQuery.withClampedTextScaling(maxScaleFactor: 2, child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (widget.busy)
@@ -1124,7 +1125,7 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ),
         ),

@@ -980,37 +980,40 @@ class LiveDogChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 150),
-            child: Row(
+            child: FittedBox(
               key: ValueKey(dogInFrame),
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox.square(
-                  dimension: 14,
-                  child: CustomPaint(
-                    painter: CamPencilPainter(
-                      seed: 'live-dot',
-                      color: t.camInk,
-                      width: 1.2,
-                      passes: 1,
-                      fill: dogInFrame ? t.mint : const Color(0xFF8A90A0),
-                      fillInset: 1.5,
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox.square(
+                    dimension: 14,
+                    child: CustomPaint(
+                      painter: CamPencilPainter(
+                        seed: 'live-dot',
+                        color: t.camInk,
+                        width: 1.2,
+                        passes: 1,
+                        fill: dogInFrame ? t.mint : const Color(0xFF8A90A0),
+                        fillInset: 1.5,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  text.toUpperCase(),
-                  maxLines: 1,
-                  style: mono.copyWith(
-                    color: t.camInk,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.44,
-                    shadows: kCamTextHalo,
+                  const SizedBox(width: 8),
+                  Text(
+                    text.toUpperCase(),
+                    maxLines: 1,
+                    style: mono.copyWith(
+                      color: t.camInk,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.44,
+                      shadows: kCamTextHalo,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
