@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/large_text.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/location/geohash.dart';
@@ -240,8 +241,10 @@ class LocationRow extends StatelessWidget {
                       children: [
                         Text(
                           words,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: largeText(context) ? null : 2,
+                          overflow: largeText(context)
+                              ? null
+                              : TextOverflow.ellipsis,
                           style: text.bodyLarge?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: hasPlace ? t.ink : t.inkMuted,
@@ -776,7 +779,9 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                   colors: [t.paper, t.paper.withValues(alpha: 0)],
                 ),
               ),
-              child: SafeArea(
+              // The words grow only so far that the middle of the map, where
+              // the pin goes, stays in view.
+              child: MediaQuery.withClampedTextScaling(maxScaleFactor: 2, child: SafeArea(
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
@@ -785,7 +790,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                     children: [
                       SizedBox(
                         height: 44,
-                        child: Row(
+                        child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Row(
                           children: [
                             CupertinoButton(
                               key: const Key('place-cancel'),
@@ -808,7 +813,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                                       color: canDone ? t.ink : t.inkMuted)),
                             ),
                           ],
-                        ),
+                        )),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
@@ -866,44 +871,58 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
           ),
+          // The map's credit wraps at large text sizes: the button stands on
+          // top of it.
           Positioned(
-            left: 14,
-            bottom: 24 + MediaQuery.paddingOf(context).bottom,
-            child: Material(
-              color: t.raised,
-              elevation: 3,
-              shape: const StadiumBorder(),
-              child: InkWell(
-                key: const Key('place-use-my-location'),
-                customBorder: const StadiumBorder(),
-                onTap: _locating ? null : _useMyLocation,
-                child: SizedBox(
-                  height: 44,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(PhosphorIcons.crosshair(),
-                            size: 18, color: t.ink),
-                        const SizedBox(width: 8),
-                        Text(_locating ? 'Finding you…' : 'Use my location',
-                            style: text.bodyLarge?.copyWith(
-                                fontWeight: FontWeight.w600, color: t.ink)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
+            left: 8,
             right: 8,
             bottom: 4 + MediaQuery.paddingOf(context).bottom,
-            child: const MapAttribution(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 6, bottom: 1),
+                    child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Material(
+                        color: t.raised,
+                        elevation: 3,
+                        shape: const StadiumBorder(),
+                        child: InkWell(
+                          key: const Key('place-use-my-location'),
+                          customBorder: const StadiumBorder(),
+                          onTap: _locating ? null : _useMyLocation,
+                          child: SizedBox(
+                            height: 44,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(PhosphorIcons.crosshair(),
+                                      size: 18, color: t.ink),
+                                  const SizedBox(width: 8),
+                                  Text(_locating ? 'Finding you…' : 'Use my location',
+                                      style: text.bodyLarge?.copyWith(
+                                          fontWeight: FontWeight.w600, color: t.ink)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )),
+                  ),
+                ),
+                const MapAttribution(),
+              ],
+            ),
           ),
         ],
       ),

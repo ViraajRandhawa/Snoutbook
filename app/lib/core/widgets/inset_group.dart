@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'large_text.dart';
 import '../theme/snout_tokens.dart';
 import 'heading.dart';
 import 'notebook/pencil.dart';
@@ -118,13 +119,15 @@ class InsetRow extends StatelessWidget {
   final Widget? leading;
 
   /// Puts [detail] under the label, in full, instead of on the right in one
-  /// line: for something that must be readable, such as an address.
+  /// line: for something that must be readable, such as an address. At large
+  /// text sizes every detail goes there.
   final bool detailBelow;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
+    final below = detailBelow || largeText(context);
     return Semantics(container: true, button: onTap != null, child: InkWell(
       onTap: onTap,
       child: ConstrainedBox(
@@ -144,7 +147,7 @@ class InsetRow extends StatelessWidget {
                         color: destructive ? t.tomatoInk : t.ink,
                       ),
                     ),
-                    if (detail != null && detailBelow)
+                    if (detail != null && below)
                       Text(
                         detail!,
                         style: text.bodyMedium?.copyWith(color: t.inkMuted),
@@ -152,7 +155,7 @@ class InsetRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (detail != null && !detailBelow)
+              if (detail != null && !below)
                 Flexible(
                   child: Padding(
                     padding: const EdgeInsets.only(left: 8),

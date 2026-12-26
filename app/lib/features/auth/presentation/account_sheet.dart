@@ -74,6 +74,9 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
   bool _create = true;
   bool _closing = false;
 
+  /// How many answers there were: each starts a new list, at its top.
+  int _answers = 0;
+
   /// What "Forgot password?" answered.
   String? _note;
 
@@ -148,12 +151,18 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       return age.hasValue ? const AgeGateScreen() : waiting;
     }
 
-    // An address waiting for its link: the next step is signing in.
     ref.listen(authControllerProvider, (_, next) {
       final e = next.error;
-      if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
-        setState(() => _create = false);
-      }
+      if (e == null) return;
+      setState(() {
+        // The answer is told at the top, which typing has scrolled away.
+        // Scrolling there isn't enough: the note's own height moves the list.
+        _answers++;
+        // An address waiting for its link: the next step is signing in.
+        if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
+          _create = false;
+        }
+      });
     });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
@@ -172,6 +181,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       body: Form(
         key: _formKey,
         child: ListView(
+          key: ValueKey(_answers),
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
           children: [

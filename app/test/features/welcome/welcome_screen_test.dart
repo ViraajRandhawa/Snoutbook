@@ -14,6 +14,7 @@ import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/spoken.dart';
+import '../../fakes/small_phone.dart';
 
 class _SpyPushRepo implements PushRepository {
   int requests = 0;
@@ -104,6 +105,18 @@ void main() {
 
     expect(push.requests, 0);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('largest text on a small phone: the pictures fit (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    await pumpWelcome(tester, _SpyPushRepo());
+    for (var i = 0; i < 3; i++) {
+      expect(tester.takeException(), isNull, reason: 'page ${i + 1}');
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull, reason: 'page 4');
   });
 
   testWidgets('dark mode: the drawn tag and the picked pin can be read (sb43)',
