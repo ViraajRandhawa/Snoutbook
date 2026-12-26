@@ -291,6 +291,19 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('the map has a name and points to the list (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester, _FakeLocation(MapAccess.granted));
+    props.onReady();
+    await tester.pump();
+    expect(
+        find.bySemanticsLabel('Map with dogs. The List button shows the dogs '
+            'near you as a list.'),
+        findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('an empty area says how a dog gets here', (tester) async {
     await open(tester, _FakeLocation(MapAccess.granted));
     props.onReady();

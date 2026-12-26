@@ -517,8 +517,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
     return Stack(
       children: [
         Positioned.fill(
-          child: widget.mapBuilder?.call(props) ??
-              ref.read(dogMapBuilderProvider)(props),
+          child: Semantics(
+            container: true,
+            label: 'Map with dogs. The List button shows the dogs near you '
+                'as a list.',
+            child: widget.mapBuilder?.call(props) ??
+                ref.read(dogMapBuilderProvider)(props),
+          ),
         ),
         Positioned.fill(
           child: LayoutBuilder(
