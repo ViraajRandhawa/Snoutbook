@@ -10,8 +10,8 @@ class OneQuestion {
 
   /// Runs [question] once the ones before it are answered. It may have waited,
   /// or never get its turn: only in here does it check who is signed in and
-  /// mark itself as asked. It ends when nothing of it is on the screen any
-  /// more; an upload goes on after it.
+  /// whether they were asked meanwhile, and mark itself as asked. It ends when
+  /// nothing of it is on the screen any more; an upload goes on after it.
   Future<void> ask(Future<void> Function() question) {
     final mine = _before.then((_) => question());
     _before = mine.then((_) {}, onError: (_) {});

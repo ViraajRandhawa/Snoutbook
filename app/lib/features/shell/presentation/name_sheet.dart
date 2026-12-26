@@ -299,7 +299,7 @@ class _NameGateState extends ConsumerState<NameGate> {
   String? _checked;
 
   /// Whose name question is open, or waits for its turn.
-  String? _asking;
+  final _asking = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -362,8 +362,7 @@ class _NameGateState extends ConsumerState<NameGate> {
   /// [first] runs when its turn has come, just before the sheet opens.
   Future<void> _ask(String uid,
       {String? note, bool askUsername = false, Future<void> Function()? first}) async {
-    if (_asking == uid || !mounted) return;
-    _asking = uid;
+    if (!mounted || !_asking.add(uid)) return;
     try {
       await ref.read(oneQuestionProvider).ask(() async {
         if (!mounted || ref.read(currentUserProvider)?.uid != uid) return;
@@ -371,10 +370,15 @@ class _NameGateState extends ConsumerState<NameGate> {
         if (!mounted) return;
         // With a note, it is about the name they have.
         final name = note == null ? null : ref.read(currentUserProvider)?.name;
-        await showNameSheet(context, uid: uid, prefill: name ?? '', note: note, askUsername: askUsername);
+        final saved = await showNameSheet(context,
+            uid: uid, prefill: name ?? '', note: note, askUsername: askUsername);
+        // The next question may use the new name: not before the app has it.
+        if (saved && mounted) {
+          await ref.read(authControllerProvider.future).then((_) {}, onError: (_) {});
+        }
       });
     } finally {
-      if (_asking == uid) _asking = null;
+      _asking.remove(uid);
     }
   }
 }

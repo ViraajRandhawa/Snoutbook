@@ -113,9 +113,9 @@ Future<Future<void> Function()?> _chosen(BuildContext context, String action) as
             action == 'camera' ? ImageSource.camera : ImageSource.gallery);
       } on Object catch (e) {
         // Not behind an older "didn't upload" bar, which stays until closed.
-        messenger
-          ?..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(pickFailedText(e))));
+        messenger?.hideCurrentSnackBar();
+        // Until it is gone: the next question would open over it.
+        await messenger?.showSnackBar(SnackBar(content: Text(pickFailedText(e)))).closed;
         return null;
       }
       if (bytes == null) return null;
@@ -194,6 +194,7 @@ class _AvatarGateState extends ConsumerState<AvatarGate> {
       }
       await ref.read(oneQuestionProvider).ask(() async {
         if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+        if (prefs.getBool(asked) == true) return;
         await prefs.setBool(asked, true);
         if (!mounted) return;
         final choice = await showAvatarPrompt(context,
