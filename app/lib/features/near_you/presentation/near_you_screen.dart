@@ -180,7 +180,7 @@ class NearYouScreen extends ConsumerWidget {
                                   label: on
                                       ? 'Take off your walk'
                                       : 'Add to walk'):
-                              () => _toggleWalk(context, ref, pin),
+                              () => _toggleWalk(context, ref, here, pin),
                         },
                         child: row,
                       ),
@@ -193,19 +193,25 @@ class NearYouScreen extends ConsumerWidget {
         );
   }
 
-  void _toggleWalk(BuildContext context, WidgetRef ref, MapPin pin) {
-    final fits = ref.read(walkPicksProvider.notifier).toggle(pin.dogId);
-    final on = ref.read(walkPicksProvider).contains(pin.dogId);
-    if (on) ref.read(pinCacheProvider).keep(pin);
-    ScaffoldMessenger.of(context)
+  void _toggleWalk(
+      BuildContext context, WidgetRef ref, WalkPoint here, MapPin pin) {
+    void say(String text) => ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text(!fits
-            ? kWalkFull
-            : on
-                ? '${pin.name} is on your walk. Open the map to plan it.'
-                : '${pin.name} is off your walk.'),
-      ));
+      ..showSnackBar(SnackBar(content: Text(text)));
+
+    final picks = ref.read(walkPicksProvider.notifier);
+    if (ref.read(walkPicksProvider).contains(pin.dogId)) {
+      picks.toggle(pin.dogId);
+      say('${pin.name} is off your walk.');
+    } else if (!ref.read(pinCacheProvider).keep(pin)) {
+      // Archived or switched off since this list was read.
+      ref.invalidate(nearDogsProvider(here));
+      say('${pin.name} isn’t on the map any more.');
+    } else if (!picks.toggle(pin.dogId)) {
+      say(kWalkFull);
+    } else {
+      say('${pin.name} is on your walk. Open the map to plan it.');
+    }
   }
 
   Widget _noLocation(BuildContext context, WidgetRef ref) {

@@ -417,6 +417,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
   @override
   Widget build(BuildContext context) {
     ref.onTabReset(ShellTab.map, _onTabReset);
+    // A dog can leave the walk from outside this page.
+    ref.listen(walkPicksProvider, (_, _) => setState(_replan));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Map'),

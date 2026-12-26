@@ -156,6 +156,26 @@ void main() {
       expect(cache.pins, isEmpty);
     });
 
+    test('a pin another page still holds is kept only when it is newer', () {
+      final cache = PinCache()
+        ..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0)
+        ..changed('moti', off: true)
+        ..forget('kali')
+        ..keep(_pin('moti', 'tdr1vab'))
+        ..keep(_pin('kali', 'tdr1vab'))
+        ..keep(_pin('bruno', 'tdr1vab'));
+      expect(cache.pins.map((p) => p.dogId), ['bruno']);
+      cache.keep(MapPin(
+        dogId: 'moti',
+        cell: 'tdr1vab',
+        kind: DogKind.street,
+        name: 'moti',
+        seenAt: DateTime.now().add(const Duration(minutes: 1)),
+      ));
+      expect(cache.pins.map((p) => p.dogId), contains('moti'),
+          reason: 'placed again since');
+    });
+
     test('switched off: the pin goes at once, and may come back', () {
       final cache = PinCache()..put('tdr1v', [_pin('moti', 'tdr1vab')], _t0);
       cache.changed('moti', off: true);

@@ -8,6 +8,7 @@ import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
+import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
 import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/map/application/walk_picks.dart';
@@ -84,6 +85,7 @@ Future<void> _pump(WidgetTester tester,
       myPositionProvider.overrideWith((ref) async => here),
       mapLocationProvider.overrideWithValue(_Location(MapAccess.denied)),
       mapPinRepositoryProvider.overrideWithValue(_Pins(pins)),
+      currentUserProvider.overrideWithValue(null),
     ],
     child: MaterialApp(
       theme: buildDarkTheme(),
@@ -179,6 +181,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.read(walkPicksProvider), isEmpty);
     expect(actions('Kali'), ['Add to walk']);
+    semantics.dispose();
+  });
+
+  testWidgets('a dog that left the map since can\'t go on the walk (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, here: _here, pins: [
+      _pin('kali', 'Kali', 28.6140, 77.2091, 0),
+      _pin('moti', 'Moti', 28.6150, 77.2091, 0),
+    ]);
+    final app = ProviderScope.containerOf(
+        tester.element(find.byType(NearYouScreen)));
+    app.read(pinCacheProvider)
+      ..forget('kali')
+      ..changed('moti', off: true);
+    for (final name in ['Kali', 'Moti']) {
+      tester.semantics.customAction(find.semantics.byLabel(RegExp('^$name')),
+          const CustomSemanticsAction(label: 'Add to walk'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('$name isn’t on the map any more.'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(find.byType(NearYouScreen)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+    }
+    expect(app.read(walkPicksProvider), isEmpty);
+    expect(app.read(pinCacheProvider).pins, isEmpty);
     semantics.dispose();
   });
 

@@ -1,13 +1,29 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/application/auth_controller.dart';
+import '../data/pin_cache.dart';
 import 'dog_walk.dart';
 
 /// The dogs picked for a walk, in the order they were added. The map and the
 /// list of dogs near you both add to it, and each takes the other's place on
-/// the screen, so it is kept here. Only while the app runs.
+/// the screen, so it is kept here. Only while the app runs, and only for the
+/// person who picked them: signing out ends the walk, signing in keeps it. A
+/// dog that leaves the map leaves the walk, whichever page is open.
 class WalkPicks extends Notifier<List<String>> {
+  String? _uid;
+
   @override
-  List<String> build() => const [];
+  List<String> build() {
+    final cache = ref.watch(pinCacheProvider);
+    void check() => keepWhere(cache.has);
+    cache.addListener(check);
+    ref.onDispose(() => cache.removeListener(check));
+
+    final before = _uid;
+    _uid = ref.watch(currentUserProvider.select((u) => u?.uid));
+    final picks = stateOrNull ?? const <String>[];
+    return before == null || before == _uid ? picks : const [];
+  }
 
   /// Adds [dogId], or takes it off when it is on. False when the walk is full.
   bool toggle(String dogId) {
