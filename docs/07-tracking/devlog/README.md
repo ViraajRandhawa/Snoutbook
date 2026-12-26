@@ -8,6 +8,7 @@ One entry per session, no exceptions (failed sessions especially). Entries are P
 
 | Date | # | Session | Objective in one line |
 |---|---|---|---|
+| 2026-12-26 | 002 | [The main paths, walked as a user would](2026-12-26-002-main-paths.md) | sb49: 16 fixes for notifications, places, the map and lost words (#278-#335); one wrong alarm and what it taught |
 | 2026-12-26 | 001 | [Accessibility: what works, and what we don't claim](2026-12-26-001-accessibility.md) | sb52: screen readers, aiming by ear, Reduce Motion, Increase Contrast and large text (#283-#330); what was left out and why |
 | 2026-12-25 | 001 | [What a first-time user hits](2026-12-25-001-first-user-gaps.md) | sb47: every screen's states listed and drawn; fixes for no signal, large text, screen readers and wrong words (#262-#300) |
 | 2026-12-24 | 001 | [App bugs before the public release](2026-12-24-001-app-bugs-before-release.md) | sb44: 11 old bugs settled, fixes for Add dog, notifications, names, comments and sign-in errors (#238-#256) |
