@@ -165,9 +165,28 @@ class Phone {
     }
   }
 
+  /// The keyboard is up and [field] sits above it. A page scrolls to its field
+  /// only in the frame after the keyboard's height came in; until then the
+  /// field is under the keyboard, or not in a long list at all.
+  Future<void> aboveKeyboard(Finder field) async {
+    final view = tester.view;
+    var last = 0.0;
+    await until(() {
+      final now = view.viewInsets.bottom, risen = now > 0 && now == last;
+      last = now;
+      return risen;
+    }, 'the keyboard to come up');
+    await until(() {
+      final seen = field.hitTestable();
+      if (seen.evaluate().isEmpty) return false;
+      final keyboard = (view.physicalSize.height - view.viewInsets.bottom) / view.devicePixelRatio;
+      return tester.getRect(seen.first).bottom <= keyboard;
+    }, '${_name(field)} to be above the keyboard', seconds: 5);
+  }
+
   Future<void> type(Finder field, String text) async {
     await tap(field);
-    if (field.evaluate().isEmpty) fail('${_name(field)} went away when it was tapped; the screen says: ${words()}');
+    await aboveKeyboard(field);
     await tester.enterText(field, text);
     await tester.pump(const Duration(milliseconds: 200));
   }
