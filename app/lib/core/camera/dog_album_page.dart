@@ -237,7 +237,10 @@ class _DogAlbumPageState extends ConsumerState<DogAlbumPage> {
           leadingWidth: 96,
           leading: TextButton(
             onPressed: _cancel,
-            child: const Text(AlbumWords.cancel),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(AlbumWords.cancel),
+            ),
           ),
           centerTitle: true,
           title: Text(AlbumWords.title, style: notebookNavTitle(t)),
