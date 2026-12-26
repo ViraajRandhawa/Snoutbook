@@ -157,6 +157,7 @@ class UsernameFieldState extends ConsumerState<UsernameField> {
         hintText: 'e.g. priya_k',
         // At large text sizes it doesn't fit on one line.
         hintMaxLines: 2,
+        maintainHintSize: false,
         error: fieldError(error),
         helper: helper == null
             ? null
