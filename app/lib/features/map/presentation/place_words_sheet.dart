@@ -106,10 +106,14 @@ class _PlaceWordsSheetState extends State<PlaceWordsSheet> {
           onChanged: (_) => setState(() => _error = null),
           onSubmitted: last ? (_) => _save() : null,
         ));
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          20, 24, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
+    // The keyboard's height stays outside the scroll view, so that at the
+    // largest text the field somebody types in is scrolled above it.
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -140,6 +144,7 @@ class _PlaceWordsSheetState extends State<PlaceWordsSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -703,6 +703,16 @@ void main() {
       expect(tester.takeException(), isNull);
       expectWhole(tester, kPlaceWordsTitle);
       expect(badNames(tester), isEmpty);
+      // The keyboard comes up by itself, and the field is above it.
+      tester.view.viewInsets =
+          FakeViewPadding(bottom: 260 * tester.view.devicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final screen =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(
+          tester.getRect(find.byKey(const Key('place-words-area'))).bottom,
+          lessThanOrEqualTo(screen - 260));
       await tester.ensureVisible(find.byKey(const Key('place-words-save')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('place-words-save')));
