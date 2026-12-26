@@ -16,6 +16,7 @@ import '../../../core/motion/haptics.dart';
 import '../../../core/motion/springs.dart';
 import '../../../core/state/keep_for.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/location/place_trust.dart' show PlaceSource;
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/breed_field.dart';
@@ -1054,7 +1055,10 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
           .read(dogPinProvider(dog.id).future)
           .timeout(const Duration(seconds: 4));
       if (pin != null) {
-        words = await widerWords(namer, cell: pin.cell, words: saved);
+        words = await widerWords(namer,
+            cell: pin.cell,
+            words: saved,
+            searched: dog.placeSource == PlaceSource.typed);
       }
     } catch (_) {
       // Nobody knows whether it is on the map.

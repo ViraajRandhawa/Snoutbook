@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/location/geohash.dart';
+import '../../../core/location/place_trust.dart' show placeMetres;
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin.dart';
 import '../../auth/application/auth_controller.dart';
-import '../../map/data/area_geocoder.dart';
 import '../../map/data/pin_cache.dart';
+import '../../map/data/place_namer.dart' show sameName;
+import '../../map/data/place_search.dart';
 import 'my_dogs_providers.dart';
 
 /// The one-time fix-up of where older dogs live (round 3).
@@ -15,9 +17,9 @@ import 'my_dogs_providers.dart';
 /// registered or put on the map, which is often not where the dog lives.
 /// Those dogs have no `homeSource`. Once per app run, for the signed-in
 /// owner's own dogs only, this looks up each one's area text with the phone's
-/// geocoder and moves its ~5 km area (and its map pin, if it has one) there.
-/// A dog with no area text, or one the geocoder can't find, is listed instead
-/// so My Dogs can ask "Check where X lives".
+/// map service and moves its ~5 km area (and its map pin, if it has one) there,
+/// if the answer leaves no doubt ([_sure]). Any other dog is listed instead, so
+/// My Dogs can ask "Check where X lives".
 ///
 /// Only the owner's phone writes, and only the owner's dogs (the rules allow
 /// nothing else). The point found stays on the phone: only cells are stored.
@@ -45,11 +47,15 @@ class HomeFixup extends Notifier<Set<String>> {
 
   Future<void> _run(List<Dog> dogs) async {
     if (!dogs.any((d) => d.homeSource == null && d.status == 'active')) return;
-    final AreaGeocoder geocoder;
+    // [build] starts this, and has no state to add to until it is done: with
+    // nothing to look up, the list below would be there first.
+    await null;
+    if (!ref.mounted) return;
+    final PlaceSearch search;
     try {
-      geocoder = ref.read(areaGeocoderProvider);
+      search = ref.read(placeSearchProvider);
     } catch (_) {
-      // No geocoder on this device (or in a test): change nothing, and don't
+      // No search on this device (or in a test): change nothing, and don't
       // ask the owner about dogs we never tried to look up. Next app run
       // tries again.
       return;
@@ -57,7 +63,7 @@ class HomeFixup extends Notifier<Set<String>> {
     final repo = ref.read(dogRepositoryProvider);
     final map = ref.read(pinCacheProvider);
     final unsure = <String>{};
-    // One at a time: a handful of dogs, and the phone's geocoder is rate
+    // One at a time: a handful of dogs, and the phone's map service is rate
     // limited on both platforms.
     for (final dog in dogs) {
       if (dog.homeSource != null || dog.status != 'active') continue;
@@ -68,7 +74,18 @@ class HomeFixup extends Notifier<Set<String>> {
       }
       try {
         final city = dog.city?.trim() ?? '';
-        final hit = await geocoder.find(city.isEmpty ? area : '$area, $city');
+        FoundPlace? hit;
+        if (city.isNotEmpty) {
+          final FoundPlaces found;
+          try {
+            found = await search.find('$area, $city', most: 3);
+          } catch (_) {
+            // No signal, or too many questions for Apple in one minute. The
+            // next app run asks again; the owner need not.
+            break;
+          }
+          hit = _sure(found, area, city);
+        }
         if (hit == null) {
           unsure.add(dog.id);
           continue;
@@ -77,7 +94,8 @@ class HomeFixup extends Notifier<Set<String>> {
         await repo.fixHome(
           dog.id,
           HomePlace(
-            cell: encodeGeohash(hit.lat, hit.lon, precision: precision),
+            cell:
+                encodeGeohash(hit.at.lat, hit.at.lon, precision: precision),
             source: HomeSource.area,
           ),
         );
@@ -87,7 +105,20 @@ class HomeFixup extends Notifier<Set<String>> {
         unsure.add(dog.id);
       }
     }
-    if (unsure.isNotEmpty) state = {...state, ...unsure};
+    if (unsure.isNotEmpty && ref.mounted) state = {...state, ...unsure};
+  }
+
+  /// The place that is meant without a doubt: called exactly as the dog's area,
+  /// in the dog's town, and the only such one. Nobody looks at this answer, so
+  /// a near miss must not move a dog to another city.
+  static FoundPlace? _sure(FoundPlaces found, String area, String city) {
+    final same = [
+      for (final p in found.places)
+        if (sameName(p.name, area) && p.isIn(city)) p,
+    ];
+    if (same.isEmpty) return null;
+    final first = same.first;
+    return same.every((p) => placeMetres(p.at, first.at) < 3000) ? first : null;
   }
 
   /// "It's right": the owner keeps the place the dog has.

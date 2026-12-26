@@ -78,6 +78,8 @@ Dog _dog({
       temperamentTags: temperamentTags,
       registeredBy: registeredBy,
       notes: notes,
+      // A place the owner set: My dogs doesn't ask where it lives.
+      homeSource: HomeSource.pin,
     );
 
 class _FakeDogRepository implements DogRepository {

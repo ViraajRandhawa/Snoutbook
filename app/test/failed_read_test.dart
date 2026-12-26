@@ -73,7 +73,11 @@ class _Comments extends FakeCommentsRepository {
       : super.watchComments(dogId);
 }
 
-Dog _bruno() => Dog.fromMap('a', {'name': 'Bruno', 'registeredBy': 'me'});
+Dog _bruno() => Dog.fromMap('a', {
+      'name': 'Bruno',
+      'registeredBy': 'me',
+      'homeSource': HomeSource.pin,
+    });
 
 /// As in main.dart: no `retry:` here. A scope that turns the retries off
 /// hides what these tests are for.

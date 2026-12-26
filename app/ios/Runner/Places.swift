@@ -2,11 +2,12 @@ import CoreLocation
 import Flutter
 import MapKit
 
-/// What Apple calls a point, for lib/features/map/data/place_namer.dart.
+/// What Apple calls a point (`placeParts`), for lib/features/map/data/place_namer.dart, and
+/// where a place somebody types is (`findPlaces`), for place_search.dart beside it.
 ///
 /// The geocoding package leaves out `areasOfInterest`, and that is where the words people
 /// use are: at Mandi House station Apple's district is "Connaught Place", 1.5 km away, and
-/// its area of interest is "Mandi House". One method, `placeParts`, with `lat` and `lon`.
+/// its area of interest is "Mandi House". `placeParts` takes `lat` and `lon`.
 /// It answers with the parts Apple has, the names of the stops and the sights around the
 /// point, nearest first, or nil when Apple has nothing there. Which of them become words is
 /// decided in Dart; the whole address, with its house number, goes no further than that.
@@ -43,6 +44,10 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "findPlaces" {
+      findPlaces(call.arguments as? [String: Any] ?? [:], result: result)
+      return
+    }
     guard call.method == "placeParts" else {
       result(FlutterMethodNotImplemented)
       return
@@ -104,6 +109,115 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
     }
   }
 
+  /// Places called like `text`, best first. They are Apple's suggestions for somebody typing
+  /// it around `lat` and `lon` (`metres` across; anywhere without them), each looked up for
+  /// where it is. The geocoder made for addresses answers "Mandi House" with a street in
+  /// another state, and gives one hit where there are several. A suggestion that can't be
+  /// looked up is left out; "lookup-failed" when nothing could be asked at all.
+  private func findPlaces(_ args: [String: Any], result: @escaping FlutterResult) {
+    guard let text = args["text"] as? String, !text.isEmpty else {
+      result(FlutterError(code: "bad-args", message: "findPlaces takes text", details: nil))
+      return
+    }
+    var region: MKCoordinateRegion?
+    if let lat = args["lat"] as? Double, let lon = args["lon"] as? Double,
+      let metres = args["metres"] as? Double
+    {
+      region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+        latitudinalMeters: metres, longitudinalMeters: metres)
+    }
+    let most = args["most"] as? Int ?? 6
+    Suggestions.ask(text, around: region) { suggestions, error in
+      if suggestions.isEmpty {
+        Self.guess(text, around: region, most: most, result: result)
+        return
+      }
+      var found: [Int: [String: Any]] = [:]
+      var failure = error
+      let all = DispatchGroup()
+      for (n, suggestion) in suggestions.prefix(most).enumerated() {
+        all.enter()
+        let request = MKLocalSearch.Request(completion: suggestion)
+        Self.look(MKLocalSearch(request: request), seconds: Self.lookSeconds) { items, error in
+          defer { all.leave() }
+          guard let place = items.first.flatMap(Self.place) else {
+            failure = failure ?? error
+            return
+          }
+          found[n] = place
+        }
+      }
+      all.notify(queue: .main) {
+        Self.answer(found.sorted { $0.key < $1.key }.map { $0.value }, failure, result)
+      }
+    }
+  }
+
+  /// Apple suggests nothing for some typing mistakes, and its plain search still finds the
+  /// place ("Mandi hose"). It also answers nonsense with some place or other, so these are
+  /// marked, and Dart keeps only those called nearly so.
+  private static func guess(
+    _ text: String, around region: MKCoordinateRegion?, most: Int, result: @escaping FlutterResult
+  ) {
+    let request = MKLocalSearch.Request()
+    request.naturalLanguageQuery = text
+    if let region { request.region = region }
+    look(MKLocalSearch(request: request), seconds: lookSeconds) { items, error in
+      let places = items.prefix(most).compactMap(place).map { found -> [String: Any] in
+        var guess = found
+        guess["guess"] = true
+        return guess
+      }
+      answer(places, error, result)
+    }
+  }
+
+  private static func answer(
+    _ places: [[String: Any]], _ failure: Error?, _ result: FlutterResult
+  ) {
+    if places.isEmpty, let failure {
+      let code = (failure as NSError).code
+      if code != Int(MKError.placemarkNotFound.rawValue) {
+        result(FlutterError(code: "lookup-failed", message: nil, details: code))
+        return
+      }
+    }
+    result(places)
+  }
+
+  private static func place(_ item: MKMapItem) -> [String: Any]? {
+    guard let name = item.name, let at = item.placemark.location else { return nil }
+    var place = parts(of: item.placemark)
+    place["name"] = name
+    place["number"] = item.placemark.subThoroughfare
+    place["lat"] = at.coordinate.latitude
+    place["lon"] = at.coordinate.longitude
+    return place
+  }
+
+  /// How long one slow place may keep the others waiting.
+  static let lookSeconds = 4.0
+
+  /// Runs `search` and gives what it found, or nothing after `seconds`.
+  private static func look(
+    _ search: MKLocalSearch, seconds: Double, then done: @escaping ([MKMapItem], Error?) -> Void
+  ) {
+    // Both ways end on the main thread, and only the first one counts.
+    var waiting = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+      guard waiting else { return }
+      waiting = false
+      search.cancel()
+      done([], URLError(.timedOut))
+    }
+    search.start { answer, error in
+      guard waiting else { return }
+      waiting = false
+      done(answer?.mapItems ?? [], error)
+    }
+  }
+
   /// The names Apple has for things of these kinds, nearest first; none when it can't be
   /// asked or takes too long: the place then goes without them.
   static func names(
@@ -112,19 +226,8 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   ) {
     let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: radius)
     request.pointOfInterestFilter = MKPointOfInterestFilter(including: kinds)
-    let search = MKLocalSearch(request: request)
-    // Both ways end on the main thread, and only the first one counts.
-    var waiting = true
-    DispatchQueue.main.asyncAfter(deadline: .now() + nearbySeconds) {
-      guard waiting else { return }
-      waiting = false
-      search.cancel()
-      done([])
-    }
-    search.start { answer, _ in
-      guard waiting else { return }
-      waiting = false
-      let near = (answer?.mapItems ?? []).compactMap { item -> (String, Double)? in
+    look(MKLocalSearch(request: request), seconds: nearbySeconds) { items, _ in
+      let near = items.compactMap { item -> (String, Double)? in
         guard let name = item.name, let at = item.placemark.location else { return nil }
         return (name, at.distance(from: here))
       }
@@ -141,5 +244,49 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
     parts["subAdministrativeArea"] = mark.subAdministrativeArea
     parts["administrativeArea"] = mark.administrativeArea
     return parts
+  }
+}
+
+/// One question to Apple's suggestions. It keeps itself alive until it has answered or
+/// `seconds` are over.
+private final class Suggestions: NSObject, MKLocalSearchCompleterDelegate {
+  private static let seconds = 4.0
+
+  private let completer = MKLocalSearchCompleter()
+  private var done: (([MKLocalSearchCompletion], Error?) -> Void)?
+
+  static func ask(
+    _ text: String, around region: MKCoordinateRegion?,
+    then done: @escaping ([MKLocalSearchCompletion], Error?) -> Void
+  ) {
+    let question = Suggestions()
+    question.done = done
+    question.completer.delegate = question
+    // Places only, not "Search nearby".
+    question.completer.resultTypes = [.address, .pointOfInterest]
+    // Nobody says a dog lives there.
+    question.completer.pointOfInterestFilter = MKPointOfInterestFilter(
+      excluding: [.restroom, .parking, .atm, .evCharger, .carRental])
+    if let region { question.completer.region = region }
+    question.completer.queryFragment = text
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+      question.end([], URLError(.timedOut))
+    }
+  }
+
+  private func end(_ results: [MKLocalSearchCompletion], _ error: Error?) {
+    guard let done else { return }
+    self.done = nil
+    completer.cancel()
+    done(results, error)
+  }
+
+  func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+    if completer.isSearching && completer.results.isEmpty { return }
+    end(completer.results, nil)
+  }
+
+  func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+    end([], error)
   }
 }

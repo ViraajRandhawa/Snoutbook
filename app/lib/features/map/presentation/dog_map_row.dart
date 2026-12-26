@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/location/place_trust.dart' show PlaceSource;
 import '../../../core/theme/snout_tokens.dart';
 import '../../../data/ai_client/ai_client.dart' show PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
@@ -78,7 +79,9 @@ class _DogMapRowState extends ConsumerState<DogMapRow> {
       city: (dog.city ?? '').trim(),
     );
     final words = await widerWords(app.read(placeNamerProvider),
-        cell: cell, words: saved);
+        cell: cell,
+        words: saved,
+        searched: dog.placeSource == PlaceSource.typed);
     if (words == saved) return;
     try {
       await pins.setWords(dog.id, areaLabel: words.area, city: words.city);

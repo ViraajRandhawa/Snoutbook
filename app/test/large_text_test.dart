@@ -73,6 +73,7 @@ class _MyDogs implements DogRepository {
           'name': 'Moti',
           'registeredBy': uid,
           'areaLabel': _area,
+          'homeSource': HomeSource.pin,
         }),
       ]);
 

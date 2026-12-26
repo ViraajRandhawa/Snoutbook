@@ -16,11 +16,12 @@ import '../../../core/widgets/field_name.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../data/map/map_pin.dart';
-import '../data/area_geocoder.dart';
 import '../data/map_location.dart';
 import '../data/place_namer.dart';
+import '../data/place_search.dart';
 import 'map_attribution.dart';
 import 'picker_map_view.dart';
+import 'place_choices.dart';
 import 'place_words_sheet.dart';
 
 /// Whether a dog's words may name its spot ([PlaceNameWords.words]).
@@ -604,7 +605,15 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   Future<void>? _nameLookup;
   bool _closing = false;
   bool _searching = false;
+
+  /// What the last search ([_asked]) found, until one is chosen.
+  FoundPlaces? _choices;
+  String _asked = '';
+
+  /// The middle of the map, once it has stood still.
+  LatLon? _centre;
   bool _locating = false;
+  int _locatings = 0;
   String? _problem;
 
   late LatLon _start;
@@ -671,6 +680,10 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       : encodeGeohash(_point!.lat, _point!.lon,
           precision: widget.kind.pinPrecision);
 
+  /// Where to search first: around the middle of the map once it shows about
+  /// a city, also when the pin is elsewhere. Further out, around the pin.
+  LatLon? get _around => _zoom >= 9 ? _centre ?? _point : _point;
+
   Future<void> _find(String query) async {
     final q = query.trim();
     if (q.length < 2) return;
@@ -678,37 +691,55 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     setState(() {
       _searching = true;
       _problem = null;
+      _choices = null;
     });
-    LatLon? hit;
-    var problem = 'Couldn’t find that place.';
+    FoundPlaces? found;
     try {
-      hit = await ref.read(areaGeocoderProvider).find(q);
+      found = await ref.read(placeSearchProvider).find(q, near: _around);
     } on Object {
-      problem = 'Couldn’t find that place. Check the spelling and your '
-          'connection, then try again.';
+      // Said below.
     }
     if (!mounted || token != _lookup) return;
-    if (hit == null) {
-      Haptics.error();
-      setState(() {
-        _searching = false;
-        _problem = problem;
-      });
-      return;
-    }
-    final comma = q.indexOf(',');
     setState(() {
       _searching = false;
-      _point = hit;
-      _source = PlaceSource.typed;
-      _area = (comma < 0 ? q : q.substring(0, comma)).trim();
-      _city = comma < 0 ? '' : q.substring(comma + 1).trim();
-      _wordsAt = hit;
-      _wordsByHand = false;
-      _found = null;
-      _dropNaming();
+      if (found == null) {
+        _problem = 'Couldn’t search. Check your connection and try again.';
+      } else if (found.places.isEmpty) {
+        _problem = 'Couldn’t find “$q”. Try the name of the area or of '
+            'something close by.';
+      } else {
+        _asked = q;
+        _choices = found;
+      }
     });
-    _move(hit, _pinZoom);
+    if (_problem != null) Haptics.error();
+  }
+
+  /// A place from the list: the pin goes there, and the dog's place is called
+  /// so. A pet's is called after the neighbourhood around it, which the phone
+  /// is asked for.
+  void _choose(FoundPlace place) {
+    Haptics.light();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _dropSearch();
+    _dropNaming();
+    setState(() {
+      _point = place.at;
+      _source = PlaceSource.typed;
+      _wordsAt = place.at;
+      _wordsByHand = false;
+      _call(nameOfChosen(place, null));
+      _nameLookup = _askName(place.at, _naming, chosen: place);
+    });
+    _move(place.at, _pinZoom);
+  }
+
+  /// Takes [name]'s words, as exact as this dog's may be.
+  void _call(PlaceName name) {
+    final words = name.words(exact: namesSpot(widget.kind, widget.onMap));
+    _found = name;
+    _area = words.area;
+    _city = words.city;
   }
 
   /// The person chose the place another way: a search still running is over,
@@ -716,15 +747,21 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   void _dropSearch() {
     _lookup++;
     _searching = false;
+    _choices = null;
+    _problem = null;
+    _locatings++;
+    _locating = false;
   }
 
   Future<void> _useMyLocation() async {
+    final token = ++_locatings;
     setState(() {
       _locating = true;
       _problem = null;
     });
     final fix = await ref.read(mapLocationProvider).pinCell(widget.kind);
-    if (!mounted || _closing) return;
+    // Meanwhile the person chose a place, or put the pin by hand.
+    if (!mounted || _closing || token != _locatings) return;
     setState(() => _locating = false);
     final cell = fix.cell;
     if (cell == null) {
@@ -750,6 +787,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   void _onIdle(LatLon centre, double zoom) {
     if (!mounted || _closing) return;
     setState(() => _zoom = zoom);
+    _centre = centre;
     final p = _point;
     // The camera arriving where the sheet sent it is not a move by hand.
     if (p != null &&
@@ -794,16 +832,13 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     });
   }
 
-  Future<void> _askName(LatLon at, int token) async {
+  Future<void> _askName(LatLon at, int token, {FoundPlace? chosen}) async {
     final name = await ref.read(placeNamerProvider).nameOf(at.lat, at.lon);
     if (!mounted || token != _naming) return;
     setState(() {
       _nameLookup = null;
       if (name == null) return;
-      _found = name;
-      final words = name.words(exact: namesSpot(widget.kind, widget.onMap));
-      _area = words.area;
-      _city = words.city;
+      _call(chosen == null ? name : nameOfChosen(chosen, name));
       _wordsAt = at;
     });
   }
@@ -976,8 +1011,28 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                             ),
                           ),
                           onSubmitted: _find,
+                          // Other words: neither the old list nor a search
+                          // still running answers them.
+                          onChanged: (_) {
+                            if (_searching ||
+                                _choices != null ||
+                                _problem != null) {
+                              setState(() {
+                                _lookup++;
+                                _searching = false;
+                                _choices = null;
+                                _problem = null;
+                              });
+                            }
+                          },
                         )),
                       ),
+                      if (_choices case final found?)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                          child: PlaceChoices(
+                              found: found, text: _asked, onChosen: _choose),
+                        ),
                       if (_problem != null)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -1010,7 +1065,8 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (_cell != null && !_searching)
+                // Not while the list is open: these are the old place's words.
+                if (_cell != null && !_searching && _choices == null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
                     child: MediaQuery.withClampedTextScaling(

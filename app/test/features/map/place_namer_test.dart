@@ -181,6 +181,16 @@ void main() {
       }
     });
 
+    test('a place chosen in the search always becomes the neighbourhood',
+        () async {
+      expect(
+          await widerWords(_Fixed(mandi),
+              cell: cell,
+              words: (area: 'Khan Market', city: 'New Delhi'),
+              searched: true),
+          (area: 'Connaught Place', city: 'New Delhi'));
+    });
+
     test('no answer: nothing that could be the exact spot is left', () async {
       expect(await wider(null, 'Babar Road, Connaught Place'),
           (area: 'Connaught Place', city: 'New Delhi'));
