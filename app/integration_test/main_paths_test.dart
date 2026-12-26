@@ -388,7 +388,8 @@ Future<void> _noSignal(Phone p) async {
   await p.tap(find.text('I agree'));
   await p.see(find.text('Sorry, your comment didn’t go through. Try again.'), seconds: 40);
   await p.shot('comment-not-sent');
-  expect(find.text('Written with no signal.'), findsOneWidget, reason: 'what was typed is kept');
+  // What was typed is kept, and in reach once the message over it is gone.
+  await p.see(find.text('Written with no signal.').hitTestable());
 
   await p.net('up');
   await p.tap(key('comment-post'), seconds: 30);
