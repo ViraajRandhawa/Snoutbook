@@ -113,14 +113,17 @@ class RegisterController extends AsyncNotifier<void> {
 
   /// Whether register_dog, sent and ended in [error], may still have saved the
   /// dog: it timed out, the connection dropped (IOClient reports a
-  /// SocketException as a ClientException), or a gateway gave up on it (#125
-  /// review). The server's own answer is never unknown.
+  /// SocketException as a ClientException), a gateway gave up on it (#125
+  /// review), or the database connection broke. The server's own answer is
+  /// never unknown.
   static bool _mayBeSaved(Object error) =>
       error is TimeoutException ||
       error is http.ClientException ||
-      // An HTTP status; the database's own codes have five characters.
+      // An HTTP status, or a broken connection as PostgREST (PGRST00x) and
+      // Postgres (class 08, 57P0x) name it.
       (error is PostgrestException &&
-          RegExp(r'^5\d\d$').hasMatch(error.code ?? ''));
+          RegExp(r'^(5\d\d|PGRST00\d|08...|57P0\d)$')
+              .hasMatch(error.code ?? ''));
 
   /// [_correct] for the dog [id], which is saved whatever happens here: what
   /// goes wrong is thrown as [ChangesNotSaved].
@@ -131,7 +134,9 @@ class RegisterController extends AsyncNotifier<void> {
     } on Object catch (error, stack) {
       Error.throwWithStackTrace(ChangesNotSaved(error), stack);
     } finally {
+      // Also after an error: a change can be saved without an answer.
       ref.read(pinCacheProvider).changed(id);
+      ref.invalidate(dogByIdProvider(id));
     }
   }
 
@@ -160,7 +165,6 @@ class RegisterController extends AsyncNotifier<void> {
     }
     if (!_says(dog, draft)) {
       await dogs.updateDetails(dog.id, draft.details, place: place);
-      ref.invalidate(dogByIdProvider(dog.id));
     }
     if (pinCell == null || place == null) return;
     // Read after that: a new place moves the pin, a new kind takes it away.
