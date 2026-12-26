@@ -396,6 +396,37 @@ void main() {
     expect(fake.topics, hasLength(18));
   });
 
+  testWidgets('a removal that gets through while the phone registers again: the '
+      'next return to the app repairs it (sb50)', (tester) async {
+    Completer<String?>? locating;
+    push = PushService(fake, () async => locating?.future);
+    fake.asked = true;
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    expect(fake.saved, hasLength(1));
+
+    final stuck = Completer<void>();
+    fake
+      ..removeGate = stuck
+      ..permission = false;
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21)); // given up on
+    fake.permission = true;
+    locating = Completer<String?>();
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    expect(fake.saved, hasLength(2));
+    stuck.complete(); // takes the new row with it
+    await tester.pump();
+    locating.complete(null);
+    await tester.pump();
+
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    expect(fake.saved, hasLength(3));
+  });
+
   test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
       () async {
     fake.refuse = const PushSignedOut();
