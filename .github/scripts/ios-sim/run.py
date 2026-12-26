@@ -134,23 +134,51 @@ class Wire:
                 continue
             with self.lock:
                 self.socks.add(up)
-            asked = threading.Event()  # a request is on its way, unanswered
-            threading.Thread(target=self._pump, args=(client, up, asked, True), daemon=True).start()
-            threading.Thread(target=self._pump, args=(up, client, asked, False), daemon=True).start()
+            threading.Thread(target=self._talk, args=(client, up), daemon=True).start()
         server.close()
 
-    def _pump(self, a: socket.socket, b: socket.socket, asked: threading.Event, asks: bool) -> None:
+    def _talk(self, client: socket.socket, up: socket.socket) -> None:
+        """Passes bytes both ways, and says so when the service hung up on a
+        request without an answer, also one that was sent just as it did."""
+        asked, hung_up, once = threading.Event(), threading.Event(), threading.Lock()
+
+        def lost() -> None:
+            if self.mode == "up" and once.acquire(blocking=False):
+                print(f"run: port {self.target} hung up on a request without an answer", flush=True)
+
+        def answers() -> None:
+            try:
+                while data := up.recv(65536):
+                    asked.clear()
+                    client.sendall(data)
+            except OSError:
+                pass
+            hung_up.set()
+            if asked.is_set():
+                lost()
+            # The app hears the end now, and is heard out below: it may be
+            # sending at this very moment.
+            try:
+                client.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+        threading.Thread(target=answers, daemon=True).start()
         try:
-            while data := a.recv(65536):
-                asked.set() if asks else asked.clear()
-                b.sendall(data)
+            while data := client.recv(65536):
+                asked.set()
+                if hung_up.is_set():
+                    lost()
+                    break
+                try:
+                    up.sendall(data)
+                except OSError:
+                    lost()
+                    break
         except OSError:
             pass
-        if asks:
-            asked.clear()  # the app left first
-        elif asked.is_set() and self.mode == "up":
-            print(f"run: port {self.target} hung up on a request without an answer", flush=True)
-        for s in (a, b):
+        asked.clear()  # the app left first
+        for s in (client, up):
             try:
                 s.shutdown(socket.SHUT_RDWR)
             except OSError:

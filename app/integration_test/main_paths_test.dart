@@ -411,7 +411,11 @@ Future<void> _noSignal(Phone p) async {
   await p.tap(find.byTooltip('Back'));
   await p.tab('Scan');
   await _shutter(p);
-  await p.gone(key('scan-ring'), seconds: 40);
+  // The answer itself. Not "the ring is gone": right after the shutter it
+  // isn't there yet.
+  await p.see(find.textContaining('we couldn’t connect'), seconds: 40);
+  await p.see(find.text('Try again'));
+  await p.tester.pump(const Duration(seconds: 2)); // the stamp has come down
   await p.shot('scan-with-no-signal');
   await p.kill();
 }
