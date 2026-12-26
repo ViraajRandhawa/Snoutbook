@@ -5,13 +5,13 @@ import '../../../core/widgets/notebook/pencil.dart';
 import '../data/place_search.dart';
 
 /// "1.4 km", "250 m", "1,510 km": how far a found place is from the map's
-/// middle.
+/// middle. The number and its unit stay on one line.
 String placeDistance(double metres) {
-  if (metres < 950) return '${((metres / 50).round() * 50).clamp(50, 950)} m';
+  if (metres < 950) return '${((metres / 50).round() * 50).clamp(50, 950)}\u00A0m';
   final km = metres / 1000;
-  if (km < 10) return '${km.toStringAsFixed(1)} km';
+  if (km < 10) return '${km.toStringAsFixed(1)}\u00A0km';
   final whole = km.round().toString();
-  return '${whole.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')} km';
+  return '${whole.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')}\u00A0km';
 }
 
 /// What a search found, to choose from: the pin moves only on a tap here.
@@ -49,6 +49,8 @@ class PlaceChoices extends StatelessWidget {
           shape: PencilShape.rect,
           radius: 12,
           width: 1.4,
+          // In points: a share of this tall a card ran through the words.
+          amp: 1.2,
           child: ConstrainedBox(
             constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.42),

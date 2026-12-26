@@ -393,8 +393,8 @@ void main() {
         expect(h.map!.goTo, isNull, reason: 'nobody chose yet');
         expect(h.map!.centre, _centreOf('tdr1y7b2'));
         expect(find.byKey(const Key('place-words')), findsNothing);
-        expect(find.text('Rabindra Nagar, New Delhi · 2.9 km'), findsOneWidget);
-        expect(find.text('Bhopal, Madhya Pradesh · 595 km'), findsOneWidget);
+        expect(find.text('Rabindra Nagar, New Delhi · 2.9\u00A0km'), findsOneWidget);
+        expect(find.text('Bhopal, Madhya Pradesh · 595\u00A0km'), findsOneWidget);
         await tester.tap(find.byKey(const Key('place-choice-1')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('place-choices')), findsNothing);

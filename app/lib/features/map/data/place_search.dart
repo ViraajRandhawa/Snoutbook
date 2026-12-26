@@ -58,6 +58,10 @@ abstract class PlaceSearch {
 /// one side to the other.
 const kNearMetres = 40000.0;
 
+/// With something near, a place of the same name on another continent is only
+/// in the way: India is about 3,200 km long.
+const _farMetres = 3500000.0;
+
 class PhonePlaceSearch implements PlaceSearch {
   const PhonePlaceSearch();
 
@@ -100,17 +104,19 @@ class PhonePlaceSearch implements PlaceSearch {
 /// names its town: the one there comes first, however far.
 FoundPlaces foundPlacesOf(List<Map<Object?, Object?>> hits,
     {required String text, ({double lat, double lon})? near}) {
+  final comma = text.indexOf(',');
+  final name = comma < 0 ? text : text.substring(0, comma);
+  final town = comma < 0 ? '' : text.substring(comma + 1).trim();
   final all = <FoundPlace>[];
   for (final h in hits) {
     final place = _placeOf(h.cast<String, Object?>(), near);
     if (place == null) continue;
+    // The phone's guess, when it had nothing called so: only a typing mistake.
+    if (h['guess'] == true && !_mistyped(name, place.name)) continue;
     final twice = all.any((o) =>
         sameName(o.name, place.name) && placeMetres(o.at, place.at) < 300);
     if (!twice) all.add(place);
   }
-  final comma = text.indexOf(',');
-  final name = comma < 0 ? text : text.substring(0, comma);
-  final town = comma < 0 ? '' : text.substring(comma + 1).trim();
   bool called(FoundPlace p) => sameName(p.name, name);
   final there = [
     if (town.isNotEmpty)
@@ -133,14 +139,56 @@ FoundPlaces foundPlacesOf(List<Map<Object?, Object?>> hits,
     places: [
       ...there,
       ...close,
-      ...rest.where((p) => p.metres! > kNearMetres && called(p)).take(2),
+      ...rest
+          .where((p) =>
+              p.metres! > kNearMetres && p.metres! < _farMetres && called(p))
+          .take(2),
     ],
     nothingNear: false,
   );
 }
 
+/// Whether [typed] is [name], or its start, with at most one wrong letter in
+/// each long word: "Mandi hose" for "Mandi House Circle".
+bool _mistyped(String typed, String name) {
+  List<String> words(String s) => s
+      .toLowerCase()
+      .split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  final known = words(name);
+  final asked = words(typed);
+  return asked.isNotEmpty &&
+      asked.every((w) =>
+          known.any((k) => k == w || w.length >= 4 && _oneLetterOff(w, k)));
+}
+
+/// One letter wrong, missing or too many, or two next to each other swapped.
+bool _oneLetterOff(String a, String b) {
+  var i = 0;
+  while (i < a.length && i < b.length && a[i] == b[i]) {
+    i++;
+  }
+  String from(String s, int n) => n < s.length ? s.substring(n) : '';
+  if (a.length == b.length) {
+    return from(a, i + 1) == from(b, i + 1) ||
+        i + 1 < a.length &&
+            a[i] == b[i + 1] &&
+            a[i + 1] == b[i] &&
+            from(a, i + 2) == from(b, i + 2);
+  }
+  return a.length == b.length + 1 && from(a, i + 1) == from(b, i) ||
+      b.length == a.length + 1 && from(b, i + 1) == from(a, i);
+}
+
 /// "12", "B-12", "8-2-603/23": a house number and nothing else.
 final _houseNumber = RegExp(r'^([a-z]{1,2}-|[a-z])?\d[\w/-]*$', caseSensitive: false);
+
+/// "12 & 13", "Ground Floor", "Shop 2", "No 1/373", "L 112": where in a
+/// building something is.
+final _unit = RegExp(
+    r'^(\d+( ?[&,/-] ?\d+)+|[\w-]+ floor|(shop|flat|plot|unit|no|[a-z])\b\.? ?(no\b\.? ?)?\d[\w/-]*)$',
+    caseSensitive: false);
 
 /// The same before a name: "B-12 Rose Villa", "8-2-603/23, MG Road". Not "100
 /// Feet Road" or "5th Block", which are called so.
@@ -163,6 +211,7 @@ FoundPlace? _placeOf(Map<String, Object?> h, ({double lat, double lon})? near) {
     s = s.replaceFirst(_numbered, '');
     return s == number ||
             _houseNumber.hasMatch(s) ||
+            _unit.hasMatch(s) ||
             _plusCode.hasMatch(s) ||
             sameName(s, 'Unnamed Road')
         ? ''

@@ -89,6 +89,51 @@ void main() {
     expect(found.nothingNear, isFalse);
   });
 
+  test('nothing from another continent when there is something near', () {
+    final found = foundPlacesOf([
+      _hit('Goa Bhavan', 28.60, 77.20),
+      _hit('Goa', 15.35, 74.05),
+      _hit('Goa', 13.70, 123.49),
+    ], text: 'Goa', near: _delhi);
+    expect([for (final p in found.places) p.at.lon], [77.20, 74.05]);
+  });
+
+  test('a guess of the phone counts only for a typing mistake', () {
+    for (final (typed, name, kept) in [
+      ('Mandi hose', 'Mandi House Circle', true),
+      ('Koramangla', 'Koramangala', true),
+      ('Indiranagra, Bengaluru', 'Indiranagar', true),
+      ('Khaan Market', 'Khan Market', true),
+      ('Zzyx Qwrt Nagar', 'Shiv Nagar', false),
+      ('GK 2', 'GK 1', false),
+      ('Rose Villa', 'Ross Island', false),
+    ]) {
+      final found = foundPlacesOf([
+        {..._hit(name, 28.62, 77.23), 'guess': true},
+      ], text: typed, near: _delhi);
+      expect(found.places, hasLength(kept ? 1 : 0), reason: '$typed: $name');
+    }
+  });
+
+  test('the address leaves out the floor and the shop', () {
+    for (final part in [
+      '12 & 13',
+      'Ground Floor',
+      '1st Floor',
+      'Shop 2',
+      'No 1/373',
+      'Flat No. 4B',
+      'L 112',
+    ]) {
+      final found = foundPlacesOf([
+        _hit('Nathus', 28.62, 77.23,
+            address: '$part, Babar Road, New Delhi, 110001, Delhi, India'),
+      ], text: 'Nathus', near: _delhi);
+      expect(found.places.single.address, startsWith('Babar Road'),
+          reason: part);
+    }
+  });
+
   test('no house number, plus code or "Unnamed Road" as a name', () {
     FoundPlace? one(String name,
         {String? number, String? street, String? subLocality}) {
@@ -215,6 +260,12 @@ void main() {
   test('distances', () {
     expect([
       for (final m in [20.0, 240.0, 1440.0, 14900.0, 1509600.0]) placeDistance(m),
-    ], ['50 m', '250 m', '1.4 km', '15 km', '1,510 km']);
+    ], [
+      '50\u00A0m',
+      '250\u00A0m',
+      '1.4\u00A0km',
+      '15\u00A0km',
+      '1,510\u00A0km',
+    ]);
   });
 }

@@ -117,39 +117,73 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
         center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
         latitudinalMeters: metres, longitudinalMeters: metres)
     }
+    let most = args["most"] as? Int ?? 6
     Suggestions.ask(text, around: region) { suggestions, error in
+      if suggestions.isEmpty {
+        Self.guess(text, around: region, most: most, result: result)
+        return
+      }
       var found: [Int: [String: Any]] = [:]
       var failure = error
       let all = DispatchGroup()
-      let most = args["most"] as? Int ?? 6
       for (n, suggestion) in suggestions.prefix(most).enumerated() {
         all.enter()
         let request = MKLocalSearch.Request(completion: suggestion)
         Self.look(MKLocalSearch(request: request), seconds: Self.lookSeconds) { items, error in
           defer { all.leave() }
-          guard let item = items.first, let at = item.placemark.location else {
+          guard let place = items.first.flatMap(Self.place) else {
             failure = failure ?? error
             return
           }
-          var place = Self.parts(of: item.placemark)
-          place["name"] = item.name ?? suggestion.title
-          place["number"] = item.placemark.subThoroughfare
-          place["lat"] = at.coordinate.latitude
-          place["lon"] = at.coordinate.longitude
           found[n] = place
         }
       }
       all.notify(queue: .main) {
-        if found.isEmpty, let failure {
-          let code = (failure as NSError).code
-          if code != Int(MKError.placemarkNotFound.rawValue) {
-            result(FlutterError(code: "lookup-failed", message: nil, details: code))
-            return
-          }
-        }
-        result(found.sorted { $0.key < $1.key }.map { $0.value })
+        Self.answer(found.sorted { $0.key < $1.key }.map { $0.value }, failure, result)
       }
     }
+  }
+
+  /// Apple suggests nothing for some typing mistakes, and its plain search still finds the
+  /// place ("Mandi hose"). It also answers nonsense with some place or other, so these are
+  /// marked, and Dart keeps only those called nearly so.
+  private static func guess(
+    _ text: String, around region: MKCoordinateRegion?, most: Int, result: @escaping FlutterResult
+  ) {
+    let request = MKLocalSearch.Request()
+    request.naturalLanguageQuery = text
+    if let region { request.region = region }
+    look(MKLocalSearch(request: request), seconds: lookSeconds) { items, error in
+      let places = items.prefix(most).compactMap(place).map { found -> [String: Any] in
+        var guess = found
+        guess["guess"] = true
+        return guess
+      }
+      answer(places, error, result)
+    }
+  }
+
+  private static func answer(
+    _ places: [[String: Any]], _ failure: Error?, _ result: FlutterResult
+  ) {
+    if places.isEmpty, let failure {
+      let code = (failure as NSError).code
+      if code != Int(MKError.placemarkNotFound.rawValue) {
+        result(FlutterError(code: "lookup-failed", message: nil, details: code))
+        return
+      }
+    }
+    result(places)
+  }
+
+  private static func place(_ item: MKMapItem) -> [String: Any]? {
+    guard let name = item.name, let at = item.placemark.location else { return nil }
+    var place = parts(of: item.placemark)
+    place["name"] = name
+    place["number"] = item.placemark.subThoroughfare
+    place["lat"] = at.coordinate.latitude
+    place["lon"] = at.coordinate.longitude
+    return place
   }
 
   /// How long one slow place may keep the others waiting.
@@ -220,6 +254,9 @@ private final class Suggestions: NSObject, MKLocalSearchCompleterDelegate {
     question.completer.delegate = question
     // Places only, not "Search nearby".
     question.completer.resultTypes = [.address, .pointOfInterest]
+    // Nobody says a dog lives there.
+    question.completer.pointOfInterestFilter = MKPointOfInterestFilter(
+      excluding: [.restroom, .parking, .atm, .evCharger, .carRental])
     if let region { question.completer.region = region }
     question.completer.queryFragment = text
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
