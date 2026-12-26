@@ -11,7 +11,8 @@ import UserNotifications
 /// Supabase build calls it, so the Firebase build's firebase_messaging is left
 /// as it was.
 ///
-/// Methods: `start`; `status` (notDetermined, denied, authorized, provisional);
+/// Methods: `start`; `status` (notDetermined, denied, authorized, provisional,
+/// or other for anything else iOS may say);
 /// `request` (bool); `token` (hex string, or nil when the phone can't
 /// register); `unregister`; `launchTap` (the data of the notification that
 /// launched the app, once). Native calls `tap` with a tapped notification's data.
@@ -60,6 +61,9 @@ final class ApnsPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate,
       }
     case "unregister":
       UIApplication.shared.unregisterForRemoteNotifications()
+      // A request iOS never answered (no network) must not hold up the next
+      // one: only the first in line asks iOS.
+      finishToken(nil)
       result(nil)
     case "launchTap":
       let info = launchInfo
@@ -146,7 +150,9 @@ final class ApnsPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate,
     case .notDetermined: return "notDetermined"
     case .authorized: return "authorized"
     case .provisional: return "provisional"
-    default: return "denied"
+    case .denied: return "denied"
+    // Not a no: the app deletes this phone's row when it hears "denied".
+    default: return "other"
     }
   }
 }

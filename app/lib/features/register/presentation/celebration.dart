@@ -395,10 +395,11 @@ class _CelebrationScreenState extends ConsumerState<CelebrationScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
           children: [
             Text(level.name.toUpperCase(), style: text.labelMedium),
-            const Spacer(),
             if (next != null)
               Text(next.name.toUpperCase(),
                   style: text.labelMedium?.copyWith(color: t.inkMuted)),

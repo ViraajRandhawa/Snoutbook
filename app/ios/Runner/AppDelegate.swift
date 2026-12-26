@@ -4,6 +4,10 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // Before every other plugin: they get a notification in this order.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "FirstForNotifications") {
+      FirstForNotifications.register(with: registrar)
+    }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     // The on-device dog check (ADR-0025, DogVision.swift).
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DogVisionPlugin") {
@@ -37,12 +41,37 @@ final class LastForLinks: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate
   }
 
   func scene(_ scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) -> Bool {
-    return !firebaseStarted
+    return !firebaseStarted()
+  }
+}
+
+/// The first to get a notification that iOS hands to the plugins: it does that until
+/// ApnsPlugin's `start` listens. firebase_auth stops the app for one of those too when
+/// Firebase isn't started, so there it ends here: not shown, as iOS shows an open app's
+/// notifications only to who listens (integration_test/open_push_test.dart). Goes when
+/// firebase_auth goes.
+final class FirstForNotifications: NSObject, FlutterPlugin {
+  // Flutter doesn't keep its application delegates alive.
+  private static let shared = FirstForNotifications()
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    registrar.addApplicationDelegate(shared)
   }
 
-  /// Asked by name: Runner itself doesn't link Firebase.
-  private var firebaseStarted: Bool {
-    let app = NSClassFromString("FIRApp") as? NSObject.Type
-    return app?.perform(NSSelectorFromString("defaultApp"))?.takeUnretainedValue() != nil
+  func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) -> Bool {
+    if firebaseStarted() { return false }
+    NSLog("Notification before the app listens")
+    completionHandler(.noData)
+    return true
   }
+}
+
+/// Asked by name: Runner itself doesn't link Firebase.
+private func firebaseStarted() -> Bool {
+  let app = NSClassFromString("FIRApp") as? NSObject.Type
+  return app?.perform(NSSelectorFromString("defaultApp"))?.takeUnretainedValue() != nil
 }

@@ -257,8 +257,11 @@ class _Illustration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (index) {
-        0 => const _DogCardPreview(),
-        1 => const _ScanPreview(),
+        // Drawings of a card: past 200 % their words no longer fit it.
+        0 => MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 2, child: const _DogCardPreview()),
+        1 => MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 2, child: const _ScanPreview()),
         2 => const _MapPreview(),
         _ => const _DogUpdatesPreview(),
       };

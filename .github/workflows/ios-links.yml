@@ -1,6 +1,7 @@
 # Opens the app with a sign-in link on an iPhone simulator, as Mail does, with
 # Firebase not started (app/integration_test/open_link_test.dart). A crash
 # there is native, so the widget tests can't see it. No secrets, no signing.
+# Then the same with notifications (app/integration_test/open_push_test.dart).
 
 name: iOS links
 
@@ -11,6 +12,7 @@ on:
       - "app/ios/**"
       - "app/pubspec.lock"
       - "app/integration_test/open_link_test.dart"
+      - "app/integration_test/open_push_test.dart"
       - ".github/workflows/ios-links.yml"
 
 permissions:
@@ -46,7 +48,20 @@ jobs:
           print(next(d["udid"] for d in devs if d["name"].startswith("iPhone")))')
           xcrun simctl boot "$UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$UDID" -b >/dev/null
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           flutter test integration_test/open_link_test.dart -d "$UDID" --timeout 5m --reporter expanded
+      - name: Send notifications while it starts
+        run: |
+          set -euo pipefail
+          # What ai-service/app/admin/supa/push.py sends.
+          echo '{"aps": {"alert": {"title": "Someone met Bruno", "body": "Test"}, "sound": "default", "thread-id": "test"}, "type": "test", "dogId": "d1"}' > "$RUNNER_TEMP/push.json"
+          ( while true; do xcrun simctl push "$UDID" com.snoutbook.app "$RUNNER_TEMP/push.json" >/dev/null 2>&1 || true; sleep 1; done ) &
+          trap "kill $!" EXIT
+          flutter test integration_test/open_push_test.dart -d "$UDID" --timeout 5m --reporter expanded
+          # Or it would pass because none came (FirstForNotifications, AppDelegate.swift).
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact \
+            --predicate 'process == "Runner" AND eventMessage CONTAINS "Notification before the app listens"' | tee "$RUNNER_TEMP/came.log" | tail -3
+          grep -q "Runner.*Notification before" "$RUNNER_TEMP/came.log"
       - name: Why it stopped
         if: failure()
         run: |
