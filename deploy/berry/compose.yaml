@@ -18,7 +18,9 @@ services:
     container_name: snoutbook-ai
     restart: unless-stopped
     user: "1000:1000" # owns the secrets under /srv/appdata/snoutbook-ai (mode 600, never wider)
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--limit-concurrency", "32"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--limit-concurrency", "32", "--timeout-keep-alive", "120"]
+    # 120: longer than the 90 s cloudflared keeps an idle connection. At uvicorn's own 5 s
+    # it could send a request down a connection that was just closed. Same in the Dockerfile.
     # Over 32 open requests uvicorn answers 503 at once; snoutbook-watch reads 503 as
     # "shed", not "down", so it never restarts for it (Duet review M-series, H8).
     cap_drop: [ALL] # binds 8080 (>1024) as uid 1000: needs no capability
