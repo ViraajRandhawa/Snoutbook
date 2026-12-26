@@ -121,12 +121,13 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
       var found: [Int: [String: Any]] = [:]
       var failure = error
       let all = DispatchGroup()
-      for (n, suggestion) in suggestions.prefix(Self.mostPlaces).enumerated() {
+      let most = args["most"] as? Int ?? 6
+      for (n, suggestion) in suggestions.prefix(most).enumerated() {
         all.enter()
-        MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion)).start {
-          answer, error in
+        let request = MKLocalSearch.Request(completion: suggestion)
+        Self.look(MKLocalSearch(request: request), seconds: Self.lookSeconds) { items, error in
           defer { all.leave() }
-          guard let item = answer?.mapItems.first, let at = item.placemark.location else {
+          guard let item = items.first, let at = item.placemark.location else {
             failure = failure ?? error
             return
           }
@@ -151,8 +152,27 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  /// Each one costs a request, and Apple allows an app about 50 a minute.
-  static let mostPlaces = 6
+  /// How long one slow place may keep the others waiting.
+  static let lookSeconds = 4.0
+
+  /// Runs `search` and gives what it found, or nothing after `seconds`.
+  private static func look(
+    _ search: MKLocalSearch, seconds: Double, then done: @escaping ([MKMapItem], Error?) -> Void
+  ) {
+    // Both ways end on the main thread, and only the first one counts.
+    var waiting = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+      guard waiting else { return }
+      waiting = false
+      search.cancel()
+      done([], URLError(.timedOut))
+    }
+    search.start { answer, error in
+      guard waiting else { return }
+      waiting = false
+      done(answer?.mapItems ?? [], error)
+    }
+  }
 
   /// The names Apple has for things of these kinds, nearest first; none when it can't be
   /// asked or takes too long: the place then goes without them.
@@ -162,19 +182,8 @@ final class PlacesPlugin: NSObject, FlutterPlugin {
   ) {
     let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: metres)
     request.pointOfInterestFilter = MKPointOfInterestFilter(including: kinds)
-    let search = MKLocalSearch(request: request)
-    // Both ways end on the main thread, and only the first one counts.
-    var waiting = true
-    DispatchQueue.main.asyncAfter(deadline: .now() + nearbySeconds) {
-      guard waiting else { return }
-      waiting = false
-      search.cancel()
-      done([])
-    }
-    search.start { answer, _ in
-      guard waiting else { return }
-      waiting = false
-      let near = (answer?.mapItems ?? []).compactMap { item -> (String, Double)? in
+    look(MKLocalSearch(request: request), seconds: nearbySeconds) { items, _ in
+      let near = items.compactMap { item -> (String, Double)? in
         guard let name = item.name, let at = item.placemark.location else { return nil }
         return (name, at.distance(from: here))
       }

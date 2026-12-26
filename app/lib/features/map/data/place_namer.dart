@@ -88,18 +88,21 @@ class PhonePlaceNamer implements PlaceNamer {
 
 /// The words a saved place gets when its exact spot may no longer be named:
 /// the dog became a pet, or is off the map. Words a person wrote stay; asking
-/// for the name at the pin's [cell] again tells them apart. With no answer
-/// (or no [cell]) they could be the exact spot, so only the part after the
-/// comma or the town is left.
+/// for the name at the pin's [cell] again tells them apart. A [searched] place
+/// has the name of what was chosen in the list ("Khan Market"), which that
+/// can't tell, so its words always go. With no answer (or no [cell]) they could
+/// be the exact spot, so only the part after the comma or the town is left.
 Future<PlaceWords> widerWords(PlaceNamer namer,
-    {required String? cell, required PlaceWords words}) async {
+    {required String? cell,
+    required PlaceWords words,
+    bool searched = false}) async {
   if (words.area.isEmpty) return words;
   final at = cell == null ? null : decodeGeohash(cell);
   final name = at == null
       ? null
       : await namer.nameOf(at.centreLatitude, at.centreLongitude);
   if (name != null) {
-    return words.area == name.words(exact: true).area
+    return searched || words.area == name.words(exact: true).area
         ? name.words(exact: false)
         : words;
   }

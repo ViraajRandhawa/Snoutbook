@@ -104,7 +104,7 @@ void main() {
           name: name,
           address: '$city, India',
           at: (lat: lat, lon: 77.2),
-          words: (spot: name, district: name, city: city),
+          city: city,
         );
     final cases = <String, List<FoundPlace>>{
       // Another town: Apple's first answer to "Greater Kailash".
@@ -136,6 +136,28 @@ void main() {
     await pumpEventQueue();
     expect(repo.fixed, isEmpty);
     expect(container.read(homeFixupProvider), {...cases.keys, 'no town'});
+  });
+
+  test('no signal: nothing moves, nobody is asked, the next start tries again',
+      () async {
+    final search = FakePlaceSearch()..fail = Exception('no signal');
+    final repo = _Repo();
+    final container = ProviderContainer(overrides: [
+      currentUserProvider
+          .overrideWithValue(const AppUser(uid: 'me', displayName: 'Me')),
+      myDogsProvider.overrideWithValue(AsyncData([
+        for (final id in ['a', 'b'])
+          _dog(id, area: 'Indiranagar', city: 'Bengaluru'),
+      ])),
+      placeSearchProvider.overrideWithValue(search),
+      dogRepositoryProvider.overrideWithValue(repo),
+    ]);
+    addTearDown(container.dispose);
+    container.read(homeFixupProvider);
+    await pumpEventQueue();
+    expect(search.asked, hasLength(1), reason: 'the others would fail too');
+    expect(repo.fixed, isEmpty);
+    expect(container.read(homeFixupProvider), isEmpty);
   });
 
   test('only dogs without an area: all are listed, and nothing breaks',

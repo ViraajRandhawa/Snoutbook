@@ -155,6 +155,11 @@ void main() {
   Future<void> search(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('location-row')));
     await tester.pumpAndSettle();
+    namer.name = (
+      spot: '12th Main Road',
+      district: 'Indiranagar',
+      city: 'Bengaluru',
+    );
     await searchAndChoose(tester, 'Indiranagar, Bengaluru');
   }
 

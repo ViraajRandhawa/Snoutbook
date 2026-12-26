@@ -613,6 +613,7 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   /// The middle of the map, once it has stood still.
   LatLon? _centre;
   bool _locating = false;
+  int _locatings = 0;
   String? _problem;
 
   late LatLon _start;
@@ -679,9 +680,9 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
       : encodeGeohash(_point!.lat, _point!.lon,
           precision: widget.kind.pinPrecision);
 
-  /// Where to search first: around the pin, or around the middle of the map
-  /// once it shows about a city. Before that it shows half of India.
-  LatLon? get _around => _point ?? (_zoom >= 9 ? _centre : null);
+  /// Where to search first: around the middle of the map once it shows about
+  /// a city, also when the pin is elsewhere. Further out, around the pin.
+  LatLon? get _around => _zoom >= 9 ? _centre ?? _point : _point;
 
   Future<void> _find(String query) async {
     final q = query.trim();
@@ -715,23 +716,30 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
   }
 
   /// A place from the list: the pin goes there, and the dog's place is called
-  /// so. A pet's is called after the neighbourhood around it.
+  /// so. A pet's is called after the neighbourhood around it, which the phone
+  /// is asked for.
   void _choose(FoundPlace place) {
     Haptics.light();
     FocusManager.instance.primaryFocus?.unfocus();
-    final words = place.words.words(exact: namesSpot(widget.kind, widget.onMap));
     _dropSearch();
     _dropNaming();
     setState(() {
       _point = place.at;
       _source = PlaceSource.typed;
-      _found = place.words;
-      _area = words.area;
-      _city = words.city;
       _wordsAt = place.at;
       _wordsByHand = false;
+      _call(nameOfChosen(place, null));
+      _nameLookup = _askName(place.at, _naming, chosen: place);
     });
     _move(place.at, _pinZoom);
+  }
+
+  /// Takes [name]'s words, as exact as this dog's may be.
+  void _call(PlaceName name) {
+    final words = name.words(exact: namesSpot(widget.kind, widget.onMap));
+    _found = name;
+    _area = words.area;
+    _city = words.city;
   }
 
   /// The person chose the place another way: a search still running is over,
@@ -740,15 +748,20 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     _lookup++;
     _searching = false;
     _choices = null;
+    _problem = null;
+    _locatings++;
+    _locating = false;
   }
 
   Future<void> _useMyLocation() async {
+    final token = ++_locatings;
     setState(() {
       _locating = true;
       _problem = null;
     });
     final fix = await ref.read(mapLocationProvider).pinCell(widget.kind);
-    if (!mounted || _closing) return;
+    // Meanwhile the person chose a place, or put the pin by hand.
+    if (!mounted || _closing || token != _locatings) return;
     setState(() => _locating = false);
     final cell = fix.cell;
     if (cell == null) {
@@ -819,16 +832,13 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
     });
   }
 
-  Future<void> _askName(LatLon at, int token) async {
+  Future<void> _askName(LatLon at, int token, {FoundPlace? chosen}) async {
     final name = await ref.read(placeNamerProvider).nameOf(at.lat, at.lon);
     if (!mounted || token != _naming) return;
     setState(() {
       _nameLookup = null;
       if (name == null) return;
-      _found = name;
-      final words = name.words(exact: namesSpot(widget.kind, widget.onMap));
-      _area = words.area;
-      _city = words.city;
+      _call(chosen == null ? name : nameOfChosen(chosen, name));
       _wordsAt = at;
     });
   }
@@ -1001,10 +1011,15 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
                             ),
                           ),
                           onSubmitted: _find,
-                          // Other words: the old list no longer answers them.
+                          // Other words: neither the old list nor a search
+                          // still running answers them.
                           onChanged: (_) {
-                            if (_choices != null || _problem != null) {
+                            if (_searching ||
+                                _choices != null ||
+                                _problem != null) {
                               setState(() {
+                                _lookup++;
+                                _searching = false;
                                 _choices = null;
                                 _problem = null;
                               });

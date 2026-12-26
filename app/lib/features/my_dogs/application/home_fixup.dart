@@ -74,9 +74,18 @@ class HomeFixup extends Notifier<Set<String>> {
       }
       try {
         final city = dog.city?.trim() ?? '';
-        final hit = city.isEmpty
-            ? null
-            : _sure(await search.find('$area, $city'), area, city);
+        FoundPlace? hit;
+        if (city.isNotEmpty) {
+          final FoundPlaces found;
+          try {
+            found = await search.find('$area, $city', most: 3);
+          } catch (_) {
+            // No signal, or too many questions for Apple in one minute. The
+            // next app run asks again; the owner need not.
+            break;
+          }
+          hit = _sure(found, area, city);
+        }
         if (hit == null) {
           unsure.add(dog.id);
           continue;
@@ -105,10 +114,7 @@ class HomeFixup extends Notifier<Set<String>> {
   static FoundPlace? _sure(FoundPlaces found, String area, String city) {
     final same = [
       for (final p in found.places)
-        if (sameName(p.name, area) &&
-            (sameName(p.words.city, city) ||
-                p.address.split(',').any((w) => sameName(w, city))))
-          p,
+        if (sameName(p.name, area) && p.isIn(city)) p,
     ];
     if (same.isEmpty) return null;
     final first = same.first;

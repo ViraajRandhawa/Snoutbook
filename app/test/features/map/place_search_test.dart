@@ -39,7 +39,7 @@ void main() {
     final found = foundPlacesOf([cafe, bhopal, khan],
         text: 'khan market', near: _delhi);
     expect(found.nothingNear, isFalse);
-    expect([for (final p in found.places) p.words.city],
+    expect([for (final p in found.places) p.city],
         ['New Delhi', 'Bhopal']);
     expect(found.places.first.metres, closeTo(2900, 200));
   });
@@ -56,7 +56,7 @@ void main() {
     final found = foundPlacesOf([bhopal, khan], text: 'Khan Market');
     expect(found.nothingNear, isFalse);
     expect([for (final p in found.places) p.metres], [null, null]);
-    expect(found.places.first.words.city, 'Bhopal');
+    expect(found.places.first.city, 'Bhopal');
   });
 
   test('the same place twice is one row', () {
@@ -78,28 +78,87 @@ void main() {
         'Todermal Road, Delhi');
   });
 
-  test('no house number in the words, also when it was searched for', () {
-    final p = foundPlacesOf([
-      _hit('12 MG Road', 28.62, 77.23,
-          number: '12',
-          street: 'MG Road',
-          address: '12 MG Road, New Delhi, 110001, Delhi, India'),
-    ], text: '12 MG Road', near: _delhi)
-        .places
-        .single;
-    expect(p.name, 'MG Road');
-    for (final exact in [true, false]) {
-      expect(p.words.words(exact: exact).area, isNot(contains('12')));
+  test('a town in the text: the place there comes first, however far', () {
+    final near = _hit('Indiranagar Cafe', 28.62, 77.23);
+    final there = _hit('Indiranagar', 12.97, 77.64,
+        locality: 'Bengaluru', address: 'Indiranagar, Bengaluru, India');
+    final found = foundPlacesOf([near, there],
+        text: 'Indiranagar, Bengaluru', near: _delhi);
+    expect([for (final p in found.places) p.name],
+        ['Indiranagar', 'Indiranagar Cafe']);
+    expect(found.nothingNear, isFalse);
+  });
+
+  test('no house number, plus code or "Unnamed Road" as a name', () {
+    FoundPlace? one(String name,
+        {String? number, String? street, String? subLocality}) {
+      final p = foundPlacesOf([
+        _hit(name, 28.62, 77.23,
+            number: number,
+            street: street,
+            subLocality: subLocality,
+            address: '$name, New Delhi, 110001, Delhi, India'),
+      ], text: name, near: _delhi)
+          .places;
+      return p.isEmpty ? null : p.single;
     }
-    expect(p.address, isNot(contains('12')));
-    // A road that is called so keeps its number.
-    expect(
-        foundPlacesOf([_hit('100 Feet Road', 28.62, 77.23)],
-                text: '100 feet road')
-            .places
-            .single
-            .name,
-        '100 Feet Road');
+
+    for (final (name, number, street, sub, shown) in [
+      ('12 MG Road', '12', 'MG Road', null, 'MG Road'),
+      ('12, MG Road', '12', 'MG Road', null, 'MG Road'),
+      ('B-12', null, 'MG Road', null, 'MG Road'),
+      ('B-12', null, null, 'Hauz Khas', 'Hauz Khas'),
+      ('8-2-603/23, MG Road', null, null, null, 'MG Road'),
+      ('B-12 Rose Villa', null, null, null, 'Rose Villa'),
+      ('12', '12', null, null, 'New Delhi'),
+      ('110001', null, null, null, 'New Delhi'),
+      ('Unnamed Road', null, 'Unnamed Road', 'Hauz Khas', 'Hauz Khas'),
+      ('7JVW+HG', null, null, 'Hauz Khas', 'Hauz Khas'),
+      // Called so.
+      ('100 Feet Road', null, '100 Feet Road', null, '100 Feet Road'),
+      ('5th Block', null, null, null, '5th Block'),
+      ('Sector 18', null, null, null, 'Sector 18'),
+    ]) {
+      final p =
+          one(name, number: number, street: street, subLocality: sub);
+      expect(p?.name, shown, reason: name);
+      expect(p?.address, isNot(matches(RegExp('12|603|110001'))),
+          reason: name);
+    }
+  });
+
+  group('what the dog’s place is called', () {
+    const khanMarket = FoundPlace(
+      name: 'Khan Market',
+      address: 'New Delhi',
+      at: _delhi,
+      city: 'New Delhi',
+    );
+    const named = (
+      spot: 'Khan Market, Rabindra Nagar',
+      district: 'Rabindra Nagar',
+      city: 'New Delhi'
+    );
+
+    test('a street dog’s as chosen, a pet’s by its neighbourhood', () {
+      final name = nameOfChosen(khanMarket, named);
+      expect(name.words(exact: true), (area: 'Khan Market', city: 'New Delhi'));
+      expect(name.words(exact: false),
+          (area: 'Rabindra Nagar', city: 'New Delhi'));
+    });
+
+    test('no answer: a pet’s is only the town', () {
+      final name = nameOfChosen(khanMarket, null);
+      expect(name.words(exact: true), (area: 'Khan Market', city: 'New Delhi'));
+      expect(name.words(exact: false), (area: 'New Delhi', city: ''));
+    });
+
+    test('found on a phone in Hindi, saved in English', () {
+      const hindi = FoundPlace(
+          name: 'खान मार्केट', address: '', at: _delhi, city: 'नई दिल्ली');
+      expect(nameOfChosen(hindi, named).words(exact: true),
+          (area: 'Khan Market, Rabindra Nagar', city: 'New Delhi'));
+    });
   });
 
   group('the question to the phone', () {
@@ -131,11 +190,18 @@ void main() {
       expect(args['metres'], 80000);
     });
 
-    testWidgets('names no area when the map shows none', (tester) async {
+    testWidgets('looks in India when the map shows no particular place',
+        (tester) async {
       answer(tester, () async => <Object?>[]);
-      final found = await const PhonePlaceSearch().find('Goa');
+      final found = await const PhonePlaceSearch().find('Goa', most: 3);
       expect(found.places, isEmpty);
-      expect(asked.single.arguments, {'text': 'Goa'});
+      expect(asked.single.arguments, {
+        'text': 'Goa',
+        'lat': 22.5,
+        'lon': 79.0,
+        'metres': 3400000.0,
+        'most': 3,
+      });
     });
 
     testWidgets('a failed search is an error, not "no such place"',

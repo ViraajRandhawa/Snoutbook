@@ -8,7 +8,7 @@ const kIndiranagar = FoundPlace(
   name: 'Indiranagar',
   address: 'Bengaluru, Karnataka',
   at: (lat: 12.9719, lon: 77.6412),
-  words: (spot: 'Indiranagar', district: 'Indiranagar', city: 'Bengaluru'),
+  city: 'Bengaluru',
 );
 
 /// The phone's map service: knows [places] by the start of their name.
@@ -28,7 +28,7 @@ class FakePlaceSearch implements PlaceSearch {
 
   @override
   Future<FoundPlaces> find(String text,
-      {({double lat, double lon})? near}) async {
+      {({double lat, double lon})? near, int most = 6}) async {
     asked.add(text);
     around.add(near);
     await hold?.future;

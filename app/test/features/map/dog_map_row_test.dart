@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pawid/core/location/place_trust.dart' show PlaceSource;
 import 'package:pawid/core/widgets/pencil_switch.dart';
 import 'package:pawid/core/theme/app_theme.dart';
 import 'package:pawid/data/dogs/dog.dart';
@@ -32,12 +33,17 @@ class _NoGps implements MapLocation {
 }
 
 class _Namer implements PlaceNamer {
+  const _Namer([
+    this.name = const (
+      spot: 'Babar Road, Connaught Place',
+      district: 'Connaught Place',
+      city: 'New Delhi'
+    ),
+  ]);
+  final PlaceName? name;
+
   @override
-  Future<PlaceName?> nameOf(double lat, double lon) async => (
-        spot: 'Babar Road, Connaught Place',
-        district: 'Connaught Place',
-        city: 'New Delhi'
-      );
+  Future<PlaceName?> nameOf(double lat, double lon) async => name;
 }
 
 class _Placed {
@@ -74,7 +80,12 @@ class _FakePins implements MapPinRepository {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
-Dog _moti({String? area, String? city, String? homeSource}) => Dog(
+Dog _moti(
+        {String? area,
+        String? city,
+        String? homeSource,
+        PlaceSource? placeSource}) =>
+    Dog(
       id: 'moti',
       name: 'Moti',
       status: 'active',
@@ -88,12 +99,14 @@ Dog _moti({String? area, String? city, String? homeSource}) => Dog(
       areaLabel: area,
       city: city,
       homeSource: homeSource,
+      placeSource: placeSource,
     );
 
 void main() {
   late _FakePins pins;
 
-  Future<void> pump(WidgetTester tester, Dog dog, {MapPin? pin}) async {
+  Future<void> pump(WidgetTester tester, Dog dog,
+      {MapPin? pin, PlaceNamer namer = const _Namer()}) async {
     pins = _FakePins();
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
@@ -104,7 +117,7 @@ void main() {
         dogPinProvider.overrideWith((ref, id) => Stream.value(pin)),
         placeSearchProvider.overrideWithValue(FakePlaceSearch()),
         mapLocationProvider.overrideWithValue(_NoGps()),
-        placeNamerProvider.overrideWithValue(_Namer()),
+        placeNamerProvider.overrideWithValue(namer),
         pickerMapBuilderProvider
             .overrideWithValue((props) => const SizedBox.expand()),
       ],
@@ -118,7 +131,8 @@ void main() {
 
   testWidgets('switching on asks where the dog lives and puts the pin there, '
       'with its area, in one go', (tester) async {
-    await pump(tester, _moti(area: 'Indiranagar', city: 'Bengaluru'));
+    await pump(tester, _moti(area: 'Indiranagar', city: 'Bengaluru'),
+        namer: const _Namer(null));
     await tester.tap(find.byType(PencilSwitch));
     await tester.pumpAndSettle();
     expect(find.text('Area or street'), findsOneWidget,
@@ -222,6 +236,20 @@ void main() {
       await tester.tap(find.byType(PencilSwitch));
       await tester.pumpAndSettle();
       expect(pins.removed, ['moti']);
+      expect(pins.worded, [('Connaught Place', 'New Delhi')]);
+    });
+
+    testWidgets('the name of a place chosen in the search goes too',
+        (tester) async {
+      await pump(
+          tester,
+          _moti(
+              area: 'Khan Market',
+              city: 'New Delhi',
+              placeSource: PlaceSource.typed),
+          pin: pin);
+      await tester.tap(find.byType(PencilSwitch));
+      await tester.pumpAndSettle();
       expect(pins.worded, [('Connaught Place', 'New Delhi')]);
     });
 
