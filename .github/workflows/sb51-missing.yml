@@ -5,9 +5,6 @@ on:
     branches: [ci/sb51-missing]
 permissions:
   contents: read
-concurrency:
-  group: sb51-missing
-  cancel-in-progress: true
 jobs:
   tests:
     name: tests (${{ matrix.code }})
@@ -30,29 +27,3 @@ jobs:
         if: matrix.code == 'whole'
       - run: flutter test --reporter expanded test/features/scan/${{ matrix.code == 'before' && 'scan_screen_test.dart' || '' }}
         if: always() && matrix.code != 'whole'
-  pictures:
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: { flutter-version: 3.44.6, channel: stable, cache: true }
-      - run: flutter config --enable-swift-package-manager
-      - name: Take the pictures
-        env:
-          SHOTS_TEST: missing_pictures_test.dart
-        run: |
-          RT=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS" in r["identifier"]][-1])')
-          rc=0
-          for phone in "17:iPhone 17" "se:iPhone SE (3rd generation)"; do
-            id=$(xcrun simctl create "pick-${phone%%:*}" "${phone#*:}" "$RT") || { echo "::error::no ${phone#*:} on $RT"; rc=1; continue; }
-            SHOTS_UDID=$id SHOTS_NAME=${phone%%:*} ./.github/scripts/site-shots.sh "$RUNNER_TEMP/shots/${phone%%:*}" || rc=1
-            xcrun simctl shutdown "$id" || true
-          done
-          exit $rc
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: missing-pictures
-          path: ${{ runner.temp }}/shots
-          retention-days: 7

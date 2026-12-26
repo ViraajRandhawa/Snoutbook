@@ -82,7 +82,6 @@ void main() {
                   ),
                 ),
                 onReset: () {},
-                onRetry: () async {},
               ),
             ),
           ),
