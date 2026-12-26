@@ -1,0 +1,40 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'dog_walk.dart';
+
+/// The dogs picked for a walk, in the order they were added. The map and the
+/// list of dogs near you both add to it, and each takes the other's place on
+/// the screen, so it is kept here. Only while the app runs.
+class WalkPicks extends Notifier<List<String>> {
+  @override
+  List<String> build() => const [];
+
+  /// Adds [dogId], or takes it off when it is on. False when the walk is full.
+  bool toggle(String dogId) {
+    if (state.contains(dogId)) {
+      state = [
+        for (final id in state)
+          if (id != dogId) id,
+      ];
+      return true;
+    }
+    if (state.length >= kMaxWalkStops) return false;
+    state = [...state, dogId];
+    return true;
+  }
+
+  /// Takes off the dogs that are no stop any more.
+  void keepWhere(bool Function(String dogId) isStop) {
+    final kept = state.where(isStop).toList();
+    if (kept.length != state.length) state = kept;
+  }
+
+  void clear() => state = const [];
+}
+
+final walkPicksProvider =
+    NotifierProvider<WalkPicks, List<String>>(WalkPicks.new);
+
+/// Said when [WalkPicks.toggle] refuses.
+const kWalkFull =
+    'A walk takes up to $kMaxWalkStops dogs. Take one off to add another.';

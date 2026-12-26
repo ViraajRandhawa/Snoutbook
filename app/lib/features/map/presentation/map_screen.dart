@@ -15,6 +15,7 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart';
 import '../application/dog_walk.dart';
+import '../application/walk_picks.dart';
 import '../data/map_location.dart';
 import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
@@ -106,7 +107,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   List<MapPin> _pinList = const [];
 
   /// Dogs picked for a walk, in the order they were added.
-  final _walkIds = <String>[];
+  List<String> get _walkIds => ref.read(walkPicksProvider);
 
   /// The planned walk, once asked for; replanned as dogs are added or taken
   /// off.
@@ -153,6 +154,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _cache = ref.read(pinCacheProvider)..addListener(_onCacheChanged);
     _pinList = List.unmodifiable(_cache.pins);
     if (_pinList.isNotEmpty) _drawnAt = _now();
+    // Dogs picked before, on this map or in the list: one may be gone since.
+    scheduleMicrotask(() {
+      if (mounted) setState(_checkWalk);
+    });
     unawaited(_checkAccess(ask: true));
   }
 
@@ -302,9 +307,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// the walk leads to where the others are now.
   void _checkWalk() {
     if (_walkIds.isEmpty) return;
-    _walkIds.removeWhere((id) {
+    ref.read(walkPicksProvider.notifier).keepWhere((id) {
       final pin = _pinOf(id);
-      return pin == null || pin.kind == DogKind.pet;
+      return pin != null && pin.kind != DogKind.pet;
     });
     _replan();
   }
@@ -318,24 +323,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   void _toggleWalk(String dogId) {
-    if (_walkIds.contains(dogId)) {
-      setState(() {
-        _walkIds.remove(dogId);
-        _replan();
-      });
+    if (!ref.read(walkPicksProvider.notifier).toggle(dogId)) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text(kWalkFull)));
       return;
     }
-    if (_walkIds.length >= kMaxWalkStops) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
-        content: Text('A walk takes up to $kMaxWalkStops dogs. '
-            'Take one off to add another.'),
-      ));
-      return;
-    }
-    setState(() {
-      _walkIds.add(dogId);
-      _replan();
-    });
+    setState(_replan);
   }
 
   Future<void> _planWalk() async {
@@ -353,10 +346,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
   }
 
-  void _clearWalk() => setState(() {
-        _walkIds.clear();
-        _walk = null;
-      });
+  void _clearWalk() {
+    ref.read(walkPicksProvider.notifier).clear();
+    setState(() => _walk = null);
+  }
 
   Future<void> _openInMaps() async {
     final walk = _walk;
@@ -524,8 +517,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
     return Stack(
       children: [
         Positioned.fill(
-          child: widget.mapBuilder?.call(props) ??
-              ref.read(dogMapBuilderProvider)(props),
+          child: Semantics(
+            container: true,
+            label: 'Map with dogs. The List button shows the dogs near you '
+                'as a list.',
+            child: widget.mapBuilder?.call(props) ??
+                ref.read(dogMapBuilderProvider)(props),
+          ),
         ),
         Positioned.fill(
           child: LayoutBuilder(

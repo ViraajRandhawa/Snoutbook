@@ -111,6 +111,11 @@ class PinCache extends ChangeNotifier {
     return at != null && !p.seenAt.isAfter(at);
   }
 
+  /// Takes a pin another page loaded, so the map knows where that dog is.
+  void keep(MapPin pin) {
+    if (!_isForgotten(pin)) _pins[pin.dogId] = pin;
+  }
+
   /// Whether [dogId] was taken off the map on this phone.
   bool forgot(String dogId) => _forgotten.containsKey(dogId);
 

@@ -1,15 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pawid/core/location/geohash.dart';
 import 'package:pawid/core/theme/app_theme.dart';
+import 'package:pawid/data/dogs/dog.dart' show DogKind;
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/features/map/application/dog_walk.dart' show WalkPoint;
 import 'package:pawid/features/map/application/my_position.dart';
+import 'package:pawid/features/map/application/walk_picks.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 
 class _Pins implements MapPinRepository {
@@ -64,11 +68,12 @@ class _Location implements MapLocation {
 final _now = DateTime(2026, 12, 2, 12);
 const WalkPoint _here = (lat: 28.6139, lon: 77.2090);
 
-MapPin _pin(String id, String name, double lat, double lon, int daysAgo) =>
+MapPin _pin(String id, String name, double lat, double lon, int daysAgo,
+        {DogKind kind = DogKind.street}) =>
     MapPin(
       dogId: id,
       cell: encodeGeohash(lat, lon, precision: 7),
-      kind: DogKind.street,
+      kind: kind,
       name: name,
       seenAt: _now.subtract(Duration(days: daysAgo)),
     );
@@ -126,6 +131,56 @@ void main() {
     expect(kali, lessThan(bruno));
     expect(find.textContaining('seen today'), findsOneWidget);
     expect(find.textContaining('seen 3 days ago'), findsOneWidget);
+  });
+
+  testWidgets('by ear, a street dog goes on the walk and off it again (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(tester, here: _here, pins: [
+      _pin('kali', 'Kali', 28.6140, 77.2091, 0),
+      _pin('kiwi', 'Kiwi', 28.6150, 77.2091, 0, kind: DogKind.pet),
+    ]);
+    List<String?> actions(String name) => [
+          for (final a in find.semantics
+                  .byLabel(RegExp('^$name'))
+                  .evaluate()
+                  .single
+                  .getSemanticsData()
+                  .customSemanticsActionIds ??
+              const <int>[])
+            CustomSemanticsAction.getAction(a)?.label,
+        ];
+    Future<void> act(String name, String label) async {
+      tester.semantics.customAction(find.semantics.byLabel(RegExp('^$name')),
+          CustomSemanticsAction(label: label));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    expect(actions('Kali'), ['Add to walk']);
+    expect(actions('Kiwi'), isEmpty, reason: 'pets are no walk stops');
+
+    await act('Kali', 'Add to walk');
+    expect(find.text('Kali is on your walk. Open the map to plan it.'),
+        findsOneWidget);
+    final app = ProviderScope.containerOf(
+        tester.element(find.byType(NearYouScreen)));
+    expect(app.read(walkPicksProvider), ['kali']);
+    expect(app.read(pinCacheProvider).pins.map((p) => p.dogId), ['kali'],
+        reason: 'the map needs to know where the dog is');
+
+    // Its message starts with the name too.
+    ScaffoldMessenger.of(tester.element(find.byType(NearYouScreen)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    expect(actions('Kali'), ['Take off your walk']);
+    await act('Kali', 'Take off your walk');
+    ScaffoldMessenger.of(tester.element(find.byType(NearYouScreen)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    expect(app.read(walkPicksProvider), isEmpty);
+    expect(actions('Kali'), ['Add to walk']);
+    semantics.dispose();
   });
 
   testWidgets('nobody around: one line and Register a dog', (tester) async {

@@ -12,12 +12,15 @@ import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/large_title_scaffold.dart';
+import '../../../data/dogs/dog.dart' show DogKind;
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../board/application/area_dogs.dart';
 import '../../map/application/dog_walk.dart' show WalkPoint;
 import '../../map/application/my_position.dart';
+import '../../map/application/walk_picks.dart';
 import '../../map/data/map_location.dart';
+import '../../map/data/pin_cache.dart';
 import '../../notifications/application/push_service.dart';
 import '../../scan/application/pick_ranking.dart' show metresToGeohash;
 import '../../shell/presentation/main_shell.dart' show openAddDog;
@@ -130,6 +133,7 @@ class NearYouScreen extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     const couldNot =
         'We couldn’t load the dogs around you. Pull down to try again.';
+    final picks = ref.watch(walkPicksProvider);
     return ref.watch(nearDogsProvider(here)).when(
           loading: () => const [
             SliverFillRemaining(
@@ -150,7 +154,7 @@ class NearYouScreen extends ConsumerWidget {
                       Divider(height: 1, indent: 88, color: t.rule),
                   itemBuilder: (context, i) {
                     final (:pin, :metres) = list[i];
-                    return ListTile(
+                    final row = ListTile(
                       key: Key('near-${pin.dogId}'),
                       minVerticalPadding: AppSpace.s,
                       leading: _Thumb(pin: pin),
@@ -164,12 +168,44 @@ class NearYouScreen extends ConsumerWidget {
                           Icon(PhosphorIcons.caretRight(), color: t.inkMuted),
                       onTap: () => context.push('/dog/${pin.dogId}'),
                     );
+                    // Pets are no walk stops, as on the map.
+                    if (pin.kind == DogKind.pet) return row;
+                    final on = picks.contains(pin.dogId);
+                    // On the map a dog goes on the walk by its pin, which
+                    // can't be found by ear.
+                    return MergeSemantics(
+                      child: Semantics(
+                        customSemanticsActions: {
+                          CustomSemanticsAction(
+                                  label: on
+                                      ? 'Take off your walk'
+                                      : 'Add to walk'):
+                              () => _toggleWalk(context, ref, pin),
+                        },
+                        child: row,
+                      ),
+                    );
                   },
                 ),
               ),
             ];
           },
         );
+  }
+
+  void _toggleWalk(BuildContext context, WidgetRef ref, MapPin pin) {
+    final fits = ref.read(walkPicksProvider.notifier).toggle(pin.dogId);
+    final on = ref.read(walkPicksProvider).contains(pin.dogId);
+    if (on) ref.read(pinCacheProvider).keep(pin);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(!fits
+            ? kWalkFull
+            : on
+                ? '${pin.name} is on your walk. Open the map to plan it.'
+                : '${pin.name} is off your walk.'),
+      ));
   }
 
   Widget _noLocation(BuildContext context, WidgetRef ref) {
