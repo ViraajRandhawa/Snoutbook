@@ -24,7 +24,8 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
-import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
+import '../../../data/ai_client/ai_client.dart'
+    show KeyPhotoInReviewException, PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../comments/application/comment_filter.dart';
@@ -359,10 +360,14 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
       Haptics.error();
       if (mounted) {
         setState(() => _frozen = null);
+        // Not "choose another photo": the saved dog keeps its photos here.
+        final why = e.cause is PhotoNotAllowedException
+            ? null
+            : refusalOf(e.cause)?.message;
         messenger.showSnackBar(_aboveAddBar(
             context,
             '$name is added. Your last changes may not be saved yet. '
-            '${refusalOf(e.cause)?.message ?? 'Check your connection, then tap Add again.'}'));
+            '${why ?? 'Check your connection and tap Add again, or make them on $name’s page.'}'));
       }
     } catch (e) {
       Haptics.error();

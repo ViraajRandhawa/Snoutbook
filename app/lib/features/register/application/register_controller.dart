@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/auth/app_user.dart';
@@ -28,8 +29,8 @@ class RegisterController extends AsyncNotifier<void> {
   /// before any await, so two taps in the same frame can't both get through.
   bool _busy = false;
 
-  /// Draft ids this controller has already tried to save.
-  final Set<String> _tried = {};
+  /// Drafts whose Add got no answer: their dog may be saved ([_mayBeSaved]).
+  final Set<String> _unanswered = {};
 
   /// Registers [draft] as the signed-in user and returns the new dog id, then
   /// starts a fresh wizard draft. Throws (surfaced through [state]) if there
@@ -51,17 +52,17 @@ class RegisterController extends AsyncNotifier<void> {
       final dogs = ref.read(dogRepositoryProvider);
       final uploads = ref.read(photoUploadQueueProvider);
       final draftId = draft.dogId;
-      // A retry of a draft that may already be saved (an earlier attempt can
-      // fail here after the server has the batch). One read, and only on a
-      // retry: if the dog is there, it is done, but for what was changed
-      // since.
-      final again = draftId != null && !_tried.add(draftId);
+      // A retry of a draft that may already be saved. One read, and only on
+      // such a retry: if the dog is there, it is done, but for what was
+      // changed since.
+      final again = draftId != null && _unanswered.contains(draftId);
       final there = again ? await dogs.getDog(draftId) : null;
       if (again && there != null) {
         uploads.registered(draftId);
-        await _saveChanges(there, draft);
+        _tellOthers(draft, draftId, prefill);
+        await _saveChanges(draftId, draft, there);
         state = const AsyncData<void>(null);
-        _finish(draft, draftId, prefill);
+        _finish(draft);
         return draftId;
       }
 
@@ -87,20 +88,16 @@ class RegisterController extends AsyncNotifier<void> {
       );
       registerSent = false;
       uploads.registered(id);
-      if (again) {
-        // An earlier try can have landed just before this one, which then
-        // changed nothing.
-        await _saveChanges(null, draft, id);
-      }
+      _tellOthers(draft, id, prefill);
+      // An earlier try can have landed just before this one, which then
+      // changed nothing.
+      if (again) await _saveChanges(id, draft);
       state = const AsyncData<void>(null);
-      _finish(draft, id, prefill);
+      _finish(draft);
       return id;
     } catch (error, stack) {
-      // register_dog sent and not answered (timed out, or the connection
-      // dropped: IOClient reports a SocketException as a ClientException), so
-      // it may still commit (#125 review). A server answer is never unknown.
-      unknown = registerSent &&
-          (error is TimeoutException || error is http.ClientException);
+      unknown = registerSent && _mayBeSaved(error);
+      if (unknown) _unanswered.addAll([?draft.dogId]);
       state = AsyncError<void>(error, stack);
       rethrow;
     } finally {
@@ -114,15 +111,27 @@ class RegisterController extends AsyncNotifier<void> {
     }
   }
 
-  /// [_correct] for a dog that is saved, whatever happens here: what goes
-  /// wrong is thrown as [ChangesNotSaved]. Reads the dog [id] if there is no
-  /// [dog] yet.
-  Future<void> _saveChanges(Dog? dog, DogDraft draft, [String? id]) async {
+  /// Whether register_dog, sent and ended in [error], may still have saved the
+  /// dog: it timed out, the connection dropped (IOClient reports a
+  /// SocketException as a ClientException), or a gateway gave up on it (#125
+  /// review). The server's own answer is never unknown.
+  static bool _mayBeSaved(Object error) =>
+      error is TimeoutException ||
+      error is http.ClientException ||
+      // An HTTP status; the database's own codes have five characters.
+      (error is PostgrestException &&
+          RegExp(r'^5\d\d$').hasMatch(error.code ?? ''));
+
+  /// [_correct] for the dog [id], which is saved whatever happens here: what
+  /// goes wrong is thrown as [ChangesNotSaved].
+  Future<void> _saveChanges(String id, DogDraft draft, [Dog? dog]) async {
     try {
-      final saved = dog ?? await ref.read(dogRepositoryProvider).getDog(id!);
+      final saved = dog ?? await ref.read(dogRepositoryProvider).getDog(id);
       if (saved != null) await _correct(saved, draft);
     } on Object catch (error, stack) {
       Error.throwWithStackTrace(ChangesNotSaved(error), stack);
+    } finally {
+      ref.read(pinCacheProvider).changed(id);
     }
   }
 
@@ -144,20 +153,21 @@ class RegisterController extends AsyncNotifier<void> {
             placeSource: source,
             evidence: draft.placeEvidence,
           );
+    // First, whatever becomes of the rest: off the map is off the map.
+    if (pinCell == null) {
+      await pins.remove(dog.id);
+      ref.read(pinCacheProvider).changed(dog.id, off: true);
+    }
     if (!_says(dog, draft)) {
       await dogs.updateDetails(dog.id, draft.details, place: place);
       ref.invalidate(dogByIdProvider(dog.id));
     }
+    if (pinCell == null || place == null) return;
     // Read after that: a new place moves the pin, a new kind takes it away.
     final pin = await _firstOf(pins.watchPin(dog.id));
-    if (pinCell == null) {
-      if (pin != null) await pins.remove(dog.id);
-      // Also when the new kind took it away: this phone may still draw it.
-      ref.read(pinCacheProvider).changed(dog.id, off: true);
-    } else if (pin?.cell != pinCell && place != null) {
-      final now = await dogs.getDog(dog.id);
-      if (now != null) await pins.place(now, place);
-    }
+    if (pin?.cell == pinCell) return;
+    final now = await dogs.getDog(dog.id);
+    if (now != null) await pins.place(now, place);
   }
 
   /// The first of [values]. Unlike [Stream.first] it doesn't wait for the live
@@ -191,10 +201,9 @@ class RegisterController extends AsyncNotifier<void> {
         dog.placeSource == draft.placeSource;
   }
 
-  /// Tells the map, links the scan this draft came from ([prefill], as it was
-  /// at the tap) to the new dog, best effort, and starts the next dog from an
-  /// empty form with a new id.
-  void _finish(DogDraft draft, String dogId, AddDogPrefill? prefill) {
+  /// The dog [dogId] is saved: tells the map, and links the scan this draft
+  /// came from ([prefill], as it was at the tap) to it, best effort.
+  void _tellOthers(DogDraft draft, String dogId, AddDogPrefill? prefill) {
     ref.read(pinCacheProvider).changed(dogId);
     final scanId = prefill?.scanId;
     // Only while the scan's photo is still one of this dog's.
@@ -205,6 +214,11 @@ class RegisterController extends AsyncNotifier<void> {
           .linkNewDog(scanId: scanId, dogId: dogId)
           .ignore();
     }
+  }
+
+  /// Starts the next dog from an empty form with a new id.
+  void _finish(DogDraft draft) {
+    _unanswered.remove(draft.dogId);
     // Add dog was left while this ran, and another dog started: that form is
     // not this dog's to clear.
     if (ref.exists(registerWizardProvider) &&
