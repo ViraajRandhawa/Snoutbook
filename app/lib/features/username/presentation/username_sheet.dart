@@ -238,16 +238,19 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
       final mine = await repo.mine(user.uid);
       // No name on the profile: the name sheet is open and asks for both.
       if (!mine.named) return;
-      await prefs.setBool(usernameAskedKey(user.uid), true);
-      if (mine.username != null || !mounted) return;
+      if (mine.username != null) {
+        await prefs.setBool(usernameAskedKey(user.uid), true);
+        return;
+      }
+      if (!mounted) return;
+      await ref.read(oneQuestionProvider).ask(() async {
+        if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+        await prefs.setBool(usernameAskedKey(user.uid), true);
+        if (!mounted) return;
+        await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
+      });
     } on Object catch (e) {
       debugPrint('username check: $e'); // offline: ask next launch
-      return;
     }
-    if (!mounted) return;
-    await ref.read(oneQuestionProvider).ask(() async {
-      if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
-      await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
-    });
   }
 }
