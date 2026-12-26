@@ -197,6 +197,9 @@ class _FakeDogRepository implements DogRepository {
   bool landLate = false;
   DogDraft? _late;
 
+  /// What the next updateDetails throws, once.
+  Object? updateFailsWith;
+
   /// What updateDetails was given.
   final updates = <(DogDetails, HomePlace?)>[];
   final List<DogDraft> registered = [];
@@ -301,6 +304,9 @@ class _FakeDogRepository implements DogRepository {
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
       {HomePlace? place}) async {
+    final failWith = updateFailsWith;
+    updateFailsWith = null;
+    if (failWith != null) throw failWith;
     updates.add((details, place));
     final old = dogs[dogId];
     if (old == null) return;
@@ -1013,6 +1019,27 @@ void main() {
         expect(map.pins, isEmpty);
       });
 
+      test('switched off the map, it is off it even when another change is '
+          'refused', () async {
+        final id = await lose();
+        form()
+          ..setName('Fofi')
+          ..setShowOnMap(false);
+        repo.updateFailsWith = const PostgrestException(
+            message: 'words not allowed', code: '23514');
+        await expectLater(addAgain(), throwsA(anything));
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(pins.cells, isEmpty);
+      });
+
+      test('switched off the map, also when its pin can’t be read', () async {
+        await lose();
+        form().setShowOnMap(false);
+        pins.unreadable = true;
+        await addAgain();
+        expect(pins.cells, isEmpty);
+      });
+
       test('a street dog that is a pet after all, still on the map', () async {
         final id = await lose();
         form()
@@ -1089,6 +1116,37 @@ void main() {
         await addAgain();
         expect(repo.dogs[id]?.name, 'Fofi');
         expect(repo.registered, hasLength(1));
+      });
+
+      test('after a clear no, a second Add that is saved is just added',
+          () async {
+        final id = streetDog();
+        repo.registerFailsWith = const PostgrestException(
+            message: 'daily limit reached for dogs', code: 'P0429');
+        await expectLater(addAgain(), throwsA(isA<PostgrestException>()));
+        repo.dropsAfterRegister = true;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(container.read(registerWizardProvider).name, '');
+      });
+
+      test('a saved dog is linked to its scan, also when its changes are not '
+          'in yet', () async {
+        container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+          photo: _fakePhoto(3),
+          cell: 'tdr1v9qp',
+          source: HomeSource.here,
+          scanId: 'scan1',
+        ));
+        final id = streetDog();
+        repo.loseAnswerAs = TimeoutException('no answer');
+        await expectLater(addAgain(), throwsA(anything));
+        expect(confirmations.linked, isEmpty);
+        final changes = container.read(pinCacheProvider).changes;
+        pins.unreadable = true;
+        await expectLater(addAgain(), throwsA(anything));
+        expect(confirmations.linked, [('scan1', id)]);
+        expect(container.read(pinCacheProvider).changes, greaterThan(changes));
       });
 
       test('a live channel that is slow to close holds nothing up', () async {
