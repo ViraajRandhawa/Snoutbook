@@ -29,6 +29,7 @@ final _photo = Uint8List.fromList(utf8.encode('WHOLE-PHOTO'));
 final _cropBytes = Uint8List.fromList(utf8.encode('CROPPED-DOG'));
 const _overLimit =
     '{"error":{"code":"RATE_LIMITED","message":"Try again tomorrow."}}';
+const _noDog = '{"error":{"code":"NO_DOG_DETECTED","message":"No dog."}}';
 const _box = DogBox(x: 0.2, y: 0.2, w: 0.5, h: 0.5, confidence: 0.9);
 
 class _Auth implements AuthRepository {
@@ -105,12 +106,18 @@ class _Exact implements LocationService {
   Future<ScanPlace?> currentPlace() async => ScanPlace.ofCell('tdr1v9qp');
 }
 
+/// The area can't be read, and that is known before or after the service has
+/// answered about the photo.
+enum _Unread { beforeTheAnswer, afterTheAnswer }
+
 class _Harness {
   _Harness(DogCheck check,
       {ScanUpload? crop,
       LocationService? location,
       bool picks = false,
       bool overLimit = false,
+      bool noDog = false,
+      _Unread? unread,
       Stream<List<Dog>>? dogs})
       : vision = FakeDogVision(check),
         repo = _Dogs(dogs) {
@@ -135,6 +142,10 @@ class _Harness {
         areaRoundProvider.overrideWithValue((place, known, ticketLater) async {
           rounds.add(place);
           this.known = known;
+          if (unread == _Unread.afterTheAnswer) {
+            await ticketLater.then<void>((_) {}, onError: (Object _) {});
+          }
+          if (unread != null) throw const AreaUnread();
           // The real round never waits: a limit is told once it comes.
           if (!overLimit) await ticketLater;
           return PickRound(
@@ -149,6 +160,7 @@ class _Harness {
             MockClient((request) async {
               sent.add(latin1.decode(request.bodyBytes));
               if (overLimit) return http.Response(_overLimit, 429);
+              if (noDog) return http.Response(_noDog, 422);
               return http.Response(
                 jsonEncode({
                   'detection': {'found': true},
@@ -460,6 +472,29 @@ void main() {
     expect(h.container.read(scanControllerProvider).value?.round, isNotNull);
     await expectLater(round!.ticketLater, throwsA(isA<ScanLimitException>()));
   });
+
+  for (final unread in _Unread.values) {
+    test('an area that can\'t be read is an error (${unread.name})', () async {
+      final h = _Harness(const DogCheck(verdict: DogVerdict.dog, box: _box),
+          unread: unread);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await pumpEventQueue();
+      expect(h.container.read(scanControllerProvider).error, isA<AreaUnread>());
+    });
+
+    test('... but a photo with no dog in it is told that (${unread.name})',
+        () async {
+      final h = _Harness(const DogCheck(verdict: DogVerdict.dog, box: _box),
+          unread: unread, noDog: true);
+      addTearDown(h.container.dispose);
+      await h.scanAt();
+      await pumpEventQueue();
+      final state = h.container.read(scanControllerProvider);
+      expect(state.hasError, isFalse);
+      expect(state.value?.rejectionReason, RejectionReason.noDog);
+    });
+  }
 
   test('an answer that lands after a reset (Scan tapped again) is dropped',
       () async {

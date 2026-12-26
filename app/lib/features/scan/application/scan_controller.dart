@@ -127,11 +127,20 @@ class ScanController extends AsyncNotifier<ScanResult?> {
           refused = e.reason;
           // Not once the person has answered: their pick stands (a pick
           // without a ticket earns nothing anyway).
-          if (run == _run && _answered != run && state.value?.round != null) {
+          if (run == _run &&
+              _answered != run &&
+              (state.value?.round != null || state.error is AreaUnread)) {
             state = AsyncData(rejected(e.reason));
           }
         }).ignore();
-        final round = await ref.read(areaRoundProvider)(where, dogs, ticket);
+        final PickRound round;
+        try {
+          round = await ref.read(areaRoundProvider)(where, dogs, ticket);
+        } on AreaUnread {
+          // Trying again won't put a dog in the photo.
+          if (refused case final r?) return rejected(r);
+          rethrow;
+        }
         if (run != _run) return null;
         if (refused case final r?) return rejected(r);
         return ScanResult(outcome: ScanOutcome.noMatch, round: round);
