@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/heading.dart';
 import '../application/auth_controller.dart';
 import '../application/email_otp_signup.dart';
@@ -123,7 +124,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                         ),
                         const SizedBox(height: AppSpace.l),
                         if (_otpError != null) ...[
-                          Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                          Announced(Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk))),
                           const SizedBox(height: AppSpace.s),
                         ],
                         AsyncButton.filled(
@@ -151,7 +152,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                           ),
                           const SizedBox(height: AppSpace.l),
                           if (_otpError != null) ...[
-                            Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                            Announced(Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk))),
                             const SizedBox(height: AppSpace.m),
                           ],
                           TextFormField(

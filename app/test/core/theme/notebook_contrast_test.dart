@@ -41,6 +41,7 @@ void main() {
       'onHighlighter on mint': (t.onHighlighter, t.mint),
       'onInk on ink (primary button)': (t.onInk, t.ink),
       'onHighlighter on highlighter': (t.onHighlighter, t.highlighter),
+      'ink on marker': (t.ink, t.marker),
       'ink on skeleton/shimmer': (t.ink, t.shimmer),
     };
     for (final entry in pairs.entries) {

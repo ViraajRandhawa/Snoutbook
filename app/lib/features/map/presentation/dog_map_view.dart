@@ -37,6 +37,7 @@ class DogMapProps {
     required this.onReady,
     this.selected,
     this.walk,
+    this.covered,
     this.recentre = 0,
     this.showMe = true,
   });
@@ -58,6 +59,11 @@ class DogMapProps {
   /// you are past each dog, with each stop's number on its pin.
   final DogWalk? walk;
 
+  /// How much of the map's top is under the count strip and the walk's card.
+  /// Asked after layout: the card grows when the walk is planned, and with the
+  /// text size.
+  final double Function()? covered;
+
   /// Each time this goes up, the map flies back to where you are (or where
   /// it opened) at the start zoom: the Map tab tapped again (round 5).
   final int recentre;
@@ -65,6 +71,28 @@ class DogMapProps {
   /// Whether MapLibre draws the person's dot. Off without location
   /// permission: MapLibre asks for it itself, or fails, when it isn't given.
   final bool showMe;
+}
+
+/// Around a planned walk: a pin stands on its place, so the topmost stop needs
+/// its height as well, the names go under the pins, and in less height than
+/// [_walkHeight] the stops run into one another.
+const _overStop = kPinHeight + 8;
+const _underStop = 24.0;
+const _walkHeight = 80.0;
+
+/// The map a planned walk needs below whatever covers the map's top.
+const kWalkRoom = _overStop + _underStop + _walkHeight;
+
+/// The margins above and below a planned walk on a map [height] tall whose top
+/// [covered] is under the strip and the card.
+({double top, double bottom}) walkMargins(double height, double covered) {
+  final top = covered + _overStop;
+  final bottom = (height - top - _walkHeight).clamp(_underStop, 64.0);
+  // Less map than kWalkRoom: MapLibre can't fit a walk into nothing.
+  return (
+    top: math.max(0.0, math.min(top, height - bottom - _underStop)),
+    bottom: bottom,
+  );
 }
 
 /// The MapLibre map: notebook style, your dot, the dogs.
@@ -112,7 +140,7 @@ class _DogMapViewState extends State<DogMapView> {
   /// images and they are added again.
   final _imageIds = <String, int>{};
   final _imageBytes = <int, Uint8List>{};
-  Brightness? _imagesFor;
+  SnoutTokens? _imagesFor;
   int _sync = 0;
 
   @override
@@ -125,7 +153,9 @@ class _DogMapViewState extends State<DogMapView> {
       unawaited(_syncPins());
     }
     if (_styleReady && old.props.walk != widget.props.walk) {
-      unawaited(_syncWalk());
+      // After this frame, when the walk's card has its new height.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => unawaited(_syncWalk()));
     }
     if (old.props.recentre != widget.props.recentre) unawaited(_recentre());
   }
@@ -161,6 +191,8 @@ class _DogMapViewState extends State<DogMapView> {
 
   Future<void> _drawWalk(MapLibreMapController c) async {
     if (!_styleReady) return;
+    final margins = walkMargins(
+        context.size?.height ?? 0, widget.props.covered?.call() ?? 0);
     await c.setGeoJsonSource(_walkSource, _walkFeatures());
     if (!_isOpen(c)) return;
     final walk = widget.props.walk;
@@ -173,11 +205,10 @@ class _DogMapViewState extends State<DogMapView> {
         southwest: LatLng(lats.reduce(math.min), lons.reduce(math.min)),
         northeast: LatLng(lats.reduce(math.max), lons.reduce(math.max)),
       ),
-      // Room for the pins above their places and the walk card on top.
       left: 48,
       right: 48,
-      top: 220,
-      bottom: 64,
+      top: margins.top,
+      bottom: margins.bottom,
     ));
   }
 
@@ -225,10 +256,9 @@ class _DogMapViewState extends State<DogMapView> {
     final sync = ++_sync;
     final t = context.snout;
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final brightness = Theme.of(context).brightness;
-    if (_imagesFor != brightness) {
-      // Light and dark pins differ (paper, ink): draw them all again.
-      _imagesFor = brightness;
+    if (_imagesFor != t) {
+      // Pins are painted in the theme's colours: draw them all again.
+      _imagesFor = t;
       _imageBytes.clear();
     }
     final now = widget.props.now;
@@ -345,6 +375,8 @@ class _DogMapViewState extends State<DogMapView> {
   Future<void> _addLayers(MapLibreMapController c) async {
     final t = context.snout;
     _styleReady = false;
+    // Stops a drawing still running: its pins have the old colours.
+    _sync++;
     _imageBytes.clear();
     // The walk goes under the pins: a dotted ink line with paw stamps along
     // it, facing the way you walk.

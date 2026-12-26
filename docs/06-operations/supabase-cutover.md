@@ -64,7 +64,7 @@ The claim works only before the new account is used. A guest who registered dogs
 
    That made 29 auth users and 0 skipped rows.
 4. Vortex okays the TestFlight build. Upload it, but do not announce it.
-   - Build it with the TestFlight workflow's `backend: supabase` input, which adds `BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and with the same `env` as the testers' current build: the claim reads the Firebase account of that project. `CLAIM_FIREBASE` defaults to on.
+   - Build it with the TestFlight workflow's `backend: supabase` input, which adds `BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_ANON_KEY`, and with the same `env` as the testers' current build: the claim reads the Firebase account of that project. `CLAIM_FIREBASE` defaults to on; since 2026-12-25 the release workflows pass `false`, because a started Firebase sends Google the phone's notification token.
    - The AI service's `FIREBASE_PROJECT_ID` must be that same project, because the claim checks the old token's audience against it.
    - The Supabase build has no Modal fallback (`EnvConfig.resolve`). Its AI URL must be berry's (`ENV=dev`, or `AI_BASE_URL`): prod's default is the closed Cloud Run.
    - In the app (`lib/data/supabase/legacy_claim.dart`), on first launch:
