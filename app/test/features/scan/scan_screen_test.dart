@@ -24,6 +24,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/map/map_pin.dart';
 import 'package:pawid/data/map/map_pin_repository.dart';
+import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/scan/application/pick_round.dart';
 import 'package:pawid/features/scan/presentation/scan_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -100,6 +101,47 @@ class _Pins implements MapPinRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// Any dogs, and by name the ones whose square can't be read (sb49).
+class _Town extends _Pins {
+  _Town(this.pins, this.unread) : super(_Down.nothing);
+
+  final List<MapPin> pins;
+  Set<String> unread;
+
+  @override
+  Future<List<MapPin>> allPinsIn(String prefix) async {
+    await hold;
+    final here = [
+      for (final pin in pins)
+        if (pin.cell.startsWith(prefix)) pin,
+    ];
+    if (here.any((p) => unread.contains(p.name))) throw StateError('offline');
+    return here;
+  }
+}
+
+/// The person's own dogs don't answer at all: a weak signal, no error (sb49).
+class _NoAnswer extends _Dogs {
+  @override
+  Stream<List<Dog>> watchMyDogs(String uid) =>
+      StreamController<List<Dog>>().stream;
+}
+
+/// The profile's name comes when [hold] is done (sb49).
+class _SlowName implements UserRepository {
+  final hold = Completer<void>();
+
+  @override
+  Future<String?> displayNameOf(String uid) async {
+    await hold.future;
+    return 'Meera';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 class _Dogs implements DogRepository {
   @override
   Future<Dog?> getDog(String dogId) async => _dog(dogId);
@@ -117,7 +159,14 @@ void main() {
   var sent = 0;
 
   /// Scans a photo from the library, as a person would.
-  Future<void> scan(WidgetTester tester, _Pins pins) async {
+  Future<void> scan(
+    WidgetTester tester,
+    _Pins pins, {
+    DogRepository? dogs,
+    UserRepository? users,
+    AppUser me = const AppUser(uid: 'me', displayName: 'Meera'),
+    Duration wait = Duration.zero,
+  }) async {
     sent = 0;
     // High enough for the whole page.
     tester.view
@@ -132,14 +181,14 @@ void main() {
     messenger.setMockMethodCallHandler(
         channel, (_) async => throw PlatformException(code: 'CameraInUse'));
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final auth = FakeAuthRepository(
-        initialUser: const AppUser(uid: 'me', displayName: 'Meera'));
+    final auth = FakeAuthRepository(initialUser: me);
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(auth),
         commentsRepositoryProvider.overrideWithValue(FakeCommentsRepository()),
         dogLibraryProvider.overrideWithValue(FakeDogLibrary()),
-        dogRepositoryProvider.overrideWithValue(_Dogs()),
+        dogRepositoryProvider.overrideWithValue(dogs ?? _Dogs()),
+        if (users != null) userRepositoryProvider.overrideWithValue(users),
         dogVisionProvider.overrideWithValue(FakeDogVision()),
         mapPinRepositoryProvider.overrideWithValue(pins),
         metDogsProvider.overrideWithValue((_) async => const {}),
@@ -162,6 +211,8 @@ void main() {
     await _pump(tester);
     await tester.ensureVisible(find.text(CameraWords.choosePhoto));
     await tester.tap(find.text(CameraWords.choosePhoto));
+    await _pump(tester);
+    await tester.pump(wait);
     await _pump(tester);
     expect(find.text('Which dog?'), findsOneWidget);
     expect(sent, 1);
@@ -244,6 +295,65 @@ void main() {
     await _pump(tester);
     expect(find.text('Which dog?'), findsNothing);
     expect(find.text('Open page'), findsOneWidget);
+    await close(tester);
+  });
+
+  // Bruno right here, six dogs in the square north, Moti in the one south.
+  List<MapPin> town() => [
+        _pin('Bruno'),
+        for (var i = 0; i < 6; i++) _pin('N$i', lat: _nextLat + i * 0.0005),
+        _pin('Moti', lat: _lat - 0.044),
+      ];
+
+  for (final (what, still) in [
+    ('everything is read now', <String>{}),
+    ('a square far off still fails', {'Moti'}),
+  ]) {
+    testWidgets('(sb49) six dogs shown, the nearest one not read; tried again '
+        'and $what: the nearest one comes', (tester) async {
+      final pins = _Town(town(), {'Bruno', 'Moti'});
+      await scan(tester, pins);
+      for (var i = 0; i < 6; i++) {
+        expect(tile('N$i'), findsOneWidget);
+      }
+      expect(tile('Bruno'), findsNothing);
+      expect(find.text(_words), findsOneWidget);
+      pins.unread = still;
+      await tryAgain(tester);
+      expect(tile('Bruno'), findsOneWidget);
+      await close(tester);
+    });
+  }
+
+  testWidgets('(sb49) the list of own dogs never answers: Try again still '
+      'reads the squares', (tester) async {
+    final pins = _Pins(_Down.kalu);
+    await scan(tester, pins,
+        dogs: _NoAnswer(), wait: const Duration(seconds: 6));
+    expect(tile('Bruno'), findsOneWidget);
+    expect(find.text(_words), findsOneWidget);
+    pins.down = _Down.nothing;
+    await tester.tap(find.text('Try again'));
+    await tester.pump(const Duration(seconds: 6));
+    await _pump(tester);
+    expect(tile('Kalu'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('(sb49) a dog tapped, the name still being looked up, then Try '
+      'again: the tap on the dog stands', (tester) async {
+    final users = _SlowName();
+    final pins = _Pins(_Down.kalu);
+    await scan(tester, pins, users: users, me: const AppUser(uid: 'me'));
+    await tester.tap(tile('Bruno'));
+    await tester.pump();
+    pins.down = _Down.nothing;
+    await tester.tap(find.text('Try again'), warnIfMissed: false);
+    await _pump(tester);
+    users.hold.complete();
+    await _pump(tester);
+    expect(find.text('Open page'), findsOneWidget);
+    expect(find.text('Which dog?'), findsNothing);
     await close(tester);
   });
 
