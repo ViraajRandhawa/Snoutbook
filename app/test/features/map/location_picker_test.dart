@@ -14,9 +14,11 @@ import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
+import 'package:pawid/features/map/presentation/map_attribution.dart';
 import 'package:pawid/features/map/presentation/picker_map_view.dart';
 
 import '../../fakes/bad_names.dart';
+import '../../fakes/small_phone.dart';
 
 const _indiranagar = (lat: 12.9719, lon: 77.6412);
 
@@ -172,6 +174,35 @@ LatLon _centreOf(String cell) {
 }
 
 void main() {
+  testWidgets('largest text on a small phone: the place page works (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    final h = await _pump(tester);
+    await _open(tester);
+    expect(tester.takeException(), isNull);
+    final search = tester.getRect(find.byKey(const Key('place-search')));
+    for (final words in ['Cancel', 'Done']) {
+      final r = tester.getRect(find.text(words));
+      expect(r.left, greaterThanOrEqualTo(0));
+      expect(r.right, lessThanOrEqualTo(320));
+      expect(r.bottom, lessThanOrEqualTo(search.top), reason: words);
+    }
+    // The hint leaves the middle of the map, where the pin goes, in view.
+    expect(
+        tester.getRect(find.text('Zoom in to where Fofo lives.')).bottom,
+        lessThan(284 - 40));
+    final mine = tester.getRect(find.text('Use my location'));
+    expect(mine.right, lessThanOrEqualTo(320));
+    final credit = tester.getRect(find.byType(MapAttribution));
+    expect(credit.left, greaterThanOrEqualTo(0));
+    expect(credit.top, greaterThanOrEqualTo(mine.bottom - 1));
+
+    // With a place chosen, its chip stands between Cancel and Done.
+    await _moveMap(tester, h, _indiranagar, 17);
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text('Done')).right, lessThanOrEqualTo(320));
+  });
+
   testWidgets('the search box keeps its name once something is typed',
       (tester) async {
     final semantics = tester.ensureSemantics();
