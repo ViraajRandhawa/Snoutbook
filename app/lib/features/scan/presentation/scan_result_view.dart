@@ -17,6 +17,8 @@ import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/decode_width.dart';
 import '../../../core/widgets/dog_photo.dart';
 import '../../../core/widgets/entrance.dart';
+import '../../../core/widgets/heading.dart';
+import '../../../core/widgets/inset_group.dart' show PencilSeparator;
 import '../../../core/widgets/notebook/highlighter.dart';
 import '../../../core/widgets/notebook/notebook_objects.dart';
 import '../../../core/widgets/notebook/pencil.dart';
@@ -629,7 +631,8 @@ Future<void> showScanComments(BuildContext context, Dog dog) {
           padding: const EdgeInsets.fromLTRB(
               AppSpace.l, 0, AppSpace.l, AppSpace.l),
           children: [
-            Text(dog.name, style: Theme.of(context).textTheme.headlineMedium),
+            Heading(Text(dog.name,
+                style: Theme.of(context).textTheme.headlineMedium)),
             DogCommentsSection(dogId: dog.id, readOnly: dog.isArchived),
           ],
         ),
@@ -914,7 +917,7 @@ class _ScoreBar extends StatelessWidget {
                     Expanded(
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 1),
-                        color: i < filled ? color : t.rule,
+                        color: i < filled ? color : t.faint,
                       ),
                     ),
                 ],

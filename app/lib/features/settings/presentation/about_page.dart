@@ -48,7 +48,10 @@ enum AboutTopic {
                 'area, which isn’t stored. To check your pick, a record of the '
                 'dogs the scan offered is kept for 24 hours and deleted within '
                 'about a day after that. It shows roughly where you scanned, '
-                'and no other user sees it. The scan photo isn’t kept unless '
+                'and no other user sees it. While notifications about dogs near '
+                'you are on, we also store the rough areas around you. We delete '
+                'them when you turn those notifications off in Snoutbook. The '
+                'scan photo isn’t kept unless '
                 'you pick a dog: then the part with the dog is kept until the '
                 'pick is checked, and a checked photo stays to teach Snoutbook '
                 'to recognise dogs (Privacy Policy, sections 5 and 7).',

@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/field_name.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
@@ -19,6 +21,7 @@ import '../../username/application/usernames.dart';
 import '../../username/presentation/username_field.dart';
 import '../../username/presentation/username_sheet.dart';
 import '../application/display_name.dart';
+import '../application/one_question.dart';
 
 const kNameSheetTitle = 'What should people call you?';
 
@@ -214,12 +217,12 @@ class _NameSheetState extends ConsumerState<NameSheet> {
           20,
           20 + MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Column(
+        child: ReadApart(child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(kNameSheetTitle,
-                style: text.headlineSmall, key: const Key('name-sheet-title')),
+            Heading(Text(kNameSheetTitle,
+                style: text.headlineSmall, key: const Key('name-sheet-title'))),
             if (widget.note case final note?) ...[
               const SizedBox(height: 8),
               Text(note, style: text.bodySmall?.copyWith(color: t.inkMuted)),
@@ -243,7 +246,7 @@ class _NameSheetState extends ConsumerState<NameSheet> {
               decoration: InputDecoration(
                 hintText: 'e.g. Priya',
                 counterText: runeCounterText(_field.text, kMaxNameLength),
-                errorText: _error ?? hint,
+                error: fieldError(_error ?? hint),
               ),
             )),
             if (_withUsername) ...[
@@ -266,14 +269,14 @@ class _NameSheetState extends ConsumerState<NameSheet> {
                 child: _saving
                     ? SizedBox.square(
                         dimension: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: t.onHighlighter),
+                        child: InProgress(child: CircularProgressIndicator(
+                            strokeWidth: 2, color: t.onHighlighter)),
                       )
                     : const Text('Save'),
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -294,7 +297,9 @@ class NameGate extends ConsumerStatefulWidget {
 
 class _NameGateState extends ConsumerState<NameGate> {
   String? _checked;
-  bool _asking = false;
+
+  /// Whose name question is open, or waits for its turn.
+  final _asking = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -347,22 +352,33 @@ class _NameGateState extends ConsumerState<NameGate> {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(nameSheetSeenKey(uid)) == true) return;
-      await prefs.setBool(nameSheetSeenKey(uid), true);
+      await _ask(uid, note: kNameSheetShownNote,
+          first: () => prefs.setBool(nameSheetSeenKey(uid), true));
     } on Object {
       return; // seeing it never is better than seeing it every launch
     }
-    if (!mounted) return;
-    final name = ref.read(currentUserProvider)?.name ?? '';
-    await _ask(uid, prefill: name, note: kNameSheetShownNote);
   }
 
-  Future<void> _ask(String uid, {String prefill = '', String? note, bool askUsername = false}) async {
-    if (_asking || !mounted) return;
-    _asking = true;
+  /// [first] runs when its turn has come, just before the sheet opens.
+  Future<void> _ask(String uid,
+      {String? note, bool askUsername = false, Future<void> Function()? first}) async {
+    if (!mounted || !_asking.add(uid)) return;
     try {
-      await showNameSheet(context, uid: uid, prefill: prefill, note: note, askUsername: askUsername);
+      await ref.read(oneQuestionProvider).ask(() async {
+        if (!mounted || ref.read(currentUserProvider)?.uid != uid) return;
+        await first?.call();
+        if (!mounted) return;
+        // With a note, it is about the name they have.
+        final name = note == null ? null : ref.read(currentUserProvider)?.name;
+        final saved = await showNameSheet(context,
+            uid: uid, prefill: name ?? '', note: note, askUsername: askUsername);
+        // The next question may use the new name: not before the app has it.
+        if (saved && mounted) {
+          await ref.read(authControllerProvider.future).then((_) {}, onError: (_) {});
+        }
+      });
     } finally {
-      _asking = false;
+      _asking.remove(uid);
     }
   }
 }

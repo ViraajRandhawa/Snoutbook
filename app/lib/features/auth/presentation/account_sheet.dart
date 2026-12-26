@@ -6,7 +6,9 @@ import '../../../core/format/text_limits.dart';
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../application/auth_controller.dart';
@@ -72,6 +74,9 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
   bool _create = true;
   bool _closing = false;
 
+  /// How many answers there were: each starts a new list, at its top.
+  int _answers = 0;
+
   /// What "Forgot password?" answered.
   String? _note;
 
@@ -128,7 +133,7 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const waiting = Center(child: CircularProgressIndicator());
+    const waiting = Loading(child: Center(child: CircularProgressIndicator()));
     final user = ref.watch(currentUserProvider);
     if (user != null) {
       // The old app's account moves over before the 18+ answer is written
@@ -146,12 +151,18 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       return age.hasValue ? const AgeGateScreen() : waiting;
     }
 
-    // An address waiting for its link: the next step is signing in.
     ref.listen(authControllerProvider, (_, next) {
       final e = next.error;
-      if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
-        setState(() => _create = false);
-      }
+      if (e == null) return;
+      setState(() {
+        // The answer is told at the top, which typing has scrolled away.
+        // Scrolling there isn't enough: the note's own height moves the list.
+        _answers++;
+        // An address waiting for its link: the next step is signing in.
+        if (e is AuthFailure && e.kind == AuthFailureKind.confirmEmail) {
+          _create = false;
+        }
+      });
     });
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
@@ -170,12 +181,13 @@ class _AccountSheetState extends ConsumerState<AccountSheet> {
       body: Form(
         key: _formKey,
         child: ListView(
+          key: ValueKey(_answers),
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
           children: [
-            Text('Create an account to ${widget.toDo}',
+            Heading(Text('Create an account to ${widget.toDo}',
                 key: const Key('account-sheet-title'),
-                style: theme.textTheme.titleLarge),
+                style: theme.textTheme.titleLarge)),
             const SizedBox(height: AppSpace.m),
             if (unconfirmed != null) ...[
               ConfirmEmailNote(

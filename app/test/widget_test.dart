@@ -13,12 +13,16 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/core/images/key_frame.dart';
 import 'package:pawid/core/motion/springs.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
+import 'package:pawid/data/push/push_repository.dart';
 import 'package:pawid/core/legal/legal_links.dart';
 import 'package:pawid/data/users/age_confirmation_repository.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/presentation/create_account_screen.dart';
 import 'package:pawid/features/map/application/my_position.dart';
 import 'package:pawid/features/map/data/map_location.dart';
+import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/features/map/data/pin_cache.dart';
+import 'package:pawid/features/map/presentation/dog_map_view.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/near_you/presentation/near_you_screen.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
@@ -157,8 +161,10 @@ ProviderScope _app(
   LinkOpener? opener,
   String? policyDate,
   MapLocation? location,
+  PushRepository? push,
   bool browsing = false,
   bool introSeen = true,
+  void Function(DogMapProps)? onMap,
 }) {
   return ProviderScope(
     overrides: [
@@ -180,11 +186,15 @@ ProviderScope _app(
       ],
       if (opener != null) linkOpenerProvider.overrideWithValue(opener),
       if (policyDate != null) policyDateProvider.overrideWithValue(policyDate),
+      if (push != null) pushRepositoryProvider.overrideWithValue(push),
       if (location != null) ...[
         mapLocationProvider.overrideWithValue(location),
         myPositionProvider.overrideWith((ref) async => null),
         // MapLibre's platform view isn't there in a widget test.
-        dogMapBuilderProvider.overrideWithValue((_) => const SizedBox.expand()),
+        dogMapBuilderProvider.overrideWithValue((props) {
+          onMap?.call(props);
+          return const SizedBox.expand();
+        }),
       ],
       boardRepositoryProvider.overrideWithValue(FakeBoardRepository()),
       confirmationRepositoryProvider
@@ -192,6 +202,92 @@ ProviderScope _app(
     ],
     child: const PawIdApp(),
   );
+}
+
+/// A phone with notifications allowed, and the server's rows for it.
+class _PushPhone implements PushRepository, PushRefusal {
+  bool on = true;
+
+  /// Whether iOS hands this phone notifications (registered for them).
+  bool listening = false;
+
+  /// The server can't be reached.
+  bool offline = false;
+  bool row = false;
+  final areas = <String>{};
+
+  /// Every full sync asks for the token.
+  int syncs = 0;
+
+  @override
+  Future<bool> allowed() async => on;
+
+  @override
+  Future<bool> refused() async => !on;
+
+  @override
+  Future<bool> canAsk() async => false;
+
+  @override
+  Future<bool> requestPermission() async => on;
+
+  @override
+  Future<String?> token() async {
+    syncs++;
+    listening = true;
+    return 'tok-1';
+  }
+
+  @override
+  Future<void> deleteToken() async => listening = false;
+
+  void _reach() {
+    if (offline) throw StateError('offline');
+  }
+
+  @override
+  Future<void> subscribe(String topic) async {
+    _reach();
+    areas.add(topic);
+  }
+
+  @override
+  Future<void> unsubscribe(String topic) async {
+    _reach();
+    areas.remove(topic);
+  }
+
+  @override
+  Future<void> saveToken(String uid, String token,
+      {required bool dogScanned}) async {
+    _reach();
+    row = true;
+  }
+
+  @override
+  Future<void> removeToken(String uid, String token) async {
+    _reach();
+    row = false;
+    areas.clear();
+  }
+
+  @override
+  Future<Future<void> Function()> detach(
+          String uid, String? token, List<String> topics) async =>
+      () async {};
+
+  @override
+  Stream<Map<String, Object?>> taps() => const Stream.empty();
+}
+
+/// In Bengaluru, for the areas notifications are about.
+class _InBengaluru extends _NoMapLocation {
+  @override
+  Future<MapAccess> access({required bool ask}) async => MapAccess.granted;
+
+  @override
+  Future<({double lat, double lon})?> roughPosition() async =>
+      (lat: 12.97, lon: 77.59);
 }
 
 class _FakeOtpAuth implements EmailOtpAuth {
@@ -319,6 +415,80 @@ void main() {
     });
   });
 
+  group('back from the phone\'s own settings (sb50)', () {
+    Future<void> away(WidgetTester tester) async {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await settle(tester);
+    }
+
+    Future<_PushPhone> launch(WidgetTester tester) async {
+      final phone = _PushPhone();
+      await pumpApp(
+        tester,
+        _app(
+          FakeAuthRepository(
+              initialUser: const AppUser(uid: 'u1', displayName: 'Meera')),
+          location: _InBengaluru(),
+          push: phone,
+        ),
+      );
+      expect(phone.areas, hasLength(18));
+      return phone;
+    }
+
+    for (final page in [null, '/settings']) {
+      testWidgets('notifications off there takes the areas off the server, on '
+          'brings them back, with ${page ?? 'no page'} over the tabs',
+          (tester) async {
+        final phone = await launch(tester);
+        if (page != null) {
+          final container =
+              ProviderScope.containerOf(tester.element(find.byType(PawIdApp)));
+          unawaited(container.read(routerProvider).push(page));
+          await settle(tester);
+          expect(find.byType(SettingsScreen), findsOneWidget);
+        }
+        // Twice: the second time must not depend on what the first set up.
+        for (var i = 0; i < 2; i++) {
+          phone.on = false;
+          await away(tester);
+          expect(phone.areas, isEmpty);
+          expect(phone.row, isFalse);
+          phone.on = true;
+          await away(tester);
+          expect(phone.areas, hasLength(18));
+          expect(phone.row, isTrue);
+          expect(phone.listening, isTrue);
+        }
+        if (page == null) {
+          // Nothing changed there: nothing to do.
+          final before = phone.syncs;
+          await away(tester);
+          expect(phone.syncs, before);
+        }
+      });
+    }
+
+    testWidgets('off and on while the server can\'t be reached: this phone gets '
+        'notifications again', (tester) async {
+      final phone = await launch(tester);
+      phone
+        ..on = false
+        ..offline = true;
+      await away(tester);
+      expect(phone.listening, isFalse);
+      phone
+        ..on = true
+        ..offline = false;
+      await away(tester);
+      expect(phone.listening, isTrue);
+      expect(phone.row, isTrue);
+      expect(phone.areas, hasLength(18));
+    });
+  });
+
   testWidgets('tapping the weekly recap goes to the You tab, not a page over '
       'this one (sb43)', (tester) async {
     await pumpApp(tester, _app(FakeAuthRepository(
@@ -408,6 +578,60 @@ void main() {
       expect(find.byType(ShellMenu), findsOneWidget);
       expect(find.text('Continue with Google'), findsNothing);
       expect(title, findsNothing);
+    });
+
+    testWidgets('a dog picked for a walk stays picked after a look at the '
+        'list (sb52)', (tester) async {
+      late DogMapProps map;
+      await pumpApp(
+        tester,
+        _app(FakeAuthRepository(),
+            browsing: true,
+            location: _NoMapLocation(),
+            dogs: _FakeDogRepository(const [
+              Dog(
+                id: 'kali',
+                name: 'Kali',
+                status: 'active',
+                sex: 'unknown',
+                ageBand: 'adult',
+                earNotch: 'unsure',
+                collar: 'unsure',
+                temperamentTags: [],
+                registeredBy: 'someone',
+              ),
+            ]),
+            onMap: (props) => map = props),
+      );
+      ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+          .read(pinCacheProvider)
+        ..put('tdr1v', [
+          MapPin(
+            dogId: 'kali',
+            cell: 'tdr1v9q',
+            kind: DogKind.street,
+            name: 'Kali',
+            seenAt: DateTime.now(),
+          ),
+        ], DateTime.now())
+        ..changed('kali');
+      await settle(tester);
+
+      map.onPinTap('kali');
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('walk-toggle')));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Close'));
+      await settle(tester);
+      expect(find.text('DOG WALK · 1 DOG'), findsOneWidget);
+
+      await tester.tap(find.text('List'));
+      await settle(tester);
+      expect(find.byType(NearYouScreen), findsOneWidget);
+      expect(find.byType(MapScreen, skipOffstage: false), findsNothing);
+      await tester.tap(find.byKey(const Key('near-open-map')));
+      await settle(tester);
+      expect(find.text('DOG WALK · 1 DOG'), findsOneWidget);
     });
 
     testWidgets('signing up from the sheet asks the age and stays put',
@@ -1216,6 +1440,46 @@ void main() {
 
     for (final brightness in Brightness.values) {
       final tokens = SnoutTokens.of(brightness);
+
+      testWidgets('Increase Contrast on the phone: stronger words and lines '
+          '(${brightness.name}, sb52)', (tester) async {
+        double contrast(Color a, Color b) {
+          final (x, y) = (a.computeLuminance() + .05, b.computeLuminance() + .05);
+          return x > y ? x / y : y / x;
+        }
+
+        final phone = tester.platformDispatcher
+          ..platformBrightnessTestValue = brightness;
+        addTearDown(phone.clearPlatformBrightnessTestValue);
+        addTearDown(phone.clearAccessibilityFeaturesTestValue);
+        await pumpApp(tester, _app(FakeAuthRepository()));
+        SnoutTokens now() => tester
+            .element(find.byType(Scaffold).first)
+            .snout;
+        expect(now().ink, tokens.ink);
+
+        phone.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(highContrast: true);
+        await settle(tester);
+        final t = now();
+        expect(t.brightness, brightness);
+        for (final on in [t.paper, t.raised, t.grid]) {
+          for (final words in [
+            t.ink,
+            t.inkMuted,
+            t.tomatoInk,
+            t.mintInk,
+            t.highlighterInk,
+          ]) {
+            expect(contrast(words, on), greaterThanOrEqualTo(7));
+          }
+          expect(contrast(t.rule, on), greaterThanOrEqualTo(3));
+        }
+        expect(contrast(t.onInk, t.ink), greaterThanOrEqualTo(7));
+        for (final fill in [t.highlighter, t.tomato, t.mint]) {
+          expect(contrast(t.onHighlighter, fill), greaterThanOrEqualTo(7));
+        }
+      });
 
       testWidgets('signed in, every main screen shows it (${brightness.name})',
           (tester) async {

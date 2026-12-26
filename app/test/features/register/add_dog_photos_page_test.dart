@@ -13,6 +13,7 @@ import 'package:pawid/features/register/presentation/add_dog_photos_page.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
 
 import '../../fakes/bad_names.dart';
+import '../../fakes/small_phone.dart';
 
 final _png = Uint8List.fromList(base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -89,6 +90,16 @@ bool _nextDimmed(WidgetTester tester) =>
     1;
 
 void main() {
+  testWidgets('largest text on a small phone: both choices are whole (sb52)',
+      (tester) async {
+    await _pump(tester, library: _RecordingLibrary());
+    smallPhoneLargestText(tester);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expectWhole(tester, AddDogPhotosWords.takePhoto);
+    expectWhole(tester, AddDogPhotosWords.library);
+  });
+
   testWidgets('every photo and button has a name of its own', (tester) async {
     final semantics = tester.ensureSemantics();
     await _pump(tester,

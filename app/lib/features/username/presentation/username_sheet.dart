@@ -4,12 +4,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/users/age_confirmation_repository.dart';
 import '../../../data/users/username_repository.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../shell/application/one_question.dart';
 import '../application/usernames.dart';
 import 'username_field.dart';
 
@@ -137,12 +140,12 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
     final wait = widget.current?.nextChange;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 24, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
+      child: ReadApart(child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_isChange ? 'Change your username' : kUsernameSheetTitle,
-              style: text.headlineSmall, key: const Key('username-sheet-title')),
+          Heading(Text(_isChange ? 'Change your username' : kUsernameSheetTitle,
+              style: text.headlineSmall, key: const Key('username-sheet-title'))),
           const SizedBox(height: 8),
           Text(
             wait != null
@@ -167,8 +170,8 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
           ),
           if (_error case final e?) ...[
             const SizedBox(height: 8),
-            Text(e, key: const Key('username-sheet-error'),
-                style: text.bodySmall?.copyWith(color: t.tomatoInk)),
+            Announced(Text(e, key: const Key('username-sheet-error'),
+                style: text.bodySmall?.copyWith(color: t.tomatoInk))),
           ],
           const SizedBox(height: 12),
           ConstrainedBox(
@@ -179,7 +182,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
               child: _saving
                   ? SizedBox.square(
                       dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: t.onHighlighter),
+                      child: InProgress(child: CircularProgressIndicator(strokeWidth: 2, color: t.onHighlighter)),
                     )
                   : const Text('Save'),
             ),
@@ -191,7 +194,7 @@ class _UsernameSheetState extends ConsumerState<UsernameSheet> {
               child: const Text('Not now'),
             ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -229,19 +232,28 @@ class _UsernameGateState extends ConsumerState<UsernameGate> {
   Future<void> _check(AppUser user) async {
     final repo = ref.read(usernameRepositoryProvider);
     if (!repo.supported) return;
+    final asked = usernameAskedKey(user.uid);
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(usernameAskedKey(user.uid)) == true) return;
+      if (prefs.getBool(asked) == true) return;
       final mine = await repo.mine(user.uid);
       // No name on the profile: the name sheet is open and asks for both.
       if (!mine.named) return;
-      await prefs.setBool(usernameAskedKey(user.uid), true);
-      if (mine.username != null || !mounted) return;
+      if (mine.username != null) {
+        await prefs.setBool(asked, true);
+        return;
+      }
+      if (!mounted) return;
+      await ref.read(oneQuestionProvider).ask(() async {
+        final now = mounted ? ref.read(currentUserProvider) : null;
+        if (now?.uid != user.uid || prefs.getBool(asked) == true) return;
+        await prefs.setBool(asked, true);
+        if (!mounted) return;
+        // Not user.name: the name sheet may have been before this one.
+        await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(now?.name), optional: true);
+      });
     } on Object catch (e) {
       debugPrint('username check: $e'); // offline: ask next launch
-      return;
     }
-    if (!mounted) return;
-    await showUsernameSheet(context, uid: user.uid, prefill: suggestUsername(user.name), optional: true);
   }
 }

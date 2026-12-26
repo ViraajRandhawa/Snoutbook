@@ -188,6 +188,8 @@ class PawIdApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
+      highContrastTheme: buildLightContrastTheme(),
+      highContrastDarkTheme: buildDarkContrastTheme(),
       themeMode: ThemeMode.system,
       // The grid paper sits behind every screen; scaffolds stay transparent.
       builder: (context, child) => PhoneMotion(

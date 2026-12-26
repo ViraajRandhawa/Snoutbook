@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/field_name.dart';
+import '../../../core/widgets/large_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/notebook_type.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
+import '../../../core/widgets/message_stays.dart';
 import '../../../data/dogs/dog.dart';
 import '../../../data/dogs/dog_repository.dart';
 import '../../../data/map/map_pin_repository.dart';
@@ -132,6 +136,7 @@ Future<bool> confirmAndArchiveDog(
   final pins = app.read(pinCacheProvider)..forget(dog.id);
   messenger?.showSnackBar(SnackBar(
     content: Text('${dog.name} was archived.'),
+    persist: messageStays(messenger),
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () =>
@@ -254,18 +259,17 @@ class ArchiveDogDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = dog.name;
     return AlertDialog(
-      title: Text('Archive $name?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _LedgerLine('RIGHT AWAY',
-                'Hidden from everyone else. Off the map and out of scans.'),
-            _LedgerLine('KEPT',
-                'In your Archive at the bottom of My Dogs. Restore $name any time.'),
-          ],
-        ),
+      scrollable: true,
+      title: Heading(Text('Archive $name?')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _LedgerLine('RIGHT AWAY',
+              'Hidden from everyone else. Off the map and out of scans.'),
+          _LedgerLine('KEPT',
+              'In your Archive at the bottom of My Dogs. Restore $name any time.'),
+        ],
       ),
       actions: [
         TextButton(
@@ -313,29 +317,37 @@ class _DeleteDogDialogState extends State<DeleteDogDialog> {
     final t = context.snout;
     final name = widget.dog.name;
     final phrase = DeleteDogDialog.phraseFor(widget.dog);
+    final ask = 'Type $phrase to confirm';
+    final large = largeText(context);
+    final field = TextField(
+      controller: _typed,
+      autocorrect: false,
+      smartQuotesType: SmartQuotesType.disabled,
+      smartDashesType: SmartDashesType.disabled,
+      textCapitalization: TextCapitalization.none,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(labelText: large ? null : ask),
+    );
     return AlertDialog(
-      title: Text('Delete $name for good?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _LedgerLine('GONE AT ONCE',
-                'The profile, photos, comments and map pin. Scans never offer it again.'),
-            const _LedgerLine('NO UNDO',
-                'To hide a dog for now, archive it instead.'),
-            const SizedBox(height: AppSpace.m),
-            TextField(
-              controller: _typed,
-              autocorrect: false,
-              smartQuotesType: SmartQuotesType.disabled,
-              smartDashesType: SmartDashesType.disabled,
-              textCapitalization: TextCapitalization.none,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: 'Type $phrase to confirm'),
-            ),
-          ],
-        ),
+      scrollable: true,
+      title: Heading(Text('Delete $name for good?')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _LedgerLine('GONE AT ONCE',
+              'The profile, photos, comments and map pin. Scans never offer it again.'),
+          const _LedgerLine('NO UNDO',
+              'To hide a dog for now, archive it instead.'),
+          const SizedBox(height: AppSpace.m),
+          // Inside the field the words have one line, so large text stands
+          // above it.
+          if (large) ...[
+            ExcludeSemantics(child: Text(ask)),
+            FieldName(ask, child: field),
+          ] else
+            field,
+        ],
       ),
       actions: [
         TextButton(

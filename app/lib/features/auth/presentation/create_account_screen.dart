@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format/text_limits.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/announced.dart';
+import '../../../core/widgets/heading.dart';
 import '../application/auth_controller.dart';
 import '../application/email_otp_signup.dart';
 import '../../../data/auth/auth_repository.dart' show AuthFailure, AuthFailureKind;
@@ -113,7 +115,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                   ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: AppSpace.l),
                       children: [
-                        Text('Check your email', style: theme.textTheme.headlineMedium),
+                        Heading(Text('Check your email', style: theme.textTheme.headlineMedium)),
                         const SizedBox(height: AppSpace.s),
                         Text(
                           'We sent a sign-in link to ${_email.text.trim()}. Open it on '
@@ -122,7 +124,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                         ),
                         const SizedBox(height: AppSpace.l),
                         if (_otpError != null) ...[
-                          Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                          Announced(Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk))),
                           const SizedBox(height: AppSpace.s),
                         ],
                         AsyncButton.filled(
@@ -150,7 +152,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
                           ),
                           const SizedBox(height: AppSpace.l),
                           if (_otpError != null) ...[
-                            Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk)),
+                            Announced(Text(_otpError!, style: theme.textTheme.bodySmall?.copyWith(color: context.snout.tomatoInk))),
                             const SizedBox(height: AppSpace.m),
                           ],
                           TextFormField(

@@ -34,6 +34,10 @@ class ShellMenu extends StatelessWidget {
   static const scanRaise = 14.0;
   static const scanDiameter = 52.0;
 
+  /// The labels grow with the phone's text only this far, so five fit side by
+  /// side. Above it, holding one shows it large ([_HoldForLarge]).
+  static const maxLabelScale = 1.2;
+
   static final _items = <({int branch, IconData icon, String label})>[
     (branch: ShellTab.map, icon: PhosphorIcons.mapTrifold(), label: 'Near you'),
     (branch: ShellTab.myDogs, icon: PhosphorIcons.dog(), label: 'My dogs'),
@@ -151,7 +155,7 @@ class _ScanItem extends StatelessWidget {
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: InkWell(
+      child: _HoldForLarge(icon: icon, label: label, onTap: onTap, child: InkWell(
         key: const Key('menu-scan'),
         onTap: onTap,
         child: Stack(
@@ -186,25 +190,11 @@ class _ScanItem extends StatelessWidget {
               right: 0,
               bottom: 2,
               height: 16,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: HighlighterSwipe(
-                  active: selected,
-                  seed: 'tab-$label',
-                  child: Text(
-                    label.toUpperCase(),
-                    maxLines: 1,
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: selected ? t.ink : t.inkMuted),
-                  ),
-                ),
-              ),
+              child: _Label(label, selected: selected),
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }
@@ -234,7 +224,7 @@ class _MenuItem extends StatelessWidget {
       label: badge ? '$label, new' : label,
       onTap: onTap,
       excludeSemantics: true,
-      child: InkWell(
+      child: _HoldForLarge(icon: icon, label: label, onTap: onTap, child: InkWell(
         onTap: onTap,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -261,24 +251,124 @@ class _MenuItem extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 2),
-            // Five labels share the width: at large text sizes the label
-            // shrinks to fit rather than wrapping or clipping.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: HighlighterSwipe(
-                active: selected,
-                seed: 'tab-$label',
-                child: Text(
-                  label.toUpperCase(),
-                  maxLines: 1,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
-                      ?.copyWith(color: color),
+            _Label(label, selected: selected),
+          ],
+        ),
+      )),
+    );
+  }
+}
+
+/// The words under an icon. Five share the width: one that is still too wide
+/// shrinks to fit rather than wrapping or clipping.
+class _Label extends StatelessWidget {
+  const _Label(this.label, {required this.selected});
+
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.snout;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: ShellMenu.maxLabelScale,
+          child: HighlighterSwipe(
+            active: selected,
+            seed: 'tab-$label',
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              style: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(color: selected ? t.ink : t.inkMuted),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// With text larger than the labels grow, holding a tab shows it large in the
+/// middle of the screen and letting go opens it, as in Apple's own tab bar.
+/// Sliding off it first opens nothing.
+class _HoldForLarge extends StatefulWidget {
+  const _HoldForLarge({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_HoldForLarge> createState() => _HoldForLargeState();
+}
+
+class _HoldForLargeState extends State<_HoldForLarge> {
+  final _large = OverlayPortalController();
+
+  void _hide() {
+    if (_large.isShowing) _large.hide();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on =
+        MediaQuery.textScalerOf(context).scale(1) > ShellMenu.maxLabelScale;
+    return OverlayPortal(
+      controller: _large,
+      overlayChildBuilder: (context) {
+        final t = context.snout;
+        return IgnorePointer(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Material(
+                color: t.raised,
+                shape: PencilRRectBorder(
+                    side: BorderSide(color: t.ink, width: 1.8), seed: 'held'),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(widget.icon, size: 72, color: t.ink),
+                      const SizedBox(height: 12),
+                      Text(widget.label,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
+        );
+      },
+      // The finger can also be taken away by the phone: then nothing opens.
+      child: Listener(
+        onPointerUp: (_) => _hide(),
+        onPointerCancel: (_) => _hide(),
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          onLongPressStart: on ? (_) => _large.show() : null,
+          onLongPressEnd: on
+              ? (end) {
+                  final box = context.findRenderObject()! as RenderBox;
+                  if (box.size.contains(end.localPosition)) widget.onTap();
+                }
+              : null,
+          child: widget.child,
         ),
       ),
     );

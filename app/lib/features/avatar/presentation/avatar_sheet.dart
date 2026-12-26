@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/images/image_pipeline.dart';
 import '../../../core/images/pick_failed.dart';
 import '../../../core/widgets/inset_group.dart';
+import '../../../core/widgets/message_stays.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/auth/app_user.dart';
 import '../../../data/users/age_confirmation_repository.dart';
@@ -17,6 +18,7 @@ import '../../../data/users/avatar_repository.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../board/presentation/board_widgets.dart' show InitialDisc;
 import '../../comments/presentation/report_sheet.dart';
+import '../../shell/application/one_question.dart';
 import '../application/avatar_controller.dart';
 import 'user_avatar.dart';
 
@@ -82,19 +84,28 @@ Future<void> showAvatarActions(BuildContext context) async {
 
 /// Does [action] (`google`, `library`, `camera` or `remove`), and says so
 /// when it fails, with Retry for an upload that may work a second time.
-Future<void> runAvatarAction(BuildContext context, String action) async {
+Future<void> runAvatarAction(BuildContext context, String action) async =>
+    (await _chosen(context, action))?.call();
+
+/// Lets the person pick the photo, when [action] needs one, and returns what is
+/// left to do without them: the upload or the removal. Null: nothing.
+Future<Future<void> Function()?> _chosen(BuildContext context, String action) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final edit = container.read(avatarEditProvider.notifier);
-  final String? error;
+  Future<void> tell(Future<String?> change) async {
+    final error = await change;
+    if (error != null) _tell(messenger, container, error);
+  }
+
   switch (action) {
     case 'remove':
-      error = await edit.remove();
+      return () => tell(edit.remove());
     case 'google':
       final url = container.read(googlePhotoUrlProvider);
-      if (url == null) return;
+      if (url == null) return null;
       final fetch = container.read(googlePhotoFetchProvider);
-      error = await edit.set(() => fetch(url));
+      return () => tell(edit.set(() => fetch(url)));
     case 'library' || 'camera':
       final Uint8List? bytes;
       try {
@@ -102,18 +113,17 @@ Future<void> runAvatarAction(BuildContext context, String action) async {
             action == 'camera' ? ImageSource.camera : ImageSource.gallery);
       } on Object catch (e) {
         // Not behind an older "didn't upload" bar, which stays until closed.
-        messenger
-          ?..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(pickFailedText(e))));
-        return;
+        messenger?.hideCurrentSnackBar();
+        // Until it is gone: the next question would open over it.
+        await messenger?.showSnackBar(SnackBar(content: Text(pickFailedText(e)))).closed;
+        return null;
       }
-      if (bytes == null) return;
+      if (bytes == null) return null;
       final photo = bytes; // not null here, which the closure can't tell
-      error = await edit.set(() async => photo);
+      return () => tell(edit.set(() async => photo));
     default:
-      return;
+      return null;
   }
-  if (error != null) _tell(messenger, container, error);
 }
 
 void _tell(ScaffoldMessengerState? messenger, ProviderContainer container, String error) {
@@ -121,6 +131,7 @@ void _tell(ScaffoldMessengerState? messenger, ProviderContainer container, Strin
   final canRetry = container.read(avatarEditProvider).retry != null;
   messenger.showSnackBar(SnackBar(
     content: Text(error),
+    persist: canRetry && messageStays(messenger),
     action: canRetry
         ? SnackBarAction(
             key: const Key('avatar-retry'),
@@ -170,21 +181,31 @@ class _AvatarGateState extends ConsumerState<AvatarGate> {
     final repo = ref.read(avatarRepositoryProvider);
     // Someone still without a name is being asked for one: next time.
     if (!repo.supported || user.name == null) return;
+    final asked = avatarPromptKey(user.uid);
+    Future<void> Function()? change;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(avatarPromptKey(user.uid)) == true) return;
+      if (prefs.getBool(asked) == true) return;
       final path = await repo.pathOf(user.uid);
       if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
-      await prefs.setBool(avatarPromptKey(user.uid), true);
-      if (path != null || ref.read(hasAvatarProvider(user.uid))) return;
+      if (path != null || ref.read(hasAvatarProvider(user.uid))) {
+        await prefs.setBool(asked, true);
+        return;
+      }
+      await ref.read(oneQuestionProvider).ask(() async {
+        if (!mounted || ref.read(currentUserProvider)?.uid != user.uid) return;
+        if (prefs.getBool(asked) == true) return;
+        await prefs.setBool(asked, true);
+        if (!mounted) return;
+        final choice = await showAvatarPrompt(context,
+            google: ref.read(googlePhotoUrlProvider) != null);
+        if (choice == null || !mounted) return;
+        change = await _chosen(context, choice);
+      });
     } on Object {
       return; // never asked beats asked every launch
     }
-    if (!mounted) return;
-    final choice = await showAvatarPrompt(context,
-        google: ref.read(googlePhotoUrlProvider) != null);
-    if (choice == null || !mounted) return;
-    await runAvatarAction(context, choice);
+    await change?.call();
   }
 }
 
@@ -193,6 +214,7 @@ Future<String?> showAvatarPrompt(BuildContext context, {required bool google}) =
     showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         key: const Key('avatar-prompt'),
         title: const Text('Add a profile photo?'),
         content: const Text(

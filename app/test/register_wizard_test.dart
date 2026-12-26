@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -34,6 +34,7 @@ import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/data/dogs/dog_repository.dart';
 import 'package:pawid/data/dogs/draft_photos.dart';
 import 'package:pawid/data/map/map_pin.dart';
+import 'package:pawid/data/map/map_pin_repository.dart';
 import 'package:pawid/data/supabase/refusal.dart';
 import 'package:pawid/features/map/data/area_geocoder.dart';
 import 'package:pawid/features/map/data/map_location.dart';
@@ -42,6 +43,8 @@ import 'package:pawid/features/map/data/place_namer.dart';
 import 'package:pawid/features/map/presentation/location_picker.dart';
 import 'package:pawid/data/users/user_repository.dart';
 import 'package:pawid/features/auth/application/auth_controller.dart';
+import 'package:pawid/features/dog_profile/presentation/dog_profile_screen.dart'
+    show dogByIdProvider;
 import 'package:pawid/features/register/application/register_controller.dart';
 import 'package:pawid/features/register/application/register_wizard_controller.dart';
 import 'package:pawid/features/register/presentation/register_screen.dart';
@@ -50,6 +53,7 @@ import 'fakes/dead_buttons.dart';
 import 'fakes/fake_board_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/bad_names.dart';
+import 'fakes/small_phone.dart';
 
 // F003-T8: the wizard state machine (unit) and the composed flow (widget),
 // with fakes for capture + persistence — no camera, no Firebase.
@@ -169,7 +173,7 @@ class _UploadingDogRepository extends _FakeDogRepository
   }
 
   @override
-  Future<bool> dogExists(String dogId) async => saved.contains(dogId);
+  Future<bool> dogExists(String dogId) async => dogs.containsKey(dogId);
 }
 
 class _NoLocation implements LocationService {
@@ -185,6 +189,23 @@ class _FakeDogRepository implements DogRepository {
 
   /// What the next registerDog throws, once (a refusal from the server).
   Object? registerFailsWith;
+
+  /// The next registerDog saves the dog, but throws this instead of an answer.
+  Object? loseAnswerAs;
+
+  /// The next registerDog gets no answer either, and saves the dog only when
+  /// the one after it arrives.
+  bool landLate = false;
+  DogDraft? _late;
+
+  /// What the next updateDetails throws, once.
+  Object? updateFailsWith;
+
+  /// The next updateDetails saves, but its answer is lost.
+  bool updateLosesAnswer = false;
+
+  /// What updateDetails was given.
+  final updates = <(DogDetails, HomePlace?)>[];
   final List<DogDraft> registered = [];
 
   /// Photos after this many are "lost" (a later write failed).
@@ -222,37 +243,94 @@ class _FakeDogRepository implements DogRepository {
       failFirstRegister = false;
       throw Exception('offline');
     }
-    // Like Firestore: the same id writes the same document.
+    if (landLate) {
+      landLate = false;
+      _late = draft;
+      throw TimeoutException('no answer');
+    }
+    if (_late case final late?) {
+      _land(late, late.dogId!);
+      _late = null;
+    }
     final id = draft.dogId ?? 'new-id-${registered.length}';
-    if (!saved.contains(id)) registered.add(draft);
-    saved.add(id);
+    _land(draft, id);
+    final lost = loseAnswerAs;
+    loseAnswerAs = null;
+    if (lost != null) throw lost;
+    if (dropsAfterRegister) unreadable = pins!.unreadable = true;
     return id;
   }
 
-  /// Ids that exist in "Firestore".
-  final Set<String> saved = {};
+  /// The dogs on the server, and their pins.
+  final dogs = <String, Dog>{};
+  _FakePins? pins;
+
+  /// Like register_dog: a dog that is there already stays as it is.
+  void _land(DogDraft draft, String id) {
+    if (dogs.containsKey(id)) return;
+    registered.add(draft);
+    dogs[id] = _dogOf(id, draft.details, draft.geohash, draft.placeSource);
+    if (draft.pinCell case final cell?) pins?.cells[id] = cell;
+  }
+
+  static Dog _dogOf(
+          String id, DogDetails d, String? geohash, PlaceSource? source) =>
+      Dog(
+        id: id,
+        name: d.name,
+        status: 'active',
+        sex: d.sex,
+        ageBand: d.ageBand,
+        earNotch: d.earNotch,
+        collar: d.collar,
+        temperamentTags: d.temperamentTags,
+        notes: d.notes,
+        breedLabel: d.breedLabel,
+        areaLabel: d.areaLabel,
+        city: d.city,
+        kind: d.kind,
+        approxGeohash: geohash,
+        placeSource: source,
+        registeredBy: 'me',
+      );
 
   @override
-  Future<Dog?> getDog(String id) async => saved.contains(id)
-      ? Dog(
-          id: id,
-          name: 'x',
-          status: 'active',
-          sex: 'unknown',
-          ageBand: 'adult',
-          earNotch: 'unsure',
-          collar: 'unsure',
-          temperamentTags: const [],
-          registeredBy: 'me',
-        )
-      : null;
+  Future<Dog?> getDog(String id) async {
+    await held?.future;
+    return unreadable ? throw Exception('offline') : dogs[id];
+  }
+
+  /// While set, reading a dog waits for it.
+  Completer<void>? held;
+
+  /// The connection drops once a dog is saved and its answer is here.
+  bool dropsAfterRegister = false;
+  bool unreadable = false;
 
   @override
   Stream<List<DogPhotoDoc>> watchPhotos(String dogId) => Stream.value(const []);
 
   @override
   Future<void> updateDetails(String dogId, DogDetails details,
-      {HomePlace? place}) async {}
+      {HomePlace? place}) async {
+    final failWith = updateFailsWith;
+    updateFailsWith = null;
+    if (failWith != null) throw failWith;
+    updates.add((details, place));
+    final old = dogs[dogId];
+    if (old == null) return;
+    // As on the server: a new kind takes the pin away, a new place moves it.
+    if (details.kind != old.kind) pins?.cells.remove(dogId);
+    if (place != null && (pins?.cells.containsKey(dogId) ?? false)) {
+      pins!.cells[dogId] = place.cell;
+    }
+    dogs[dogId] = _dogOf(dogId, details, place?.geohash ?? old.approxGeohash,
+        place?.trust ?? old.placeSource);
+    if (updateLosesAnswer) {
+      updateLosesAnswer = false;
+      throw TimeoutException('no answer');
+    }
+  }
 
   @override
   Future<void> fixHome(String dogId, HomePlace? place,
@@ -280,6 +358,55 @@ class _FakeDogRepository implements DogRepository {
   Future<bool> deleteDog(String dogId) async => false;
   @override
   Stream<List<Dog>> watchRemovedDogs(String uid) => Stream.value(const []);
+}
+
+/// The map pins on the server. [offline]: none can be put down or taken off
+/// (the check of its picture is down).
+class _FakePins implements MapPinRepository {
+  final cells = <String, String>{};
+  int writes = 0;
+  bool offline = false;
+  bool unreadable = false;
+
+  /// The live channel behind a pin never answers that it is closed.
+  bool neverCloses = false;
+
+  @override
+  Stream<MapPin?> watchPin(String dogId) {
+    if (unreadable) return Stream.error(Exception('offline'));
+    final cell = cells[dogId];
+    final pin = cell == null
+        ? null
+        : MapPin(
+            dogId: dogId,
+            cell: cell,
+            kind: DogKind.street,
+            name: 'Fofo',
+            seenAt: DateTime.now());
+    if (!neverCloses) return Stream.value(pin);
+    return Stream.multi((out) => out
+      ..onCancel = (() => Completer<void>().future)
+      ..add(pin));
+  }
+
+  @override
+  Future<void> place(Dog dog, HomePlace place,
+      {String? areaLabel, String? city}) async {
+    if (offline) throw Exception('offline');
+    writes++;
+    cells[dog.id] = place.cell;
+  }
+
+  @override
+  Future<void> remove(String dogId) async {
+    if (offline) throw Exception('offline');
+    writes++;
+    cells.remove(dogId);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
 }
 
 /// An [AiClient] pointed at nothing — every call short-circuits before auth or
@@ -683,9 +810,11 @@ void main() {
     late ProviderContainer container;
     late _FakeDogRepository repo;
     late FakeConfirmationRepository confirmations;
+    late _FakePins pins;
 
     setUp(() async {
       repo = _FakeDogRepository();
+      pins = repo.pins = _FakePins();
       confirmations = FakeConfirmationRepository();
       container = ProviderContainer(overrides: [
         confirmationRepositoryProvider.overrideWithValue(confirmations),
@@ -693,6 +822,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider.overrideWithValue(pins),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         locationServiceProvider.overrideWithValue(const _NoLocation()),
       ]);
@@ -823,6 +953,261 @@ void main() {
       expect(repo.registered, hasLength(1));
     });
 
+    // The dog was saved, only the answer was lost: Add says it couldn't, the
+    // form is corrected, and Add is tapped again.
+    group('changed after an Add that got no answer (sb49):', () {
+      Future<void> addAgain() => container
+          .read(registerControllerProvider.notifier)
+          .submit(container.read(registerWizardProvider).toDraft());
+
+      RegisterWizardController form() =>
+          container.read(registerWizardProvider.notifier);
+
+      /// A street dog on the map at tdr1v9qp; the id it is saved under.
+      String streetDog() {
+        final id = fofo().draftId;
+        form().setKind(DogKind.street);
+        return id;
+      }
+
+      void moveToKoramangala() => form().setPlace(
+          areaLabel: 'Koramangala',
+          city: 'Bengaluru',
+          cell: 'tdr1tb2x',
+          source: PlaceSource.pinned);
+
+      Future<String> lose([Object? error]) async {
+        final id = streetDog();
+        repo.loseAnswerAs = error ?? TimeoutException('no answer');
+        await expectLater(addAgain(), throwsA(anything));
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(pins.cells[id], 'tdr1v9qp');
+        return id;
+      }
+
+      test('with nothing changed, nothing is written again', () async {
+        await lose();
+        await addAgain();
+        expect(repo.registered, hasLength(1));
+        expect(repo.updates, isEmpty);
+        expect(pins.writes, 0);
+      });
+
+      test('the name and the place are saved', () async {
+        final id = await lose();
+        form().setName('Fofi');
+        moveToKoramangala();
+        await addAgain();
+        expect(repo.registered, hasLength(1));
+        final dog = repo.dogs[id]!;
+        expect((dog.name, dog.areaLabel, dog.approxGeohash),
+            ('Fofi', 'Koramangala', 'tdr1t'));
+        expect(pins.cells[id], 'tdr1tb2x');
+      });
+
+      test('also when a gateway gave up on the first Add', () async {
+        final id = await lose(
+            const PostgrestException(message: 'Gateway Timeout', code: '504'));
+        form().setName('Fofi');
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofi');
+      });
+
+      // PostgREST's own codes and Postgres's for a connection that broke.
+      for (final code in ['PGRST001', '08006', '57P01']) {
+        test('also when the database connection broke ($code)', () async {
+          final id =
+              await lose(PostgrestException(message: 'connection', code: code));
+          form().setName('Fofi');
+          await addAgain();
+          expect(repo.dogs[id]?.name, 'Fofi');
+        });
+      }
+
+      test('a dog switched off the map is off the map', () async {
+        final id = await lose();
+        form().setShowOnMap(false);
+        await addAgain();
+        expect(pins.cells, isEmpty);
+        expect(repo.dogs[id]?.approxGeohash, 'tdr1v');
+      });
+
+      test('switched off the map, it leaves this phone’s map too', () async {
+        final id = await lose();
+        final now = DateTime.now();
+        final pin = await pins.watchPin(id).first;
+        final map = container.read(pinCacheProvider)..put('tdr1v', [pin!], now);
+        expect(map.pins, hasLength(1));
+        form().setShowOnMap(false);
+        await addAgain();
+        expect(map.pins, isEmpty);
+      });
+
+      test('switched off the map, it is off it even when another change is '
+          'refused', () async {
+        final id = await lose();
+        form()
+          ..setName('Fofi')
+          ..setShowOnMap(false);
+        repo.updateFailsWith = const PostgrestException(
+            message: 'words not allowed', code: '23514');
+        await expectLater(addAgain(), throwsA(anything));
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(pins.cells, isEmpty);
+      });
+
+      test('switched off the map, also when its pin can’t be read', () async {
+        await lose();
+        form().setShowOnMap(false);
+        pins.unreadable = true;
+        await addAgain();
+        expect(pins.cells, isEmpty);
+      });
+
+      test('a street dog that is a pet after all, still on the map', () async {
+        final id = await lose();
+        form()
+          ..setKind(DogKind.pet)
+          ..setShowOnMap(true);
+        await addAgain();
+        expect(repo.dogs[id]?.kind, DogKind.pet);
+        expect(pins.cells[id], 'tdr1v9qp');
+      });
+
+      test('a pet after all, off the map: it leaves this phone’s map too',
+          () async {
+        final id = await lose();
+        final pin = await pins.watchPin(id).first;
+        final map = container.read(pinCacheProvider)
+          ..put('tdr1v', [pin!], DateTime.now());
+        form().setKind(DogKind.pet);
+        await addAgain();
+        expect(pins.cells, isEmpty);
+        expect(map.pins, isEmpty);
+      });
+
+      test('only the name: the pin, already right, is left alone', () async {
+        final id = await lose();
+        form().setName('Fofi');
+        pins.offline = true;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofi');
+      });
+
+      test('the dog’s page, read before, shows the new name', () async {
+        final id = await lose();
+        container.listen(dogByIdProvider(id), (prev, next) {});
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofo');
+        form().setName('Fofi');
+        await addAgain();
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofi');
+      });
+
+      test('the dog’s page shows the new name, also when the change was saved '
+          'without an answer', () async {
+        final id = await lose();
+        container.listen(dogByIdProvider(id), (prev, next) {});
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofo');
+        form().setName('Fofi');
+        repo.updateLosesAnswer = true;
+        await expectLater(addAgain(), throwsA(isA<ChangesNotSaved>()));
+        expect(repo.dogs[id]?.name, 'Fofi');
+        expect((await container.read(dogByIdProvider(id).future))?.name, 'Fofi');
+      });
+
+      test('the first Add lands only while the second is on its way', () async {
+        final id = streetDog();
+        repo.landLate = true;
+        await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        form().setName('Fofi');
+        await addAgain();
+        expect(repo.registered.single.details.name, 'Fofo');
+        expect(repo.dogs[id]?.name, 'Fofi');
+      });
+
+      test('the first Add never lands: the second needs nothing more',
+          () async {
+        final id = streetDog();
+        repo.registerFailsWith = TimeoutException('never arrived');
+        await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        moveToKoramangala();
+        pins.offline = true;
+        await addAgain();
+        expect(pins.cells[id], 'tdr1tb2x');
+        expect(repo.updates, isEmpty);
+      });
+
+      test('the connection drops before the changes are looked at: not called '
+          'done, and Add again saves them', () async {
+        final id = streetDog();
+        repo.landLate = true;
+        await expectLater(addAgain(), throwsA(isA<TimeoutException>()));
+        form().setName('Fofi');
+        repo.dropsAfterRegister = true;
+        await expectLater(addAgain(), throwsA(anything));
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(container.read(registerWizardProvider).name, 'Fofi');
+
+        repo.dropsAfterRegister = repo.unreadable = pins.unreadable = false;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofi');
+        expect(repo.registered, hasLength(1));
+      });
+
+      test('after a clear no, a second Add that is saved is just added',
+          () async {
+        final id = streetDog();
+        repo.registerFailsWith = const PostgrestException(
+            message: 'daily limit reached for dogs', code: 'P0429');
+        await expectLater(addAgain(), throwsA(isA<PostgrestException>()));
+        repo.dropsAfterRegister = true;
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(container.read(registerWizardProvider).name, '');
+      });
+
+      test('a saved dog is linked to its scan, also when its changes are not '
+          'in yet', () async {
+        container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
+          photo: _fakePhoto(3),
+          cell: 'tdr1v9qp',
+          source: HomeSource.here,
+          scanId: 'scan1',
+        ));
+        final id = streetDog();
+        repo.loseAnswerAs = TimeoutException('no answer');
+        await expectLater(addAgain(), throwsA(anything));
+        expect(confirmations.linked, isEmpty);
+        final changes = container.read(pinCacheProvider).changes;
+        pins.unreadable = true;
+        await expectLater(addAgain(), throwsA(anything));
+        expect(confirmations.linked, [('scan1', id)]);
+        expect(container.read(pinCacheProvider).changes, greaterThan(changes));
+      });
+
+      test('a live channel that is slow to close holds nothing up', () async {
+        await lose();
+        pins.neverCloses = true;
+        await addAgain().timeout(const Duration(seconds: 3));
+      });
+
+      test('a correction half saved and then undone is undone', () async {
+        final id = await lose();
+        form()
+          ..setName('Fofi')
+          ..setShowOnMap(false);
+        pins.offline = true;
+        await expectLater(addAgain(), throwsA(isA<Exception>()));
+        pins.offline = false;
+        form()
+          ..setName('Fofo')
+          ..setShowOnMap(true);
+        await addAgain();
+        expect(repo.dogs[id]?.name, 'Fofo');
+        expect(pins.cells[id], 'tdr1v9qp');
+      });
+    });
+
     test('a dog that lands late leaves the next dog\'s form alone (sb44)',
         () async {
       container.read(addDogPrefillProvider.notifier).set(AddDogPrefill(
@@ -884,6 +1269,8 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Me'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider
+            .overrideWithValue(repo.pins = _FakePins()),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         locationServiceProvider.overrideWithValue(const _NoLocation()),
       ]);
@@ -1039,6 +1426,8 @@ void main() {
         authRepositoryProvider.overrideWithValue(FakeAuthRepository(
             initialUser: const AppUser(uid: 'me', displayName: 'Asha Rao'))),
         dogRepositoryProvider.overrideWithValue(repo),
+        mapPinRepositoryProvider
+            .overrideWithValue(repo.pins = _FakePins()),
         dogVisionProvider.overrideWithValue(vision),
         userRepositoryProvider.overrideWithValue(_NoopUserRepository()),
         aiClientProvider.overrideWithValue(_offlineAiClient()),
@@ -1151,6 +1540,49 @@ void main() {
       await tap(tester, find.text('${CameraWords.next} (2)'));
     }
 
+    testWidgets('largest text on a small phone: "Add Laddu" is whole (sb52)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      await name(tester, 'Laddu');
+      smallPhoneLargestText(tester);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final words = find.text('Add Laddu');
+      final para = tester.renderObject<RenderParagraph>(
+          find.descendant(of: words, matching: find.byType(RichText)));
+      expect(para.didExceedMaxLines, isFalse);
+      expect(para.size.height,
+          greaterThanOrEqualTo(para.getMinIntrinsicHeight(para.size.width)));
+      final button = tester.getRect(find.byKey(const Key('register-add')));
+      final r = tester.getRect(words);
+      expect(r.top, greaterThanOrEqualTo(button.top));
+      expect(r.bottom, lessThanOrEqualTo(button.bottom));
+    });
+
+    testWidgets('large text: Sex, Age, Ear notch and Collar are whole (sb52)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      smallPhoneLargestText(tester);
+      for (final scale in [1.5, 2.0, 3.1]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        for (final label in ['Sex', 'Age', 'Ear notch', 'Collar']) {
+          await tester.scrollUntilVisible(find.text(label), 60,
+              scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          expectWhole(tester, label);
+        }
+        expect(tester.takeException(), isNull, reason: 'x$scale');
+        await tester.drag(
+            find.byType(Scrollable).first, const Offset(0, 5000));
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('short traits share a row (sb47)', (tester) async {
       albumOfTwo();
       await pump(tester);
@@ -1203,6 +1635,27 @@ void main() {
           reason: 'Done goes back to where Add dog was opened');
       expect(find.byKey(const Key('celebration-title')), findsNothing);
       expect(container.read(addDogPrefillProvider), isNull);
+    });
+
+    // Android's Back. Under the page is the Details form of the dog just
+    // added, which has nothing left to do.
+    testWidgets('Back on the page after an Add does what Done does (sb49)',
+        (tester) async {
+      albumOfTwo();
+      await pump(tester);
+      await pickTwo(tester);
+      await name(tester, 'Bruno');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      // Not pumpAndSettle: the form's spinner never settles.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const Key('celebration-title')), findsNothing);
+      expect(find.byKey(const Key('details-title')), findsNothing);
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
     });
 
     testWidgets('a screen reader can press the place row and Add', (tester) async {
@@ -1371,6 +1824,63 @@ void main() {
       await tap(tester, find.byKey(const Key('register-add')));
       expect(repo.registered, hasLength(1));
       expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+    });
+
+    testWidgets('a dog that is saved is never called "not added": only its '
+        'last changes are missing (sb49)', (tester) async {
+      repo.loseAnswerAs = TimeoutException('no answer');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('Couldn’t add Laddu'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      repo.pins!.unreadable = true;
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.textContaining('Couldn’t add'), findsNothing);
+      expect(find.textContaining('Laddu is added.'), findsOneWidget);
+      expect(find.byKey(const Key('details-title')), findsWidgets);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      repo.pins!.unreadable = false;
+      await tap(tester, find.byKey(const Key('register-add')));
+      expect(find.byKey(const Key('celebration-title')), findsOneWidget);
+      expect(repo.registered, hasLength(1));
+    });
+
+    testWidgets('who left while Add ran is told that the last changes are '
+        'missing (sb49)', (tester) async {
+      repo.loseAnswerAs = TimeoutException('no answer');
+      await pump(tester);
+      scannedInLajpatNagar();
+      await tap(tester, find.byKey(const Key('open-add-dog')));
+      await tap(tester, find.byKey(const Key('fake-shutter')));
+      await tap(tester, find.byKey(const Key('fake-next')));
+      await name(tester, 'Laddu');
+      await tap(tester, find.byKey(const Key('register-add')));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      final held = repo.held = Completer<void>();
+      await tester.tap(find.byKey(const Key('register-add')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('fake-cancel')));
+      await tap(tester, find.text('Discard'));
+      expect(find.byKey(const Key('open-add-dog')), findsOneWidget);
+
+      // The dog is found; its pin can't be read.
+      repo.pins!.unreadable = true;
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Laddu is added'), findsOneWidget);
     });
 
     testWidgets('a refused Add says why, not "check your connection" (H3)',

@@ -6,6 +6,8 @@ import 'package:pawid/data/breeds/breed_labels.dart';
 import 'package:pawid/data/dogs/dog.dart';
 import 'package:pawid/features/dog_profile/presentation/breed_knowledge_block.dart';
 
+import 'fakes/spoken.dart';
+
 /// The knowledge block as rendered (F012-T7): what a person actually sees after
 /// a scan lands them on a dog's profile.
 ///
@@ -78,6 +80,16 @@ Widget _app(Dog dog) => ProviderScope(
     );
 
 void main() {
+  testWidgets('the breed is a heading, read before the advice (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
+    await tester.pumpAndSettle();
+    expect(headings(tester), ['Indie (Indian Pariah Dog)', 'DO', 'DON’T']);
+    expect(spoken(tester).first, 'Indie (Indian Pariah Dog)');
+    semantics.dispose();
+  });
+
   testWidgets('a confirmed breed is stated plainly, not hedged', (tester) async {
     await tester.pumpWidget(_app(_dog(breedLabel: 'indie')));
     await tester.pumpAndSettle();

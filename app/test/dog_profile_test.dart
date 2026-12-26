@@ -48,6 +48,7 @@ import 'fakes/fake_comments_repository.dart';
 import 'fakes/fake_confirmation_repository.dart';
 import 'fakes/fake_username_repository.dart';
 import 'fakes/bad_names.dart';
+import 'fakes/spoken.dart';
 
 // F006-T6: identity-line composition units + registrant/visitor/not-found
 // widget renders, all against fakes (ADR-0016).
@@ -95,8 +96,12 @@ class _FakeDogRepository implements DogRepository {
           {required String registeredBy, PhotoSaved? onPhotoSaved}) async =>
       'new-id';
 
+  /// Holds the dog's page while it loads.
+  Completer<void>? getGate;
+
   @override
   Future<Dog?> getDog(String id) async {
+    await getGate?.future;
     if (getFails) throw Exception('offline');
     for (final dog in _dogs) {
       if (dog.id == id) return dog;
@@ -465,6 +470,47 @@ void main() {
       expect(find.textContaining('(@'), findsNothing);
     });
 
+    String comment(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    testWidgets('a comment being written stays when the page gains a line '
+        '(sb49)', (tester) async {
+      final dogs = [_dog()];
+      await pump(tester,
+          _app(null, viewerUid: 'alice', repo: _FakeDogRepository(dogs)));
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      // As Edit dog does after a Save.
+      dogs[0] = _dog(notes: 'Likes bread');
+      ProviderScope.containerOf(tester.element(find.byType(DogProfileScreen)))
+          .invalidate(dogByIdProvider('d1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Likes bread'), findsOneWidget);
+      expect(comment(tester), 'Fed him');
+    });
+
+    testWidgets('a comment being written stays when it was scrolled away '
+        '(sb49)', (tester) async {
+      await pump(
+          tester,
+          _app(_dog(notes: 'Waits outside the bakery every morning. ' * 30),
+              viewerUid: 'bob'));
+      await tester.enterText(find.byType(TextField), 'Fed him');
+      FocusManager.instance.primaryFocus?.unfocus(); // the keyboard put away
+      await tester.pumpAndSettle();
+
+      // A phone's height: the comments are far below the photo.
+      tester.view.physicalSize = const Size(810, 500);
+      await tester.pumpAndSettle();
+      final page = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      for (var i = 0; i < 3; i++) {
+        page.jumpTo(page.maxScrollExtent); // an estimate at first
+        await tester.pumpAndSettle();
+      }
+      expect(comment(tester), 'Fed him');
+    });
+
     testWidgets('no "Dog profile" title; the name moves into the bar on scroll',
         (tester) async {
       tester.view.physicalSize = const Size(400, 520);
@@ -497,6 +543,181 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.byKey(const Key('dog-bar-title')), findsNothing);
+    });
+
+    group('Edit asks before it drops what was typed (sb52)', () {
+      const ask = 'Discard your changes?';
+      final sheet = find.text('Edit Bruno');
+
+      Future<void> edit(WidgetTester tester, {bool change = true}) async {
+        await pump(tester, _app(_dog(), viewerUid: 'alice'));
+        await openEdit(tester);
+        if (!change) return;
+        await tester.enterText(
+            find.widgetWithText(TextFormField, 'Bruno'), 'Bruno Singh');
+        await tester.pump();
+      }
+
+      final ways = <String, Future<void> Function(WidgetTester)>{
+        'Close': (tester) async =>
+            tester.semantics.tap(find.semantics.byLabel('Close')),
+        'a tap outside': (tester) => tester.tapAt(const Offset(400, 20)),
+        'a fling down': (tester) => tester.fling(
+            find.byKey(const Key('spring-sheet-handle')),
+            const Offset(0, 300),
+            2000),
+      };
+      for (final MapEntry(key: way, value: close) in ways.entries) {
+        testWidgets('$way: asks, and keeps the words', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await edit(tester);
+          await close(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsOneWidget);
+          await tester.tap(find.text('Keep editing'));
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsNothing);
+          expect(sheet.hitTestable(), findsOneWidget);
+          expect(find.text('Bruno Singh'), findsOneWidget);
+
+          await close(tester);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Discard'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          semantics.dispose();
+        });
+
+        testWidgets('$way: nothing changed, nothing asked', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await edit(tester, change: false);
+          await close(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(ask), findsNothing);
+          expect(sheet, findsNothing);
+          semantics.dispose();
+        });
+      }
+
+      testWidgets('largest text on a small phone: both answers are on the '
+          'screen', (tester) async {
+        await edit(tester);
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(320, 568);
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        // Only the question counts here, not the page behind it.
+        tester.takeException();
+        for (final answer in ['Keep editing', 'Discard']) {
+          final r = tester.getRect(find.widgetWithText(TextButton, answer));
+          expect(r.top, greaterThanOrEqualTo(0));
+          expect(r.bottom, lessThanOrEqualTo(568));
+        }
+      });
+
+      testWidgets('Save closes it without asking', (tester) async {
+        await edit(tester);
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text(ask), findsNothing);
+        expect(sheet, findsNothing);
+      });
+
+      testWidgets('typed back to what it was: nothing asked', (tester) async {
+        await edit(tester);
+        await tester.enterText(
+            find.widgetWithText(TextFormField, 'Bruno Singh'), 'Bruno');
+        await tester.pump();
+        await tester.tapAt(const Offset(400, 20));
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+      });
+    });
+
+    testWidgets('a screen reader can jump between the parts of the page '
+        '(sb52)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+      ));
+      expect(headings(tester), ['Bruno', 'NOTES', 'COMMENTS']);
+      semantics.dispose();
+    });
+
+    testWidgets('the page is read one thing at a time, top to bottom (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(
+        _dog(notes: 'Waits outside the bakery'),
+        viewerUid: 'bob',
+        names: {'alice': 'Alice K'},
+      ));
+      expect(
+        spoken(tester),
+        containsAllInOrder([
+          'Bruno',
+          'Male · Adult · Ear-notched',
+          'Friendly',
+          'Sex\nMale',
+          'Age\nAdult',
+          'Ear notch\nYes',
+          'Collar\nUnsure',
+          'NOTES',
+          'Waits outside the bakery',
+          'COMMENTS',
+          'No comments yet.',
+        ]),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('a wait is said after a second, not before (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final repo = _FakeDogRepository([_dog()])..getGate = Completer<void>();
+      await tester.pumpWidget(_app(null, viewerUid: 'bob', repo: repo));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(announced(tester), isEmpty);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(announced(tester), ['Loading']);
+      repo.getGate!.complete();
+      await tester.pumpAndSettle();
+      expect(announced(tester), isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('an edit that did not save is announced (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final repo = _FakeDogRepository([_dog()])
+        ..updateFails = Exception('offline');
+      await pump(tester, _app(null, viewerUid: 'alice', repo: repo));
+      await openEdit(tester);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final words =
+          tester.widget<Text>(find.byKey(const Key('edit-error'))).data;
+      expect(announced(tester), [words]);
+      semantics.dispose();
+    });
+
+    testWidgets('the Edit sheet has headings (sb52)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, _app(_dog(), viewerUid: 'alice'));
+      await openEdit(tester);
+      expect(
+        headings(tester),
+        containsAllInOrder(
+            ['Edit Bruno', 'PHOTOS', 'TEMPERAMENT', 'WHERE BRUNO LIVES']),
+      );
+      semantics.dispose();
     });
 
     testWidgets('registrant sees the edit controls, and no nose nudge',
@@ -1538,6 +1759,37 @@ void main() {
       expect(repo.restored, ['d1']);
     });
 
+    // Seen on a simulator (sb51): "Moti was archived. Undo" stayed for good,
+    // also after Moti was deleted, and no later message was ever shown.
+    testWidgets('"was archived" goes away by itself', (tester) async {
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await openMenuItem(tester, 'Archive');
+      await tester.tap(find.text('Archive Bruno'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno was archived.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Bruno was archived.'), findsNothing);
+    });
+
+    testWidgets('with VoiceOver on, "was archived" waits for its Undo to be found',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final repo = _FakeDogRepository([_dog()]);
+      await pump(tester, _app(_dog(), viewerUid: 'alice', repo: repo));
+      await openMenuItem(tester, 'Archive');
+      await tester.tap(find.text('Archive Bruno'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(repo.restored, ['d1']);
+    });
+
     testWidgets('an archived dog: the owner can restore it, nobody can comment',
         (tester) async {
       final dog = _dog(status: 'archived', archivedAt: twoDaysAgo);
@@ -1708,6 +1960,24 @@ void main() {
       expect(repo.restored, ['d2']);
     });
 
+    testWidgets('My Dogs: a row is a button, the archive has a heading (sb52)',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final gone = _dog(
+          id: 'd2', name: 'Kaalu', status: 'archived', archivedAt: twoDaysAgo);
+      await pump(
+          tester,
+          _app(null,
+              viewerUid: 'alice',
+              repo: _FakeDogRepository([_dog(), gone]),
+              home: const MyDogsScreen()));
+      expect(unmarkedButtons(tester), isEmpty);
+      expect(headings(tester), contains('ARCHIVE'));
+      expect(spoken(tester),
+          containsAllInOrder(['ARCHIVE', 'Only you can see these.']));
+      semantics.dispose();
+    });
+
     testWidgets('My Dogs: the ⋯ menu offers Edit, which opens the edit sheet',
         (tester) async {
       final repo = _FakeDogRepository([_dog()]);
@@ -1739,6 +2009,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.archived, ['d1']);
     });
+
+    for (final (title, dialog) in [
+      ('Archive Bruno?', ArchiveDogDialog(dog: _dog())),
+      ('Delete Bruno for good?', DeleteDogDialog(dog: _dog())),
+    ]) {
+      testWidgets('"$title" is a heading (sb52)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(MaterialApp(
+            theme: buildLightTheme(), home: Scaffold(body: dialog)));
+        await tester.pumpAndSettle();
+        expect(headings(tester), [title]);
+        semantics.dispose();
+      });
+    }
 
     for (final (label, dialog) in [
       ('archive', ArchiveDogDialog(dog: _dog())),

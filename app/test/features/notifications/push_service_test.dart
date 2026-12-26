@@ -14,8 +14,11 @@ import 'package:pawid/features/notifications/presentation/push_settings.dart';
 import 'package:pawid/features/scan/application/pick_round.dart'
     show cellsAround;
 
-class _Push implements PushRepository {
+class _Push implements PushRepository, PushRefusal {
   bool permission = true;
+
+  /// The phone gives no answer about its permission.
+  bool silent = false;
   bool asked = false;
   String? tok = 'tok-1';
   final topics = <String>{};
@@ -25,7 +28,10 @@ class _Push implements PushRepository {
   int requests = 0;
 
   @override
-  Future<bool> allowed() async => asked && permission;
+  Future<bool> allowed() async => !silent && asked && permission;
+
+  @override
+  Future<bool> refused() async => !silent && asked && !permission;
 
   @override
   Future<bool> canAsk() async => !asked;
@@ -276,6 +282,149 @@ void main() {
     fake.tokenGate!.complete();
     await running;
     expect(fake.subscribeCalls, before);
+  });
+
+  test('turned off in the phone\'s own settings: the areas go from the server, '
+      'once, and are back when it is on again (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    expect(fake.topics, hasLength(18));
+
+    fake.permission = false;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+    await push.sync('u1');
+    expect(fake.removed, hasLength(1));
+    expect(fake.deletes, 1);
+    // The switches in Snoutbook stay as they were.
+    expect(await push.kinds('u1'), kPushAll);
+
+    fake.permission = true;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    expect(fake.saved, hasLength(2));
+  });
+
+  test('no answer from the phone, or not asked yet, takes no area away (sb50)',
+      () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.silent = true;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    fake
+      ..silent = false
+      ..asked = false;
+    await push.sync('u1');
+    expect(fake.topics, hasLength(18));
+    expect(fake.removed, isEmpty);
+    expect(fake.deletes, 0);
+  });
+
+  test('turned off in the phone\'s settings while the server refuses: the next '
+      'sync takes the areas away (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake
+      ..permission = false
+      ..refuseOff = StateError('offline');
+    await push.sync('u1');
+    expect(fake.removed, isEmpty);
+    fake.refuseOff = null;
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    expect(fake.removed, [('u1', 'tok-1')]);
+  });
+
+  test('off and on in the phone\'s settings while the phone can\'t be located: '
+      'the areas it had are back (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    final had = {...fake.topics};
+    cell = null; // location is off by now
+    fake.permission = false;
+    await push.sync('u1');
+    await push.sync('u1');
+    expect(fake.topics, isEmpty);
+    fake.permission = true;
+    await push.sync('u1');
+    expect(fake.topics, had);
+  });
+
+  test('on again in the phone\'s settings while the areas are still being taken '
+      'away: all of them are back (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    final gate = Completer<void>();
+    fake.unsubscribeGates[fake.topics.first] = gate;
+    fake.permission = false;
+    final off = push.returned('u1');
+    await pumpEventQueue();
+    fake.permission = true;
+    final on = push.returned('u1');
+    await pumpEventQueue();
+    gate.complete();
+    await Future.wait([off, on]);
+    expect(fake.topics, hasLength(18));
+  });
+
+  test('off again in the phone\'s settings while it is still registering: no '
+      'area is left (sb50)', () async {
+    final gate = Completer<void>();
+    fake
+      ..asked = true
+      ..tokenGate = gate;
+    final on = push.returned('u1');
+    await pumpEventQueue();
+    fake.permission = false;
+    final off = push.returned('u1');
+    await pumpEventQueue();
+    gate.complete();
+    await Future.wait([on, off]);
+    expect(fake.topics, isEmpty);
+    expect(fake.saved, isEmpty);
+  });
+
+  test('on again, but the areas don\'t get through: the next return to the app '
+      'sends them (sb50)', () async {
+    await push.choose('u1', kPushAll, optIn: true);
+    fake.permission = false;
+    await push.returned('u1');
+    fake
+      ..permission = true
+      ..refuse = StateError('flaky');
+    await push.returned('u1');
+    expect(fake.topics, isEmpty);
+    fake.refuse = null;
+    await push.returned('u1');
+    expect(fake.topics, hasLength(18));
+  });
+
+  testWidgets('a removal that gets through while the phone registers again: the '
+      'next return to the app repairs it (sb50)', (tester) async {
+    Completer<String?>? locating;
+    push = PushService(fake, () async => locating?.future);
+    fake.asked = true;
+    unawaited(push.choose('u1', kPushAll));
+    await tester.pump();
+    expect(fake.saved, hasLength(1));
+
+    final stuck = Completer<void>();
+    fake
+      ..removeGate = stuck
+      ..permission = false;
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21)); // given up on
+    fake.permission = true;
+    locating = Completer<String?>();
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    expect(fake.saved, hasLength(2));
+    stuck.complete(); // takes the new row with it
+    await tester.pump();
+    locating.complete(null);
+    await tester.pump();
+
+    unawaited(push.returned('u1'));
+    await tester.pump();
+    expect(fake.saved, hasLength(3));
   });
 
   test('"nobody is signed in" from the server ends the sync, no retry (sb31)',
@@ -742,6 +891,9 @@ void main() {
         isFalse);
     expect(find.text(kPushRefused), findsOneWidget);
     expect(find.widgetWithText(SnackBarAction, 'Settings'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(kPushRefused), findsNothing, reason: 'it goes by itself');
   });
 
   testWidgets('Settings: a switch turned off stays off when push is refused',

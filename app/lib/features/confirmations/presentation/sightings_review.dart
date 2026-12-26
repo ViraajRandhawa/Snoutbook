@@ -6,7 +6,9 @@ import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/state/told.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/dog_photo.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/not_loaded.dart';
 import '../../../data/confirmations/scan_confirmation.dart';
 import '../../../data/dogs/dog.dart';
@@ -90,7 +92,8 @@ class SightingsReviewScreen extends ConsumerWidget {
         // Told at once, not after the ten retries, and never an old list or
         // "Nothing to review." in its place (sb47).
         skipLoadingOnReload: true,
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Loading(
+            child: Center(child: CircularProgressIndicator())),
         error: (_, _) => Padding(
           padding: const EdgeInsets.all(AppSpace.l),
           child: NotLoaded(
@@ -280,11 +283,11 @@ class LearnedPhotosSection extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.l),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('LEARNED PHOTOS',
-              style: text.labelSmall?.copyWith(color: t.inkMuted)),
+          Heading(Text('LEARNED PHOTOS',
+              style: text.labelSmall?.copyWith(color: t.inkMuted))),
           const SizedBox(height: 6),
           Text(
             'Photos from your scans that Snoutbook keeps for ${dog.name}.',
@@ -317,7 +320,7 @@ class LearnedPhotosSection extends ConsumerWidget {
             ],
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -329,6 +332,7 @@ class LearnedPhotosSection extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Remove this photo?'),
         content: const Text('Snoutbook stops using it and deletes it.'),
         actions: [

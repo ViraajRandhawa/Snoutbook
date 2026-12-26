@@ -4,17 +4,22 @@
 # `xcrun simctl io screenshot` each time the test prints `SITE:SHOT <name>`.
 # Usage: site-shots.sh <out-dir>   (from the repo root, on macOS; env:
 # BUNDLE_ID, APP_ENV). Started by ios-testflight.yml when `shots` is on.
+# store-shots.yml runs it for the App Store pictures: SHOTS_TEST names the
+# test, SHOTS_PHONE=max takes the 6.9" phone, and SHOTS_PHOTOS is a folder
+# of dog photos the test asks for with `SITE:PHOTOS`.
 set -uo pipefail
 OUT=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$1"); mkdir -p "$OUT"
 BUNDLE_ID=${BUNDLE_ID:-com.snoutbook.app}
+PHOTOS=${SHOTS_PHOTOS:+$PWD/$SHOTS_PHOTOS}
 
 # The newest iPhone Pro the runner has (the site shows a 6.3" phone), else
 # any iPhone. Names, not ids: the runner image decides what exists.
-UDID=$(xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
+UDID=$(xcrun simctl list devices available -j | SHOTS_PHONE=${SHOTS_PHONE:-} python3 -c '
+import json, os, re, sys
+size = " Pro Max" if os.environ["SHOTS_PHONE"] == "max" else " Pro"
 devs = [d for rt, ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds]
 def rank(d):
-    m = re.match(r"iPhone (\d+)( Pro)?$", d["name"])
+    m = re.match(r"iPhone (\d+)(" + size + ")?$", d["name"])
     return (bool(m), bool(m and m.group(2)), int(m.group(1)) if m else 0)
 devs = [d for d in devs if d["name"].startswith("iPhone")]
 print(max(devs, key=rank)["udid"] if devs else "")')
@@ -48,7 +53,7 @@ flutter pub get >/dev/null
 ( sleep 1800; echo "::error::flutter drive did not finish in 30 minutes"
   pkill -f flutter_tools; xcrun simctl shutdown "$UDID" ) </dev/null & WATCHDOG=$!
 flutter drive --driver=test_driver/integration_test.dart \
-  --target=integration_test/site_shots_test.dart -d "$UDID" \
+  --target="integration_test/${SHOTS_TEST:-site_shots_test.dart}" -d "$UDID" \
   --dart-define=ENV="${APP_ENV:-dev}" 2>&1 | tee "$OUT/drive.log" | while IFS= read -r line; do
   case "$line" in
     *"SITE:SHOT "*)
@@ -63,6 +68,12 @@ flutter drive --driver=test_driver/integration_test.dart \
       xcrun simctl privacy "$UDID" grant location "$BUNDLE_ID" </dev/null &&
         echo "site-shots: location granted" ||
         echo "::warning::could not grant location; the map's dialog may cover the pictures"
+      answer "$line" ;;
+    *"SITE:PHOTOS"*)
+      dir=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data </dev/null) &&
+        mkdir -p "$dir/Library/Caches/shots-photos" &&
+        cp "$PHOTOS"/*.jpg "$dir/Library/Caches/shots-photos/" ||
+        echo "::error::could not give the app its photos"
       answer "$line" ;;
     *"SITE:NIGHT on"*) xcrun simctl ui "$UDID" appearance dark </dev/null; answer "$line" ;;
     *"SITE:NIGHT off"*) xcrun simctl ui "$UDID" appearance light </dev/null; answer "$line" ;;

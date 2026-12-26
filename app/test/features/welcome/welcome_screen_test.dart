@@ -13,6 +13,9 @@ import 'package:pawid/features/welcome/application/intro_seen.dart';
 import 'package:pawid/features/welcome/presentation/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../fakes/spoken.dart';
+import '../../fakes/small_phone.dart';
+
 class _SpyPushRepo implements PushRepository {
   int requests = 0;
 
@@ -102,6 +105,18 @@ void main() {
 
     expect(push.requests, 0);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('largest text on a small phone: the pictures fit (sb52)',
+      (tester) async {
+    smallPhoneLargestText(tester);
+    await pumpWelcome(tester, _SpyPushRepo());
+    for (var i = 0; i < 3; i++) {
+      expect(tester.takeException(), isNull, reason: 'page ${i + 1}');
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull, reason: 'page 4');
   });
 
   testWidgets('dark mode: the drawn tag and the picked pin can be read (sb43)',
@@ -205,6 +220,41 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('Dog updates'), findsOneWidget);
+  });
+
+  testWidgets('Settings rows are buttons, read with their value (sb52)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view
+      ..physicalSize = const Size(400, 2000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(
+          FakeAuthRepository(
+            initialUser: const AppUser(uid: 'u1', displayName: 'Asha'),
+          ),
+        ),
+        pushRepositoryProvider.overrideWithValue(_SpyPushRepo()),
+      ],
+      child: MaterialApp(theme: buildLightTheme(), home: const SettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(unmarkedButtons(tester), isEmpty);
+    expect(headings(tester), containsAllInOrder(['Settings', 'ABOUT']));
+    expect(
+      spoken(tester),
+      containsAllInOrder([
+        'Name\nAsha',
+        'Dog updates',
+        'ABOUT',
+        'Privacy Policy',
+        'Contact support\n$kSupportEmail',
+        'Sign out',
+      ]),
+    );
+    semantics.dispose();
   });
 
   testWidgets('Settings shows both contact addresses in full on a small phone (sb43)',

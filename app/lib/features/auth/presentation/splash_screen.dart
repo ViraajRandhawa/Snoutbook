@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/notebook/notebook_message.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../data/users/age_confirmation_repository.dart';
@@ -26,26 +27,28 @@ class SplashScreen extends ConsumerWidget {
       final t = context.snout;
       return Scaffold(
         body: Center(
-          child: NotebookMessage(
-            key: const Key('splash-offline'),
-            title: 'You appear to be offline',
-            subtitle: 'Check your connection and try again.',
-            action: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIcons.wifiSlash(), size: 28, color: t.inkMuted),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('splash-retry'),
-                  onPressed: () {
-                    if (authFailed) ref.invalidate(authControllerProvider);
-                    if (ageFailed && uid != null) {
-                      ref.invalidate(ageConfirmedProvider(uid));
-                    }
-                  },
-                  child: const Text('Try again'),
-                ),
-              ],
+          child: SingleChildScrollView(
+            child: NotebookMessage(
+              key: const Key('splash-offline'),
+              title: 'You appear to be offline',
+              subtitle: 'Check your connection and try again.',
+              action: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.wifiSlash(), size: 28, color: t.inkMuted),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const Key('splash-retry'),
+                    onPressed: () {
+                      if (authFailed) ref.invalidate(authControllerProvider);
+                      if (ageFailed && uid != null) {
+                        ref.invalidate(ageConfirmedProvider(uid));
+                      }
+                    },
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -53,7 +56,7 @@ class SplashScreen extends ConsumerWidget {
     }
 
     return const Scaffold(
-      body: Center(child: SkeletonBlock(width: 160, height: 28)),
+      body: Loading(child: Center(child: SkeletonBlock(width: 160, height: 28))),
     );
   }
 }

@@ -29,3 +29,7 @@ List<String> unmarkedButtons(WidgetTester tester) => [
               !d.flagsCollection.isTextField &&
               !d.flagsCollection.isLink),
     ];
+
+/// Everything a screen reader says, in the order it is reached.
+List<String> spoken(WidgetTester tester) =>
+    [..._names(tester, (d) => d.label.trim().isNotEmpty)];

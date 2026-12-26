@@ -13,6 +13,7 @@ import 'package:pawid/features/map/application/dog_walk.dart';
 import 'package:pawid/features/map/data/map_location.dart';
 import 'package:pawid/features/map/data/pin_cache.dart';
 import 'package:pawid/features/map/presentation/dog_map_view.dart';
+import 'package:pawid/features/map/presentation/map_attribution.dart';
 import 'package:pawid/features/map/presentation/map_screen.dart';
 import 'package:pawid/features/shell/application/tab_reset.dart';
 import 'package:pawid/features/shell/presentation/main_shell.dart';
@@ -23,6 +24,8 @@ import 'package:pawid/features/auth/application/auth_controller.dart';
 import 'package:pawid/features/notifications/application/push_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
+
+import '../../fakes/small_phone.dart';
 
 class _FakeLocation implements MapLocation {
   _FakeLocation(this.result, {this.at = (lat: 12.9716, lon: 77.5946)});
@@ -201,7 +204,7 @@ void main() {
       (tester) async {
     await open(tester, _FakeLocation(MapAccess.denied));
     expect(find.text('We can’t see where you are'), findsOneWidget);
-    expect(find.textContaining('Your location stays on your phone'),
+    expect(find.textContaining('We never keep your exact location'),
         findsOneWidget);
     expect(find.text('Open Settings'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
@@ -225,6 +228,33 @@ void main() {
     expect(props.showMe, isTrue);
     expect(props.start, (lat: 12.9716, lon: 77.5946));
     expect(props.recentre, recentre + 1);
+  });
+
+  testWidgets('location denied, largest text on a small phone: Settings can be '
+      'reached and the map is in view (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    await open(tester, _FakeLocation(MapAccess.denied));
+    // The highest strip: no dogs here.
+    props.onReady();
+    props.onIdle(around('tdr1v'));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // A bar at the side says there is more below the title.
+    expect(
+        tester.widget<Scrollbar>(find.descendant(
+            of: find.byKey(const Key('map-no-location')),
+            matching: find.byType(Scrollbar))).thumbVisibility,
+        isTrue);
+    // What is left between the strip on the map and the map's credit.
+    final credit = tester.getRect(find.byType(MapAttribution));
+    final strip = tester
+        .getRect(find.text('Register a street dog and it shows up here.'));
+    expect(credit.top - strip.bottom, greaterThan(100));
+    expect(credit.right, lessThanOrEqualTo(320));
+    await tester.ensureVisible(find.text('Open Settings'));
+    await tester.pump();
+    expect(find.text('Open Settings').hitTestable(), findsOneWidget);
   });
 
   testWidgets('denied for good: Settings is the only way', (tester) async {

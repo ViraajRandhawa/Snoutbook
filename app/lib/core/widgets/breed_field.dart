@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'large_text.dart';
 import '../icons/phosphor_icons.dart';
 
 import '../../data/breeds/breed_labels.dart';
 import '../theme/snout_tokens.dart';
 import '../theme/app_theme.dart';
+import 'heading.dart';
 import 'skeleton.dart';
 import 'spring_sheet.dart';
 
@@ -62,6 +64,20 @@ class BreedField extends StatelessWidget {
     final theme = Theme.of(context);
     final t = context.snout;
     final v = value;
+    final large = largeText(context);
+    final name = Text('Breed', style: theme.textTheme.bodyLarge);
+    final breed = loading && v == null
+        ? Align(
+            alignment: large ? Alignment.centerLeft : Alignment.centerRight,
+            child: const SkeletonBlock(width: 96, height: 14, radius: 7),
+          )
+        : Text(
+            v == null ? 'Choose a breed' : breedDisplayName(v),
+            textAlign: large ? TextAlign.start : TextAlign.end,
+            overflow: large ? null : TextOverflow.ellipsis,
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(color: v == null ? t.inkMuted : t.ink),
+          );
     // One row (round 8, spec §3.4): `Breed`, the value, and a mono `GUESS`
     // tag while the value is the AI's guess (the estimate voice at the seam,
     // breed-knowledge-base.md editorial rule 4). No caption sentences.
@@ -75,21 +91,14 @@ class BreedField extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           child: Row(
             children: [
-              Text('Breed', style: theme.textTheme.bodyLarge),
-              const SizedBox(width: 12),
+              if (!large) ...[name, const SizedBox(width: 12)],
               Expanded(
-                child: loading && v == null
-                    ? const Align(
-                        alignment: Alignment.centerRight,
-                        child: SkeletonBlock(width: 96, height: 14, radius: 7),
+                child: large
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [name, breed],
                       )
-                    : Text(
-                        v == null ? 'Choose a breed' : breedDisplayName(v),
-                        textAlign: TextAlign.end,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                            color: v == null ? t.inkMuted : t.ink),
-                      ),
+                    : breed,
               ),
               if (_showingSuggestion) ...[
                 const SizedBox(width: 8),
@@ -142,10 +151,10 @@ class _BreedPickerState extends State<_BreedPicker> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Column(
+            child: ReadApart(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Breed', style: theme.textTheme.headlineMedium),
+                Heading(Text('Breed', style: theme.textTheme.headlineMedium)),
                 const SizedBox(height: 4),
                 Text(
                   'A best guess is fine.',
@@ -166,7 +175,7 @@ class _BreedPickerState extends State<_BreedPicker> {
                   onChanged: (v) => setState(() => _query = v),
                 )),
               ],
-            ),
+            )),
           ),
           Expanded(
             child: entries.isEmpty

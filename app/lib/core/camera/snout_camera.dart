@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:app_settings/app_settings.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,7 @@ import 'camera_pencil.dart';
 import 'camera_session.dart';
 import 'camera_shot.dart';
 import 'camera_zoom.dart';
+import 'dog_aim.dart';
 import 'dog_library.dart';
 
 /// Says why Next does nothing yet: [CameraWords.tooFew].
@@ -70,6 +72,17 @@ enum CameraMode {
 abstract final class CameraWords {
   static const dogInFrame = 'Dog in frame';
   static const noDogYet = 'No dog yet';
+
+  /// The live chip for somebody who can't see the picture.
+  static String aim(DogAim aim) => switch (aim) {
+        DogAim.none => noDogYet,
+        DogAim.left => 'Dog on the left',
+        DogAim.right => 'Dog on the right',
+        DogAim.high => 'Dog near the top',
+        DogAim.low => 'Dog near the bottom',
+        DogAim.far => 'Dog far away, move closer',
+        DogAim.good => dogInFrame,
+      };
   static const next = 'Next';
   static const needsCamera = 'Snoutbook needs the camera to see the dog.';
   static const openSettings = 'Open Settings';
@@ -214,6 +227,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
     super.initState();
     session.onBeforeLensSwitch = _snapshotPreview;
     session.addListener(_changed);
+    session.aim.addListener(_onAim);
     unawaited(_loadGalleryThumb());
   }
 
@@ -221,11 +235,21 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
   void dispose() {
     session.onBeforeLensSwitch = null;
     session.removeListener(_changed);
+    session.aim.removeListener(_onAim);
     _clearFrozenFrame();
     session.dispose();
     _whiteFlash.dispose();
     _flight.dispose();
     super.dispose();
+  }
+
+  /// A tick when the dog is well in the picture, for somebody who aims by ear.
+  void _onAim() {
+    if (session.aim.value == DogAim.good &&
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+            .accessibleNavigation) {
+      Haptics.light();
+    }
   }
 
   void _changed() {
@@ -597,10 +621,8 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                   child: CustomPaint(painter: FramePainter(color: t.camInk, seed: _add ? 'add' : 'scan')),
                 ),
               ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: IgnorePointer(child: EntryStamp(date: DateTime.now())),
+              IgnorePointer(
+                child: EntryStampCorner(date: DateTime.now(), chip: dog != null),
               ),
               if (dog != null)
                 LayoutBuilder(
@@ -610,7 +632,7 @@ class _SnoutCameraState extends ConsumerState<SnoutCamera>
                         left: 0,
                         right: 0,
                         top: LiveDogChip.topIn(box.biggest),
-                        child: Center(child: LiveDogChip(dogInFrame: dog)),
+                        child: Center(child: LiveDogChip(dogInFrame: dog, aim: session.aim)),
                       ),
                     ],
                   ),
@@ -852,6 +874,8 @@ class ViewfinderEdgePainter extends CustomPainter {
 class EntryStamp extends StatelessWidget {
   const EntryStamp({required this.date, super.key});
 
+  static const padding = EdgeInsets.symmetric(horizontal: 9, vertical: 5);
+
   final DateTime date;
 
   @override
@@ -860,7 +884,7 @@ class EntryStamp extends StatelessWidget {
     return CamPencil(
       painter: CamPencilPainter(seed: 'entry', color: t.camInk, shape: PencilShape.rect, width: 1.4, radius: 2),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        padding: padding,
         child: Text(
           newEntryStamp(date),
           style: (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
@@ -869,6 +893,50 @@ class EntryStamp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The stamp in the viewfinder's top left corner. It is left out when it would
+/// run under the flash button or the live chip, as large text does: the chip
+/// is the one that says something.
+class EntryStampCorner extends StatelessWidget {
+  const EntryStampCorner({required this.date, required this.chip, super.key});
+
+  final DateTime date;
+
+  /// Whether the live chip is there, under the stamp.
+  final bool chip;
+
+  static const _inset = 12.0;
+
+  /// The flash button and the space round it.
+  static const _flash = 60.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final words = TextPainter(
+            text: TextSpan(
+                text: newEntryStamp(date),
+                style: Theme.of(context).textTheme.labelSmall),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final right = _inset + words.width + EntryStamp.padding.horizontal;
+          final bottom = _inset + words.height + EntryStamp.padding.vertical;
+          words.dispose();
+          final fits = right <= box.maxWidth - _flash &&
+              (!chip || bottom <= LiveDogChip.topIn(box.biggest));
+          if (!fits) return const SizedBox.shrink();
+          return Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: _inset, top: _inset),
+              child: EntryStamp(date: date),
+            ),
+          );
+        },
+      );
 }
 
 /// The preview filling its box (BoxFit.cover), centred.
@@ -911,12 +979,15 @@ class CameraCoverPreview extends StatelessWidget {
 /// cross-fade (150 ms). [compact] is the album's live tile: the small dark
 /// pill saying "Dog".
 class LiveDogChip extends StatelessWidget {
-  const LiveDogChip({required this.dogInFrame, this.compact = false, super.key});
+  const LiveDogChip({required this.dogInFrame, this.compact = false, this.aim, super.key});
 
   final bool dogInFrame;
 
   /// The album's live tile: smaller, and "Dog" only when there is one.
   final bool compact;
+
+  /// Where the dog is. Said, not shown: "Dog on the left".
+  final ValueListenable<DogAim>? aim;
 
   /// The camera chip's size: fits "DOG IN FRAME" and "NO DOG YET".
   static const Size labelSize = Size(164, 34);
@@ -930,10 +1001,14 @@ class LiveDogChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = compact ? 'Dog' : (dogInFrame ? CameraWords.dogInFrame : CameraWords.noDogYet);
-    return Semantics(
-      liveRegion: true,
-      label: text,
-      child: ExcludeSemantics(child: compact ? _pill(t, text) : _label(context, t, text)),
+    final chip = ExcludeSemantics(child: compact ? _pill(t, text) : _label(context, t, text));
+    final aim = this.aim;
+    if (aim == null) return Semantics(liveRegion: true, label: text, child: chip);
+    return ValueListenableBuilder<DogAim>(
+      valueListenable: aim,
+      builder: (context, where, child) =>
+          Semantics(liveRegion: true, label: CameraWords.aim(where), child: child),
+      child: chip,
     );
   }
 
@@ -949,37 +1024,40 @@ class LiveDogChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 150),
-            child: Row(
+            child: FittedBox(
               key: ValueKey(dogInFrame),
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox.square(
-                  dimension: 14,
-                  child: CustomPaint(
-                    painter: CamPencilPainter(
-                      seed: 'live-dot',
-                      color: t.camInk,
-                      width: 1.2,
-                      passes: 1,
-                      fill: dogInFrame ? t.mint : const Color(0xFF8A90A0),
-                      fillInset: 1.5,
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox.square(
+                    dimension: 14,
+                    child: CustomPaint(
+                      painter: CamPencilPainter(
+                        seed: 'live-dot',
+                        color: t.camInk,
+                        width: 1.2,
+                        passes: 1,
+                        fill: dogInFrame ? t.mint : const Color(0xFF8A90A0),
+                        fillInset: 1.5,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  text.toUpperCase(),
-                  maxLines: 1,
-                  style: mono.copyWith(
-                    color: t.camInk,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.44,
-                    shadows: kCamTextHalo,
+                  const SizedBox(width: 8),
+                  Text(
+                    text.toUpperCase(),
+                    maxLines: 1,
+                    style: mono.copyWith(
+                      color: t.camInk,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.44,
+                      shadows: kCamTextHalo,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

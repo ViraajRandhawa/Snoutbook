@@ -124,19 +124,20 @@ class Ledger extends StatelessWidget {
     final t = context.snout;
     final labelStyle =
         Theme.of(context).textTheme.labelSmall?.copyWith(color: t.inkMuted);
-    Widget row((String, Widget) r) => Padding(
+    Widget row((String, Widget) r) => MergeSemantics(child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: 84,
-                child: Text(r.$1.toUpperCase(), style: labelStyle),
+                child: Text(r.$1.toUpperCase(),
+                    semanticsLabel: r.$1, style: labelStyle),
               ),
               Expanded(child: r.$2),
             ],
           ),
-        );
+        ));
     final s = seed;
     if (s != null) {
       return CustomPaint(

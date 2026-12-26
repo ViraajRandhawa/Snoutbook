@@ -119,7 +119,7 @@ Map<String, Object?> notebookMapStyle(SnoutTokens t) {
         'minzoom': 14,
         'paint': {
           'fill-color': css(t.grid),
-          'fill-outline-color': css(t.rule),
+          'fill-outline-color': css(t.faint),
         },
       },
       {
@@ -130,7 +130,7 @@ Map<String, Object?> notebookMapStyle(SnoutTokens t) {
         'minzoom': 15,
         'filter': roadClass(['path']),
         'paint': {
-          'line-color': css(t.rule),
+          'line-color': css(t.faint),
           'line-dasharray': [2, 2],
           'line-width': byZoom([15, 0.8, 20, 2]),
         },
@@ -157,7 +157,7 @@ Map<String, Object?> notebookMapStyle(SnoutTokens t) {
         'filter': roadClass(['minor', 'service', 'track']),
         'layout': {'line-cap': 'round', 'line-join': 'round'},
         'paint': {
-          'line-color': css(t.rule),
+          'line-color': css(t.faint),
           'line-width': byZoom([12, 0.6, 20, 14], base: 1.55),
         },
       },

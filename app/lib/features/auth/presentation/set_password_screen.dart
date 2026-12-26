@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/large_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../data/auth/auth_repository.dart';
 import '../application/auth_controller.dart';
@@ -86,8 +88,8 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                   ),
                   const SizedBox(height: AppSpace.l),
                   if (_error != null) ...[
-                    Text(_error!, key: const Key('set-password-error'),
-                        style: theme.textTheme.bodySmall?.copyWith(color: t.tomatoInk)),
+                    Announced(Text(_error!, key: const Key('set-password-error'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: t.tomatoInk))),
                     const SizedBox(height: AppSpace.m),
                   ],
                   TextFormField(
@@ -113,7 +115,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
                     obscureText: true,
                     autofillHints: const [AutofillHints.newPassword],
                     decoration: const InputDecoration(
-                      labelText: 'Confirm password',
+                      label: FieldWords('Confirm password'),
                       errorMaxLines: 4,
                       border: OutlineInputBorder(),
                     ),

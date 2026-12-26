@@ -15,6 +15,7 @@ import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../dog_profile/presentation/dog_profile_screen.dart';
 import '../application/dog_walk.dart';
+import '../application/walk_picks.dart';
 import '../data/map_location.dart';
 import '../data/pin_cache.dart';
 import 'dog_map_view.dart';
@@ -106,12 +107,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   List<MapPin> _pinList = const [];
 
   /// Dogs picked for a walk, in the order they were added.
-  final _walkIds = <String>[];
+  List<String> get _walkIds => ref.read(walkPicksProvider);
 
   /// The planned walk, once asked for; replanned as dogs are added or taken
   /// off.
   DogWalk? _walk;
   bool _planning = false;
+
+  /// The strip and the walk's card over the map: how much they cover.
+  final _topKey = GlobalKey();
 
   /// No fix when the walk was planned: it starts at the first dog.
   bool _walkFromDog = false;
@@ -150,6 +154,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _cache = ref.read(pinCacheProvider)..addListener(_onCacheChanged);
     _pinList = List.unmodifiable(_cache.pins);
     if (_pinList.isNotEmpty) _drawnAt = _now();
+    // Dogs picked before, on this map or in the list: one may be gone since.
+    scheduleMicrotask(() {
+      if (mounted) setState(_checkWalk);
+    });
     unawaited(_checkAccess(ask: true));
   }
 
@@ -299,9 +307,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// the walk leads to where the others are now.
   void _checkWalk() {
     if (_walkIds.isEmpty) return;
-    _walkIds.removeWhere((id) {
+    ref.read(walkPicksProvider.notifier).keepWhere((id) {
       final pin = _pinOf(id);
-      return pin == null || pin.kind == DogKind.pet;
+      return pin != null && pin.kind != DogKind.pet;
     });
     _replan();
   }
@@ -315,24 +323,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   void _toggleWalk(String dogId) {
-    if (_walkIds.contains(dogId)) {
-      setState(() {
-        _walkIds.remove(dogId);
-        _replan();
-      });
+    if (!ref.read(walkPicksProvider.notifier).toggle(dogId)) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text(kWalkFull)));
       return;
     }
-    if (_walkIds.length >= kMaxWalkStops) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
-        content: Text('A walk takes up to $kMaxWalkStops dogs. '
-            'Take one off to add another.'),
-      ));
-      return;
-    }
-    setState(() {
-      _walkIds.add(dogId);
-      _replan();
-    });
+    setState(_replan);
   }
 
   Future<void> _planWalk() async {
@@ -350,10 +346,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
   }
 
-  void _clearWalk() => setState(() {
-        _walkIds.clear();
-        _walk = null;
-      });
+  void _clearWalk() {
+    ref.read(walkPicksProvider.notifier).clear();
+    setState(() => _walk = null);
+  }
 
   Future<void> _openInMaps() async {
     final walk = _walk;
@@ -421,6 +417,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
   @override
   Widget build(BuildContext context) {
     ref.onTabReset(ShellTab.map, _onTabReset);
+    // A dog can leave the walk from outside this page.
+    ref.listen(walkPicksProvider, (_, _) => setState(_replan));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Map'),
@@ -442,7 +440,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         final MapAccess access => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (access != MapAccess.granted)
+              // Not above a walk: its card says where it starts, and a small
+              // phone has no room for both.
+              if (access != MapAccess.granted && _walkIds.isEmpty)
                 _NoLocation(
                   access: access,
                   onRetry: () => _checkAccess(ask: true),
@@ -481,6 +481,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
     ].every((corner) => metresBetween(me, corner) <= _nearMetres);
   }
 
+  /// A long walk scrolls in its card: the card's button stays on the screen, and
+  /// under the strip and the card the map, [height] tall, has room for the walk.
+  double _walkCardMax(double height) {
+    final screen = MediaQuery.sizeOf(context).height;
+    // A 4-inch phone with large text has no room for both: the card's own text
+    // must stay in reach, and the map can be moved by hand.
+    if (screen < 600) return screen / 2;
+    // The strip, one line of small text at the normal size, at most twice as
+    // large.
+    final strip = MediaQuery.textScalerOf(context)
+            .clamp(maxScaleFactor: 2)
+            .scale(10) *
+        3.8;
+    return math.min(
+        screen / 2, math.max(160, height - strip - kWalkRoom));
+  }
+
   Widget _map() {
     if (_open case final open?) _watchOpenDog(open.id, open.name);
     final props = DogMapProps(
@@ -493,6 +510,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       selected: _open?.id,
       onPinTap: _openSheet,
       walk: _walk,
+      covered: () => _topKey.currentContext?.size?.height ?? 0,
       recentre: _recentre,
       onReady: () {
         if (mounted && !_mapReady) setState(() => _mapReady = true);
@@ -504,45 +522,61 @@ class _MapScreenState extends ConsumerState<MapScreen>
           child: widget.mapBuilder?.call(props) ??
               ref.read(dogMapBuilderProvider)(props),
         ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _CountStrip(
-                state: _state,
-                count: _inView,
-                nearYou: _viewIsNearYou,
-                onRetry: _retry,
-              ),
-              if (_walkIds.isNotEmpty)
-                ConstrainedBox(
-                  // A long walk scrolls in its card: the map stays in view,
-                  // and the card's button on the screen.
-                  constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height / 2),
-                  // Bigger than 200 %, the title and the button alone would
-                  // fill it.
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 2,
-                    child: _WalkCard(
-                      stops: _walk?.stops ?? _walkStops,
-                      walk: _walk,
-                      fromDog: _walkFromDog,
-                      planning: _planning,
-                      onPlan: _planWalk,
-                      onClear: _clearWalk,
-                      onOpenInMaps: _openInMaps,
-                    ),
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, area) => Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Column(
+                    key: _topKey,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CountStrip(
+                        state: _state,
+                        count: _inView,
+                        nearYou: _viewIsNearYou,
+                        onRetry: _retry,
+                      ),
+                      if (_walkIds.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxHeight: _walkCardMax(area.maxHeight)),
+                          // Bigger than 200 %, the title and the button alone
+                          // would fill it.
+                          child: MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 2,
+                            child: _WalkCard(
+                              stops: _walk?.stops ?? _walkStops,
+                              walk: _walk,
+                              fromDog: _walkFromDog,
+                              planning: _planning,
+                              onPlan: _planWalk,
+                              onClear: _clearWalk,
+                              onOpenInMaps: _openInMaps,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
-        const Positioned(left: 0, bottom: 0, child: MapAttribution()),
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            heightFactor: 1,
+            child: MapAttribution(),
+          ),
+        ),
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
@@ -790,36 +824,40 @@ class _CountStrip extends StatelessWidget {
           color: t.raised,
           border: Border(bottom: BorderSide(color: t.rule)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Icon(
-                state == _PinsState.failed
-                    ? PhosphorIcons.wifiSlash()
-                    : PhosphorIcons.dog(),
-                size: 18,
-                color: t.ink,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(text.toUpperCase(), style: label),
-                    if (hint != null)
-                      Text(
-                        hint,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: t.inkMuted),
-                      ),
-                  ],
+        // Bigger than 200 %, it would cover a small phone's map.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 2,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  state == _PinsState.failed
+                      ? PhosphorIcons.wifiSlash()
+                      : PhosphorIcons.dog(),
+                  size: 18,
+                  color: t.ink,
                 ),
-              ),
-              if (state == _PinsState.failed)
-                TextButton(onPressed: onRetry, child: const Text('Try again')),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(text.toUpperCase(), style: label),
+                      if (hint != null)
+                        Text(
+                          hint,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: t.inkMuted),
+                        ),
+                    ],
+                  ),
+                ),
+                if (state == _PinsState.failed)
+                  TextButton(onPressed: onRetry, child: const Text('Try again')),
+              ],
+            ),
           ),
         ),
       ),
@@ -828,53 +866,79 @@ class _CountStrip extends StatelessWidget {
 }
 
 /// Above the map when it can't see where you are: why, and the way to fix it.
-class _NoLocation extends StatelessWidget {
+class _NoLocation extends StatefulWidget {
   const _NoLocation({required this.access, required this.onRetry});
 
   final MapAccess access;
   final VoidCallback onRetry;
 
   @override
+  State<_NoLocation> createState() => _NoLocationState();
+}
+
+class _NoLocationState extends State<_NoLocation> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final MapAccess access = widget.access;
     final serviceOff = access == MapAccess.serviceOff;
     return Material(
       key: const Key('map-no-location'),
       color: theme.colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('We can’t see where you are',
-                style: theme.textTheme.titleSmall),
-            const SizedBox(height: 2),
-            Text(
-              serviceOff
-                  ? 'Location is off on this phone. Turn it on to see dogs near '
-                      'you. Your location stays on your phone.'
-                  : 'Turn on location for Snoutbook in Settings to see dogs '
-                      'near you. Your location stays on your phone.',
-              style: theme.textTheme.bodySmall,
-            ),
-            Wrap(
-              alignment: WrapAlignment.end,
+      // With large text it scrolls: the map under it, and the dog's page that
+      // opens over the map, need the rest of the screen.
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.3),
+        // The bar is drawn only when there is more than fits.
+        child: Scrollbar(
+          controller: _scroll,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                if (access == MapAccess.denied)
-                  TextButton(onPressed: onRetry, child: const Text('Try again')),
-                TextButton.icon(
-                  onPressed: () => AppSettings.openAppSettings(
-                    type: serviceOff
-                        ? AppSettingsType.location
-                        : AppSettingsType.settings,
-                  ),
-                  icon: Icon(PhosphorIcons.gear()),
-                  label: const Text('Open Settings'),
+                Text('We can’t see where you are',
+                    style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  serviceOff
+                      ? 'Location is off on this phone. Turn it on to see dogs near '
+                          'you. We never keep your exact location.'
+                      : 'Turn on location for Snoutbook in Settings to see dogs '
+                          'near you. We never keep your exact location.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (access == MapAccess.denied)
+                      TextButton(onPressed: widget.onRetry, child: const Text('Try again')),
+                    TextButton.icon(
+                      onPressed: () => AppSettings.openAppSettings(
+                        type: serviceOff
+                            ? AppSettingsType.location
+                            : AppSettingsType.settings,
+                      ),
+                      icon: Icon(PhosphorIcons.gear()),
+                      label: const Text('Open Settings'),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );

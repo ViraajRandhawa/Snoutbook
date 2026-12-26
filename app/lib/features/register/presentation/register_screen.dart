@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/camera/camera_shot.dart';
 import '../../../core/camera/dog_camera_page.dart';
+import '../../../core/widgets/heading.dart';
 import 'add_dog_photos_page.dart';
 import '../../../core/camera/snout_camera.dart' show confirmDiscardDog;
 import '../../../core/icons/phosphor_icons.dart';
@@ -24,7 +25,8 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../core/widgets/notebook/notebook_paper.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/segmented_control.dart';
-import '../../../data/ai_client/ai_client.dart' show KeyPhotoInReviewException;
+import '../../../data/ai_client/ai_client.dart'
+    show KeyPhotoInReviewException, PhotoNotAllowedException;
 import '../../../data/dogs/dog.dart';
 import '../../../data/map/map_pin.dart';
 import '../../comments/application/comment_filter.dart';
@@ -154,25 +156,33 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       transitionDuration: AppMotion.reduced(context)
           ? AppMotion.reducedFade
           : const Duration(milliseconds: 350),
-      pageBuilder: (context, _, _) => CelebrationScreen(
-        dogId: dog.id,
-        dogName: dog.name,
-        keyPhoto: dog.keyPhoto,
-        keyFrame: dog.keyFrame,
-        onOpenDog: () {
-          _close();
-          unawaited(router.push('/dog/${dog.id}'));
+      // Back is Done: under this page is the form of the dog just added,
+      // which has nothing left to do.
+      pageBuilder: (context, _, _) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _close();
         },
-        onAddAnother: () {
-          _popToOpener();
-          if (mounted) {
-            setState(() {
-              _camera = false;
-              _epoch++;
-            });
-          }
-        },
-        onDone: _close,
+        child: CelebrationScreen(
+          dogId: dog.id,
+          dogName: dog.name,
+          keyPhoto: dog.keyPhoto,
+          keyFrame: dog.keyFrame,
+          onOpenDog: () {
+            _close();
+            unawaited(router.push('/dog/${dog.id}'));
+          },
+          onAddAnother: () {
+            _popToOpener();
+            if (mounted) {
+              setState(() {
+                _camera = false;
+                _epoch++;
+              });
+            }
+          },
+          onDone: _close,
+        ),
       ),
       transitionsBuilder: (context, animation, _, child) {
         final curved =
@@ -355,6 +365,25 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
             '$name’s key photo is waiting for a quick review. Make another '
             'photo the key photo, then tap Add.'));
       }
+    } on ChangesNotSaved catch (e) {
+      Haptics.error();
+      if (mounted) {
+        setState(() => _frozen = null);
+        // Not "choose another photo": the saved dog keeps its photos here.
+        final why = e.cause is PhotoNotAllowedException
+            ? null
+            : refusalOf(e.cause)?.message;
+        messenger.showSnackBar(_aboveAddBar(
+            context,
+            '$name is added. Your last changes may not be saved yet. '
+            '${why ?? 'Check your connection and tap Add again, or make them on $name’s page.'}'));
+      } else {
+        // The form is gone, and the changes with it.
+        messenger.showSnackBar(SnackBar(
+          content: Text('$name is added, but your last changes may not be '
+              'saved. Check them on $name’s page.'),
+        ));
+      }
     } catch (e) {
       Haptics.error();
       // The draft is intact and Add is the retry (AC6). A refusal says what
@@ -418,24 +447,31 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
     final name = w.name.trim();
     final kind = w.kind ?? DogKind.street;
 
-    Widget about(String label, Widget control, {Widget? info}) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 92,
-                child: Row(
-                  children: [
-                    Flexible(
-                        child: Text(label, style: theme.textTheme.bodyMedium)),
-                    ?info,
-                  ],
-                ),
+    // With large text the choices stand under their name, as on Edit dog.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    Widget about(String label, Widget control, {Widget? info}) {
+      final title = Row(
+        mainAxisSize: stacked ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Flexible(child: Text(label, style: theme.textTheme.bodyMedium)),
+          ?info,
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [title, const SizedBox(height: 6), control],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: 92, child: title),
+                  Expanded(child: control),
+                ],
               ),
-              Expanded(child: control),
-            ],
-          ),
-        );
+      );
+    }
 
     return LargeTitleScaffold(
       title: name.isEmpty ? DetailsWords.title : name,
@@ -511,10 +547,10 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> {
               },
             ),
             const SizedBox(height: 20),
-            Text(
+            Heading(Text(
               'ABOUT ${name.isEmpty ? 'THIS DOG' : name.toUpperCase()}',
               style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted),
-            ),
+            )),
             const SizedBox(height: 10),
             about(
               'Sex',
@@ -1081,7 +1117,8 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
                 border: Border.all(color: t.ink, width: 1.5),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+              // The bar stays one line high.
+              child: MediaQuery.withClampedTextScaling(maxScaleFactor: 2, child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (widget.busy)
@@ -1115,7 +1152,7 @@ class _AddBarState extends State<_AddBar> with SingleTickerProviderStateMixin {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ),
         ),

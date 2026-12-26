@@ -92,6 +92,36 @@ void main() {
     expect(LiveDogChip.topIn(const Size(320, 240)), 44);
   });
 
+  // Big phone and small phone, as large as the viewfinder is on them.
+  for (final (size, scale, shown) in [
+    (const Size(346, 634), 1.0, true),
+    (const Size(280, 480), 1.0, true),
+    (const Size(280, 480), 2.0, false),
+    (const Size(280, 480), 3.1, false),
+    (const Size(346, 634), 3.1, false),
+  ]) {
+    testWidgets('the stamp at ${size.width.round()} wide, text x$scale: '
+        '${shown ? 'there, clear of the chip and the flash' : 'left out'} '
+        '(sb52)', (tester) async {
+      await _pump(
+        tester,
+        SizedBox.fromSize(
+          size: size,
+          child: EntryStampCorner(date: DateTime(2026, 12, 26), chip: true),
+        ),
+        textScale: scale,
+      );
+      final stamp = find.byType(EntryStamp);
+      expect(stamp, shown ? findsOneWidget : findsNothing);
+      if (!shown) return;
+      final corner = tester.getTopLeft(find.byType(EntryStampCorner));
+      final r = tester.getRect(stamp).shift(-corner);
+      expect(r.topLeft, const Offset(12, 12));
+      expect(r.right, lessThanOrEqualTo(size.width - 52));
+      expect(r.bottom, lessThanOrEqualTo(LiveDogChip.topIn(size)));
+    });
+  }
+
   test('a dashed outline keeps every other piece', () {
     final line = Path()..moveTo(0, 0)..lineTo(100, 0);
     final pieces = dashed(line, 5).computeMetrics().toList();

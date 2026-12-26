@@ -16,8 +16,10 @@ import '../../../core/images/pick_failed.dart';
 import '../../../core/images/same_photo.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/announced.dart';
 import '../../../core/widgets/busy.dart';
 import '../../../core/widgets/decode_width.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/key_photo_framer.dart';
 import '../../../core/widgets/spring_sheet.dart';
 import '../../../data/ai_client/ai_client.dart'
@@ -524,11 +526,11 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
     final small = theme.textTheme.bodySmall
         ?.copyWith(color: t.inkMuted, height: 1.4);
 
-    return Column(
+    return ReadApart(child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('PHOTOS',
-            style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted)),
+        Heading(Text('PHOTOS',
+            style: theme.textTheme.labelSmall?.copyWith(color: t.inkMuted))),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -581,12 +583,12 @@ class _DogPhotoEditorState extends ConsumerState<DogPhotoEditor> {
         ),
         if (notice != null) ...[
           const SizedBox(height: 6),
-          Text(notice,
+          Announced(Text(notice,
               key: const Key('photo-notice'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: t.ink)),
+              style: theme.textTheme.bodyMedium?.copyWith(color: t.ink))),
         ],
       ],
-    );
+    ));
   }
 }
 
@@ -902,6 +904,7 @@ class AddFlaggedPhotoDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final one = count == 1;
     return AlertDialog(
+      scrollable: true,
       title: Text(one ? 'Add this photo?' : 'Add these photos?'),
       content: Text(one
           ? 'It may not show the dog clearly (${tags.first}). '
@@ -935,6 +938,7 @@ class RemovePhotoDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.snout;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Remove this photo?'),
       content: Text([
         "It goes from $dogName's page.",

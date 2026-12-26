@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
 import '../../../core/theme/snout_tokens.dart';
+import '../../../core/widgets/heading.dart';
 import '../../../core/widgets/notebook/pencil.dart';
 import '../../../core/widgets/notebook/tape.dart';
 import '../../../data/auth/app_user.dart';
@@ -60,7 +61,7 @@ class _YouHeaderState extends State<YouHeader> {
         borderRadius: BorderRadius.circular(6),
         boxShadow: [BoxShadow(color: t.rule, offset: const Offset(0, 1))],
       ),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -142,7 +143,7 @@ class _YouHeaderState extends State<YouHeader> {
             ],
           ),
         ],
-      ),
+      )),
     );
 
     return Stack(
@@ -206,7 +207,7 @@ class _Stat extends StatelessWidget {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
     return Expanded(
-      child: Column(
+      child: MergeSemantics(child: Column(
         children: [
           Text(value,
               textAlign: TextAlign.center,
@@ -215,7 +216,7 @@ class _Stat extends StatelessWidget {
               textAlign: TextAlign.center,
               style: text.labelMedium?.copyWith(color: t.inkMuted)),
         ],
-      ),
+      )),
     );
   }
 }

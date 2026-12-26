@@ -23,11 +23,13 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     required this.grid,
     required this.raised,
     required this.rule,
+    required this.faint,
     required this.ink,
     required this.inkMuted,
     required this.onInk,
     required this.highlighter,
     required this.onHighlighter,
+    required this.marker,
     required this.tomato,
     required this.mint,
     required this.tomatoInk,
@@ -48,12 +50,14 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: Color(0xFFD7DCCB),
     raised: Color(0xFFF7F8F1),
     rule: Color(0xFFB9BFAA),
+    faint: Color(0xFFB9BFAA),
     ink: Color(0xFF1E2944),
     inkMuted: Color(0xFF586078),
     onInk: Color(0xFFEDF0E4),
     highlighter: Color(0xFFF5C542),
     // Always light-mode ink on the highlighter, in both modes.
     onHighlighter: Color(0xFF1E2944),
+    marker: Color(0xFFF5C542),
     tomato: Color(0xFFFF8476),
     mint: Color(0xFF7BE695),
     tomatoInk: Color(0xFFC51F1C),
@@ -74,11 +78,14 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     grid: Color(0xFF1B2130),
     raised: Color(0xFF1A2030),
     rule: Color(0xFF2B3346),
+    faint: Color(0xFF2B3346),
     ink: Color(0xFFE6E9DB),
     inkMuted: Color(0xFF9AA2B5),
     onInk: Color(0xFF12161F),
     highlighter: Color(0xFFF5C542),
     onHighlighter: Color(0xFF1E2944),
+    // The yellow would leave the pale ink at 1.4:1.
+    marker: Color(0xFF5C4A12),
     tomato: Color(0xFFFF8476),
     mint: Color(0xFF7BE695),
     // On the night page the highlighters themselves read as text (>= 6.8:1).
@@ -93,16 +100,47 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     menuHeight: 56,
   );
 
+  /// The day page with the phone's Increase Contrast on: words at 7:1 or
+  /// more, lines at 3:1 or more, a fainter grid. The highlighters stay.
+  static final lightStrong = light.copyWith(
+    grid: const Color(0xFFE2E6D7),
+    rule: const Color(0xFF6F765F),
+    ink: const Color(0xFF111A30),
+    onHighlighter: const Color(0xFF111A30),
+    inkMuted: const Color(0xFF38405A),
+    tomatoInk: const Color(0xFF931210),
+    mintInk: const Color(0xFF02501E),
+    highlighterInk: const Color(0xFF574300),
+  );
+
+  /// The night page with Increase Contrast on.
+  static final darkStrong = dark.copyWith(
+    grid: const Color(0xFF171C28),
+    rule: const Color(0xFF7A849C),
+    ink: const Color(0xFFF6F8EE),
+    onHighlighter: const Color(0xFF111A30),
+    inkMuted: const Color(0xFFC6CCDA),
+    tomatoInk: const Color(0xFFFFA196),
+    mintInk: const Color(0xFF8FF0A6),
+  );
+
   final Brightness brightness;
   final Color paper;
   final Color grid;
   final Color raised;
   final Color rule;
+
+  /// [rule]'s colour where it has to stay quiet, also with Increase Contrast:
+  /// empty ticks beside filled ones, small streets beside main roads.
+  final Color faint;
   final Color ink;
   final Color inkMuted;
   final Color onInk;
   final Color highlighter;
   final Color onHighlighter;
+
+  /// The highlighter's band behind words written in [ink].
+  final Color marker;
 
   /// The red highlighter: a fill (3rd place, "check", streaks), ink on top.
   final Color tomato;
@@ -144,11 +182,13 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
     Color? grid,
     Color? raised,
     Color? rule,
+    Color? faint,
     Color? ink,
     Color? inkMuted,
     Color? onInk,
     Color? highlighter,
     Color? onHighlighter,
+    Color? marker,
     Color? tomato,
     Color? mint,
     Color? tomatoInk,
@@ -167,11 +207,13 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       grid: grid ?? this.grid,
       raised: raised ?? this.raised,
       rule: rule ?? this.rule,
+      faint: faint ?? this.faint,
       ink: ink ?? this.ink,
       inkMuted: inkMuted ?? this.inkMuted,
       onInk: onInk ?? this.onInk,
       highlighter: highlighter ?? this.highlighter,
       onHighlighter: onHighlighter ?? this.onHighlighter,
+      marker: marker ?? this.marker,
       tomato: tomato ?? this.tomato,
       mint: mint ?? this.mint,
       tomatoInk: tomatoInk ?? this.tomatoInk,
@@ -196,11 +238,13 @@ class SnoutTokens extends ThemeExtension<SnoutTokens> {
       grid: c(grid, other.grid),
       raised: c(raised, other.raised),
       rule: c(rule, other.rule),
+      faint: c(faint, other.faint),
       ink: c(ink, other.ink),
       inkMuted: c(inkMuted, other.inkMuted),
       onInk: c(onInk, other.onInk),
       highlighter: c(highlighter, other.highlighter),
       onHighlighter: c(onHighlighter, other.onHighlighter),
+      marker: c(marker, other.marker),
       tomato: c(tomato, other.tomato),
       mint: c(mint, other.mint),
       tomatoInk: c(tomatoInk, other.tomatoInk),

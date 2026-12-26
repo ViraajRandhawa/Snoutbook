@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'large_text.dart';
 import '../theme/snout_tokens.dart';
+import 'heading.dart';
 import 'notebook/pencil.dart';
 
 /// An iOS inset grouped section in our colours (spec 3.8): an optional mono
@@ -35,14 +37,14 @@ class InsetGroup extends StatelessWidget {
     final s = seed ?? header ?? 'group';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
+      child: ReadApart(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (header != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
-              child: Text(header!.toUpperCase(),
-                  style: text.labelSmall?.copyWith(color: t.inkMuted)),
+              child: Heading(Text(header!.toUpperCase(),
+                  style: text.labelSmall?.copyWith(color: t.inkMuted))),
             )
           else
             const SizedBox(height: 22),
@@ -90,7 +92,7 @@ class InsetGroup extends StatelessWidget {
                   style: text.bodySmall?.copyWith(color: t.inkMuted)),
             ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -117,14 +119,16 @@ class InsetRow extends StatelessWidget {
   final Widget? leading;
 
   /// Puts [detail] under the label, in full, instead of on the right in one
-  /// line: for something that must be readable, such as an address.
+  /// line: for something that must be readable, such as an address. At large
+  /// text sizes every detail goes there.
   final bool detailBelow;
 
   @override
   Widget build(BuildContext context) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
-    return InkWell(
+    final below = detailBelow || largeText(context);
+    return Semantics(container: true, button: onTap != null, child: InkWell(
       onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
@@ -143,7 +147,7 @@ class InsetRow extends StatelessWidget {
                         color: destructive ? t.tomatoInk : t.ink,
                       ),
                     ),
-                    if (detail != null && detailBelow)
+                    if (detail != null && below)
                       Text(
                         detail!,
                         style: text.bodyMedium?.copyWith(color: t.inkMuted),
@@ -151,7 +155,7 @@ class InsetRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (detail != null && !detailBelow)
+              if (detail != null && !below)
                 Flexible(
                   child: Padding(
                     padding: const EdgeInsets.only(left: 8),
@@ -177,7 +181,7 @@ class InsetRow extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

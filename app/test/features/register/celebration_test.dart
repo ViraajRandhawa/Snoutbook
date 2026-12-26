@@ -12,6 +12,8 @@ import 'package:pawid/data/board/pack_board.dart';
 import 'package:pawid/features/register/presentation/celebration.dart';
 
 import '../../fakes/fake_board_repository.dart';
+import '../../fakes/spoken.dart';
+import '../../fakes/small_phone.dart';
 
 // Saturday 21 Nov 2026 in India: week 2026-W47.
 final _now = DateTime.utc(2026, 11, 21, 6, 30);
@@ -138,6 +140,15 @@ void main() {
     });
   });
 
+  testWidgets('"is in the book" is a heading (sb52)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_app(_board, taps: <String>[]));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(headings(tester), ['Bruno is in the book']);
+    semantics.dispose();
+  });
+
   testWidgets('the photo drops, the stamp lands, points, level and board',
       (tester) async {
     final taps = <String>[];
@@ -228,6 +239,21 @@ void main() {
     expect(find.text('ENTRY K7Q2XD'), findsOneWidget);
     expect(find.text('#2 THIS WEEK'), findsOneWidget);
     expect(haptics, ['HapticFeedbackType.mediumImpact']);
+  });
+
+  testWidgets('fits a small phone at the largest text (sb52)', (tester) async {
+    smallPhoneLargestText(tester);
+    // The two longest rank names.
+    final ranger = FakeBoardRepository(
+        mine: _s(60, all: 480), rows: [_r('me', 60, all: 480)]);
+    await tester.pumpWidget(_app(ranger, textScale: 3.1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('PACK LEADER'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('RANGER'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('fits a small phone at 1.5x text in dark', (tester) async {
