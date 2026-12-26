@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/icons/phosphor_icons.dart';
+import '../../../core/location/geohash.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/snout_tokens.dart';
 import '../../../core/widgets/announced.dart';
@@ -15,23 +17,44 @@ import '../../../core/widgets/large_title_scaffold.dart';
 import '../../../data/map/map_pin.dart';
 import '../../../data/map/map_pin_repository.dart';
 import '../../board/application/area_dogs.dart';
+import '../../dog_profile/presentation/dog_profile_screen.dart'
+    show dogByIdProvider;
 import '../../map/application/dog_walk.dart' show WalkPoint;
 import '../../map/application/my_position.dart';
+import '../../map/application/walk_picks.dart';
 import '../../map/data/map_location.dart';
+import '../../map/data/pin_cache.dart';
 import '../../notifications/application/push_service.dart';
 import '../../scan/application/pick_ranking.dart' show metresToGeohash;
+import '../../scan/application/pick_round.dart' show cellsAround;
 import '../../shell/presentation/main_shell.dart' show openAddDog;
 
-/// One dog on the list: its pin, and how far its pin is from the phone.
-typedef NearDog = ({MapPin pin, double metres});
+/// One dog on the list: its pin, how far its pin is from the phone, and the
+/// [PinCache.mark] it was read at.
+typedef NearDog = ({MapPin pin, double metres, int asOf});
 
 /// The dogs pinned around [here], nearest first. Null when the pins couldn't
-/// be read.
+/// be read. Read again when a dog changes on this phone.
 final nearDogsProvider =
     FutureProvider.autoDispose.family<List<NearDog>?, WalkPoint>((ref, here) async {
+  final cache = ref.read(pinCacheProvider);
+  final asOf = cache.mark;
+  void behind() {
+    if (cache.mark != asOf) ref.invalidateSelf();
+  }
+
+  cache.addListener(behind);
+  ref.onDispose(() => cache.removeListener(behind));
   final pins = await pinsAround(ref.read(mapPinRepositoryProvider), here);
   if (pins == null) return null;
-  return [for (final p in pins) (pin: p, metres: metresToGeohash(p.cell, here))];
+  // A dog on the walk may have moved or gone.
+  cache.refresh(
+      cellsAround(encodeGeohash(here.lat, here.lon, precision: 5)), pins,
+      asOf: asOf);
+  return [
+    for (final p in pins)
+      (pin: p, metres: metresToGeohash(p.cell, here), asOf: asOf),
+  ];
 });
 
 /// "about 300 m", "about 1.2 km", "about 12 km". Pins are cells, not points.
@@ -58,6 +81,9 @@ String seenLabel(DateTime seenAt, DateTime now) {
   if (days < 60) return 'seen ${days ~/ 7} weeks ago';
   return 'seen ${days ~/ 30} months ago';
 }
+
+const _couldNot =
+    'We couldn’t load the dogs around you. Pull down to try again.';
 
 /// Opens the phone's settings page for location; tests watch it instead.
 final openLocationSettingsProvider =
@@ -128,8 +154,7 @@ class NearYouScreen extends ConsumerWidget {
       BuildContext context, WidgetRef ref, WalkPoint here, DateTime now) {
     final t = context.snout;
     final text = Theme.of(context).textTheme;
-    const couldNot =
-        'We couldn’t load the dogs around you. Pull down to try again.';
+    final picks = ref.watch(walkPicksProvider);
     return ref.watch(nearDogsProvider(here)).when(
           loading: () => const [
             SliverFillRemaining(
@@ -137,9 +162,9 @@ class NearYouScreen extends ConsumerWidget {
               child: Loading(child: Center(child: CircularProgressIndicator())),
             ),
           ],
-          error: (_, _) => const [_Message(text: couldNot)],
+          error: (_, _) => const [_Message(text: _couldNot)],
           data: (list) {
-            if (list == null) return const [_Message(text: couldNot)];
+            if (list == null) return const [_Message(text: _couldNot)];
             if (list.isEmpty) return const [_Empty()];
             return [
               SliverPadding(
@@ -149,8 +174,8 @@ class NearYouScreen extends ConsumerWidget {
                   separatorBuilder: (_, _) =>
                       Divider(height: 1, indent: 88, color: t.rule),
                   itemBuilder: (context, i) {
-                    final (:pin, :metres) = list[i];
-                    return ListTile(
+                    final (:pin, :metres, asOf: _) = list[i];
+                    final row = ListTile(
                       key: Key('near-${pin.dogId}'),
                       minVerticalPadding: AppSpace.s,
                       leading: _Thumb(pin: pin),
@@ -162,7 +187,24 @@ class NearYouScreen extends ConsumerWidget {
                       ),
                       trailing:
                           Icon(PhosphorIcons.caretRight(), color: t.inkMuted),
-                      onTap: () => context.push('/dog/${pin.dogId}'),
+                      onTap: () => _open(context, pin.dogId),
+                    );
+                    // Pets are no walk stops, as on the map.
+                    if (pin.kind == DogKind.pet) return row;
+                    final on = picks.contains(pin.dogId);
+                    // On the map a dog goes on the walk by its pin, which
+                    // can't be found by ear.
+                    return MergeSemantics(
+                      child: Semantics(
+                        customSemanticsActions: {
+                          CustomSemanticsAction(
+                                  label: on
+                                      ? 'Take off your walk'
+                                      : 'Add to walk'):
+                              () => _toggleWalk(context, here, list[i]),
+                        },
+                        child: row,
+                      ),
                     );
                   },
                 ),
@@ -170,6 +212,57 @@ class NearYouScreen extends ConsumerWidget {
             ];
           },
         );
+  }
+
+  /// Opens the dog. When its page finds it archived or gone, the list and the
+  /// walk let go of it too.
+  Future<void> _open(BuildContext context, String dogId) async {
+    final app = ProviderScope.containerOf(context, listen: false);
+    await context.push('/dog/$dogId');
+    if (!app.exists(dogByIdProvider(dogId))) return;
+    if (app.read(dogByIdProvider(dogId)) case AsyncData(:final value)
+        when value?.status != 'active') {
+      app.read(pinCacheProvider).changed(dogId, off: true);
+    }
+  }
+
+  Future<void> _toggleWalk(
+      BuildContext context, WalkPoint here, NearDog dog) async {
+    final app = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text)));
+
+    final (:pin, metres: _, :asOf) = dog;
+    final picks = app.read(walkPicksProvider.notifier);
+    final cache = app.read(pinCacheProvider);
+    bool on() => app.read(walkPicksProvider).contains(pin.dogId);
+    if (on()) {
+      picks.toggle(pin.dogId);
+      return say('${pin.name} is off your walk.');
+    }
+    if (!cache.keep(pin, asOf: asOf)) {
+      // The dog changed on this phone since the list was read: read it again.
+      app.invalidate(nearDogsProvider(here));
+      List<NearDog>? list;
+      try {
+        list = await app.read(nearDogsProvider(here).future);
+      } catch (_) {
+        // Told below, or the page was left.
+      }
+      if (!context.mounted) return;
+      if (list == null) return say(_couldNot);
+      final now = list.where((d) => d.pin.dogId == pin.dogId).firstOrNull;
+      if (now == null ||
+          now.pin.kind == DogKind.pet ||
+          !cache.keep(now.pin, asOf: now.asOf)) {
+        return say('${pin.name} can’t go on your walk any more.');
+      }
+    }
+    say(on() || picks.toggle(pin.dogId)
+        ? '${pin.name} is on your walk. Open the map to plan it.'
+        : kWalkFull);
   }
 
   Widget _noLocation(BuildContext context, WidgetRef ref) {
