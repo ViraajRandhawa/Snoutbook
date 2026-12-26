@@ -22,7 +22,7 @@ Snoutbook
 Give a street dog a name that sticks. Add them once, recognise them again.
 ```
 
-**Full description** (≤ 4000 chars) — 3,104 used
+**Full description** (≤ 4000 chars) — 3,107 used
 ```
 Every neighbourhood has them. The brown dog near the tea stall. The one with the notched ear who follows the kids to school. Everyone knows them. Nobody can quite keep track of them.
 
@@ -164,7 +164,7 @@ They describe three demo dogs near Apple Park and the word filter on dog names, 
 Snoutbook is a shared notebook for street dogs in India. People add a dog with photos, a name and a place on the map. Anyone who meets the dog later can find its page. The app is free and sells nothing.
 
 DEMO DATA
-The real dogs are in India, so the map near you would be empty. For this review we added three demo dogs near Apple Park in Cupertino. The photos are free to use and the dogs do not live there. We remove them after the review. The demo account added two of them, so you find those two under My Dogs wherever you are.
+The real dogs are in India, so the map near you would be empty. For this review we added three demo dogs near Apple Park in Cupertino. The photos are free to use and the dogs do not live there. We remove them after the review. The demo account added two of them, so you find those two under My dogs wherever you are.
 
 SIGN IN
 You can look at the map, dog pages, comments and the points board without an account. You need one to scan, add a dog, comment or report.
@@ -182,7 +182,7 @@ If you take a photo far from Cupertino, you see "No dogs on file here". That is 
 USER CONTENT
 - Comments, names, usernames and dog names are checked for abusive words before they are posted. Photos are checked for nudity.
 - Report a dog: the menu at the top right of a page somebody else added. Report a photo: the link under it. Report a comment: press and hold it.
-- Block a person: press and hold their comment, then "Block". Their comments disappear for you at once. To try it, open My Dogs, then Biscuit. The comment there is from another account.
+- Block a person: press and hold their comment, then "Block". Their comments disappear for you at once. To try it, open My dogs, then Biscuit. The comment there is from another account.
 - We read every report and act on it within 24 hours. We remove the content and close the accounts of people who break the rules.
 - People agree to the comment rules before their first comment. Contact: support@snoutbook.in.
 
