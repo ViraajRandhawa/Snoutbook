@@ -390,7 +390,8 @@ void main() {
         await _open(tester);
         await searchPlace(tester, 'Khan Market');
         expect(h.map!.goTo, isNull, reason: 'nobody chose yet');
-        expect(find.text('Koramangala, Bengaluru'), findsOneWidget);
+        expect(h.map!.centre, _centreOf('tdr1y7b2'));
+        expect(find.byKey(const Key('place-words')), findsNothing);
         expect(find.text('Rabindra Nagar, New Delhi · 2.9 km'), findsOneWidget);
         expect(find.text('Bhopal, Madhya Pradesh · 595 km'), findsOneWidget);
         await tester.tap(find.byKey(const Key('place-choice-1')));
@@ -483,6 +484,7 @@ void main() {
                     of: find.byKey(const Key('place-choices')),
                     matching: find.byType(Scrollable))
                 .first);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('place-choice-1')));
         await tester.pumpAndSettle();
         expect(h.map!.goTo!.at, bhopal.at);

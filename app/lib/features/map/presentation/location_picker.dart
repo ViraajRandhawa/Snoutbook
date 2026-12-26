@@ -1050,7 +1050,8 @@ class _PlaceSheetState extends ConsumerState<PlaceSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (_cell != null && !_searching)
+                // Not while the list is open: these are the old place's words.
+                if (_cell != null && !_searching && _choices == null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
                     child: MediaQuery.withClampedTextScaling(

@@ -47,6 +47,10 @@ class HomeFixup extends Notifier<Set<String>> {
 
   Future<void> _run(List<Dog> dogs) async {
     if (!dogs.any((d) => d.homeSource == null && d.status == 'active')) return;
+    // [build] starts this, and has no state to add to until it is done: with
+    // nothing to look up, the list below would be there first.
+    await null;
+    if (!ref.mounted) return;
     final PlaceSearch search;
     try {
       search = ref.read(placeSearchProvider);
@@ -92,7 +96,7 @@ class HomeFixup extends Notifier<Set<String>> {
         unsure.add(dog.id);
       }
     }
-    if (unsure.isNotEmpty) state = {...state, ...unsure};
+    if (unsure.isNotEmpty && ref.mounted) state = {...state, ...unsure};
   }
 
   /// The place that is meant without a doubt: called exactly as the dog's area,

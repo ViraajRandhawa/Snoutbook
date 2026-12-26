@@ -138,6 +138,21 @@ void main() {
     expect(container.read(homeFixupProvider), {...cases.keys, 'no town'});
   });
 
+  test('only dogs without an area: all are listed, and nothing breaks',
+      () async {
+    final container = ProviderContainer(overrides: [
+      currentUserProvider
+          .overrideWithValue(const AppUser(uid: 'me', displayName: 'Me')),
+      myDogsProvider.overrideWithValue(AsyncData([_dog('a'), _dog('b')])),
+      placeSearchProvider.overrideWithValue(FakePlaceSearch()),
+      dogRepositoryProvider.overrideWithValue(_Repo()),
+    ]);
+    addTearDown(container.dispose);
+    expect(container.read(homeFixupProvider), isEmpty);
+    await pumpEventQueue();
+    expect(container.read(homeFixupProvider), {'a', 'b'});
+  });
+
   test('nothing happens while signed out', () async {
     final search = FakePlaceSearch();
     final container = ProviderContainer(overrides: [
