@@ -274,6 +274,20 @@ void main() {
       expect(find.text(kUsernameSheetTitle), findsNothing);
     });
 
+    for (final (name, words) in [
+      ('asha_kaur', 'Free to use.'),
+      ('asha', 'Someone already has that one.'),
+    ]) {
+      testWidgets('"$words" is announced (sb52)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await open(tester, FakeUsernameRepository(taken: {'asha'}),
+            prefill: name);
+        expect(find.text(words), findsOneWidget);
+        expect(announced(tester), [words]);
+        semantics.dispose();
+      });
+    }
+
     testWidgets('the title is a heading, read before the note (sb52)',
         (tester) async {
       final semantics = tester.ensureSemantics();

@@ -34,7 +34,7 @@ class HighlighterSwipe extends StatelessWidget {
       builder: (context, progress, child) => CustomPaint(
         painter: _BandPainter(
           progress: progress,
-          color: t.highlighter,
+          color: t.marker,
           seed: seed,
         ),
         child: child,
