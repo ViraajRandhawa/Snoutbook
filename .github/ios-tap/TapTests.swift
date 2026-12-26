@@ -27,11 +27,20 @@ final class TapTests: XCTestCase {
     tapBanner()
   }
 
+  /// A banner leaves after some seconds, maybe just before the tap: then the next one.
   private func tapBanner() {
-    let banner = phone.staticTexts["Someone met Bruno"].firstMatch
-    XCTAssertTrue(banner.waitForExistence(timeout: 60), "no notification came")
-    banner.tap()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 40))
-    sleep(10)
+    for _ in 1...5 {
+      let banner = phone.staticTexts["Someone met Bruno"].firstMatch
+      if banner.waitForExistence(timeout: 40), let at = (try? banner.snapshot())?.frame {
+        phone.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
+        if app.wait(for: .runningForeground, timeout: 10) {
+          sleep(10)
+          return
+        }
+      }
+      XCUIDevice.shared.press(.home)
+    }
+    XCTFail("no notification opened the app")
   }
 }
