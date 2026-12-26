@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -171,6 +172,16 @@ class PushService {
   /// Whether the phone lets Snoutbook notify now; false with no push.
   Future<bool> allowed() async => await _repo?.allowed() ?? false;
 
+  /// Whether the phone's own settings may have changed since the last [sync]:
+  /// notifications are off and this phone is still registered, or on and it
+  /// isn't. Cheap: it doesn't locate the phone.
+  Future<bool> outOfStep() async {
+    final repo = _repo;
+    if (repo == null) return false;
+    final p = await SharedPreferences.getInstance();
+    return await repo.allowed() != (p.getString(_tokenKey) != null);
+  }
+
   /// Settings' "Allow notifications". Shows the phone's prompt while it can
   /// still ask: true when allowed after it (and push is brought in step for
   /// [uid]), false when refused. Null when the phone won't ask again: only
@@ -227,7 +238,15 @@ class PushService {
       await _clear(live, uid: uid);
       return;
     }
-    if (!await repo.allowed()) return;
+    if (!await repo.allowed()) {
+      // A clear no from the phone: nothing sent would show, so the server has
+      // no use for where the phone is. The choices stay for when it is on
+      // again. No answer, or not asked yet, is not a no.
+      if (repo is PushRefusal && await (repo as PushRefusal).refused()) {
+        await _clear(live, uid: uid);
+      }
+      return;
+    }
 
     // Longer than the repository's own wait, which falls back on the token it
     // had before.
@@ -510,12 +529,17 @@ final pushAskedProvider =
 
 /// Brings push in step for whoever is signed in. Watched by the shell, so it
 /// runs when the app opens; invalidated when the phone's position is read
-/// again, which is how a new cell gets its topics.
+/// again, which is how a new cell gets its topics. Runs again when the person
+/// comes back from the phone's settings with notifications turned on or off.
 final pushSyncProvider = FutureProvider<void>((ref) async {
   final push = ref.watch(pushServiceProvider);
   if (!push.available) return;
   final uid = ref.watch(currentUserProvider.select((u) => u?.uid));
   if (uid == null) return;
+  final back = AppLifecycleListener(onResume: () async {
+    if (await push.outOfStep() && ref.mounted) ref.invalidateSelf();
+  });
+  ref.onDispose(back.dispose);
   await push.sync(uid);
 });
 
