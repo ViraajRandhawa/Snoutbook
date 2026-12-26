@@ -903,40 +903,46 @@ class _NoLocationState extends State<_NoLocation> {
       child: ConstrainedBox(
         constraints:
             BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.3),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('We can’t see where you are',
-                  style: theme.textTheme.titleSmall),
-              const SizedBox(height: 2),
-              Text(
-                serviceOff
-                    ? 'Location is off on this phone. Turn it on to see dogs near '
-                        'you. Your location stays on your phone.'
-                    : 'Turn on location for Snoutbook in Settings to see dogs '
-                        'near you. Your location stays on your phone.',
-                style: theme.textTheme.bodySmall,
-              ),
-              Wrap(
-                alignment: WrapAlignment.end,
-                children: [
-                  if (access == MapAccess.denied)
-                    TextButton(onPressed: onRetry, child: const Text('Try again')),
-                  TextButton.icon(
-                    onPressed: () => AppSettings.openAppSettings(
-                      type: serviceOff
-                          ? AppSettingsType.location
-                          : AppSettingsType.settings,
+        // The bar is drawn only when there is more than fits.
+        child: Scrollbar(
+          controller: _scroll,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('We can’t see where you are',
+                    style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  serviceOff
+                      ? 'Location is off on this phone. Turn it on to see dogs near '
+                          'you. Your location stays on your phone.'
+                      : 'Turn on location for Snoutbook in Settings to see dogs '
+                          'near you. Your location stays on your phone.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (access == MapAccess.denied)
+                      TextButton(onPressed: widget.onRetry, child: const Text('Try again')),
+                    TextButton.icon(
+                      onPressed: () => AppSettings.openAppSettings(
+                        type: serviceOff
+                            ? AppSettingsType.location
+                            : AppSettingsType.settings,
+                      ),
+                      icon: Icon(PhosphorIcons.gear()),
+                      label: const Text('Open Settings'),
                     ),
-                    icon: Icon(PhosphorIcons.gear()),
-                    label: const Text('Open Settings'),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
