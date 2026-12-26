@@ -75,6 +75,8 @@ typedef _Sample = ({
   int photos,
 });
 
+// Where they stand is chosen for the walk picture: no name is under a zoom
+// button, and no dog is cut off at the bottom of the map.
 const _samples = <_Sample>[
   (
     id: 'biscuit',
@@ -133,7 +135,7 @@ const _samples = <_Sample>[
     area: 'Tansen Marg',
     notes: 'Follows the milk van.',
     traits: ['playful'],
-    dLat: 0.0004,
+    dLat: 0.0009,
     dLon: 0.0025,
     photos: 1,
   ),
@@ -145,8 +147,8 @@ const _samples = <_Sample>[
     area: 'Todar Mal Road',
     notes: 'Found near the tea stall.',
     traits: ['friendly', 'shy'],
-    dLat: -0.0026,
-    dLon: -0.0009,
+    dLat: -0.0016,
+    dLon: -0.0010,
     photos: 1,
   ),
 ];
