@@ -469,7 +469,24 @@ class _PickViewState extends ConsumerState<_PickView> {
                 'Which dog?',
                 child: Text('Which dog?', style: theme.textTheme.headlineLarge),
               ),
-              const SizedBox(height: AppSpace.m),
+              // Before the dogs: "New dog" for one who has a page makes a
+              // second one.
+              if (_round.someUnread)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.xs),
+                  child: NotLoaded(
+                    'We couldn’t load all the dogs around here, so this one '
+                    'may be missing.',
+                    retryKey: const Key('pick-retry'),
+                    // Off while a pick is on its way: the page it lands on
+                    // must still be there.
+                    onRetry: _busy
+                        ? null
+                        : ref.read(scanControllerProvider.notifier).readAreaAgain,
+                  ),
+                )
+              else
+                const SizedBox(height: AppSpace.m),
               for (var i = 0; i < count; i += 2) ...[
                 IntrinsicHeight(
                   child: Row(

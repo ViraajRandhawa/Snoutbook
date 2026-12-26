@@ -164,6 +164,38 @@ class ScanController extends AsyncNotifier<ScanResult?> {
     if (run == _run) state = result;
   }
 
+  /// Reads the dogs around the scan on the screen again, when some of them
+  /// couldn't be read. The same scan goes on: nothing is sent, and what is
+  /// shown stays until there is something better.
+  Future<void> readAreaAgain() async {
+    final run = _run;
+    final answers = _answers;
+    final before = state.value?.round;
+    if (before == null) return;
+    final PickRound round;
+    try {
+      round = await ref.read(areaRoundProvider)(
+        before.place,
+        await _ownDogs(),
+        before.ticketLater ?? Future.value(before.offer.ticket),
+      );
+    } on Object {
+      return; // Nothing at all this time.
+    }
+    // Another scan, a refused photo, or an answer came first.
+    if (run != _run ||
+        answers != _answers ||
+        !identical(state.value?.round, before)) {
+      return;
+    }
+    // Another part may have failed now: no dog on the screen goes for that.
+    final ids = {for (final d in round.options) d.id};
+    if (round.someUnread && !before.options.every((d) => ids.contains(d.id))) {
+      return;
+    }
+    state = AsyncData(ScanResult(outcome: ScanOutcome.noMatch, round: round));
+  }
+
   /// A crop failure only means the whole photo goes, as before.
   Future<ScanUpload?> _crop(ScanCropRequest request) async {
     try {
@@ -189,6 +221,7 @@ class ScanController extends AsyncNotifier<ScanResult?> {
   /// Counts scans and resets, so a late answer can't land on a fresh scan.
   int _run = 0;
   int _answered = -1;
+  int _answers = 0;
 
   /// The photo last scanned and where it was taken; no place when neither the
   /// phone nor the person could say.
@@ -196,7 +229,10 @@ class ScanController extends AsyncNotifier<ScanResult?> {
 
   /// The person has started to answer this scan's round (a pick or Add dog):
   /// a late refusal from the service no longer takes the page away (M14).
-  void answered() => _answered = _run;
+  void answered() {
+    _answered = _run;
+    _answers++;
+  }
 
   void reset() {
     _run++;

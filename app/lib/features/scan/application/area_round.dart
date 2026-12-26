@@ -39,6 +39,7 @@ class AreaRead {
     required this.metAt,
     required this.ownUnpinned,
     required this.complete,
+    required this.someUnread,
   });
 
   /// Every dog this read could show, by id.
@@ -54,6 +55,9 @@ class AreaRead {
 
   /// False when a part of it couldn't be read: no dogs is then not "nobody".
   final bool complete;
+
+  /// See [PickRound.someUnread].
+  final bool someUnread;
 
   /// Every dog id a pick here may name (the receipt's `area`, built the same
   /// way by the service).
@@ -88,7 +92,6 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
       _or(() => ref.read(metDogsProvider)(uid), const <String, DateTime>{}),
     ).wait;
     if (lists.every((l) => l == null)) throw const AreaUnread();
-    var complete = !lists.contains(null);
     final pins = [
       for (final list in lists)
         for (final pin in list ?? const <MapPin>[])
@@ -114,21 +117,21 @@ final areaReaderProvider = Provider<AreaReader>((ref) {
         final by = away(a).compareTo(away(b));
         return by != 0 ? by : a.compareTo(b);
       });
-    if (missing.length > kMaxPickLookups) complete = false;
     final fetched = await Future.wait([
       for (final id in missing.take(kMaxPickLookups))
         _or<(Dog?,)?>(() async => (await repo.getDog(id),), null),
     ]);
     for (final read in fetched) {
-      if (read == null) complete = false;
       if (read?.$1 case final dog?) dogs[dog.id] = dog;
     }
+    final someUnread = lists.contains(null) || fetched.contains(null);
     return AreaRead(
       dogs: dogs,
       pins: pins,
       metAt: metAt,
       ownUnpinned: ownUnpinned,
-      complete: complete,
+      complete: !someUnread && missing.length <= kMaxPickLookups,
+      someUnread: someUnread,
     );
   };
 });
@@ -186,6 +189,7 @@ final areaRoundProvider = Provider<AreaRoundBuilder>((ref) {
       options: options,
       place: place,
       complete: area.complete,
+      someUnread: area.someUnread,
       ticketLater: ticketLater,
       metres: {
         for (final pin in area.pins)
