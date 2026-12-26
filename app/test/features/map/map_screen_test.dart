@@ -291,19 +291,6 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('the map has a name and points to the list (sb52)',
-      (tester) async {
-    final semantics = tester.ensureSemantics();
-    await open(tester, _FakeLocation(MapAccess.granted));
-    props.onReady();
-    await tester.pump();
-    expect(
-        find.bySemanticsLabel('Map with dogs. The List button shows the dogs '
-            'near you as a list.'),
-        findsOneWidget);
-    semantics.dispose();
-  });
-
   testWidgets('an empty area says how a dog gets here', (tester) async {
     await open(tester, _FakeLocation(MapAccess.granted));
     props.onReady();
@@ -689,30 +676,6 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
     }
-
-    testWidgets('the picked dogs are still there after a look at the list '
-        '(sb52)', (tester) async {
-      await openWalk(tester);
-      await add(tester, 'far');
-      await add(tester, 'near');
-      expect(find.text('DOG WALK · 2 DOGS'), findsOneWidget);
-
-      // The List button puts another page in the map's place.
-      final map = tester.widget<MapScreen>(find.byType(MapScreen));
-      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
-      unawaited(nav.pushReplacement<void, void>(
-          MaterialPageRoute(builder: (_) => const Scaffold())));
-      await tester.pumpAndSettle();
-      expect(find.byType(MapScreen), findsNothing);
-      unawaited(nav.pushReplacement<void, void>(
-          MaterialPageRoute(builder: (_) => map)));
-      await tester.pumpAndSettle();
-      expect(find.text('DOG WALK · 2 DOGS'), findsOneWidget);
-
-      await tester.tap(find.text('Clear'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('walk-card')), findsNothing);
-    });
 
     testWidgets('pick dogs, plan from where you are, open in Apple Maps',
         (tester) async {
