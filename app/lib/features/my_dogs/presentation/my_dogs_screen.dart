@@ -77,7 +77,8 @@ class _MyDogsScreenState extends ConsumerState<MyDogsScreen> {
               subtitle: 'Register the dogs you look after.',
               action: FilledButton(
                 key: const Key('my-dogs-sign-up'),
-                onPressed: () => requireAccount(context, 'keep your dogs'),
+                onPressed: () => requireAccount(context, 'keep your dogs',
+                    signInTo: 'see your dogs'),
                 child: const Text('Create an account'),
               ),
             ),
