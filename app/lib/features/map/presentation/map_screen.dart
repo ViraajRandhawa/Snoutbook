@@ -542,7 +542,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
             ],
           ),
         ),
-        const Positioned(left: 0, bottom: 0, child: MapAttribution()),
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            heightFactor: 1,
+            child: MapAttribution(),
+          ),
+        ),
         if (!_mapReady)
           const Positioned.fill(
             child: IgnorePointer(child: _MapSkeleton()),
@@ -790,36 +799,40 @@ class _CountStrip extends StatelessWidget {
           color: t.raised,
           border: Border(bottom: BorderSide(color: t.rule)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Icon(
-                state == _PinsState.failed
-                    ? PhosphorIcons.wifiSlash()
-                    : PhosphorIcons.dog(),
-                size: 18,
-                color: t.ink,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(text.toUpperCase(), style: label),
-                    if (hint != null)
-                      Text(
-                        hint,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: t.inkMuted),
-                      ),
-                  ],
+        // Bigger than 200 %, it would cover a small phone's map.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 2,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  state == _PinsState.failed
+                      ? PhosphorIcons.wifiSlash()
+                      : PhosphorIcons.dog(),
+                  size: 18,
+                  color: t.ink,
                 ),
-              ),
-              if (state == _PinsState.failed)
-                TextButton(onPressed: onRetry, child: const Text('Try again')),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(text.toUpperCase(), style: label),
+                      if (hint != null)
+                        Text(
+                          hint,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: t.inkMuted),
+                        ),
+                    ],
+                  ),
+                ),
+                if (state == _PinsState.failed)
+                  TextButton(onPressed: onRetry, child: const Text('Try again')),
+              ],
+            ),
           ),
         ),
       ),
@@ -845,7 +858,7 @@ class _NoLocation extends StatelessWidget {
       // its buttons can be reached.
       child: ConstrainedBox(
         constraints:
-            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 2),
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
           child: Column(
